@@ -2,6 +2,30 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.8] - 2026-12-12
+
+### 🕳️ Basements
+
+- **Dig a basement.** Pick Basement next to the foundation tools and drag across level ground, in the yard or under the house. It comes with walls and a plain floor.
+- **Getting down there.** Put a staircase on the ground floor to lead down, then step down a story to look inside.
+- **Changed your mind?** Hold `Ctrl` and drag to fill it back in.
+
+### 🏠 Roofs
+
+- Automatic Gable Roof now wraps a bay window at the end of the house into the main roof, like the original roofs do.
+- You can no longer see into a room past the end of a roof that stops beside an angled wall.
+
+### ❄️ Winter
+
+- Snow now settles right up to a raised house with drawn roofs, and on roof faces that point at the camera.
+- Foundation steps keep their stone treads in the snow.
+- With SimReMod's Seasons, snow drifts look like smooth snow banks under Enhanced Graphics.
+
+### 🔧 Fixes
+
+- Road lines on a lot follow the direction of the road.
+- The name you type for a new pet is kept.
+
 ## [0.9.7] - 2026-12-12
 
 - Fixed a crash on Windows right after the neighborhood loads, with the message "SDL shaders are missing".
