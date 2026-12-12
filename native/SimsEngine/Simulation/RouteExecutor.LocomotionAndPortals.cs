@@ -925,7 +925,7 @@ internal static partial class RouteExecutor
     {
         var dx = (float)from.Position.X - to.X;
         var dy = (float)from.Position.Y - to.Y;
-        var dz = (to.Height - from.Position.Height) * 20f;
+        var dz = LotGeometry.ElevationDelta(from.Position.Height, to.Height) * 20f;
         return MathF.Sqrt((dx * dx + dy * dy) * (1f / 256f) + dz * dz);
     }
 

@@ -16,16 +16,61 @@ public static class RoofFootprint
             mask[y * size + x] = seeded.Has(y * 2, x * 2) || seeded.Has(y * 2, x * 2 + 1)
                 || seeded.Has(y * 2 + 1, x * 2) || seeded.Has(y * 2 + 1, x * 2 + 1);
         var diagonals = LotRoofCoverage.Diagonals(lot, level);
-        return Cover(mask, size, upperFloors ?? LotRoofCoverage.UpperFloors(lot, level + 1))
-            .Select((rect, index) =>
-            {
-                var hipBay = index > 0 && diagonals.Any(corner =>
+        var pieces = Cover(mask, size, upperFloors ?? LotRoofCoverage.UpperFloors(lot, level + 1))
+            .Select((rect, index) => (rect.X, rect.Y, rect.Width, rect.Depth, rect.Facing,
+                Hip: index > 0 && diagonals.Any(corner =>
                     corner.X == (corner.Left ? rect.X : rect.X + rect.Width - 1) &&
-                    corner.Y == (corner.Low ? rect.Y + rect.Depth - 1 : rect.Y));
-                return new DrawnRoof(level, rect.X, rect.Y, rect.Width, rect.Depth,
-                    hipBay ? RoofShape.Hip : RoofShape.Gable, hipBay ? 0 : rect.Facing);
-            })
+                    corner.Y == (corner.Low ? rect.Y + rect.Depth - 1 : rect.Y))))
+            .ToList();
+        WrapBays(pieces);
+        return pieces
+            .Select(piece => new DrawnRoof(level, piece.X, piece.Y, piece.Width, piece.Depth,
+                piece.Hip ? RoofShape.Hip : RoofShape.Gable, piece.Hip ? 0 : piece.Facing))
             .ToArray();
+    }
+
+    internal static void WrapBays(List<(int X, int Y, int Width, int Depth, int Facing, bool Hip)> pieces)
+    {
+        for (var b = 0; b < pieces.Count; b++)
+        {
+            var bay = pieces[b];
+            if (!bay.Hip) continue;
+            for (var g = 0; g < pieces.Count; g++)
+            {
+                var gable = pieces[g];
+                if (gable.Hip) continue;
+                var alongY = gable.Facing == 1 && (bay.X == gable.X + gable.Width || bay.X + bay.Width == gable.X) &&
+                    bay.Y >= gable.Y && bay.Y + bay.Depth <= gable.Y + gable.Depth;
+                var alongX = gable.Facing == 0 && (bay.Y == gable.Y + gable.Depth || bay.Y + bay.Depth == gable.Y) &&
+                    bay.X >= gable.X && bay.X + bay.Width <= gable.X + gable.Width;
+                if (!alongY && !alongX) continue;
+                var before = alongY ? bay.Y > gable.Y : bay.X > gable.X;
+                var after = alongY ? bay.Y + bay.Depth < gable.Y + gable.Depth : bay.X + bay.Width < gable.X + gable.Width;
+                if (before && after) continue;
+                var rest = new List<(int X, int Y, int Width, int Depth, int Facing, bool Hip)>();
+                if (alongY)
+                {
+                    var into = bay.Depth / 2;
+                    if (bay.Y > gable.Y) rest.Add(gable with { Depth = bay.Y - gable.Y + into });
+                    if (bay.Y + bay.Depth < gable.Y + gable.Depth)
+                        rest.Add(gable with { Y = bay.Y + bay.Depth - into, Depth = gable.Y + gable.Depth - bay.Y - bay.Depth + into });
+                    bay = bay with { X = Math.Min(bay.X, gable.X), Width = bay.Width + gable.Width };
+                }
+                else
+                {
+                    var into = bay.Width / 2;
+                    if (bay.X > gable.X) rest.Add(gable with { Width = bay.X - gable.X + into });
+                    if (bay.X + bay.Width < gable.X + gable.Width)
+                        rest.Add(gable with { X = bay.X + bay.Width - into, Width = gable.X + gable.Width - bay.X - bay.Width + into });
+                    bay = bay with { Y = Math.Min(bay.Y, gable.Y), Depth = bay.Depth + gable.Depth };
+                }
+                pieces[b] = bay;
+                pieces.RemoveAt(g);
+                pieces.InsertRange(g, rest);
+                if (g < b) b += rest.Count - 1;
+                break;
+            }
+        }
     }
 
     public static List<(int X, int Y, int Width, int Depth, int Facing)> Cover(bool[] mask, int size, bool[]? blocked = null)

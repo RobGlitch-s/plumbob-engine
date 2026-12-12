@@ -17,7 +17,9 @@ internal sealed partial class LiveController
     private Dictionary<string, object?> FoundationPayload(FloorBrushRectangle rectangle, FloorBrushSelection selection, bool deleting) =>
         new(StringComparer.Ordinal)
         {
-            ["command"] = Ui.Build.FoundationHouse
+            ["command"] = Ui.Build.FoundationBasement
+                ? deleting ? "BASEMENT_ERASE" : "BASEMENT_RECT"
+                : Ui.Build.FoundationHouse
                 ? deleting ? "FOUNDATION_HOUSE_ERASE" : "FOUNDATION_HOUSE"
                 : Ui.Build.FoundationSteps
                 ? deleting ? "FOUNDATION_STEPS_ERASE" : "FOUNDATION_STEPS"
@@ -44,7 +46,7 @@ internal sealed partial class LiveController
         }
 
         (string Key, int Charge, string? Refusal, bool Lowers)? quote = _foundationQuote;
-        string? reason = FoundationRefusalText(quote?.Refusal);
+        string? reason = Ui.Build.FoundationBasement ? BasementRefusalText(quote?.Refusal) : FoundationRefusalText(quote?.Refusal);
         string? price = quote?.Charge switch
         {
             > 0 and var cost => OriginalUIStrings.Simoleons(cost),
@@ -79,7 +81,7 @@ internal sealed partial class LiveController
 
         try
         {
-            if (deleting || Ui.Build.FoundationSteps || Ui.Build.FoundationHouse)
+            if (deleting || Ui.Build.FoundationSteps || Ui.Build.FoundationHouse || Ui.Build.FoundationBasement)
             {
                 Renderer.UpdateFloorBrush(selection, deleting: deleting || reason is not null);
             }

@@ -881,7 +881,7 @@ internal sealed class AvatarSceneGeometry
         }
         var tileX = rootFtileX / 16f;
         var tileY = rootFtileY / 16f;
-        var levelDelta = level - 1;
+        var levelDelta = LotGeometry.Elevation(level);
         float sampledElevation;
         if (attachmentRoot is null)
         {
@@ -974,7 +974,7 @@ internal sealed class AvatarSceneGeometry
     {
         char lowerCategory = char.ToLowerInvariant(categoryPrefix);
         var values = ReadBodyStrings(person);
-        var child = PersonAgeCategory.IsChild(person[PersonData.PersonAge]);
+        var child = PersonAgeCategory.IsChild(person);
         var female = person[PersonData.Gender] != 0;
         if (ResolveCategorySuit(values, bodyStringIndex, lowerCategory, female, child) is { Length: > 0 } resolved) return resolved;
         var prefix = child ? (female ? "fc" : "mc") : (female ? "fa" : "ma");
@@ -1872,7 +1872,7 @@ internal sealed class AvatarSceneGeometry
     {
         if (person.AnimatorBodyStringMode is 2 or 3) return "dg";
         if (person.AnimatorBodyStringMode is 4 or 5) return "ct";
-        var isChild = PersonAgeCategory.IsChild(person[PersonData.PersonAge]);
+        var isChild = PersonAgeCategory.IsChild(person);
         var isFemale = person[PersonData.Gender] == 1;
         return (isChild, isFemale) switch
         {
@@ -1893,7 +1893,7 @@ internal sealed class AvatarSceneGeometry
         var bodyStrings = ReadBodyStrings(person);
         var bodySkeleton = bodyStrings is { Count: > 0 } ? bodyStrings[0].Trim() : "";
         var isPet = person.AnimatorBodyStringMode >= 2 || (person[PersonData.Gender] & 6) != 0;
-        var preferred = !isPet && (PersonAgeCategory.IsChild(person[PersonData.PersonAge]) || isChildAppearance)
+        var preferred = !isPet && (PersonAgeCategory.IsChild(person) || isChildAppearance)
             ? "child"
             : !string.IsNullOrWhiteSpace(bodySkeleton)
                 ? bodySkeleton
@@ -2157,7 +2157,7 @@ internal sealed class AvatarSceneGeometry
         IReadOnlyDictionary<string, List<Vector3>> footPositions,
         float tileX, float tileY, float altitude, LotCamera camera)
     {
-        var age = PersonAgeCategory.IsChild(person[PersonData.PersonAge]) ? "child" : "adult";
+        var age = PersonAgeCategory.IsChild(person) ? "child" : "adult";
         Add("left");
         Add("right");
 
@@ -2340,7 +2340,7 @@ internal sealed class AvatarSceneGeometry
     {
         var bindings = ReadHandPropBindings();
         if (bindings.Count == 0) return;
-        var isChild = PersonAgeCategory.IsChild(person[PersonData.PersonAge]);
+        var isChild = PersonAgeCategory.IsChild(person);
         for (var p = 0; p < heldPropGuids.Count; p++)
         {
             if (!bindings.TryGetValue(heldPropGuids[p], out var binding)) continue;

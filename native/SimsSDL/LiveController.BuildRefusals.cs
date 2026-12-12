@@ -24,11 +24,29 @@ internal sealed partial class LiveController
         _ => null,
     };
 
+    private static string? BasementRefusalText(string? reason) => reason switch
+    {
+        "outside-lot" or "unbuildable" => OutsideLotRefusal,
+        "uneven" => "Basements need level ground.",
+        "pool" => "A basement can't go under a pool.",
+        "water" => "A basement can't go under water.",
+        "blocked" => "Something is in the way.",
+        "occupied" => "Empty the basement before filling it in.",
+        "too-tall" => "This house is too tall for a basement.",
+        "insufficient-funds" => "You can't afford this.",
+        _ => null,
+    };
+
     private static string? BuildRefusalText(IReadOnlyDictionary<string, JsonElement>? result)
     {
         if (result?.JsonString("command") is not { } command)
         {
             return null;
+        }
+
+        if (command.StartsWith("BASEMENT_", StringComparison.Ordinal))
+        {
+            return BasementRefusalText(result.JsonString("refused"));
         }
 
         if (command.StartsWith("FOUNDATION_", StringComparison.Ordinal))

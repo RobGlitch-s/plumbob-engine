@@ -752,7 +752,7 @@ void frag_main()
         dirAccum += clamp(sliceNorm / (1.0f + (0.300000011920928955078125f * sliceNorm)), 0.0f, 1.0f);
     }
     float supportGain = lerp(0.180000007152557373046875f, 1.0f, patchSupport);
-    float occ = clamp(((dirAccum * 0.125f) * 1.34000003337860107421875f) * supportGain, 0.0f, 0.680000007152557373046875f) * (1.0f - (0.300000011920928955078125f * snowCap));
+    float occ = clamp(((dirAccum * 0.125f) * 1.34000003337860107421875f) * supportGain, 0.0f, 0.680000007152557373046875f) * (1.0f - snowCap);
     color = float4(1.0f - occ, 0.0f, 0.0f, 1.0f);
 }
 

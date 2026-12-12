@@ -133,7 +133,7 @@ float pavedAt(vec2 q, bool hasSur, float surPaved) {
     float sum = 0.0;
     for (int i = 0; i < 4; i++) {
         ivec2 at = base + ivec2(i & 1, i >> 1);
-        if (maskCatAt(at, 1, 0) == 0 || maskCatAt(at, 0, 0) >= 2) continue;
+        if (maskCatAt(at, 0, 0) >= 2) continue;
         int f4 = maskCatAt(at, 2, 0);
         if ((f4 & 16) == 0 || (f4 & 160) != 0) continue;
         if (scenery) {

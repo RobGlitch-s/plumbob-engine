@@ -144,7 +144,7 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
     {
         var baseline = person.SavedCharacter!;
         var target = BuildPresentation(baseline, targetSuitSpec);
-        string animationName = PersonAgeCategory.IsChild(person[PersonData.PersonAge]) ? "c2o-clotheschange" : "a2o-clotheschange";
+        string animationName = PersonAgeCategory.IsChild(person) ? "c2o-clotheschange" : "a2o-clotheschange";
         var clip = worldForTick?.AvatarAnimationTable.Values.FirstOrDefault(item =>
             item.Name.Equals(animationName, StringComparison.OrdinalIgnoreCase));
         if (clip is null || !clip.Events.Any(item => item.Value == 101))

@@ -321,8 +321,7 @@ internal sealed partial class LiveController
     {
         if (TargetPosition(id) is { } pos
             && pos.Level != EffectiveViewLevel
-            && pos.Level >= 1
-            && pos.Level <= Renderer.StoryCount)
+            && LevelAvailable(pos.Level))
         {
             _pendingPipCenterObjectID = id;
             _pendingPipCenterChangesLevel = true;
@@ -367,7 +366,7 @@ internal sealed partial class LiveController
 
         if (TargetPosition(id) is { } pos)
         {
-            if (pos.Level != EffectiveViewLevel && pos.Level >= 1 && pos.Level <= Renderer.StoryCount)
+            if (pos.Level != EffectiveViewLevel && LevelAvailable(pos.Level))
             {
                 _pendingViewLevel = pos.Level;
                 _pendingRoofsVisible = false;

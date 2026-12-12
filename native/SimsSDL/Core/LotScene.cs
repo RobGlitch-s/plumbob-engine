@@ -830,6 +830,15 @@ public sealed record LotScene
     public IReadOnlyList<SoundSource>? SoundSources { get; init; }
 
     public const int MaxSupportedStories = 16;
+    public const int BasementLevel = MaxSupportedStories;
+
+    public static bool IsBasement(int level) => level == BasementLevel;
+
+    public static int Elevation(int level) => level == BasementLevel ? -1 : level - 1;
+
+    public bool ViewingBasement => SelectedLevel == BasementLevel;
+
+    public bool Buried(int level) => level == BasementLevel && SelectedLevel != BasementLevel;
 
     [JsonPropertyName("stories")]
     public int? Stories { get; init; }
@@ -1484,7 +1493,7 @@ public sealed record LotScene
 
         if (SelectedLevel is < 1 or > MaxSupportedStories
             || (Stories is int storiesVal && storiesVal is < 1 or > MaxSupportedStories)
-            || SelectedLevel > (Stories ?? MaxSupportedStories))
+            || (!ViewingBasement && SelectedLevel > (Stories ?? MaxSupportedStories)))
         {
             throw new ContentError("Invalid selected story");
         }
@@ -1606,7 +1615,7 @@ public sealed record LotScene
         {
             var sprite = Sprites[i];
             int spriteLevel = sprite.Level ?? 1;
-            if (spriteLevel < 1 || spriteLevel > maxStories || (ViewLevel is not null && spriteLevel > SelectedLevel))
+            if (spriteLevel < 1 || (spriteLevel > maxStories && !IsBasement(spriteLevel)) || (ViewLevel is not null && Elevation(spriteLevel) > Elevation(SelectedLevel)))
                 throw new ContentError("Sprite exceeds visible story");
 
             bool withinBounds = allowSpriteOverhang || (sprite.ObjectID ?? 0) > 0
@@ -1627,7 +1636,7 @@ public sealed record LotScene
                     throw new ContentError("Invalid wall cut shape");
                 if (LotWidth is not int lw || LotHeight is not int lh
                     || wall.X < 0 || wall.X >= lw || wall.Y < 0 || wall.Y >= lh
-                    || wall.Level < 1 || wall.Level > maxStories || wall.Level != spriteLevel
+                    || wall.Level < 1 || wall.Level != spriteLevel
                     || wall.Direction is < 0 or > 3 || (sprite.ObjectID ?? 0) != 0 || sprite.Layer != 1)
                 {
                     throw new ContentError("Invalid wall picking metadata");
@@ -1723,7 +1732,7 @@ public sealed record LotScene
                 }
 
                 int meshLevel = mesh.Level ?? 1;
-                if (meshLevel < 1 || meshLevel > maxStories || (ViewLevel is not null && meshLevel > SelectedLevel))
+                if (meshLevel < 1 || (meshLevel > maxStories && !IsBasement(meshLevel)) || (ViewLevel is not null && Elevation(meshLevel) > Elevation(SelectedLevel)))
                     throw new ContentError("Mesh exceeds visible story");
 
                 if ((mesh.Layer is int layerVal && layerVal is < 0 or > 2)

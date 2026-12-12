@@ -30,7 +30,7 @@ internal sealed partial class SimulationServer
                 ? parsed
                 : throw new ArgumentException($"Wall preview {name} must be an integer");
         var level = Number(preview, "level");
-        if (level < 1 || level > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+        if (!LevelExists(level, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
         if (!preview.TryGetProperty("segments", out var path) || path.ValueKind != JsonValueKind.Array || path.GetArrayLength() > 128)
             throw new ArgumentException("Wall preview must contain at most 128 segments");
 

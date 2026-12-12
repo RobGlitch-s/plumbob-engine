@@ -58,9 +58,7 @@ internal sealed partial class SimulationServer
             int? pianoSkill = null;
             if (world.ObjectById(owner) is XPerson person)
             {
-                var age = person[PersonData.PersonAge];
-                var gender = person[PersonData.Gender];
-                voiceCode = PersonAgeCategory.IsChild(age) ? 'k' : ((gender & 1) != 0 ? 'f' : 'm');
+                voiceCode = PersonAgeCategory.VoiceCode(person);
                 pianoSkill = person[PersonData.CreativitySkill] / 100;
             }
 
@@ -171,7 +169,7 @@ internal sealed partial class SimulationServer
             var state = member.SavedMultiTileState;
             var memberX = (destination.X - rootOffsetX + ((state?.Value0x1A0 ?? 0) << 4)) >> 4;
             var memberY = (destination.Y - rootOffsetY + ((state?.Value0x1A4 ?? 0) << 4)) >> 4;
-            var memberLevel = destination.Height - rootOffsetLevel + (state?.Value0x1A8 ?? 0);
+            var memberLevel = LotGeometry.OffsetLevel(destination.Height, (state?.Value0x1A8 ?? 0) - rootOffsetLevel);
             return (object)new { x = memberX, y = memberY, level = memberLevel };
         }).ToArray();
     }
@@ -199,7 +197,7 @@ internal sealed partial class SimulationServer
             current.SetObjectPosition(member, new ObjectPosition(
                 destination.X - rootOffsetX + ((state?.Value0x1A0 ?? 0) << 4),
                 destination.Y - rootOffsetY + ((state?.Value0x1A4 ?? 0) << 4),
-                destination.Height - rootOffsetLevel + (state?.Value0x1A8 ?? 0)));
+                LotGeometry.OffsetLevel(destination.Height, (state?.Value0x1A8 ?? 0) - rootOffsetLevel)));
         }
     }
 
@@ -240,7 +238,7 @@ internal sealed partial class SimulationServer
         var level = request.TryGetProperty("level", out var levelValue) && levelValue.TryGetInt32(out var parsedLevel)
             ? parsedLevel : throw new ArgumentException("level must be an integer");
         var activeDim = current.ActiveLotDimension;
-        if (x < 16 || y < 16 || x >= (activeDim - 1) * 16 || y >= (activeDim - 1) * 16 || level < 1 || level > Stories)
+        if (x < 16 || y < 16 || x >= (activeDim - 1) * 16 || y >= (activeDim - 1) * 16 || !LevelExists(level, Stories))
             throw new ArgumentException("Ground position is outside the lot.");
         var target = (persistent ? current.ObjectFactory : current.PlacementPreviewFactory)?.Invoke(0x7c4)
             ?? throw new InvalidOperationException("The installed Go Here object is unavailable.");

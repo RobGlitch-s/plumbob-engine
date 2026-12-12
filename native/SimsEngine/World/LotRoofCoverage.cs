@@ -140,6 +140,12 @@ public sealed class LotRoofCoverage
                 var cutTrim = RoofShapeMesh.ExposedCutTrim(geometry.Surface, HiddenUnderUpper, UnderUpperFloor, trimDepth, trimHidden);
                 if (cutTrim.Length > 0) geometry = geometry with { Trim = [.. geometry.Trim, .. cutTrim] };
             }
+            if (roof.Shape != RoofShape.Dormer)
+            {
+                var caps = RoofShapeMesh.CutCaps(geometry.Surface,
+                    (x, y) => UnderUpperFloor(x, y) && diagonals.Any(corner => corner.X == x && corner.Y == y));
+                if (caps.Length > 0) geometry = geometry with { Trim = [.. geometry.Trim, .. caps] };
+            }
         }
         else if (indoor is not null && geometry.Walls.Length > 0)
         {

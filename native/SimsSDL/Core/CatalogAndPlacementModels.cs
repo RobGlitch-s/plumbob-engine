@@ -598,7 +598,7 @@ public sealed record PlacementPreview
             if (tile.X >= 0 && tile.X < width && tile.Y >= 0 && tile.Y < height)
             {
                 int start = (tile.Y * width + tile.X) * 6;
-                float lift = (tile.Level - baseLevel) * StoryLiftPerLevel;
+                float lift = (LotScene.Elevation(tile.Level) - LotScene.Elevation(baseLevel)) * StoryLiftPerLevel;
                 var top = new System.Numerics.Vector2(baseTerrain[start + 0].X, baseTerrain[start + 0].Y - lift);
                 var right = new System.Numerics.Vector2(baseTerrain[start + 1].X, baseTerrain[start + 1].Y - lift);
                 var bottom = new System.Numerics.Vector2(baseTerrain[start + 2].X, baseTerrain[start + 2].Y - lift);

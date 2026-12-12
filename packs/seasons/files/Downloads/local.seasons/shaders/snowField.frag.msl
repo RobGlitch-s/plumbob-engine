@@ -68,7 +68,7 @@ struct Ambient
     float4 outdoorTint;
 };
 
-constant spvUnsafeArray<float2, 8> _1679 = spvUnsafeArray<float2, 8>({ float2(1.0, 0.0), float2(0.707106769084930419921875), float2(0.0, 1.0), float2(-0.707106769084930419921875, 0.707106769084930419921875), float2(-1.0, 0.0), float2(-0.707106769084930419921875), float2(0.0, -1.0), float2(0.707106769084930419921875, -0.707106769084930419921875) });
+constant spvUnsafeArray<float2, 8> _1669 = spvUnsafeArray<float2, 8>({ float2(1.0, 0.0), float2(0.707106769084930419921875), float2(0.0, 1.0), float2(-0.707106769084930419921875, 0.707106769084930419921875), float2(-1.0, 0.0), float2(-0.707106769084930419921875), float2(0.0, -1.0), float2(0.707106769084930419921875, -0.707106769084930419921875) });
 
 struct main0_out
 {
@@ -376,7 +376,7 @@ float wallBank(thread const float2& q, thread const float& base, constant Ambien
     float r3 = 0.0;
     for (int i = 0; i < 8; i++)
     {
-        float2 d = _1679[i];
+        float2 d = _1669[i];
         float2 param_8 = q + (d * 0.180000007152557373046875);
         r1 += smoothstep(0.3499999940395355224609375, 1.35000002384185791015625, topAt(param_8, ambient, heightMap, heightMapSmplr) - base);
         float2 param_9 = q + (d * 0.36000001430511474609375);
@@ -572,48 +572,35 @@ float pavedAt(thread float2& q, thread const bool& hasSur, thread const float& s
     int2 base = int2(floor(cell));
     float2 f = fract(cell);
     float sum = 0.0;
-    float _1256;
-    float _1269;
-    float2 _1290;
-    float2 _1296;
+    float _1246;
+    float _1259;
+    float2 _1280;
+    float2 _1286;
     for (int i = 0; i < 4; i++)
     {
         int2 at = base + int2(i & 1, i >> 1);
         int2 param_1 = at;
-        int param_2 = 1;
+        int param_2 = 0;
         int param_3 = 0;
-        bool _1182 = maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) == 0;
-        bool _1192;
-        if (!_1182)
-        {
-            int2 param_4 = at;
-            int param_5 = 0;
-            int param_6 = 0;
-            _1192 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr) >= 2;
-        }
-        else
-        {
-            _1192 = _1182;
-        }
-        if (_1192)
+        if (maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) >= 2)
         {
             continue;
         }
-        int2 param_7 = at;
-        int param_8 = 2;
-        int param_9 = 0;
-        int f4 = maskCatAt(param_7, param_8, param_9, ambient, indoorMap, indoorMapSmplr);
-        bool _1204 = (f4 & 16) == 0;
-        bool _1212;
-        if (!_1204)
+        int2 param_4 = at;
+        int param_5 = 2;
+        int param_6 = 0;
+        int f4 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr);
+        bool _1194 = (f4 & 16) == 0;
+        bool _1202;
+        if (!_1194)
         {
-            _1212 = (f4 & 160) != 0;
+            _1202 = (f4 & 160) != 0;
         }
         else
         {
-            _1212 = _1204;
+            _1202 = _1194;
         }
-        if (_1212)
+        if (_1202)
         {
             continue;
         }
@@ -622,10 +609,10 @@ float pavedAt(thread float2& q, thread const bool& hasSur, thread const float& s
             bool street = true;
             for (int k = 0; (k < reach) && street; k++)
             {
-                int2 param_10 = at + (inward * int2(k));
-                int param_11 = 2;
-                int param_12 = 0;
-                street = (maskCatAt(param_10, param_11, param_12, ambient, indoorMap, indoorMapSmplr) & 64) != 0;
+                int2 param_7 = at + (inward * int2(k));
+                int param_8 = 2;
+                int param_9 = 0;
+                street = (maskCatAt(param_7, param_8, param_9, ambient, indoorMap, indoorMapSmplr) & 64) != 0;
             }
             if (!street)
             {
@@ -634,41 +621,41 @@ float pavedAt(thread float2& q, thread const bool& hasSur, thread const float& s
         }
         if ((i & 1) == 1)
         {
-            _1256 = f.x;
+            _1246 = f.x;
         }
         else
         {
-            _1256 = 1.0 - f.x;
+            _1246 = 1.0 - f.x;
         }
         if ((i >> 1) == 1)
         {
-            _1269 = f.y;
+            _1259 = f.y;
         }
         else
         {
-            _1269 = 1.0 - f.y;
+            _1259 = 1.0 - f.y;
         }
-        float weight = _1256 * _1269;
+        float weight = _1246 * _1259;
         int part = f4 & 7;
         if (part != 0)
         {
             if (part == 1)
             {
-                _1290 = float2(1.0, -1.0);
+                _1280 = float2(1.0, -1.0);
             }
             else
             {
                 if (part == 2)
                 {
-                    _1296 = float2(-1.0, 1.0);
+                    _1286 = float2(-1.0, 1.0);
                 }
                 else
                 {
-                    _1296 = select(float2(1.0), float2(-1.0), bool2(part == 3));
+                    _1286 = select(float2(1.0), float2(-1.0), bool2(part == 3));
                 }
-                _1290 = _1296;
+                _1280 = _1286;
             }
-            float2 toward = _1290;
+            float2 toward = _1280;
             weight *= smoothstep(-0.0599999986588954925537109375, 0.0599999986588954925537109375, dot(((q + float2(ambient.frame.w)) - float2(at)) - float2(0.5), toward));
         }
         sum += weight;
@@ -681,17 +668,17 @@ float waterAt(thread const float2& q, thread const bool& hasSur, thread const fl
 {
     float2 param = q;
     float2 sourcePoint = lotSource(param, ambient);
-    bool _1465 = any(sourcePoint < float2(1.0));
-    bool _1477;
-    if (!_1465)
+    bool _1455 = any(sourcePoint < float2(1.0));
+    bool _1467;
+    if (!_1455)
     {
-        _1477 = any(sourcePoint > (ambient.drift.zw - float2(1.0)));
+        _1467 = any(sourcePoint > (ambient.drift.zw - float2(1.0)));
     }
     else
     {
-        _1477 = _1465;
+        _1467 = _1455;
     }
-    if (_1477 && hasSur)
+    if (_1467 && hasSur)
     {
         return surWater;
     }
@@ -706,28 +693,28 @@ float waterAt(thread const float2& q, thread const bool& hasSur, thread const fl
     int2 base = int2(floor(cell));
     float2 f = fract(cell);
     float sum = 0.0;
-    float _1571;
-    float _1584;
+    float _1561;
+    float _1574;
     for (int i = 0; i < 4; i++)
     {
         int2 at = base + int2(i & 1, i >> 1);
         int2 param_1 = at;
         int param_2 = 1;
         int param_3 = 0;
-        bool _1544 = maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) == 0;
-        bool _1554;
-        if (!_1544)
+        bool _1534 = maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) == 0;
+        bool _1544;
+        if (!_1534)
         {
             int2 param_4 = at;
             int param_5 = 0;
             int param_6 = 0;
-            _1554 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr) >= 2;
+            _1544 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr) >= 2;
         }
         else
         {
-            _1554 = _1544;
+            _1544 = _1534;
         }
-        if (_1554)
+        if (_1544)
         {
             continue;
         }
@@ -740,21 +727,21 @@ float waterAt(thread const float2& q, thread const bool& hasSur, thread const fl
         }
         if ((i & 1) == 1)
         {
-            _1571 = f.x;
+            _1561 = f.x;
         }
         else
         {
-            _1571 = 1.0 - f.x;
+            _1561 = 1.0 - f.x;
         }
         if ((i >> 1) == 1)
         {
-            _1584 = f.y;
+            _1574 = f.y;
         }
         else
         {
-            _1584 = 1.0 - f.y;
+            _1574 = 1.0 - f.y;
         }
-        sum += (_1571 * _1584);
+        sum += (_1561 * _1574);
     }
     return sum;
 }
@@ -764,17 +751,17 @@ float cementAt(thread const float2& q, thread const bool& hasSur, thread const f
 {
     float2 param = q;
     float2 sourcePoint = lotSource(param, ambient);
-    bool _1336 = any(sourcePoint < float2(1.0));
-    bool _1348;
-    if (!_1336)
+    bool _1326 = any(sourcePoint < float2(1.0));
+    bool _1338;
+    if (!_1326)
     {
-        _1348 = any(sourcePoint > (ambient.drift.zw - float2(1.0)));
+        _1338 = any(sourcePoint > (ambient.drift.zw - float2(1.0)));
     }
     else
     {
-        _1348 = _1336;
+        _1338 = _1326;
     }
-    if (_1348)
+    if (_1338)
     {
         return hasSur ? surCement : 0.0;
     }
@@ -782,28 +769,28 @@ float cementAt(thread const float2& q, thread const bool& hasSur, thread const f
     int2 base = int2(floor(cell));
     float2 f = fast::clamp(((fract(cell) - float2(0.5)) / float2(0.4000000059604644775390625)) + float2(0.5), float2(0.0), float2(1.0));
     float sum = 0.0;
-    float _1428;
-    float _1441;
+    float _1418;
+    float _1431;
     for (int i = 0; i < 4; i++)
     {
         int2 at = base + int2(i & 1, i >> 1);
         int2 param_1 = at;
         int param_2 = 1;
         int param_3 = 0;
-        bool _1401 = maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) == 0;
-        bool _1411;
-        if (!_1401)
+        bool _1391 = maskCatAt(param_1, param_2, param_3, ambient, indoorMap, indoorMapSmplr) == 0;
+        bool _1401;
+        if (!_1391)
         {
             int2 param_4 = at;
             int param_5 = 0;
             int param_6 = 0;
-            _1411 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr) >= 2;
+            _1401 = maskCatAt(param_4, param_5, param_6, ambient, indoorMap, indoorMapSmplr) >= 2;
         }
         else
         {
-            _1411 = _1401;
+            _1401 = _1391;
         }
-        if (_1411)
+        if (_1401)
         {
             continue;
         }
@@ -816,21 +803,21 @@ float cementAt(thread const float2& q, thread const bool& hasSur, thread const f
         }
         if ((i & 1) == 1)
         {
-            _1428 = f.x;
+            _1418 = f.x;
         }
         else
         {
-            _1428 = 1.0 - f.x;
+            _1418 = 1.0 - f.x;
         }
         if ((i >> 1) == 1)
         {
-            _1441 = f.y;
+            _1431 = f.y;
         }
         else
         {
-            _1441 = 1.0 - f.y;
+            _1431 = 1.0 - f.y;
         }
-        sum += (_1428 * _1441);
+        sum += (_1418 * _1431);
     }
     return sum;
 }
@@ -895,17 +882,17 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     overhead *= 0.20000000298023223876953125;
     float2 param_10 = q;
     float2 l = lotSource(param_10, ambient);
-    bool _1841 = int2(surMask.get_width(), surMask.get_height()).x > 4;
-    bool _1847;
-    if (_1841)
+    bool _1831 = int2(surMask.get_width(), surMask.get_height()).x > 4;
+    bool _1837;
+    if (_1831)
     {
-        _1847 = ambient.seasonExtra2.w > 0.5;
+        _1837 = ambient.seasonExtra2.w > 0.5;
     }
     else
     {
-        _1847 = _1841;
+        _1837 = _1831;
     }
-    bool hasSur = _1847;
+    bool hasSur = _1837;
     float surPaved = 0.0;
     float surWater = 0.0;
     float surCement = 0.0;
@@ -920,8 +907,8 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float2 param_15 = q;
     bool param_16 = hasSur;
     float param_17 = surPaved;
-    float _1867 = pavedAt(param_15, param_16, param_17, ambient, indoorMap, indoorMapSmplr);
-    float paved = _1867;
+    float _1857 = pavedAt(param_15, param_16, param_17, ambient, indoorMap, indoorMapSmplr);
+    float paved = _1857;
     float2 param_18 = q;
     bool param_19 = hasSur;
     float param_20 = surWater;

@@ -43,6 +43,31 @@ public static class RoofShapeIconArt
     public static VectorBannerRenderer.RasterImage RenderRaisedHouse(int logicalWidth, int logicalHeight, int scale = 4) =>
         Rasterize(RaisedHouseScene(), logicalWidth, logicalHeight, scale);
 
+    public static VectorBannerRenderer.RasterImage RenderBasement(int logicalWidth, int logicalHeight, int scale = 4) =>
+        Rasterize(BasementScene(), logicalWidth, logicalHeight, scale);
+
+    private static List<Triangle> BasementScene()
+    {
+        const float width = 3f, depth = 2.2f, top = 0.95f, rim = 0.42f, floor = 0.1f;
+        const float x0 = rim, x1 = width - rim, z0 = rim, z1 = depth - rim;
+        var triangles = new List<Triangle>();
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 color)
+        {
+            foreach (var (p, q, r) in new[] { (a, b, c), (a, c, d), (a, c, b), (a, d, c) })
+                triangles.Add(new Triangle(p, q, r, color, false));
+        }
+        Quad(new(0, 0, depth), new(width, 0, depth), new(width, top, depth), new(0, top, depth), WallColor);
+        Quad(new(width, 0, 0), new(width, 0, depth), new(width, top, depth), new(width, top, 0), WallColor);
+        Quad(new(0, top, 0), new(width, top, 0), new(width, top, z0), new(0, top, z0), RoofColor);
+        Quad(new(0, top, z1), new(width, top, z1), new(width, top, depth), new(0, top, depth), RoofColor);
+        Quad(new(0, top, z0), new(x0, top, z0), new(x0, top, z1), new(0, top, z1), RoofColor);
+        Quad(new(x1, top, z0), new(width, top, z0), new(width, top, z1), new(x1, top, z1), RoofColor);
+        Quad(new(x0, floor, z0), new(x1, floor, z0), new(x1, top, z0), new(x0, top, z0), WallColor);
+        Quad(new(x0, floor, z0), new(x0, floor, z1), new(x0, top, z1), new(x0, top, z0), WallColor);
+        Quad(new(x0, floor, z0), new(x1, floor, z0), new(x1, floor, z1), new(x0, floor, z1), TrimRoofColor);
+        return triangles;
+    }
+
     private static Vector3 Face(ButtonState state) => state switch
     {
         ButtonState.Selected => ButtonFaceSelected,

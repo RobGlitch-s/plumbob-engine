@@ -23,6 +23,9 @@ internal static class SpecialBuildCatalogPage
         ("Raise House",
             "Sets a whole house on a foundation in one go, with steps outside each door. Click inside any room of the house. Pick a height and a stone or siding for the sides first. Hold Ctrl and click to lower the house back to the ground.",
             0),
+        ("Basement",
+            "A room dug out below the ground, under the yard or under the house. Drag across level ground to dig it out; it comes with walls and a plain floor. Put a staircase on the ground floor to lead down into it, then step down a story to look inside. Hold Ctrl and drag to fill it back in.",
+            BasementTool.TilePrice),
     ];
 
     public static readonly (string Name, string Description)[] FoundationHeights =

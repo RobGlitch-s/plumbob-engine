@@ -332,6 +332,7 @@ public sealed class GPUContext : IDisposable
         MeshDepthPrepass,
         MeshDepthBack,
         MeshEqual,
+        DepthReset,
     }
 
     public enum Program
@@ -824,7 +825,7 @@ public sealed class GPUContext : IDisposable
                 Program.SurfaceInfoSprite or Program.SurfaceInfoMesh => SurfaceInfoFormat,
                 _ => ColorFormat,
             },
-            blend_state = depth is DepthMode.MeshDepthPrepass or DepthMode.MeshDepthBack
+            blend_state = depth is DepthMode.MeshDepthPrepass or DepthMode.MeshDepthBack or DepthMode.DepthReset
                 ? new SDL_GPUColorTargetBlendState
                 {
                     enable_blend = 0,
@@ -873,8 +874,8 @@ public sealed class GPUContext : IDisposable
             depth_stencil_state = new SDL_GPUDepthStencilState
             {
                 enable_depth_test = !noDepth ? (byte)1 : (byte)0,
-                enable_depth_write = (depth is DepthMode.Mesh or DepthMode.MeshDepthPrepass or DepthMode.MeshDepthBack && !noDepth && program is not (Program.AvatarMask or Program.SurfaceInfoSprite or Program.SurfaceInfoMesh)) ? (byte)1 : (byte)0,
-                compare_op = depth == DepthMode.Flat ? SDL_GPU_COMPAREOP_ALWAYS
+                enable_depth_write = (depth is DepthMode.Mesh or DepthMode.MeshDepthPrepass or DepthMode.MeshDepthBack or DepthMode.DepthReset && !noDepth && program is not (Program.AvatarMask or Program.SurfaceInfoSprite or Program.SurfaceInfoMesh)) ? (byte)1 : (byte)0,
+                compare_op = depth is DepthMode.Flat or DepthMode.DepthReset ? SDL_GPU_COMPAREOP_ALWAYS
                     : depth == DepthMode.MeshEqual ? SDL_GPU_COMPAREOP_EQUAL
                     : depth == DepthMode.MeshDepthBack ? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL
                     : SDL_GPU_COMPAREOP_LESS_OR_EQUAL,

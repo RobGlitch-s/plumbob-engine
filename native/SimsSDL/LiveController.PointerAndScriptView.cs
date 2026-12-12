@@ -588,7 +588,7 @@ internal sealed partial class LiveController
 
             foreach (OriginalUniversalControl control in OriginalUniversalControl.All)
             {
-                if (Ui.StoryCount > 2 && control.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
+                if (Ui.UsesStoryStack && control.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
                 {
                     continue;
                 }
@@ -2306,7 +2306,7 @@ internal sealed partial class LiveController
             Ui.HoveredUniversalControl = null;
             Ui.HoveredSpeedControl = null;
             Ui.HoveredStorySlice = null;
-            if (!suppressHover && Ui.StoryCount > 2)
+            if (!suppressHover && Ui.UsesStoryStack)
             {
                 static bool ContainsPadded(CGRect r, CGPoint p, double pad) =>
                     p.X >= r.MinX - pad && p.X <= r.MaxX + pad && p.Y >= r.MinY - pad && p.Y <= r.MaxY + pad;

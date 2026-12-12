@@ -29,6 +29,13 @@ public static class ExpressionPrimitive
             rhs = stairThreshold;
         }
         var lhs = writes ? Variables.Reference(context, lhsOwner, lhsData) : Variable.ReadOnly(Variables.Get(context, lhsOwner, lhsData));
+        if (!writes &&
+            lhsOwner == DataOwner.My && lhsData == (short)ObjectData.Room &&
+            rhsOwner == DataOwner.Literal && rhsData == 0x0400 &&
+            TryResolveBasementStairSide(context, out var onUpperLevel))
+        {
+            lhs = Variable.ReadOnly(onUpperLevel ? (short)0x0400 : (short)0);
+        }
         var left = lhs.Value;
         bool result;
         switch (op)
@@ -119,6 +126,27 @@ public static class ExpressionPrimitive
         if (lhs.IsShort) return lhs.Short = unchecked((short)(lhs.Short + by));
         if (lhs.IsFloat) { lhs.Float += by; return Variable.Truncate(lhs.Float); }
         throw new SimulationException(SimulationError.ExpressionAttemptingToWriteInAReadOnlyArea);
+    }
+
+    private static bool TryResolveBasementStairSide(in TreeContext context, out bool onUpperLevel)
+    {
+        onUpperLevel = false;
+        var target = context.StackObject;
+        if (target is null || target.RuntimeClass != SimsEngine.Formats.ObjectClass.Portal)
+            return false;
+
+        var spansBasement = false;
+        var spansGround = false;
+        foreach (var member in context.World.MultiTileMembers(target))
+        {
+            spansBasement |= LotGeometry.IsBasement(member.Position.Height);
+            spansGround |= member.Position.Height == 1;
+        }
+        if (!spansBasement || !spansGround)
+            return false;
+
+        onUpperLevel = !LotGeometry.IsBasement(context.Me.Position.Height);
+        return true;
     }
 
     private static bool TryResolveStairUpperRoomThreshold(in TreeContext context, out short threshold)

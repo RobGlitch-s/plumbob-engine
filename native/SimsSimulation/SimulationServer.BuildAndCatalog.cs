@@ -49,7 +49,7 @@ internal sealed partial class SimulationServer
             64 => 6,
             _ => throw new ArgumentException("direction must be 1, 4, 16 or 64"),
         };
-        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || level < 1 || level > Stories)
+        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || !LevelExists(level, Stories))
             throw new ArgumentException("Object position is outside the lot");
 
         IReadOnlyList<XObject>? group = null;
@@ -303,10 +303,14 @@ internal sealed partial class SimulationServer
 
     private bool foundationQuoteOnly;
 
+    private static int DefaultBasementFloor(FloorCatalog catalog) =>
+        catalog.Patterns.Where(pattern => pattern is > 0 and < 256 && catalog.Price(pattern) > 0)
+            .OrderBy(catalog.Price).ThenBy(pattern => pattern).DefaultIfEmpty(1).First();
+
     private object FoundationPreview(JsonElement request)
     {
         var command = request.TryGetProperty("command", out var commandValue) ? commandValue.GetString() : null;
-        if (command is not ("FOUNDATION_RECT" or "FOUNDATION_ERASE" or "FOUNDATION_STEPS" or "FOUNDATION_STEPS_ERASE" or "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE"))
+        if (command is not ("FOUNDATION_RECT" or "FOUNDATION_ERASE" or "FOUNDATION_STEPS" or "FOUNDATION_STEPS_ERASE" or "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE" or "BASEMENT_RECT" or "BASEMENT_ERASE"))
             throw new ArgumentException("Unsupported foundation preview command");
         foundationQuoteOnly = true;
         try
@@ -369,12 +373,12 @@ internal sealed partial class SimulationServer
             var state = member.SavedMultiTileState;
             var memberX = (destination.X - rootOffsetX + ((state?.Value0x1A0 ?? 0) << 4)) >> 4;
             var memberY = (destination.Y - rootOffsetY + ((state?.Value0x1A4 ?? 0) << 4)) >> 4;
-            var memberLevel = destination.Height - rootOffsetLevel + (state?.Value0x1A8 ?? 0);
+            var memberLevel = LotGeometry.OffsetLevel(destination.Height, (state?.Value0x1A8 ?? 0) - rootOffsetLevel);
             if (memberX < 1 || memberY < 1 || memberX >= LotFloors.Size - 1 || memberY >= LotFloors.Size - 1 || memberLevel < 1)
                 return false;
 
             var placementFlags = unchecked((ushort)member[ObjectData.PlacementFlags]);
-            if (memberLevel <= maxPrepStory)
+            if (memberLevel <= maxPrepStory || LotGeometry.IsBasement(memberLevel))
             {
                 var (floors, floorTool) = EnsureLevelTools(memberLevel);
                 if ((placementFlags & 1) == 0 && floors[memberX, memberY] != 0)
@@ -484,7 +488,7 @@ internal sealed partial class SimulationServer
         resolvedDestination = hoveredDestination;
         referenceObject = null;
         referenceSlot = -1;
-        if (hoveredDestination.Height < 2 || members.Count < 2)
+        if (members.Count < 2 || !LevelExists(LotGeometry.OffsetLevel(hoveredDestination.Height, -1), Stories))
             return false;
 
         var rootState = lead.SavedMultiTileState;
@@ -506,7 +510,7 @@ internal sealed partial class SimulationServer
             var candidate = new ObjectPosition(
                 hoveredDestination.X - dx,
                 hoveredDestination.Y - dy,
-                hoveredDestination.Height - 1);
+                LotGeometry.OffsetLevel(hoveredDestination.Height, -1));
             if (candidate.X < 0 || candidate.Y < 0 || candidate.X >= LotWidth * 16 || candidate.Y >= LotHeight * 16)
                 continue;
             if (current.CanPlaceObjectFromEditor(lead, candidate, out referenceObject, out referenceSlot))
@@ -532,7 +536,7 @@ internal sealed partial class SimulationServer
         resolvedDestination = hoveredDestination;
         updatedLot = currentLot;
         netFloorCost = 0;
-        if (hoveredDestination.Height < 2 || members.Count < 2)
+        if (members.Count < 2 || !LevelExists(LotGeometry.OffsetLevel(hoveredDestination.Height, -1), Stories))
             return false;
 
         var rootState = lead.SavedMultiTileState;
@@ -554,7 +558,7 @@ internal sealed partial class SimulationServer
             var candidate = new ObjectPosition(
                 hoveredDestination.X - dx,
                 hoveredDestination.Y - dy,
-                hoveredDestination.Height - 1);
+                LotGeometry.OffsetLevel(hoveredDestination.Height, -1));
             if (candidate.X < 0 || candidate.Y < 0 || candidate.X >= LotWidth * 16 || candidate.Y >= LotHeight * 16)
                 continue;
             if (!TryPrepareFireplaceFloors(current, currentLot, lead, members, candidate, out var candLot, out var candCost))
@@ -604,9 +608,9 @@ internal sealed partial class SimulationServer
         current.LotTileFlags = EffectiveLotTiles(currentLot, current);
         current.LoadRoomMaps(ReadRoomMaps(currentLot));
         current.RefreshSavedPortalWallStyles();
-        if (viewLevel > Stories)
+        if (!LevelExists(viewLevel, Stories))
         {
-            viewLevel = Stories;
+            viewLevel = FallbackViewLevel(Stories);
             ClearCutaway();
         }
     }
@@ -1121,7 +1125,7 @@ internal sealed partial class SimulationServer
         var shape = (RoofShape)shapeIndex;
         var facing = OptionalField("facing", DrawnRoof.DefaultFacing(shape, width, depth));
         if (facing < 0 || facing >= DrawnRoof.FacingCount(shape)) throw new ArgumentException("Roof facing is out of range");
-        if (level < 1 || level > Stories) throw new ArgumentException("Roofs must sit on a built story");
+        if (!LevelExists(level, Stories)) throw new ArgumentException("Roofs must sit on a built story");
         if (width < 1 || depth < 1 || x < 1 || y < 1 || x + width > LotWidth - 1 || y + depth > LotWidth - 1)
             throw new ArgumentException("Roofs must stay inside the lot");
         return new DrawnRoof(level, x, y, width, depth, shape, facing);
@@ -1375,7 +1379,7 @@ internal sealed partial class SimulationServer
             using var batchDoc = JsonSerializer.SerializeToDocument(new { commands = new[] { request } });
             return ArchitectureBatch(batchDoc.RootElement);
         }
-        if (command is not ("FLOOR_RECT" or "FLOOR_FILL" or "FLOOR_FILL_ERASE" or "POOL_RECT" or "POOL_ERASE" or "WATER_RECT" or "WATER_ERASE" or "WALL_LINE" or "WALL_RECT" or "WALL_ERASE" or "WALL_STROKE" or "PATTERN_DOT" or "PATTERN_ERASE" or "PATTERN_FILL" or "PATTERN_FILL_ERASE" or "FOUNDATION_RECT" or "FOUNDATION_ERASE" or "FOUNDATION_STEPS" or "FOUNDATION_STEPS_ERASE" or "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE" or "FOUNDATION_PAINT" or "FOUNDATION_PAINT_ERASE")) throw new NotSupportedException($"Native architecture command '{command}' is not implemented");
+        if (command is not ("FLOOR_RECT" or "FLOOR_FILL" or "FLOOR_FILL_ERASE" or "POOL_RECT" or "POOL_ERASE" or "WATER_RECT" or "WATER_ERASE" or "WALL_LINE" or "WALL_RECT" or "WALL_ERASE" or "WALL_STROKE" or "PATTERN_DOT" or "PATTERN_ERASE" or "PATTERN_FILL" or "PATTERN_FILL_ERASE" or "FOUNDATION_RECT" or "FOUNDATION_ERASE" or "FOUNDATION_STEPS" or "FOUNDATION_STEPS_ERASE" or "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE" or "FOUNDATION_PAINT" or "FOUNDATION_PAINT_ERASE" or "BASEMENT_RECT" or "BASEMENT_ERASE")) throw new NotSupportedException($"Native architecture command '{command}' is not implemented");
         int Number(string name) => request.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var parsed)
             ? parsed : throw new ArgumentException($"{name} must be an integer");
         bool IsWaterBuildModeObject(int guid)
@@ -1515,10 +1519,39 @@ internal sealed partial class SimulationServer
             }
             return new { applied = foundationResult.Applied, command, changed = foundationResult.Changed, charge = foundationResult.Charge, insufficientFunds = foundationResult.InsufficientFunds, refused = foundationResult.Refused, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0, budget = budget.ReadFamilyBudget() };
         }
+        if (command is "BASEMENT_RECT" or "BASEMENT_ERASE")
+        {
+            var basementX = Number("x");
+            var basementY = Number("y");
+            var basementDeltaX = Number("x2");
+            var basementDeltaY = Number("y2");
+            if (Math.Abs((long)basementDeltaX) > 128 || Math.Abs((long)basementDeltaY) > 128)
+                throw new ArgumentException("Basement rectangle extent is outside the lot");
+            var basementFloors = floorCatalog ??= FloorCatalog.Open(game, language);
+            var basementFloor = request.TryGetProperty("pattern", out _) ? Number("pattern") : DefaultBasementFloor(basementFloors);
+            if (!basementFloors.Contains(basementFloor) || basementFloor is <= 0 or >= 65534) throw new ArgumentException("Unsupported basement floor pattern");
+            IFamilyBudget basementFunds = foundationQuoteOnly ? new QuotingFamilyBudget(budget) : budget;
+            var basementTool = new BasementTool(current, currentLot, basementFloors, wallCatalogCache ??= WallCatalog.Open(game, language), basementFunds);
+            var basementResult = command == "BASEMENT_RECT"
+                ? basementTool.Dig(basementX, basementY, checked(basementX + basementDeltaX), checked(basementY + basementDeltaY), basementFloor)
+                : basementTool.Fill(basementX, basementY, checked(basementX + basementDeltaX), checked(basementY + basementDeltaY));
+            if (foundationQuoteOnly)
+                return new { applied = basementResult.Applied, command, charge = basementResult.Charge, refused = basementResult.Refused, lowers = false };
+            if (basementResult is { Applied: true, Lot: { } dugLot })
+            {
+                var updated = LotTiles.RefreshStructuralFlags(dugLot, current.WalkOrder);
+                undoStack.Push(new ArchitectureEdit(currentLot, updated, basementResult.Charge));
+                redoStack.Clear();
+                lot = updated;
+                lotValuationEdited = true;
+                RefreshWorldRoomMaps(current, lot);
+            }
+            return new { applied = basementResult.Applied, command, changed = basementResult.Changed, charge = basementResult.Charge, insufficientFunds = basementResult.InsufficientFunds, refused = basementResult.Refused, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0, budget = budget.ReadFamilyBudget() };
+        }
         if (command is "FLOOR_FILL" or "FLOOR_FILL_ERASE")
         {
             var fillLevel = Number("level");
-            if (fillLevel < 1 || fillLevel > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+            if (!LevelExists(fillLevel, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
             var fillErase = command == "FLOOR_FILL_ERASE";
             var fillPattern = fillErase ? 0 : Number("pattern");
             var fillCatalog = floorCatalog ??= FloorCatalog.Open(game, language);
@@ -1558,7 +1591,7 @@ internal sealed partial class SimulationServer
         if (command is "PATTERN_FILL" or "PATTERN_FILL_ERASE")
         {
             var fillLevel = Number("level");
-            if (fillLevel < 1 || fillLevel > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+            if (!LevelExists(fillLevel, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
             var fillErase = command == "PATTERN_FILL_ERASE";
             var fillPattern = fillErase ? 0 : Number("pattern");
             var fillCatalog = wallpaperCatalogCache ??= WallpaperCatalog.Open(game, language);
@@ -1592,7 +1625,7 @@ internal sealed partial class SimulationServer
         if (command is "PATTERN_DOT" or "PATTERN_ERASE")
         {
             var dotLevel = Number("level");
-            if (dotLevel < 1 || dotLevel > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+            if (!LevelExists(dotLevel, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
             var erase = command == "PATTERN_ERASE";
             var dotPattern = erase ? 0 : Number("pattern");
             var patternCatalog = wallpaperCatalogCache ??= WallpaperCatalog.Open(game, language);
@@ -1626,7 +1659,7 @@ internal sealed partial class SimulationServer
         if (command != "FLOOR_RECT")
         {
             var wallLevel = Number("level");
-            if (wallLevel < 1 || wallLevel > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+            if (!LevelExists(wallLevel, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
             var wallStyle = request.TryGetProperty("style", out _) ? Number("style") : 1;
             var wallPattern = request.TryGetProperty("pattern", out _) ? Number("pattern") : 0;
             var wallCatalog = wallCatalogCache ??= WallCatalog.Open(game, language);
@@ -1733,7 +1766,7 @@ internal sealed partial class SimulationServer
         var width = Number("x2");
         var depth = Number("y2");
         var pattern = Number("pattern");
-        if (level < 1 || level > BuildableStories) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
+        if (!LevelExists(level, BuildableStories)) throw new ArgumentException($"level must be between 1 and {BuildableStories}");
         if (x < 0 || y < 0 || x >= LotWidth || y >= LotHeight) throw new ArgumentException("Architecture command is outside the lot");
         if (Math.Abs((long)width) > 128 || Math.Abs((long)depth) > 128) throw new ArgumentException("Architecture extent is outside the lot");
         var catalog = floorCatalog ??= FloorCatalog.Open(game, language);
@@ -1786,7 +1819,7 @@ internal sealed partial class SimulationServer
         var directionFlag = request.TryGetProperty("direction", out var directionValue) && directionValue.TryGetByte(out var parsedDirection)
             ? parsedDirection : throw new ArgumentException("direction must be 1, 4, 16 or 64");
         if (directionFlag is not (1 or 4 or 16 or 64)) throw new ArgumentException("direction must be 1, 4, 16 or 64");
-        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || level < 1 || level > Stories)
+        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || !LevelExists(level, Stories))
             throw new ArgumentException("Object position is outside the lot");
         var item = current.ObjectById(id);
         if (item is null || (item is XPerson && !current.CanPickUpObject(item))) throw new ArgumentException("Object cannot be moved");
@@ -1898,7 +1931,7 @@ internal sealed partial class SimulationServer
             64 => 6,
             _ => throw new ArgumentException("direction must be 1, 4, 16 or 64"),
         };
-        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || level < 1 || level > Stories)
+        if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || !LevelExists(level, Stories))
             throw new ArgumentException("Object position is outside the lot");
 
         IReadOnlyList<XObject>? group = null;
@@ -2047,7 +2080,7 @@ internal sealed partial class SimulationServer
                         request.TryGetProperty("pattern", out var cursorPatternProp) &&
                         cursorPatternProp.ValueKind == JsonValueKind.Number &&
                         cursorPatternProp.TryGetUInt16(out var cursorPattern) &&
-                        level >= 1 && level <= Stories)
+                        LevelExists(level, Stories))
                     {
                         var cursorWallDir = request.TryGetProperty("wallDirection", out var wallDirProp) && wallDirProp.TryGetInt32(out var parsedWallDir)
                             ? parsedWallDir : 0;

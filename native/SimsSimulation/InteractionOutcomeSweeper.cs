@@ -500,7 +500,7 @@ internal static class InteractionOutcomeSweeper
 
             var adultA = harness.Actor;
             var adultB = harness.Partner ?? SpawnPersonByMode(world, registry, harness.Bootstrap.ActiveFamily, "adult", familyNum, excludeKey: adultA.TypeRecord?.Key ?? 0);
-            var child = world.WalkOrder.OfType<XPerson>().FirstOrDefault(p => p[PersonData.PersonType] == 0 && PersonAgeCategory.IsChild(p[PersonData.PersonAge]) && (p[PersonData.Gender] & 6) == 0)
+            var child = world.WalkOrder.OfType<XPerson>().FirstOrDefault(p => p[PersonData.PersonType] == 0 && PersonAgeCategory.IsChild(p) && (p[PersonData.Gender] & 6) == 0)
                 ?? SpawnPersonByMode(world, registry, harness.Bootstrap.ActiveFamily, "child", familyNum, excludeKey: 0);
             var dog = world.WalkOrder.OfType<XPerson>().FirstOrDefault(p => (p[PersonData.Gender] & 2) != 0)
                 ?? SpawnPersonByMode(world, registry, harness.Bootstrap.ActiveFamily, "dog", familyNum, excludeKey: 0);
@@ -738,7 +738,7 @@ internal static class InteractionOutcomeSweeper
             budget.AlterFamilyBudget(0, -500000);
 
         var adults = world.WalkOrder.OfType<XPerson>()
-            .Where(p => p[PersonData.PersonType] == 0 && !PersonAgeCategory.IsChild(p[PersonData.PersonAge]) && (p[PersonData.Gender] & 6) == 0)
+            .Where(p => p[PersonData.PersonType] == 0 && !PersonAgeCategory.IsChild(p) && (p[PersonData.Gender] & 6) == 0)
             .ToList();
         var existingFamilyNum = adults.FirstOrDefault()?[PersonData.FamilyNumber]
             ?? (bootstrap.ActiveFamily is { } af ? unchecked((short)af.FamilyNumber) : (short)0);
@@ -748,7 +748,7 @@ internal static class InteractionOutcomeSweeper
         if (harness.ActorMode == "child")
         {
             var children = world.WalkOrder.OfType<XPerson>()
-                .Where(p => p[PersonData.PersonType] == 0 && PersonAgeCategory.IsChild(p[PersonData.PersonAge]) && (p[PersonData.Gender] & 6) == 0)
+                .Where(p => p[PersonData.PersonType] == 0 && PersonAgeCategory.IsChild(p) && (p[PersonData.Gender] & 6) == 0)
                 .ToList();
             actor = children.FirstOrDefault()
                 ?? SpawnPersonByMode(world, harness.Registry, bootstrap.ActiveFamily, "child", existingFamilyNum, 0)

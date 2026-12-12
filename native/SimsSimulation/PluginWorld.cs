@@ -70,7 +70,7 @@ internal sealed class PluginWorld(
         : person.TypeRecord?.Name ?? "";
 
     public IReadOnlyList<PluginSim> HouseholdSims => Household()
-        .Select(person => new PluginSim(person.Id, person[PersonData.NeighborId], Name(person), PersonAgeCategory.IsChild(person[PersonData.PersonAge]))
+        .Select(person => new PluginSim(person.Id, person[PersonData.NeighborId], Name(person), PersonAgeCategory.IsChild(person))
         {
             Animation = person.AnimationPlayback?.Clip.Name,
             WearingOutdoorSuit = wearingOutdoorSuit?.Invoke(person) ?? false,
@@ -439,7 +439,7 @@ internal sealed class PluginWorld(
     private PluginSimCareer? DescribeCareer(XPerson person, int cachedFamilyFriends)
     {
         if (person[PersonData.PersonType] is < 0 or > 1 || person[PersonData.Gender] >= 2) return null;
-        var isSchool = PersonAgeCategory.IsChild(person[PersonData.PersonAge]);
+        var isSchool = PersonAgeCategory.IsChild(person);
         var jobType = person[PersonData.JobType];
         var level = person[PersonData.JobPromotionLevel];
         var performance = person[PersonData.JobPerformance];
@@ -512,7 +512,7 @@ internal sealed class PluginWorld(
                 var gender = person[PersonData.Gender];
                 var isDog = (gender & 2) != 0;
                 var isCat = (gender & 4) != 0;
-                var isChild = !isDog && !isCat && PersonAgeCategory.IsChild(person[PersonData.PersonAge]);
+                var isChild = !isDog && !isCat && PersonAgeCategory.IsChild(person);
                 var personType = person[PersonData.PersonType];
                 var isHousehold = familyChunk is { } chunk && (ushort)person[PersonData.FamilyNumber] == chunk;
                 var isNpc = !isHousehold && personType >= 2;
@@ -663,7 +663,7 @@ internal sealed class PluginWorld(
                 person.Position.Y / 16f,
                 person.Position.Height,
                 false,
-                PersonAgeCategory.IsChild(person[PersonData.PersonAge]),
+                PersonAgeCategory.IsChild(person),
                 false)
             {
                 Outside = Outside(person),

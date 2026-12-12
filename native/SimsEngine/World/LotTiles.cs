@@ -43,6 +43,34 @@ public sealed class LotTiles
         return false;
     }
 
+    public static bool HasBasement(IffFile lot)
+    {
+        if (lot.Find(ResourceType.Parse("Arry"), FlagsChunkId(LotGeometry.BasementLevel)) is not { } chunk) return false;
+        var array = LotArray.Read(lot, chunk);
+        if (array.Rows != LotWalls.Size || array.Width != LotWalls.Size || array.ElementSize != 1) return false;
+        foreach (var value in array.Data)
+            if ((value & DugFlag) != 0) return true;
+        return false;
+    }
+
+    private const byte DugFlag = 0x80;
+
+    public bool AnyDug
+    {
+        get
+        {
+            if (grids[LotGeometry.BasementLevel - 1] is not { } grid) return false;
+            for (var x = 0; x < LotWalls.Size; x++)
+            for (var y = 0; y < LotWalls.Size; y++)
+                if ((grid.Element(x, y)[0] & DugFlag) != 0) return true;
+            return false;
+        }
+    }
+
+    public bool Dug(int x, int y) =>
+        x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size &&
+        grids[LotGeometry.BasementLevel - 1] is { } grid && (grid.Element(x, y)[0] & DugFlag) != 0;
+
     public static int BuiltStories(IffFile lot, IEnumerable<XObject>? objects = null)
     {
         var arryType = ResourceType.Parse("Arry");
@@ -54,7 +82,7 @@ public sealed class LotTiles
             ? 2
             : 1;
 
-        for (var level = 3; level <= LotGeometry.MaxSupportedStories; level++)
+        for (var level = 3; level <= LotGeometry.MaxAboveGroundStories; level++)
         {
             if (LotFloors.HasNonEmptyFloor(lot, level) || LotWalls.HasNonEmptyWalls(lot, level))
                 stories = level;
@@ -65,7 +93,7 @@ public sealed class LotTiles
             foreach (var item in objects)
             {
                 var level = item.Position.Height;
-                if (level <= stories || level > LotGeometry.MaxSupportedStories) continue;
+                if (level <= stories || level > LotGeometry.MaxAboveGroundStories) continue;
                 if (item.Position.X < 0 || item.Position.Y < 0) continue;
                 if ((item.SavedMultiTileState?.Value0x1A8 ?? 0) > 0) continue;
                 stories = level;
@@ -83,7 +111,7 @@ public sealed class LotTiles
 
         var itemList = objects?.ToArray() ?? [];
         var builtStories = BuiltStories(lot, itemList);
-        var maxEvalLevel = Math.Min(LotGeometry.MaxSupportedStories, builtStories + 1);
+        var maxEvalLevel = Math.Min(LotGeometry.MaxAboveGroundStories, builtStories + 1);
 
         var templateChunk = lot.Find(arryType, 8) ?? lot.Find(arryType, 2);
         var templateShape = templateChunk is not null
@@ -206,7 +234,9 @@ public sealed class LotTiles
             updated = updated.WithAddedOrReplacedChunk(arryType, chunkId, body, label: $"flags{level}");
         }
 
-        for (var level = Math.Max(3, builtStories + 1); level <= LotGeometry.MaxSupportedStories; level++)
+        updated = RefreshBasementFlags(updated, templateShape, itemList);
+
+        for (var level = Math.Max(3, builtStories + 1); level <= LotGeometry.MaxAboveGroundStories; level++)
         {
             if (level > highestMaterialized)
             {
@@ -229,5 +259,63 @@ public sealed class LotTiles
         }
 
         return updated;
+    }
+
+    private static IffFile RefreshBasementFlags(IffFile lot, LotArray templateShape, XObject[] items)
+    {
+        const int level = LotGeometry.BasementLevel;
+        var arryType = ResourceType.Parse("Arry");
+        var flagsId = FlagsChunkId(level);
+        if (lot.Find(arryType, flagsId) is not { } chunk) return lot;
+        var existing = LotArray.Read(lot, chunk);
+        if (existing.Rows != LotWalls.Size || existing.Width != LotWalls.Size || existing.ElementSize != 1 || !HasBasement(lot))
+        {
+            var cleared = lot.WithoutChunk(arryType, flagsId);
+            foreach (var id in new[] { LotFloors.LegacyChunkId(level), LotFloors.AdvancedChunkId(level), LotWalls.LegacyChunkId(level), LotWalls.AdvancedChunkId(level) })
+                if (cleared.Find(arryType, id) is not null)
+                    cleared = cleared.WithoutChunk(arryType, id);
+            return cleared;
+        }
+
+        var columns = new HashSet<(int X, int Y)>();
+        foreach (var item in items)
+        {
+            if (item.Position.Height != level) continue;
+            var isColumn = (item.Definition is { Length: > (int)ObjdField.BuildModeType } &&
+                            item.Definition[(int)ObjdField.BuildModeType] == 6) ||
+                           item.TypeRecord?.AutonomyAlternativeTypeFlag == 6;
+            if (isColumn) columns.Add((item.Position.X >> 4, item.Position.Y >> 4));
+        }
+
+        var data = new byte[LotWalls.Size * LotWalls.Size];
+        for (var x = 0; x < LotWalls.Size; x++)
+        for (var y = 0; y < LotWalls.Size; y++)
+        {
+            if ((existing.Element(x, y)[0] & DugFlag) == 0) continue;
+            data[x * LotWalls.Size + y] = (byte)(DugFlag | (columns.Contains((x, y)) ? 0x09 : 0x01));
+        }
+        var body = templateShape.ToChunkData(data, 1);
+        return chunk.Data.Span.SequenceEqual(body) ? lot : lot.WithAddedOrReplacedChunk(arryType, flagsId, body, label: "flags-basement");
+    }
+
+    public static IffFile WithDug(IffFile lot, IEnumerable<(int X, int Y)> tiles, bool dug)
+    {
+        var arryType = ResourceType.Parse("Arry");
+        var flagsId = FlagsChunkId(LotGeometry.BasementLevel);
+        var data = new byte[LotWalls.Size * LotWalls.Size];
+        if (lot.Find(arryType, flagsId) is { } chunk &&
+            LotArray.Read(lot, chunk) is { Rows: LotWalls.Size, Width: LotWalls.Size, ElementSize: 1 } existing)
+        {
+            for (var x = 0; x < LotWalls.Size; x++)
+            for (var y = 0; y < LotWalls.Size; y++)
+                data[x * LotWalls.Size + y] = existing.Element(x, y)[0];
+        }
+        foreach (var (x, y) in tiles)
+        {
+            if (x is < 0 or >= LotWalls.Size || y is < 0 or >= LotWalls.Size) continue;
+            data[x * LotWalls.Size + y] = dug ? (byte)(data[x * LotWalls.Size + y] | DugFlag | 1) : (byte)0;
+        }
+        var body = LotArray.CreateEmpty(LotWalls.Size, LotWalls.Size, 1).ToChunkData(data, 1);
+        return lot.WithAddedOrReplacedChunk(arryType, flagsId, body, label: "flags-basement");
     }
 }

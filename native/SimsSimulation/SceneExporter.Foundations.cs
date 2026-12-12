@@ -30,6 +30,28 @@ internal static partial class SceneExporter
         return lift;
     }
 
+    private const int StairwellSoilSize = 32;
+
+    private static byte[] StairwellSoil(float shade)
+    {
+        var pixels = new byte[StairwellSoilSize * StairwellSoilSize * 4];
+        for (var py = 0; py < StairwellSoilSize; py++)
+        for (var px = 0; px < StairwellSoilSize; px++)
+        {
+            var hash = unchecked((uint)(px * 73856093) ^ (uint)(py * 19349663));
+            hash ^= hash >> 13;
+            hash = unchecked(hash * 0x5bd1e995u);
+            hash ^= hash >> 15;
+            var grain = shade * (0.86f + (hash & 0xff) / 255f * 0.28f) * (1f - py / (float)StairwellSoilSize * 0.12f);
+            var i = (py * StairwellSoilSize + px) * 4;
+            pixels[i] = (byte)Math.Clamp(92 * grain, 0, 255);
+            pixels[i + 1] = (byte)Math.Clamp(68 * grain, 0, 255);
+            pixels[i + 2] = (byte)Math.Clamp(46 * grain, 0, 255);
+            pixels[i + 3] = 255;
+        }
+        return pixels;
+    }
+
     internal static LotFoundation? UpperFoundation(LotFoundation? foundation, IffFile lot, SimulationWorld world)
     {
         if (foundation is null) return null;
@@ -42,7 +64,7 @@ internal static partial class SceneExporter
 
     internal static float[]? OverhangLift(LotFoundation? ground, LotFoundation? upper, int viewLevel, int lotSize)
     {
-        if (viewLevel < 2 || ground is null || upper is null || ReferenceEquals(ground, upper)) return null;
+        if (viewLevel < 2 || LotGeometry.IsBasement(viewLevel) || ground is null || upper is null || ReferenceEquals(ground, upper)) return null;
         var lift = new float[lotSize * lotSize];
         for (var y = 0; y < lotSize; y++)
         for (var x = 0; x < lotSize; x++)

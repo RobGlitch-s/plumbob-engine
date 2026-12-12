@@ -48,7 +48,7 @@ public readonly record struct SceneDrawItem
 
         entries.Sort(static (a, b) =>
         {
-            int cmp = a.Level.CompareTo(b.Level);
+            int cmp = LotScene.Elevation(a.Level).CompareTo(LotScene.Elevation(b.Level));
             if (cmp != 0) return cmp;
             cmp = a.Layer.CompareTo(b.Layer);
             if (cmp != 0) return cmp;

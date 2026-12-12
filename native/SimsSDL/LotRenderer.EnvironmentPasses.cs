@@ -214,6 +214,8 @@ public sealed partial class LotRenderer
 
         (int X, int Y, int Index)? TryCell(int x, int y, int level)
         {
+            if (LotScene.IsBasement(level))
+                level = scene.ViewingBasement ? 1 : 0;
             if (x < 0 || x >= width || y < 0 || y >= height || level < 1 || level > stories)
                 return null;
 
@@ -267,9 +269,16 @@ public sealed partial class LotRenderer
                 continue;
             }
 
+            if (mesh.FoundationSide is [var stepsX, var stepsY, >= SimsEngine.World.LotFoundation.StepsSide]
+                && TryCell(stepsX, stepsY, 1) is { } steps)
+            {
+                mask[steps.Index + catHalves] |= 0x10;
+                continue;
+            }
+
             if (mesh.Floor is not { } floor)
                 continue;
-            int floorLevel = Math.Clamp(floor.Level ?? 1, 1, stories);
+            int floorLevel = LotScene.IsBasement(floor.Level ?? 1) ? LotScene.BasementLevel : Math.Clamp(floor.Level ?? 1, 1, stories);
             if (TryCell(floor.X, floor.Y, floorLevel) is not { } at)
                 continue;
             int half = CameraHalf(floor.Half);
@@ -278,7 +287,7 @@ public sealed partial class LotRenderer
             {
                 LotScene.MeshVertex v0 = mesh.Vertices[0];
                 float rawAltitude = (frame.Y + 16f * (at.X + at.Y) + 32f * v0.V - v0.Y) / 40f;
-                float groundAltitude = rawAltitude - (floorLevel - 1) * 2.95f;
+                float groundAltitude = rawAltitude - LotScene.Elevation(floorLevel) * 2.95f;
                 if (seenAltitudes.Add(at.Index + catAltitudes))
                     altitudes.Add((at.Index + catAltitudes, groundAltitude));
                 if (TryCell(floor.X, floor.Y, 1) is { } atBase)
@@ -780,7 +789,8 @@ public sealed partial class LotRenderer
             for (int index = 0; index < maxMesh; index++)
             {
                 LotScene.Mesh mesh = meshes[index];
-                if (mesh.Floor is not null || mesh.Roof is not null || mesh.Indicator == true || mesh.Unlit == true || IsTranslucentAvatarMesh(mesh))
+                if (mesh.Floor is not null || mesh.Roof is not null || mesh.Indicator == true || mesh.Unlit == true || IsTranslucentAvatarMesh(mesh)
+                    || scene.Buried(mesh.Level ?? 1))
                     continue;
                 if (_meshSlices[index] is not { } slice || slice.Buffer.Handle == nint.Zero)
                     continue;
@@ -847,7 +857,7 @@ public sealed partial class LotRenderer
                 if ((uint)spIdx >= (uint)scene.Sprites.Count)
                     continue;
                 LotScene.Sprite sprite = scene.Sprites[spIdx];
-                if (sprite.HideAtFarZoom == true ||
+                if (scene.Buried(sprite.Level ?? 1) || sprite.HideAtFarZoom == true ||
                     (scene.RoofsVisible == true && sprite.Junction is { Down: false, Roofed: true }) ||
                     (HasActiveRenderPasses && IsPostAmbientOverlaySprite(sprite)))
                     continue;
@@ -1306,7 +1316,8 @@ public sealed partial class LotRenderer
         {
             for (int i = 0; i < meshes.Count && i < _meshSlices.Count; i++)
             {
-                if (meshes[i].Unlit != true && meshes[i].Roof is null && !IsTranslucentAvatarMesh(meshes[i]) && _meshSlices[i] is not null)
+                if (meshes[i].Unlit != true && meshes[i].Roof is null && !IsTranslucentAvatarMesh(meshes[i]) && _meshSlices[i] is not null
+                    && !Scene.Buried(meshes[i].Level ?? 1))
                 {
                     if (i < _meshBounds.Length)
                     {
@@ -2478,7 +2489,7 @@ public sealed partial class LotRenderer
         SimsSDL.Core.SceneViewport viewport,
         Vector2 canvas)
     {
-        if (ClientPlugins is not { HasActiveRenderPasses: true } clientPlugins || Scene is not { } scene)
+        if (ClientPlugins is not { HasActiveRenderPasses: true } clientPlugins || Scene is not { ViewingBasement: false } scene)
             return;
 
         RestoreFloorDepth(command, depth, viewport, canvas);

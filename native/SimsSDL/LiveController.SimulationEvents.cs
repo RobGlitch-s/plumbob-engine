@@ -1333,6 +1333,12 @@ internal sealed partial class LiveController
             }
         }
 
+        if (state.TryGetValue("basement", out JsonElement basementValue))
+        {
+            _hasBasement = basementValue.ValueKind == JsonValueKind.True;
+            Ui.HasBasement = _hasBasement;
+        }
+
         bool buildableChanged = false;
         if (BuildableArea.Create(state) is { } area)
         {
@@ -1567,7 +1573,7 @@ internal sealed partial class LiveController
             return;
         }
 
-        if (level != EffectiveViewLevel && level >= 1 && level <= Renderer.StoryCount)
+        if (level != EffectiveViewLevel && LevelAvailable(level))
         {
             _pendingViewLevel = level;
             _pendingRoofsVisible = false;

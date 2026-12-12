@@ -523,7 +523,7 @@ internal sealed partial class SimulationServer
         var level = person[PersonData.JobPromotionLevel];
         var age = person[PersonData.PersonAge];
         var female = (person[PersonData.Gender] & 1) != 0;
-        var school = PersonAgeCategory.IsChild(age);
+        var school = PersonAgeCategory.IsChild(person);
         int[]? Requirements(int levelIndex)
         {
             if (career?.CareerExists(type) != true || career.JobData(type, (short)levelIndex, 0) is null) return null;
@@ -743,6 +743,7 @@ internal sealed partial class SimulationServer
         canRedo = redoStack.Count > 0,
         viewLevel,
         stories = Stories,
+        basement = HasBasement,
         dialogs = world is null ? Array.Empty<object>() : world.DialogRecords.Where(record => record.Visible).OrderByDescending(record => record.Blocking).Select(record => (object)new
         {
             token = record.Token,
@@ -841,7 +842,7 @@ internal sealed partial class SimulationServer
                     : person.TypeRecord?.CatalogName ?? person.TypeRecord?.Name ?? "",
             neighborID = (int)person[PersonData.NeighborId],
             household = IsHouseholdPerson(person),
-            child = PersonAgeCategory.IsChild(person[PersonData.PersonAge]),
+            child = PersonAgeCategory.IsChild(person),
             mood = (short)person[Motive.Mood],
             personType = (int)person[PersonData.PersonType],
             gender = (int)person[PersonData.Gender],
@@ -1135,11 +1136,33 @@ internal sealed partial class SimulationServer
         {
             if (lot is not { } currentLot) return 1;
             var built = BuiltStories;
-            if (built >= LotGeometry.MaxSupportedStories) return built;
+            if (built >= LotGeometry.MaxAboveGroundStories) return built;
             var tiles = EffectiveLotTiles(currentLot, world);
             return tiles.HasAnyBuildableTile(built + 1) ? built + 1 : built;
         }
     }
+
+    private IffFile? basementLot;
+    private bool basementCached;
+
+    private bool HasBasement
+    {
+        get
+        {
+            if (lot is not { } currentLot) return false;
+            if (!ReferenceEquals(basementLot, currentLot))
+            {
+                basementLot = currentLot;
+                basementCached = LotTiles.HasBasement(currentLot);
+            }
+            return basementCached;
+        }
+    }
+
+    private bool LevelExists(int level, int stories) =>
+        (level >= 1 && level <= stories) || (LotGeometry.IsBasement(level) && HasBasement);
+
+    private int FallbackViewLevel(int stories) => LotGeometry.IsBasement(viewLevel) ? 1 : stories;
 
     private int Stories => viewerMode == 1 || (editingView && viewerMode == 0) ? BuildableStories : BuiltStories;
 
@@ -1486,7 +1509,7 @@ internal sealed partial class SimulationServer
         }
 
         var level = (world.ObjectById(selectedSim) as XPerson)?.Position.Height ?? 1;
-        viewLevel = Math.Clamp(level, 1, Math.Max(1, Stories));
+        viewLevel = LevelExists(level, Stories) ? level : Math.Clamp(level, 1, Math.Max(1, Stories));
     }
 
     private void ApplyCutawayTarget(JsonElement request)

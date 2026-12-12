@@ -26,7 +26,7 @@ public static class GetDistanceToPrimitive
         if (other.Definition[9] == 7) return 0;
         var dx = unchecked(self.Position.X - other.Position.X);
         var dy = unchecked(self.Position.Y - other.Position.Y);
-        var dz = unchecked((other.Position.Height - self.Position.Height) * 20);
+        var dz = unchecked(LotGeometry.ElevationDelta(self.Position.Height, other.Position.Height) * 20);
         var planar = unchecked(dx * dx + dy * dy);
         return Math.Sqrt((double)dz * dz + planar * (double)(1f / 256f));
     }

@@ -156,7 +156,8 @@ public sealed class LotObjects
 
     public static byte[] Write(LotObjects source, bool swap, string tag,
         Func<short, (ObjectClass Class, bool Placeholder)> classOfTypeIndex,
-        IReadOnlyDictionary<short, ObjectState>? states = null, IReadOnlyList<LotObject>? objects = null)
+        IReadOnlyDictionary<short, ObjectState>? states = null, IReadOnlyList<LotObject>? objects = null,
+        string? name = null)
     {
         var entries = objects ?? source.Objects;
         var writer = PersistWriter.Start(swap, source.Version, tag);
@@ -188,7 +189,7 @@ public sealed class LotObjects
         {
             writer.Int32(source.ObjectList0x38.Count);
             foreach (var value in source.ObjectList0x38) writer.Int16(value);
-            writer.String(source.Name ?? string.Empty);
+            writer.String(name ?? source.Name ?? string.Empty);
         }
         return writer.ToArray();
     }

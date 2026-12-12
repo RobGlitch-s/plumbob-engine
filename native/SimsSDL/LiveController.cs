@@ -116,6 +116,15 @@ internal sealed partial class LiveController
     private string EffectiveWallMode => _pendingWallMode ?? Ui.WallMode;
     private bool EffectiveRoofsVisible => _pendingRoofsVisible ?? Renderer.RoofsVisible;
     private int EffectiveViewLevel => _pendingViewLevel ?? Renderer.ViewLevel;
+    private bool _hasBasement;
+
+    private bool LevelAvailable(int level) =>
+        (level >= 1 && level <= Renderer.StoryCount) || (LotScene.IsBasement(level) && _hasBasement);
+
+    private int StoryAbove(int level) => LotScene.IsBasement(level) ? 1 : level + 1;
+
+    private int StoryBelow(int level) =>
+        LotScene.IsBasement(level) ? 0 : level == 1 && _hasBasement ? LotScene.BasementLevel : level - 1;
 
     private void ClearPendingViewState()
     {
@@ -1602,7 +1611,7 @@ internal sealed partial class LiveController
         }
 
         bool keepRoofs = RoofToolShowsRoofs;
-        if (level < 1 || level > Renderer.StoryCount || (level == EffectiveViewLevel && EffectiveRoofsVisible == keepRoofs && doorWindowTool is null))
+        if (!LevelAvailable(level) || (level == EffectiveViewLevel && EffectiveRoofsVisible == keepRoofs && doorWindowTool is null))
         {
             PlayUISound("ui_error");
             return;
@@ -1862,24 +1871,24 @@ internal sealed partial class LiveController
                 break;
 
             case OriginalUniversalControl.Action.Story1:
-                if (Renderer.StoryCount <= 2)
+                if (Renderer.StoryCount <= 2 && !_hasBasement)
                 {
                     SelectStory(1);
                 }
                 else
                 {
-                    SelectStory(Math.Max(1, EffectiveViewLevel - 1));
+                    SelectStory(StoryBelow(EffectiveViewLevel));
                 }
                 break;
 
             case OriginalUniversalControl.Action.Story2:
-                if (Renderer.StoryCount <= 2)
+                if (Renderer.StoryCount <= 2 && !_hasBasement)
                 {
                     SelectStory(2);
                 }
                 else
                 {
-                    SelectStory(Math.Min(Renderer.StoryCount, EffectiveViewLevel + 1));
+                    SelectStory(StoryAbove(EffectiveViewLevel));
                 }
                 break;
 

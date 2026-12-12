@@ -119,6 +119,8 @@ public sealed partial class SimulationWorld
 
     public LotObjects? SavedLotObjects { get; internal set; }
 
+    public string NewCharacterName { get; set; } = string.Empty;
+
     public IReadOnlyDictionary<short, (ObjectClass Class, bool Placeholder)> SavedObjectClasses { get; internal set; } =
         new Dictionary<short, (ObjectClass, bool)>();
 
@@ -152,7 +154,8 @@ public sealed partial class SimulationWorld
             swap,
             tag,
             typeIndex => SavedObjectClasses.TryGetValue(typeIndex, out var cls) ? cls : (Formats.ObjectClass.Object, false),
-            overrides);
+            overrides,
+            name: NewCharacterName);
         return (lot.WithChunkDataResized(chunk.Type, chunk.Id, reencoded), written);
     }
 
@@ -235,7 +238,8 @@ public sealed partial class SimulationWorld
             tag,
             typeIndex => SavedObjectClasses.TryGetValue(typeIndex, out var cls) ? cls : (Formats.ObjectClass.Object, false),
             overrides,
-            records);
+            records,
+            NewCharacterName);
         var updated = lot.WithChunkDataResized(chunk.Type, chunk.Id, reencoded);
         var typesChunk = updated.OfType(ResourceType.Parse("objt")).FirstOrDefault()
             ?? throw new InvalidDataException($"{lot.Source}: no objt chunk was found.");

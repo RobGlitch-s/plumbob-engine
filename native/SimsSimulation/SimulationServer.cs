@@ -131,6 +131,7 @@ internal sealed partial class SimulationServer
     private TimeSpan tickTime;
     private TimeSpan animationTime;
     private double maxTickMs;
+    private double maxAnimationMs;
     private long profileWindowStart;
     private int animationsTimed;
     private double nextAnimation;
@@ -370,17 +371,7 @@ internal sealed partial class SimulationServer
                 {
                     return false;
                 }
-                var age = person[PersonData.PersonAge];
-                var gender = person[PersonData.Gender];
-                voiceCode = PersonAgeCategory.IsChild(age)
-                    ? 'k'
-                    : gender == 0
-                        ? 'm'
-                        : gender == 1
-                            ? 'f'
-                            : gender == 2
-                                ? 'k'
-                                : null;
+                voiceCode = PersonAgeCategory.VoiceCode(person);
                 pianoSkill = person[PersonData.CreativitySkill] / 100;
             }
 
@@ -978,14 +969,11 @@ internal sealed partial class SimulationServer
                     {
                         var started = Stopwatch.GetTimestamp();
                         if (AdvanceOneTick()) { updates++; lastSubTickAlpha = 0f; plugins?.Tick(updates); }
-                        if (profile_)
-                        {
-                            var elapsed = Stopwatch.GetElapsedTime(started);
-                            tickTime += elapsed;
-                            var ms = elapsed.TotalMilliseconds;
-                            if (ms > maxTickMs) maxTickMs = ms;
-                            ticksTimed++;
-                        }
+                        var elapsed = Stopwatch.GetElapsedTime(started);
+                        tickTime += elapsed;
+                        var ms = elapsed.TotalMilliseconds;
+                        if (ms > maxTickMs) maxTickMs = ms;
+                        ticksTimed++;
                         batchTicks++;
                         nextUpdate += tickInterval;
                         now = watch.Elapsed.TotalSeconds;
@@ -1047,22 +1035,26 @@ internal sealed partial class SimulationServer
                     Write(new { type = "animation", frame });
                 }
                 plugins?.FlushClientStates();
-                if (profile_)
                 {
                     if (profileWindowStart == 0) profileWindowStart = started;
-                    animationTime += Stopwatch.GetElapsedTime(started);
-                    if (++animationsTimed == 120)
+                    var animationElapsed = Stopwatch.GetElapsedTime(started);
+                    animationTime += animationElapsed;
+                    if (animationElapsed.TotalMilliseconds > maxAnimationMs) maxAnimationMs = animationElapsed.TotalMilliseconds;
+                    animationsTimed++;
+                    var windowSec = Math.Max(Stopwatch.GetElapsedTime(profileWindowStart).TotalSeconds, 1e-6);
+                    if (profile_ ? animationsTimed == 120 : windowSec >= 30)
                     {
-                        var windowSec = Math.Max(Stopwatch.GetElapsedTime(profileWindowStart).TotalSeconds, 1e-6);
                         var avgTick = ticksTimed > 0 ? tickTime.TotalMilliseconds / ticksTimed : 0.0;
                         var ticksPerSec = ticksTimed / windowSec;
-                        Console.Error.WriteLine(
-                            $"Native profile (speed {speed}): animation {animationTime.TotalMilliseconds / animationsTimed:F2} ms/frame, ticks {ticksTimed} ({ticksPerSec:F0}/s, avg {avgTick:F2} ms, max {maxTickMs:F1} ms)");
+                        Console.Error.WriteLine(profile_
+                            ? FormattableString.Invariant($"Native profile (speed {speed}): animation {animationTime.TotalMilliseconds / animationsTimed:F2} ms/frame, ticks {ticksTimed} ({ticksPerSec:F0}/s, avg {avgTick:F2} ms, max {maxTickMs:F1} ms)")
+                            : FormattableString.Invariant($"Simulation performance (house {house}, speed {speed}, {world.WalkOrder.OfType<XPerson>().Count()} people, {world.WalkOrder.Count} objects): animation {animationsTimed / windowSec:F0}/s, avg {animationTime.TotalMilliseconds / animationsTimed:F2} ms, worst {maxAnimationMs:F1} ms; ticks {ticksPerSec:F0}/s, avg {avgTick:F2} ms, worst {maxTickMs:F1} ms"));
                         animationTime = TimeSpan.Zero;
                         animationsTimed = 0;
                         tickTime = TimeSpan.Zero;
                         ticksTimed = 0;
                         maxTickMs = 0;
+                        maxAnimationMs = 0;
                         profileWindowStart = Stopwatch.GetTimestamp();
                     }
                 }

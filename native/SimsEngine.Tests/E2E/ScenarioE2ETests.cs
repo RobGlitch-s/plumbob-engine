@@ -1419,8 +1419,8 @@ public sealed class ScenarioE2ETests
         if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 70))
             return;
 
-        var straysPath = Path.Combine(gameDir, "TemplateUserData", "Patch", "Strays_4000.FAM");
-        Assert.True(File.Exists(straysPath), $"Expected Strays_4000.FAM at '{straysPath}'.");
+        var straysPath = Directory.EnumerateFiles(gameDir, "Strays_4000.FAM", SearchOption.AllDirectories).FirstOrDefault();
+        Assert.True(straysPath is not null, $"Expected Strays_4000.FAM under '{gameDir}'.");
         Assert.NotEmpty(IffFile.Open(straysPath).OfType(ResourceType.Parse("FAMI")));
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 70);
@@ -1441,12 +1441,14 @@ public sealed class ScenarioE2ETests
         Assert.Contains(objs70, o => o.GetProperty("guid").GetUInt32() == PetPenCatDisplayGuid);
 
         var awayActor = server.World!.WalkOrder.OfType<XPerson>().First(p => p.TypeRecord?.Key == actorGuid);
-        var dogFrame = new StackFrame(awayActor.Id, new short[8], [0, 1, 0]);
+        server.World.NewCharacterName = "Rex";
+        var dogFrame = new StackFrame(awayActor.Id, new short[8], [1, 1, 1]);
         Assert.Equal(PrimitiveResult.True, MakeNewCharacterPrimitive.Execute(new TreeContext(server.World, awayActor, dogFrame), [0, 1, 2, 1, 0, 0, 0, 0]));
         Assert.Equal(PrimitiveResult.True, GenericSimsCallPrimitive.Execute(
             new TreeContext(server.World, awayActor, new StackFrame(awayActor.Id, new short[8], [0, 1]) { StackObject = dogFrame.StackObject }),
             [0x04, 0, 0, 0, 0, 0, 0, 0]));
         var dogGuid = server.World.Neighbors[dogFrame.StackObject].TypeRecordKey;
+        Assert.Equal("Rex", server.World.Neighbors[dogFrame.StackObject].Name);
 
         var catFrame = new StackFrame(awayActor.Id, new short[8], [0, 1, 0]);
         Assert.Equal(PrimitiveResult.True, MakeNewCharacterPrimitive.Execute(new TreeContext(server.World, awayActor, catFrame), [0, 1, 2, 2, 0, 0, 0, 0]));
@@ -1463,6 +1465,10 @@ public sealed class ScenarioE2ETests
         var dog = server.World!.WalkOrder.OfType<XPerson>().First(p => p.TypeRecord?.Key == dogGuid);
         var cat = server.World.WalkOrder.OfType<XPerson>().First(p => p.TypeRecord?.Key == catGuid);
         Assert.NotNull(server.World.ObjectRegistry!.Find(unchecked((uint)dogGuid))!.File.Find(ResourceType.Parse("BMP_"), 2002));
+        Assert.Equal("Rex", dog.Name ?? dog.TypeRecord?.CatalogName);
+        Assert.True(PersonAgeCategory.IsPet(dog));
+        Assert.False(PersonAgeCategory.IsChild(dog));
+        Assert.Equal('f', PersonAgeCategory.VoiceCode(dog));
         Assert.NotNull(server.World.ObjectRegistry!.Find(unchecked((uint)catGuid))!.File.Find(ResourceType.Parse("BMP_"), 2002));
 
         dog[PersonData.CookingHouseBrokenSkill] = 400;

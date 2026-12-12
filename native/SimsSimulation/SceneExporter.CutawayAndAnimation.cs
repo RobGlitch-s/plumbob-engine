@@ -225,7 +225,7 @@ internal static partial class SceneExporter
         public LotFoundation? Foundation;
         public LotFoundation? UpperFoundation;
 
-        public LotFoundation? StoryFoundation(int level) => level >= 2 ? UpperFoundation : Foundation;
+        public LotFoundation? StoryFoundation(int level) => LotGeometry.IsBasement(level) ? null : level >= 2 ? UpperFoundation : Foundation;
         public bool[]? CutawayMask;
         public bool[]? WallAdjacentTiles;
         public int ViewLevel;
@@ -275,6 +275,7 @@ internal static partial class SceneExporter
         public bool RoofsVisible;
         public int? StoriesOverride;
         public string? FanGroundKey;
+        public string? StairwellKey;
         public Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int> WallTextures = [];
         public Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> WallJunctionTextures = [];
         public Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> WallJunctionDepthTextures = [];

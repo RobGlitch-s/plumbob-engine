@@ -211,7 +211,7 @@ public sealed partial class SimulationWorld
     {
         var itemOffset = MultiTileOffset(item);
         var rootTarget = new ObjectPosition(requested.X - itemOffset.X, requested.Y - itemOffset.Y,
-            requested.Height - itemOffset.Height);
+            LotGeometry.OffsetLevel(requested.Height, -itemOffset.Height));
         var lead = item.MultiTileMasterId == 0 ? item : ObjectById(item.MultiTileMasterId) ?? item;
         var visited = new HashSet<short>();
         bool? raised = null;
@@ -221,7 +221,7 @@ public sealed partial class SimulationWorld
         {
             var offset = MultiTileOffset(member);
             var memberTarget = new ObjectPosition(rootTarget.X + offset.X, rootTarget.Y + offset.Y,
-                rootTarget.Height + offset.Height);
+                LotGeometry.OffsetLevel(rootTarget.Height, offset.Height));
             if (memberTarget.Height == 1 && LotFoundation is { Any: true } foundation)
             {
                 var memberRaised = foundation.IsFoundation(memberTarget.X >> 4, memberTarget.Y >> 4);
@@ -263,7 +263,7 @@ public sealed partial class SimulationWorld
         var leadOffset = MultiTileOffset(lead);
         var leadTargetX = requested.X - requestedOffset.X + leadOffset.X;
         var leadTargetY = requested.Y - requestedOffset.Y + leadOffset.Y;
-        var leadTargetLevel = requested.Height - requestedOffset.Height + leadOffset.Height;
+        var leadTargetLevel = LotGeometry.OffsetLevel(requested.Height, leadOffset.Height - requestedOffset.Height);
         foreach (var member in MultiTileMembers(lead))
         {
             if (member.Definition[(int)ObjdField.WallStyle] == 0) continue;
@@ -275,7 +275,7 @@ public sealed partial class SimulationWorld
             var memberOffset = MultiTileOffset(member);
             var tileX = (leadTargetX - leadOffset.X + memberOffset.X) >> 4;
             var tileY = (leadTargetY - leadOffset.Y + memberOffset.Y) >> 4;
-            var level = leadTargetLevel - leadOffset.Height + memberOffset.Height;
+            var level = LotGeometry.OffsetLevel(leadTargetLevel, memberOffset.Height - leadOffset.Height);
             var size = LotGeometry.LotDimension;
             if (tileX <= 0 || tileY <= 0 || tileX >= size - 1 || tileY >= size - 1) continue;
             if (!LotRoomMaps.TryGetValue(level, out var map) || map.ExpandedWallAt(tileX, tileY) is not { } walls)
@@ -415,9 +415,17 @@ public sealed partial class SimulationWorld
         return true;
     }
 
+    private bool IsBasementStairLanding(XObject item, int tileX, int tileY) =>
+        item.TypeRecord?.AutonomyAlternativeTypeFlag == 3 && LotTileFlags?.Dug(tileX, tileY) == true;
+
     private bool PassesUpperFloorPlacementCheck(XObject item, ObjectPosition at)
     {
         if (at.Height <= 1) return true;
+        if (LotGeometry.IsBasement(at.Height) && LotTileFlags?.Dug(at.X >> 4, at.Y >> 4) != true)
+        {
+            LastPlacementFailureCode = 0x12;
+            return false;
+        }
         var flags = unchecked((ushort)item[ObjectData.PlacementFlags]);
         var floorWord = LotRoomMaps.TryGetValue(at.Height, out var roomMap)
             ? roomMap.FloorGridWordOrZeroAt(at.X >> 4, at.Y >> 4)
@@ -566,7 +574,7 @@ public sealed partial class SimulationWorld
                     LastPlacementFailureCode = 0x13;
                     return false;
                 }
-                if ((placementFlags & 0x0002) == 0 && at.Height == 1 && floorWord == 0)
+                if ((placementFlags & 0x0002) == 0 && at.Height == 1 && floorWord == 0 && !IsBasementStairLanding(item, tileX, tileY))
                 {
                     LastPlacementFailureCode = 0x14;
                     return false;
@@ -1135,14 +1143,14 @@ public sealed partial class SimulationWorld
         var delegated = ReferenceEquals(item, lead)
             ? requested
             : new ObjectPosition(requested.X - requestedOffset.X, requested.Y - requestedOffset.Y,
-                requested.Height - requestedOffset.Height);
+                LotGeometry.OffsetLevel(requested.Height, -requestedOffset.Height));
         var root = new ObjectPosition(delegated.X - leadOffset.X, delegated.Y - leadOffset.Y,
-            delegated.Height - leadOffset.Height);
+            LotGeometry.OffsetLevel(delegated.Height, -leadOffset.Height));
         return members.Select(member =>
         {
             var offset = MultiTileOffset(member);
             return new EditorPlacementTile((root.X + offset.X) >> 4, (root.Y + offset.Y) >> 4,
-                root.Height + offset.Height);
+                LotGeometry.OffsetLevel(root.Height, offset.Height));
         }).ToList();
     }
 
@@ -1527,7 +1535,7 @@ public sealed partial class SimulationWorld
         var delegatedTarget = ReferenceEquals(item, lead)
             ? at
             : new ObjectPosition(at.X - requestedOffset.X, at.Y - requestedOffset.Y,
-                at.Height - requestedOffset.Height);
+                LotGeometry.OffsetLevel(at.Height, -requestedOffset.Height));
         var leadOffset = MultiTileOffset(lead);
         var visited = new HashSet<short>();
         var movedParts = new List<XObject>();
@@ -1542,7 +1550,7 @@ public sealed partial class SimulationWorld
             var destination = new ObjectPosition(
                 delegatedTarget.X - leadOffset.X + partOffset.X,
                 delegatedTarget.Y - leadOffset.Y + partOffset.Y,
-                delegatedTarget.Height - leadOffset.Height + partOffset.Height);
+                LotGeometry.OffsetLevel(delegatedTarget.Height, partOffset.Height - leadOffset.Height));
             if (targetInLot)
             {
                 MoveTileRoot(part, destination, placementContainer, placementSlotNumber, onPriorContainerDetached);

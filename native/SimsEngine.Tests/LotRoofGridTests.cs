@@ -179,4 +179,41 @@ public sealed class LotRoofGridTests
         Assert.Empty(RoofFootprint.AutoRoofs(covered, 1, [], AutoRoofStyle.Gable));
         Assert.NotEmpty(RoofFootprint.AutoRoofs(lot, 1, [], AutoRoofStyle.Gable));
     }
+
+    [Fact]
+    public void AutomaticGableWrapsEndBayIntoItsGable()
+    {
+        var pieces = new List<(int X, int Y, int Width, int Depth, int Facing, bool Hip)>
+        {
+            (23, 23, 3, 9, 1, false),
+            (26, 28, 1, 4, 0, true),
+        };
+        RoofFootprint.WrapBays(pieces);
+        Assert.Equal([(23, 23, 3, 7, 1, false), (23, 28, 4, 4, 0, true)], pieces);
+    }
+
+    [Fact]
+    public void AutomaticGableWrapsEndBayListedBeforeItsGable()
+    {
+        var pieces = new List<(int X, int Y, int Width, int Depth, int Facing, bool Hip)>
+        {
+            (10, 10, 2, 6, 0, false),
+            (4, 9, 3, 1, 0, true),
+            (4, 10, 9, 4, 0, false),
+        };
+        RoofFootprint.WrapBays(pieces);
+        Assert.Equal([(10, 10, 2, 6, 0, false), (4, 9, 3, 5, 0, true), (6, 10, 7, 4, 0, false)], pieces);
+    }
+
+    [Fact]
+    public void AutomaticGableLeavesMidSideBayAlone()
+    {
+        var pieces = new List<(int X, int Y, int Width, int Depth, int Facing, bool Hip)>
+        {
+            (10, 10, 4, 12, 1, false),
+            (14, 14, 1, 3, 0, true),
+        };
+        RoofFootprint.WrapBays(pieces);
+        Assert.Equal([(10, 10, 4, 12, 1, false), (14, 14, 1, 3, 0, true)], pieces);
+    }
 }

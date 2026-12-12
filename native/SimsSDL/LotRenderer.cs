@@ -24,7 +24,7 @@ public sealed partial class LotRenderer : IDisposable
     {
         public static int Compare(in OrderedDrawEntry a, in OrderedDrawEntry b, int spriteCount)
         {
-            int cmp = a.Level.CompareTo(b.Level);
+            int cmp = LotScene.Elevation(a.Level).CompareTo(LotScene.Elevation(b.Level));
             if (cmp != 0)
             {
                 return cmp;
@@ -224,6 +224,57 @@ public sealed partial class LotRenderer : IDisposable
     private List<int> _dynamicShadowSpriteIndicesScratch = [];
     private List<SceneDrawItem> _drawItems = [];
     private List<SceneDrawItem> _drawItemsScratch = [];
+    private readonly List<SceneDrawItem> _buriedItems = [];
+    private GPUBuffer? _depthResetBuffer;
+    private GPUTexture? _depthResetTexture;
+
+    private (GPUBuffer Buffer, GPUTexture Texture)? DepthResetQuad()
+    {
+        if (_depthResetBuffer is null)
+        {
+            ReadOnlySpan<Vector2> corners = [new(0f, 0f), new(1f, 0f), new(0f, 1f), new(0f, 1f), new(1f, 0f), new(1f, 1f)];
+            var vertices = new AvatarVertex[corners.Length];
+            for (int i = 0; i < corners.Length; i++)
+            {
+                vertices[i] = new AvatarVertex { Position = new Vector4(corners[i].X, corners[i].Y, 1f, 1f) };
+            }
+
+            _depthResetBuffer = GPU.MakeStorageBuffer(vertices);
+        }
+
+        if (_depthResetTexture is null)
+        {
+            var uploaded = GPU.UploadTextures([(1, 1, false, new byte[] { 255, 255, 255, 255 })]);
+            _depthResetTexture = uploaded.Count > 0 ? uploaded[0] : null;
+        }
+
+        return _depthResetBuffer is { } buffer && _depthResetTexture is { } texture ? (buffer, texture) : null;
+    }
+
+    private void SplitBuriedItems(LotScene scene)
+    {
+        _buriedItems.Clear();
+        int count = 0;
+        while (count < _drawItems.Count)
+        {
+            SceneDrawItem item = _drawItems[count];
+            int level = item.IsSprite
+                ? (uint)item.Index < (uint)scene.Sprites.Count ? scene.Sprites[item.Index].Level ?? 1 : 1
+                : scene.Meshes is { } meshes && (uint)item.Index < (uint)meshes.Count ? meshes[item.Index].Level ?? 1 : 1;
+            if (!scene.Buried(level))
+            {
+                break;
+            }
+
+            count += 1;
+        }
+
+        if (count > 0)
+        {
+            _buriedItems.AddRange(_drawItems.GetRange(0, count));
+            _drawItems.RemoveRange(0, count);
+        }
+    }
     private readonly List<LotScene.Mesh> _dynamicMeshesScratch = [];
     private readonly List<OrderedDrawEntry> _dynamicEntriesScratch = [];
     private readonly List<MeshSlice?> _dynamicSlicesScratch = [];
@@ -414,6 +465,7 @@ public sealed partial class LotRenderer : IDisposable
 
     public ClientPluginHost? ClientPlugins { get; private set; }
     public bool AmbientEnabled { get; set; } = true;
+    internal bool PluginEffectsActive => AmbientEnabled && Scene?.ViewingBasement != true;
     public bool ShadowsEnabled { get; set; } = true;
     public int AmbientDebug { get; set; }
     public Vector3? SunOverride { get; set; }
@@ -648,6 +700,8 @@ public sealed partial class LotRenderer : IDisposable
         Collect(all, _buildGridFoundationBuffer);
         Collect(all, _floorBrushBuffer);
         Collect(all, _floorBrushTexture);
+        Collect(all, _depthResetBuffer);
+        Collect(all, _depthResetTexture);
         Collect(all, _heightMapTexture);
         Collect(all, _footMapTexture);
         Collect(all, _worldShadowColor);
@@ -902,9 +956,9 @@ public sealed partial class LotRenderer : IDisposable
 
     private SimsSDL.Core.SceneLighting? ActiveLighting(LotScene scene) => LightingEnabled ? scene.Lighting : null;
 
-    internal bool SuppressVanillaLightingActive => LightingEnabled && AmbientEnabled && ClientPlugins?.SuppressVanillaRoomLighting == true;
+    internal bool SuppressVanillaLightingActive => LightingEnabled && PluginEffectsActive && ClientPlugins?.SuppressVanillaRoomLighting == true;
 
-    internal bool HasActiveRenderPasses => DrawsLot && AmbientEnabled && ClientPlugins?.HasActiveRenderPasses == true;
+    internal bool HasActiveRenderPasses => DrawsLot && PluginEffectsActive && ClientPlugins?.HasActiveRenderPasses == true;
 
     private static Vector4 SrgbTintToLinear(Vector4 srgb) =>
         new(SrgbChannelToLinear(srgb.X), SrgbChannelToLinear(srgb.Y), SrgbChannelToLinear(srgb.Z), srgb.W);
@@ -1831,6 +1885,7 @@ public sealed partial class LotRenderer : IDisposable
         _meshBounds = loaded.AllMeshBounds;
 
         _drawItems = loaded.DrawItems;
+        SplitBuriedItems(loaded.Scene);
         _picker = null;
         _pickerDirty = true;
         _cachedObjectHit = null;
@@ -2317,6 +2372,7 @@ public sealed partial class LotRenderer : IDisposable
         (_activeShadowSpriteIndices, _activeShadowSpriteIndicesScratch) = (_activeShadowSpriteIndicesScratch, _activeShadowSpriteIndices);
         (_dynamicShadowSpriteIndices, _dynamicShadowSpriteIndicesScratch) = (_dynamicShadowSpriteIndicesScratch, _dynamicShadowSpriteIndices);
         (_drawItems, _drawItemsScratch) = (_drawItemsScratch, _drawItems);
+        SplitBuriedItems(updated);
 
         if (!ReferenceEquals(updated.VoxelMap?.Pixels, _uploadedVoxelPixels))
         {

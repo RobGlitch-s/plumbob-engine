@@ -331,6 +331,8 @@ public sealed class LiveUI
     public bool RoofsVisible { get; set; }
     public int ViewLevel { get; set; } = 1;
     public int StoryCount { get; set; } = 2;
+    public bool HasBasement { get; set; }
+    public bool UsesStoryStack => StoryCount > 2 || HasBasement;
     public int? HoveredStorySlice { get; set; }
     public bool StoryStackExpanded { get; set; }
     private float _storyStackProgress;
@@ -343,7 +345,7 @@ public sealed class LiveUI
     {
         get
         {
-            float target = StoryCount > 2 && StoryStackExpanded ? 1f : 0f;
+            float target = UsesStoryStack && StoryStackExpanded ? 1f : 0f;
             return MathF.Abs(_storyStackProgress - target) > 0.001f;
         }
     }
@@ -351,13 +353,13 @@ public sealed class LiveUI
     public void SnapStoryStackExpansion(bool expanded)
     {
         StoryStackExpanded = expanded;
-        _storyStackProgress = StoryCount > 2 && expanded ? 1f : 0f;
+        _storyStackProgress = UsesStoryStack && expanded ? 1f : 0f;
         _lastStoryAnimTime = null;
     }
 
     public void AdvanceStoryStackAnimation(double? nowSeconds = null)
     {
-        float target = StoryCount > 2 && StoryStackExpanded ? 1f : 0f;
+        float target = UsesStoryStack && StoryStackExpanded ? 1f : 0f;
         double now = nowSeconds ?? (System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
         if (MathF.Abs(_storyStackProgress - target) <= 0.0005f)
         {
@@ -400,63 +402,74 @@ public sealed class LiveUI
 
     public string StoryTooltipText(int level) => level switch
     {
+        LotScene.BasementLevel => "Basement",
         1 => Strings.PanelTip(0, "First Story"),
         2 => Strings.PanelTip(1, "Second Story"),
-        >= 3 and <= 16 => StoryOrdinalNames[level],
+        >= 3 and < LotScene.BasementLevel => StoryOrdinalNames[level],
         _ => $"Story {level}",
     };
 
     public IReadOnlyList<StorySliceItem> StoryStackSlices(CGSize logicalCanvas) =>
-        ComputeStoryStackSlices(logicalCanvas, StoryCount > 2 ? StoryStackExpansion : 0f);
+        ComputeStoryStackSlices(logicalCanvas, UsesStoryStack ? StoryStackExpansion : 0f);
 
     public IReadOnlyList<StorySliceItem> ComputeStoryStackSlices(CGSize logicalCanvas, bool expanded) =>
         ComputeStoryStackSlices(logicalCanvas, expanded ? 1f : 0f);
 
     public IReadOnlyList<StorySliceItem> ComputeStoryStackSlices(CGSize logicalCanvas, float expansion)
     {
-        int count = Math.Clamp(StoryCount, 1, LotScene.MaxSupportedStories);
-        if (count <= 2)
+        int count = Math.Clamp(StoryCount, 1, LotScene.MaxSupportedStories - 1);
+        if (!UsesStoryStack)
             return [];
 
         expansion = Math.Clamp(expansion, 0f, 1f);
         const int topH = 11;
         const int midH = 7;
         const int botH = 9;
+        const int basementH = 6;
         double panelTop = logicalCanvas.Height - OriginalSpeedControl.PanelHeight;
-        double groundY = panelTop + 94.0;
-        int repMid = Math.Clamp(ViewLevel, 2, count - 1);
+        double groundY = panelTop + 94.0 - (HasBasement ? basementH : 0);
+        var slices = new List<StorySliceItem>(count + 1);
 
-        if (expansion <= 0.001f)
+        if (count >= 3)
         {
-            double curY = panelTop + 76.0;
-            return
-            [
-                new StorySliceItem(count, SvgIconRenderer.ArchitecturalSliceKind.TopRoofed, new CGRect(5.0, curY, 22.0, topH), topH),
-                new StorySliceItem(repMid, SvgIconRenderer.ArchitecturalSliceKind.Middle, new CGRect(5.0, curY + topH, 22.0, midH), midH),
-                new StorySliceItem(1, SvgIconRenderer.ArchitecturalSliceKind.Ground, new CGRect(5.0, groundY, 22.0, botH), botH),
-            ];
+            int repMid = Math.Clamp(ViewLevel, 2, count - 1);
+            if (expansion <= 0.001f)
+            {
+                double curY = groundY - 18.0;
+                slices.Add(new StorySliceItem(count, SvgIconRenderer.ArchitecturalSliceKind.TopRoofed, new CGRect(5.0, curY, 22.0, topH), topH));
+                slices.Add(new StorySliceItem(repMid, SvgIconRenderer.ArchitecturalSliceKind.Middle, new CGRect(5.0, curY + topH, 22.0, midH), midH));
+            }
+            else
+            {
+                double span = count == 3
+                    ? 7.0 + 1.5 * expansion
+                    : 7.0 + (count - 3) * 7.0 * expansion;
+                double topY = groundY - span - topH;
+                float extraOpacity = Math.Clamp(expansion * 6.5f, 0f, 1f);
+                slices.Add(new StorySliceItem(count, SvgIconRenderer.ArchitecturalSliceKind.TopRoofed, new CGRect(5.0, topY, 22.0, topH), topH, 1f));
+                for (int level = count - 1; level >= 2; level--)
+                {
+                    int m = level - 2;
+                    double y = count == 3
+                        ? groundY - span
+                        : groundY - midH - m * (double)midH * expansion;
+                    float opacity = level == repMid ? 1f : extraOpacity;
+                    slices.Add(new StorySliceItem(level, SvgIconRenderer.ArchitecturalSliceKind.Middle, new CGRect(5.0, y, 22.0, midH), midH, opacity));
+                }
+            }
+        }
+        else if (count == 2)
+        {
+            slices.Add(new StorySliceItem(2, SvgIconRenderer.ArchitecturalSliceKind.TopRoofed, new CGRect(5.0, groundY - topH, 22.0, topH), topH, 1f));
         }
 
-        double span = count == 3
-            ? 7.0 + 1.5 * expansion
-            : 7.0 + (count - 3) * 7.0 * expansion;
-        double topY = groundY - span - topH;
-        float extraOpacity = Math.Clamp(expansion * 6.5f, 0f, 1f);
-
-        var slices = new List<StorySliceItem>(count)
-        {
-            new(count, SvgIconRenderer.ArchitecturalSliceKind.TopRoofed, new CGRect(5.0, topY, 22.0, topH), topH, 1f),
-        };
-        for (int level = count - 1; level >= 2; level--)
-        {
-            int m = level - 2;
-            double y = count == 3
-                ? groundY - span
-                : groundY - midH - m * (double)midH * expansion;
-            float opacity = level == repMid ? 1f : extraOpacity;
-            slices.Add(new StorySliceItem(level, SvgIconRenderer.ArchitecturalSliceKind.Middle, new CGRect(5.0, y, 22.0, midH), midH, opacity));
-        }
         slices.Add(new StorySliceItem(1, SvgIconRenderer.ArchitecturalSliceKind.Ground, new CGRect(5.0, groundY, 22.0, botH), botH, 1f));
+        if (HasBasement)
+        {
+            slices.Add(new StorySliceItem(LotScene.BasementLevel, SvgIconRenderer.ArchitecturalSliceKind.Basement,
+                new CGRect(5.0, groundY + botH, 22.0, basementH), basementH, 1f));
+        }
+
         return slices;
     }
 
@@ -472,7 +485,7 @@ public sealed class LiveUI
 
     public bool BlocksStoryStackEdgeScroll(CGPoint localPoint, CGSize logicalCanvas)
     {
-        if (StoryCount <= 2)
+        if (!UsesStoryStack)
             return false;
         if (StorySliceAt(localPoint, logicalCanvas) is not null)
             return true;
@@ -1534,7 +1547,7 @@ public sealed class LiveUI
         for (int index = 0; index < OriginalUniversalControl.All.Count; index++)
         {
             var control = OriginalUniversalControl.All[index];
-            if (StoryCount > 2 && control.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
+            if (UsesStoryStack && control.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
                 continue;
 
             bool enabled = control.Enabled && IsControlEnabled(control.Kind);
@@ -1566,6 +1579,7 @@ public sealed class LiveUI
                     : slice.Kind switch
                     {
                         SvgIconRenderer.ArchitecturalSliceKind.Ground => ViewLevel == 1,
+                        SvgIconRenderer.ArchitecturalSliceKind.Basement => ViewLevel == LotScene.BasementLevel,
                         SvgIconRenderer.ArchitecturalSliceKind.TopRoofed => ViewLevel == StoryCount,
                         _ => ViewLevel > 1 && ViewLevel < StoryCount,
                     });

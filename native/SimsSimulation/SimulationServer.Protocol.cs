@@ -101,9 +101,9 @@ internal sealed partial class SimulationServer
                 if (viewerMode != 1) roofSelection = null;
                 if (viewerMode != 2) RemoveTileCursor();
                 var nextStoriesAfterMode = Stories;
-                if (viewLevel > nextStoriesAfterMode)
+                if (!LevelExists(viewLevel, nextStoriesAfterMode))
                 {
-                    viewLevel = nextStoriesAfterMode;
+                    viewLevel = FallbackViewLevel(nextStoriesAfterMode);
                     ClearCutaway();
                 }
                 if (streaming && revision > 0 && nextStoriesAfterMode != prevStoriesBeforeMode)
@@ -246,7 +246,7 @@ internal sealed partial class SimulationServer
                 var previousLevelDw = doorWindowBuildToolActive;
                 var previousLevelWallMode = wallMode;
                 viewLevel = request.TryGetProperty("value", out var levelValue) && levelValue.ValueKind == JsonValueKind.Number && levelValue.TryGetInt32(out var requestedLevel)
-                    ? Math.Clamp(requestedLevel, 1, Stories)
+                    ? LevelExists(requestedLevel, Stories) ? requestedLevel : Math.Clamp(requestedLevel, 1, Stories)
                     : 1;
                 if (viewLevel != previousViewLevel) ClearCutaway();
                 if (request.TryGetProperty("roofs", out var levelRoofsValue) && levelRoofsValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -292,9 +292,9 @@ internal sealed partial class SimulationServer
                     editingView = requestedEditingView;
                     doorWindowBuildToolActive = requestedDoorWindowView;
                     wallpaperBuildToolActive = requestedWallpaperView;
-                    if (viewLevel > Stories)
+                    if (!LevelExists(viewLevel, Stories))
                     {
-                        viewLevel = Stories;
+                        viewLevel = FallbackViewLevel(Stories);
                         ClearCutaway();
                     }
                     if (viewChanged ||
@@ -465,7 +465,7 @@ internal sealed partial class SimulationServer
                     ? parsedTileY : throw new ArgumentException("tileY must be an integer lot tile");
                 var level = request.TryGetProperty("level", out var tileLevelValue) && tileLevelValue.TryGetInt32(out var parsedLevel)
                     ? parsedLevel : throw new ArgumentException("level must be an integer lot level");
-                if (tileX < 0 || tileX >= LotWidth || tileY < 0 || tileY >= LotHeight || level < 1 || level > Stories)
+                if (tileX < 0 || tileX >= LotWidth || tileY < 0 || tileY >= LotHeight || !LevelExists(level, Stories))
                     throw new ArgumentException("Tile coordinates or level are outside the active lot");
                 var current = world ?? throw new InvalidOperationException("There is no loaded native lot");
                 result = new { tileX, tileY, level, objectIDs = current.ObjectsAtTile(tileX, tileY, level).Select(item => item.Id).ToArray() };

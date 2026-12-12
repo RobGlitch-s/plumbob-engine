@@ -112,6 +112,7 @@ public static class DialogPrimitive
                 {
                     var target = frame.StackObject == 0 ? me : world.ObjectByStackObject(me, frame.StackObject) ?? me;
                     target.Name = record.ResponseText.Length <= 64 ? record.ResponseText : record.ResponseText[..64];
+                    world.NewCharacterName = target.Name;
                     if (target is XPerson namedPerson && world.Neighbors.TryGetValue(namedPerson[PersonData.NeighborId], out var neighbor))
                         neighbor.Name = target.Name;
                 }

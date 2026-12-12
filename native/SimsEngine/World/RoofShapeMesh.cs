@@ -702,6 +702,33 @@ public static class RoofShapeMesh
         return [.. output];
     }
 
+    public static RoofMeshVertex[] CutCaps(IReadOnlyList<RoofMeshVertex> surface, Func<int, int, bool> open)
+    {
+        const float Eps = 1e-3f;
+        var output = new List<RoofMeshVertex>();
+        for (var i = 0; i + 2 < surface.Count; i += 3)
+        {
+            var (t0, t1, t2) = (surface[i], surface[i + 1], surface[i + 2]);
+            var tx = (int)MathF.Floor((t0.X + t1.X + t2.X) / 3f);
+            var ty = (int)MathF.Floor((t0.Y + t1.Y + t2.Y) / 3f);
+            for (var e = 0; e < 3; e++)
+            {
+                var (p, q) = (surface[i + e], surface[i + (e + 1) % 3]);
+                if (p.Height < Eps && q.Height < Eps) continue;
+                (float Ox, float Oy)? outward = null;
+                if (MathF.Abs(p.X - tx) < Eps && MathF.Abs(q.X - tx) < Eps && open(tx - 1, ty)) outward = (-1f, 0f);
+                else if (MathF.Abs(p.X - (tx + 1)) < Eps && MathF.Abs(q.X - (tx + 1)) < Eps && open(tx + 1, ty)) outward = (1f, 0f);
+                else if (MathF.Abs(p.Y - ty) < Eps && MathF.Abs(q.Y - ty) < Eps && open(tx, ty - 1)) outward = (0f, -1f);
+                else if (MathF.Abs(p.Y - (ty + 1)) < Eps && MathF.Abs(q.Y - (ty + 1)) < Eps && open(tx, ty + 1)) outward = (0f, 1f);
+                if (outward is not { } outDir) continue;
+                static RoofMeshVertex At(RoofMeshVertex v, float height) => new(v.X, height, v.Y, v.X + v.Y, 1f);
+                AddFacing(output, outDir.Ox, outDir.Oy, At(p, p.Height), At(q, q.Height), At(q, 0f));
+                AddFacing(output, outDir.Ox, outDir.Oy, At(p, p.Height), At(q, 0f), At(p, 0f));
+            }
+        }
+        return [.. output];
+    }
+
     private static RoofMeshVertex[] ClipWallFace(RoofWallFace face, Func<int, int, bool> hidden,
         Func<RoofWallFace, int, int, bool>? faceHidden = null)
     {

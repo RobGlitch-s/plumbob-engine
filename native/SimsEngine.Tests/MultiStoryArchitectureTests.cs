@@ -724,4 +724,267 @@ public sealed class MultiStoryArchitectureTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void Basement_UnderRaisedHouse_ShowsFromBothViews()
+    {
+        var gameDir = LocateGameDirectory();
+        if (gameDir is null ||
+            !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")) ||
+            !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
+            return;
+
+        const int basement = LotGeometry.BasementLevel;
+        var previousNeighborhood = Neighborhoods.Current;
+        var (tempRoot, profile, userData, session) = CreateIsolatedHouse05Profile(gameDir);
+        try
+        {
+            Neighborhoods.Current = 1;
+            using var outputStream = new MemoryStream();
+            using var writer = new StreamWriter(outputStream, new UTF8Encoding(false)) { AutoFlush = true };
+            var server = SimulationServer.Load(gameDir, session, profile, 5, writer);
+            DrainEvents(outputStream, writer);
+
+            var world = server.World!;
+            DismissBlockingDialogs(server, outputStream, writer);
+            world.FamilyBudget!.AlterFamilyBudget(0, -500000);
+
+            Assert.True(server.Handle("""{"id":"raise","op":"architecture","command":"FOUNDATION_RECT","level":1,"x":22,"y":33,"x2":3,"y2":3}"""));
+            var raise = ResponseFor(DrainEvents(outputStream, writer), "raise");
+            Assert.True(raise.GetProperty("result").GetProperty("applied").GetBoolean(), raise.GetRawText());
+            DismissBlockingDialogs(server, outputStream, writer);
+
+            Assert.True(server.Handle("""{"id":"dig","op":"architecture","command":"BASEMENT_RECT","level":1,"x":15,"y":20,"x2":7,"y2":6}"""));
+            var dig = ResponseFor(DrainEvents(outputStream, writer), "dig");
+            Assert.True(dig.GetProperty("result").GetProperty("applied").GetBoolean(), dig.GetRawText());
+
+            foreach (var mode in new[] { "live", "build" })
+            foreach (var shownLevel in new[] { basement, 1, basement })
+            {
+                DismissBlockingDialogs(server, outputStream, writer);
+                if (mode == "build")
+                {
+                    Assert.True(server.Handle("""{"id":"edit","op":"view","editing":true}"""));
+                    DrainEvents(outputStream, writer);
+                }
+
+                Assert.True(server.Handle($$"""{"id":"view","op":"level","value":{{shownLevel}},"roofs":false}"""));
+                var viewResp = ResponseFor(DrainEvents(outputStream, writer), "view");
+                Assert.True(viewResp.GetProperty("ok").GetBoolean(), viewResp.GetRawText());
+                Assert.True(server.Handle("""{"id":"st","op":"state"}"""));
+                Assert.Equal(shownLevel, ResponseFor(DrainEvents(outputStream, writer), "st").GetProperty("result").GetProperty("viewLevel").GetInt32());
+                Assert.True(server.Handle("""{"id":"scene","op":"scene"}"""));
+                var shownEvents = DrainEvents(outputStream, writer);
+                var shownResp = ResponseFor(shownEvents, "scene");
+                Assert.True(shownResp.GetProperty("ok").GetBoolean(), shownResp.GetRawText());
+                var shownPath = shownEvents
+                    .Last(e => e.TryGetProperty("type", out var t) && t.GetString() == "frame")
+                    .GetProperty("scene").GetString()!;
+                var (shownScene, _) = LotScene.Load(shownPath);
+                Assert.Equal(shownLevel, shownScene.SelectedLevel);
+            }
+        }
+        finally
+        {
+            Neighborhoods.Current = previousNeighborhood;
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Basement_DigStairsSaveReload_SimRoutesDownAndBackUp()
+    {
+        var gameDir = LocateGameDirectory();
+        if (gameDir is null ||
+            !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")) ||
+            !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
+            return;
+
+        const int basement = LotGeometry.BasementLevel;
+        var previousNeighborhood = Neighborhoods.Current;
+        var (tempRoot, profile, userData, session) = CreateIsolatedHouse05Profile(gameDir);
+        try
+        {
+            Neighborhoods.Current = 1;
+            using var outputStream = new MemoryStream();
+            using var writer = new StreamWriter(outputStream, new UTF8Encoding(false)) { AutoFlush = true };
+            var server = SimulationServer.Load(gameDir, session, profile, 5, writer);
+            DrainEvents(outputStream, writer);
+
+            var world = server.World!;
+            DismissBlockingDialogs(server, outputStream, writer);
+            world.FamilyBudget!.AlterFamilyBudget(0, -500000);
+            var stairGuids = QueryStairGuids(server, outputStream, writer);
+            Assert.NotEmpty(stairGuids);
+
+            var house05Path = Path.Combine(userData, "Houses", "House05.iff");
+            var terrain = LotTerrain.Read(IffFile.Open(house05Path));
+            var lotTiles = LotTiles.Read(IffFile.Open(house05Path));
+            int pitX = -1, pitY = -1;
+            for (int x = 6; x < 50 && pitX < 0; x++)
+            for (int y = 6; y < 50 && pitX < 0; y++)
+            {
+                var refH = terrain.ReferenceHeight(x, y);
+                var ok = true;
+                for (int dx = -2; dx <= 8 && ok; dx++)
+                for (int dy = -2; dy <= 8 && ok; dy++)
+                    ok = lotTiles.InsideLot(x + dx, y + dy) && lotTiles.Buildable(x + dx, y + dy, 1) &&
+                         terrain.IsFlatAt(x + dx, y + dy, refH) &&
+                         world.LotRoomMaps[1].IsOutside(world.LotRoomMaps[1].RoomAt(x + dx, y + dy)) &&
+                         !world.ObjectsAtTile(x + dx, y + dy, 1).Any();
+                if (ok) { pitX = x; pitY = y; }
+            }
+            Assert.True(pitX >= 0, "Expected an open flat yard area on House05.");
+
+            Assert.True(server.Handle("""{"id":"m1","op":"mode","mode":"build"}"""));
+            DrainEvents(outputStream, writer);
+            Assert.True(server.Handle("""{"id":"s0","op":"state"}"""));
+            var before = ResponseFor(DrainEvents(outputStream, writer), "s0").GetProperty("result");
+            Assert.False(before.GetProperty("basement").GetBoolean());
+            var storiesBefore = before.GetProperty("stories").GetInt32();
+            var fundsBefore = world.FamilyBudget!.ReadFamilyBudget();
+
+            Assert.True(server.Handle($$"""{"id":"dig","op":"architecture","command":"BASEMENT_RECT","level":1,"x":{{pitX}},"y":{{pitY}},"x2":5,"y2":5}"""));
+            var dig = ResponseFor(DrainEvents(outputStream, writer), "dig");
+            Assert.True(dig.GetProperty("ok").GetBoolean(), dig.GetRawText());
+            Assert.True(dig.GetProperty("result").GetProperty("applied").GetBoolean(), dig.GetRawText());
+            Assert.Equal(36, dig.GetProperty("result").GetProperty("changed").GetInt32());
+            Assert.True(world.FamilyBudget.ReadFamilyBudget() < fundsBefore);
+
+            Assert.True(server.Handle("""{"id":"s1","op":"state"}"""));
+            var after = ResponseFor(DrainEvents(outputStream, writer), "s1").GetProperty("result");
+            Assert.True(after.GetProperty("basement").GetBoolean());
+            Assert.Equal(storiesBefore, after.GetProperty("stories").GetInt32());
+            Assert.True(world.LotRoomMaps.ContainsKey(basement));
+            var pitRooms = world.LotRoomMaps[basement];
+            var pitRoom = pitRooms.RoomAt(pitX + 2, pitY + 2);
+            Assert.False(pitRooms.IsOutside(pitRoom));
+            Assert.NotEqual(pitRoom, pitRooms.RoomAt(pitX - 1, pitY + 2));
+            Assert.Equal(1, LotGeometry.OffsetLevel(basement, 1));
+            Assert.Equal(basement, LotGeometry.OffsetLevel(1, -1));
+
+            Assert.True(server.Handle($$"""{"id":"lvl","op":"level","value":{{basement}}}"""));
+            DrainEvents(outputStream, writer);
+            Assert.True(server.Handle("""{"id":"s2","op":"state"}"""));
+            Assert.Equal(basement, ResponseFor(DrainEvents(outputStream, writer), "s2").GetProperty("result").GetProperty("viewLevel").GetInt32());
+
+            short stairId = 0;
+            var lastErr = "";
+            foreach (var stairGuid in stairGuids)
+            for (int ox = 0; ox <= 5 && stairId == 0; ox++)
+            for (int oy = 0; oy <= 5 && stairId == 0; oy++)
+            foreach (var dir in new byte[] { 1, 4, 16, 64 })
+            {
+                DismissBlockingDialogs(server, outputStream, writer);
+                var reqId = $"st_{stairGuid}_{ox}_{oy}_{dir}";
+                server.Handle($$"""{"id":"{{reqId}}","op":"buyObject","guid":{{stairGuid}},"x":{{(pitX + ox) * 16 + 8}},"y":{{(pitY + oy) * 16 + 8}},"level":{{basement}},"direction":{{dir}}}""");
+                var resp = ResponseFor(DrainEvents(outputStream, writer), reqId);
+                if (resp.GetProperty("ok").GetBoolean())
+                {
+                    stairId = (short)resp.GetProperty("result").GetProperty("objectID").GetInt32();
+                    break;
+                }
+                lastErr = $"{resp.GetRawText()} (failCode=0x{world.LastPlacementFailureCode:X2}, portalFail=0x{world.LastPortalPlacementFailureCode:X2})";
+            }
+            Assert.True(stairId != 0, $"Expected a staircase to place in the basement; last={lastErr}");
+            var stairLevels = world.MultiTileMembers(world.ObjectById(stairId)!).Select(member => member.Position.Height).Distinct().Order().ToArray();
+            Assert.Equal([1, basement], stairLevels);
+
+            foreach (var shownLevel in new[] { basement, 1 })
+            {
+                DismissBlockingDialogs(server, outputStream, writer);
+                Assert.True(server.Handle($$"""{"id":"view{{shownLevel}}","op":"level","value":{{shownLevel}},"roofs":false}"""));
+                DrainEvents(outputStream, writer);
+                Assert.True(server.Handle($$"""{"id":"scene{{shownLevel}}","op":"scene"}"""));
+                var shownEvents = DrainEvents(outputStream, writer);
+                var shownResp = ResponseFor(shownEvents, $"scene{shownLevel}");
+                Assert.True(shownResp.GetProperty("ok").GetBoolean(), shownResp.GetRawText());
+                var shownPath = shownEvents
+                    .Last(e => e.TryGetProperty("type", out var t) && t.GetString() == "frame")
+                    .GetProperty("scene").GetString()!;
+                var (shownScene, _) = LotScene.Load(shownPath);
+                Assert.Equal(shownLevel, shownScene.SelectedLevel);
+                Assert.Contains(shownScene.Sprites, sprite => sprite.Level == basement);
+                var soilWalls = (shownScene.Meshes ?? []).Count(mesh => shownScene.Textures[mesh.Texture].File.StartsWith("stairwell-soil-", StringComparison.Ordinal));
+                Assert.Equal(shownLevel == 1, soilWalls > 0);
+            }
+
+            DismissBlockingDialogs(server, outputStream, writer);
+            Assert.True(server.Handle($$"""{"id":"fill","op":"architecture","command":"BASEMENT_ERASE","level":1,"x":{{pitX}},"y":{{pitY}},"x2":5,"y2":5}"""));
+            var fill = ResponseFor(DrainEvents(outputStream, writer), "fill");
+            Assert.True(fill.GetProperty("ok").GetBoolean(), fill.GetRawText());
+            Assert.False(fill.GetProperty("result").GetProperty("applied").GetBoolean(), fill.GetRawText());
+            Assert.Equal("occupied", fill.GetProperty("result").GetProperty("refused").GetString());
+
+            DismissBlockingDialogs(server, outputStream, writer);
+            Assert.True(server.Handle("""{"id":"closeSave","op":"closeLot","save":true}"""));
+            var closeResp = ResponseFor(DrainEvents(outputStream, writer), "closeSave");
+            Assert.True(closeResp.GetProperty("ok").GetBoolean(), closeResp.GetRawText());
+
+            var savedLot = IffFile.Open(house05Path);
+            Assert.True(LotTiles.HasBasement(savedLot));
+            Assert.True(LotFloors.HasNonEmptyFloor(savedLot, basement));
+            Assert.True(LotWalls.HasNonEmptyWalls(savedLot, basement));
+            Assert.Equal(storiesBefore >= 2 ? LotTiles.BuiltStories(savedLot) : 1, LotTiles.BuiltStories(savedLot));
+            Assert.True(LotTiles.BuiltStories(savedLot) <= LotGeometry.MaxAboveGroundStories);
+
+            var reloaded = WorldBootstrap.Load(gameDir, house05Path, userDataPath: userData);
+            var rWorld = reloaded.World;
+            rWorld.AutonomyForced = false;
+            rWorld.AutonomyHost = null;
+            Assert.True(rWorld.LotRoomMaps.ContainsKey(basement));
+            Assert.Equal(basement, rWorld.ObjectById(stairId)!.Position.Height);
+
+            var bella = Assert.IsType<XPerson>(rWorld.ObjectById(18));
+            Assert.Equal(1, bella.Position.Height);
+            var start = bella.Position;
+
+            (int X, int Y)? goal = null;
+            for (int dx = 0; dx <= 5 && goal is null; dx++)
+            for (int dy = 0; dy <= 5 && goal is null; dy++)
+            {
+                if (rWorld.ObjectsAtTile(pitX + dx, pitY + dy, basement).Any()) continue;
+                if (rWorld.CanPlaceObject(bella, new ObjectPosition((pitX + dx) * 16 + 8, (pitY + dy) * 16 + 8, basement), null))
+                    goal = (pitX + dx, pitY + dy);
+            }
+            Assert.NotNull(goal);
+            Assert.False(rWorld.CanPlaceObject(bella, new ObjectPosition((pitX - 2) * 16 + 8, (pitY + 2) * 16 + 8, basement), null));
+
+            bool WalkTo(ObjectPosition destination, int ticks, HashSet<int> visited)
+            {
+                var target = rWorld.ObjectFactory!(0x7c4)!;
+                rWorld.Add(target);
+                rWorld.InitializeCreatedObject(target);
+                rWorld.SetObjectPosition(target, destination);
+                var choice = InteractionMenus.Read(rWorld, bella, target).First(c => c.ActionText is not null);
+                Assert.True(rWorld.EnqueueInteractionAction(bella, choice));
+                var controls = new SimulationClockControl(1, 1, 1);
+                for (int tick = 0; tick < ticks; tick++)
+                {
+                    rWorld.AdvanceSimulationTick(controls, 0, rWorld.Clock.Ticks);
+                    visited.Add(bella.Position.Height);
+                    if (bella.Position.Height == destination.Height &&
+                        (bella.Position.X >> 4) == (destination.X >> 4) && (bella.Position.Y >> 4) == (destination.Y >> 4) &&
+                        bella.NativeRoute is null)
+                        return true;
+                }
+                return false;
+            }
+
+            var down = new HashSet<int> { bella.Position.Height };
+            Assert.True(WalkTo(new ObjectPosition(goal!.Value.X * 16 + 8, goal.Value.Y * 16 + 8, basement), 2800, down),
+                $"Expected Bella to walk down into the basement at {goal}, stopped at {bella.Position}");
+            Assert.Equal([1, basement], down.Order().ToArray());
+
+            var up = new HashSet<int> { bella.Position.Height };
+            Assert.True(WalkTo(start, 2800, up), $"Expected Bella to climb back to {start}, stopped at {bella.Position}");
+            Assert.Equal([1, basement], up.Order().ToArray());
+        }
+        finally
+        {
+            Neighborhoods.Current = previousNeighborhood;
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

@@ -109,6 +109,31 @@ public sealed class DialogPrimitiveTests
         Assert.Equal(expectedTitle, record.Title);
     }
 
+    [Fact]
+    public void TextEntryDialogKeepsTheTypedNameForTheNextNewCharacter()
+    {
+        var (context, _, _) = PrimitiveTestWorld.Create(stackObject: 0);
+        context.World.Host = null;
+        var strings = new[] { "Name your pet", "OK", "", "Title" };
+        var table = new ChunkBuilder().S16((short)strings.Length);
+        foreach (var value in strings)
+        {
+            var bytes = System.Text.Encoding.Latin1.GetBytes(value);
+            table.U8((byte)bytes.Length).Raw(bytes);
+        }
+        var (privateFile, _) = table.InFile("STR#", 301);
+        var globalFile = new IffFile(ChunkBuilder.File(), "empty-global.iff");
+        context = context with { Frame = new StackFrame(0, [], [0, 0]) { Table = new BehaviorScope(globalFile, privateFile, null) } };
+        var operand = new byte[] { 0, 0, 1, 0, 0, 3, 0, 2 };
+
+        Assert.Equal(PrimitiveResult.Stop, DialogPrimitive.Execute(context, operand));
+        var record = Assert.Single(context.World.DialogRecords);
+        Assert.Equal((byte)3, record.Kind);
+        context.World.RespondMessageDialog(record.Token, 0, "Rex");
+        Assert.Equal(PrimitiveResult.True, DialogPrimitive.Execute(context, operand));
+        Assert.Equal("Rex", context.World.NewCharacterName);
+    }
+
     [Theory]
     [InlineData(0, 2, true)]
     [InlineData(1, 3, false)]

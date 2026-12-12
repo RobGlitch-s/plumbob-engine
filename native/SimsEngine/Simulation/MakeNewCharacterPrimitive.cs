@@ -93,7 +93,9 @@ public static class MakeNewCharacterPrimitive
             BinaryPrimitives.WriteUInt32LittleEndian(objdBytes.AsSpan(0x8c, 4), templateGuid);
         var clonedFile = templateEntry.File.WithChunkData(ResourceType.Objd, objdChunk.Id, objdBytes);
         var bodyStringsId = templateEntry.Definition[ObjdField.BodyStringsId];
-        var characterName = world.UiTextString(142, 4) ?? "No childname";
+        var characterName = world.NewCharacterName.Length > 0
+            ? world.NewCharacterName
+            : world.UiTextString(142, 4) ?? "No childname";
         var resolvedGenderMode = mode switch
         {
             1 => gender != 0 ? 3 : 2,

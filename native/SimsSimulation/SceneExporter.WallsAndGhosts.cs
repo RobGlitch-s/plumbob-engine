@@ -468,7 +468,7 @@ internal static partial class SceneExporter
 
         Vector3 RootPosition(ObjectPosition tile) =>
             new(tile.X / 16f, tile.Y / 16f,
-                (tile.Height - 1) * EntityTransform.StoryHeight +
+                EntityTransform.StoryBase(tile.Height) +
                 (ElevationAt(kept.Heights, kept.BaseHeight, tile.X / 16f + 0.5f, tile.Y / 16f + 0.5f) +
                  (kept.StoryFoundation(tile.Height)?.PointLift(tile.X / 16f, tile.Y / 16f) ?? 0f)) / 40);
 
@@ -561,7 +561,7 @@ internal static partial class SceneExporter
 
         foreach (var entity in entities)
         {
-            if (entity.Position.Height < 1 || entity.Position.Height > viewLevel) continue;
+            if (EntityTransform.LevelHidden(entity.Position.Height, viewLevel)) continue;
             if (entity.Position.X < 0 || entity.Position.Y < 0) continue;
             if (entity[ObjectData.Hidden] != 0) continue;
             if (entity.Definition is { Length: > (int)ObjdField.MasterId } &&
@@ -610,7 +610,7 @@ internal static partial class SceneExporter
         if (state.Revision != revision ||
             state.Kept is not Kept kept ||
             kept.CameraOrientation != cameraOrientation ||
-            position.Height > kept.ViewLevel ||
+            (position.Height >= 1 && EntityTransform.LevelHidden(position.Height, kept.ViewLevel)) ||
             kept.Heights.Length < Size * Size)
         {
             return false;
@@ -630,11 +630,11 @@ internal static partial class SceneExporter
             ? new Vector3(
                 position.X / 16f,
                 position.Y / 16f,
-                (position.Height - 1) * EntityTransform.StoryHeight + (ElevationAt(kept.Heights, kept.BaseHeight, position.X / 16f + 0.5f, position.Y / 16f + 0.5f) + (kept.StoryFoundation(position.Height)?.PointLift(position.X / 16f, position.Y / 16f) ?? 0f)) / 40)
+                EntityTransform.StoryBase(position.Height) + (ElevationAt(kept.Heights, kept.BaseHeight, position.X / 16f + 0.5f, position.Y / 16f + 0.5f) + (kept.StoryFoundation(position.Height)?.PointLift(position.X / 16f, position.Y / 16f) ?? 0f)) / 40)
             : new Vector3(
                 source.Position.X / 16f,
                 source.Position.Y / 16f,
-                (source.Position.Height - 1) * EntityTransform.StoryHeight + (ElevationAt(kept.Heights, kept.BaseHeight, source.Position.X / 16f + 0.5f, source.Position.Y / 16f + 0.5f) + (kept.StoryFoundation(source.Position.Height)?.PointLift(source.Position.X / 16f, source.Position.Y / 16f) ?? 0f)) / 40);
+                EntityTransform.StoryBase(source.Position.Height) + (ElevationAt(kept.Heights, kept.BaseHeight, source.Position.X / 16f + 0.5f, source.Position.Y / 16f + 0.5f) + (kept.StoryFoundation(source.Position.Height)?.PointLift(source.Position.X / 16f, source.Position.Y / 16f) ?? 0f)) / 40);
         var subtileRoom = ResolveGhostSubtileRoom(world.LotRoomMaps.GetValueOrDefault(position.Height), origin, source);
 
         var textures = new List<Texture>();
@@ -834,8 +834,7 @@ internal static partial class SceneExporter
         if (state.Revision != revision ||
             state.Kept is not Kept kept ||
             kept.CameraOrientation != cameraOrientation ||
-            wallLevel < 1 ||
-            wallLevel > kept.ViewLevel ||
+            EntityTransform.LevelHidden(wallLevel, kept.ViewLevel) ||
             !string.Equals(kept.WallMode, wallMode, StringComparison.Ordinal) ||
             kept.Heights.Length < Size * Size ||
             kept.ObjectStyles is null ||
@@ -878,11 +877,11 @@ internal static partial class SceneExporter
         var hasLiveObjects = kept.HasLiveObjects;
         var levelForcedDown = wallMode == "down" && wallLevel == kept.ViewLevel;
         var levelCutaway = wallMode == "cutaway" && wallLevel == kept.ViewLevel;
-        var upperLevel = wallLevel + 1;
-        var upperWalls = wallLevel < kept.ViewLevel
+        var upperLevel = LotGeometry.OffsetLevel(wallLevel, 1);
+        var upperWalls = EntityTransform.Below(wallLevel, kept.ViewLevel)
             ? (upperLevel == kept.ViewLevel && kept.ViewLevelWalls is not null ? kept.ViewLevelWalls : ReadWalls(lot, upperLevel))
             : null;
-        var upperFloors = wallLevel < kept.ViewLevel ? ReadFloors(lot, upperLevel) : null;
+        var upperFloors = EntityTransform.Below(wallLevel, kept.ViewLevel) ? ReadFloors(lot, upperLevel) : null;
         var upperForcedDown = wallMode == "down" && upperLevel == kept.ViewLevel;
         var upperCutaway = wallMode == "cutaway" && upperLevel == kept.ViewLevel;
 
@@ -938,7 +937,7 @@ internal static partial class SceneExporter
 
         bool CoveredByUpperSide0(int x, int y)
         {
-            if (wallLevel >= kept.ViewLevel) return false;
+            if (!EntityTransform.Below(wallLevel, kept.ViewLevel)) return false;
             if (upperWalls is not null && x < upperWalls.Rows && y < upperWalls.Width)
             {
                 var uTile = upperWalls.Element(x, y);
@@ -952,7 +951,7 @@ internal static partial class SceneExporter
 
         bool CoveredByUpperSide1(int x, int y)
         {
-            if (wallLevel >= kept.ViewLevel) return false;
+            if (!EntityTransform.Below(wallLevel, kept.ViewLevel)) return false;
             if (upperWalls is not null && x < upperWalls.Rows && y < upperWalls.Width)
             {
                 var uTile = upperWalls.Element(x, y);
@@ -966,7 +965,7 @@ internal static partial class SceneExporter
 
         bool CoveredByUpperDiagonal(int x, int y, int diag)
         {
-            if (wallLevel >= kept.ViewLevel) return false;
+            if (!EntityTransform.Below(wallLevel, kept.ViewLevel)) return false;
             if (upperWalls is not null && x < upperWalls.Rows && y < upperWalls.Width)
             {
                 var uTile = upperWalls.Element(x, y);
@@ -1047,7 +1046,7 @@ internal static partial class SceneExporter
                 var texture = WallTexture(pattern, wallStyle, face, faceDown, 1, sealTop);
                 if (texture < 0) return;
                 var altitude = (Elevation(sourceX, sourceY) + (kept.StoryFoundation(wallLevel)?.EdgeLift(sourceX, sourceY, neighbourX, neighbourY) ?? 0f)) / 40f +
-                    (wallLevel - 1) * EntityTransform.StoryHeight;
+                    EntityTransform.StoryBase(wallLevel);
                 var interval = camera.SpriteDepthCamera(u, v, altitude);
                 var point = camera.ProjectCamera(u, v, altitude * 40);
                 var rectangle = WallRectangles[face];
@@ -1114,7 +1113,7 @@ internal static partial class SceneExporter
                 }
                 var texture = DiagTexture(1);
                 if (texture < 0) return;
-                var altitude = (Elevation(sourceX, sourceY) + (kept.StoryFoundation(wallLevel)?.TileTopLift(sourceX, sourceY) ?? 0f)) / 40f + (wallLevel - 1) * EntityTransform.StoryHeight;
+                var altitude = (Elevation(sourceX, sourceY) + (kept.StoryFoundation(wallLevel)?.TileTopLift(sourceX, sourceY) ?? 0f)) / 40f + EntityTransform.StoryBase(wallLevel);
                 var interval = camera.SpriteDepthCamera(u, v, altitude);
                 var point = camera.ProjectCamera(u, v, altitude * 40);
                 var rectangle = WallRectangles[face];
@@ -1361,6 +1360,7 @@ internal static partial class SceneExporter
                 else if (water is not null && water.Element(x, y)[0] != waterSentinel && floors[x * Size + y] == 0)
                     floors[x * Size + y] = 65534;
             }
+            LotRoadMarkings.AlignWithRuns(floors, Size);
         }
         return floors;
     }

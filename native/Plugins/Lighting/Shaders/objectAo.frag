@@ -276,6 +276,6 @@ void main() {
     }
 
     float supportGain = mix(0.18, 1.0, patchSupport);
-    float occ = clamp((dirAccum * 0.125) * 1.34 * supportGain, 0.0, 0.68) * (1.0 - 0.30 * snowCap);
+    float occ = clamp((dirAccum * 0.125) * 1.34 * supportGain, 0.0, 0.68) * (1.0 - snowCap);
     color = vec4(1.0 - occ, 0.0, 0.0, 1.0);
 }

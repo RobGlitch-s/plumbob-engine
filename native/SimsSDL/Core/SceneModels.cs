@@ -648,9 +648,9 @@ public static class PositionalSound
 {
     public static float FloorGain(int sourceLevel, int viewedLevel)
     {
-        if (sourceLevel > viewedLevel)
-            return 0.25f;
-        return sourceLevel == viewedLevel ? 1f : 0.5f;
+        if (sourceLevel == viewedLevel)
+            return 1f;
+        return LotScene.Elevation(sourceLevel) > LotScene.Elevation(viewedLevel) ? 0.25f : 0.5f;
     }
 
     public static Vector2? ScenePoint(LotScene.SoundSource source, LotScene scene)

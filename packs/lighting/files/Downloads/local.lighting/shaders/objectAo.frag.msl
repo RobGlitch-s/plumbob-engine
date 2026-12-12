@@ -769,7 +769,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         dirAccum += fast::clamp(sliceNorm / (1.0 + (0.300000011920928955078125 * sliceNorm)), 0.0, 1.0);
     }
     float supportGain = mix(0.180000007152557373046875, 1.0, patchSupport);
-    float occ = fast::clamp(((dirAccum * 0.125) * 1.34000003337860107421875) * supportGain, 0.0, 0.680000007152557373046875) * (1.0 - (0.300000011920928955078125 * snowCap));
+    float occ = fast::clamp(((dirAccum * 0.125) * 1.34000003337860107421875) * supportGain, 0.0, 0.680000007152557373046875) * (1.0 - snowCap);
     out.color = float4(1.0 - occ, 0.0, 0.0, 1.0);
     return out;
 }

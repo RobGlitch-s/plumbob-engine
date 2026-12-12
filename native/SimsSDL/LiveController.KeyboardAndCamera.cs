@@ -13,8 +13,7 @@ internal sealed partial class LiveController
         }
 
         if (position.Level != EffectiveViewLevel
-            && position.Level >= 1
-            && position.Level <= Renderer.StoryCount)
+            && LevelAvailable(position.Level))
         {
             _pendingViewLevel = position.Level;
             _pendingRoofsVisible = false;
@@ -679,11 +678,11 @@ internal sealed partial class LiveController
                 break;
 
             case Key.PageUp:
-                SelectStory(EffectiveViewLevel + 1);
+                SelectStory(StoryAbove(EffectiveViewLevel));
                 break;
 
             case Key.PageDown:
-                SelectStory(EffectiveViewLevel - 1);
+                SelectStory(StoryBelow(EffectiveViewLevel));
                 break;
 
             case Key.Character { Value: "b" }:

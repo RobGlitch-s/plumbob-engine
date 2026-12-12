@@ -243,7 +243,7 @@ public sealed partial class LotRenderer
         Vector2 origin = viewport.Origin;
         LotZoom assetZoom = AssetZoomForScale(scale, EffectiveVisualZoom);
         SimsSDL.Core.SceneLighting? lighting = ActiveLighting(scene);
-        IReadOnlyDictionary<string, float>? blackboard = AmbientEnabled ? ClientPlugins?.Blackboard : null;
+        IReadOnlyDictionary<string, float>? blackboard = PluginEffectsActive ? ClientPlugins?.Blackboard : null;
         float Bb(string key, float fallback = 0f) =>
             blackboard is not null && blackboard.TryGetValue(key, out float v) ? v : fallback;
         Vector3 currentSun = SunOverride ?? new Vector3(Bb("lighting.sunUp", 1f), Bb("lighting.sunToward"), Bb("lighting.sunRight"));

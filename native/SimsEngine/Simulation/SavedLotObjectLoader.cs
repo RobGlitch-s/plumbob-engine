@@ -78,6 +78,7 @@ public static class SavedLotObjectLoader
             attributes, objects.Version, registry, neighbors, simulationState, language, familyNumbers);
         world.ObjectRegistry = registry;
         world.SavedLotObjects = objects;
+        world.NewCharacterName = objects.Name ?? string.Empty;
         world.SavedObjectClasses = objectClasses;
         if (library.Global?.Find(ResourceType.Slot, 100) is { } lotRoutingChunk)
             world.LotRoutingSlots.AddRange(SlotTable.Read(library.Global, lotRoutingChunk).Slots
@@ -781,7 +782,7 @@ public static class SavedLotObjectLoader
                 var portalTarget = person.CurrentActionRecord?.Owner ?? person.InteractingObjects.LastOrDefault();
                 if (portalTarget?.TypeRecord?.BehaviorScope is BehaviorScope workScope)
                 {
-                    var treeName = PersonAgeCategory.IsChild(person[PersonData.PersonAge])
+                    var treeName = PersonAgeCategory.IsChild(person)
                         ? "start motive deltas for school"
                         : "start motives delta";
                     var treeId = workScope.FindNamedTree(treeName);

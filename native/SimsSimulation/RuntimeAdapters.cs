@@ -1371,9 +1371,12 @@ internal sealed class HitAudioRuntime : IDisposable
             {
                 if ((person[PersonData.RenderDisplayFlags] & 0x0C) != 0)
                     return 1000;
-                if (person[PersonData.PersonAge] < 12)
-                    return 2;
-                return person[PersonData.Gender] != 0 ? 1 : 0;
+                return PersonAgeCategory.VoiceCode(person) switch
+                {
+                    'k' => 2,
+                    'f' => 1,
+                    _ => 0
+                };
             }
             return 0;
         }

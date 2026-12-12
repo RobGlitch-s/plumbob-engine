@@ -79,6 +79,28 @@ public sealed class FanSeasons
     public static bool IsInstalled(ObjectRegistry? registry) =>
         registry is not null && registry.Entries.Any(entry => entry.Guid == ControllerGuid);
 
+    public static bool IsSnowDrift(uint guid) => guid == 0xADAD9DF9;
+
+    public static byte[] LevelSnowDrift(byte[] depth, byte[] alpha, int width, int height, float zoom)
+    {
+        const float DepthPerRow = 97.97959f / 32f;
+        if (depth.Length != width * height || alpha.Length != depth.Length) return depth;
+        var perRow = DepthPerRow / zoom;
+        var crest = float.MaxValue;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                if (alpha[y * width + x] >= 128) crest = MathF.Min(crest, depth[y * width + x] + y * perRow);
+        if (crest == float.MaxValue) return depth;
+        var level = (byte[])depth.Clone();
+        for (int y = 0; y < height; y++)
+        {
+            var row = (byte)Math.Clamp(MathF.Round(crest - y * perRow), 0f, 254f);
+            for (int x = 0; x < width; x++)
+                if (alpha[y * width + x] >= 8) level[y * width + x] = row;
+        }
+        return level;
+    }
+
     public static bool IsSeasonalHouse(int house) => house is not (>= 28 and <= 29) and not (>= 40 and <= 48) and < 90;
 
     public static bool IsSnowIsland(int house) => house is >= 40 and <= 42;

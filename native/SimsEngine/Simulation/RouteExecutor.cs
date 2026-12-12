@@ -1099,7 +1099,7 @@ internal static partial class RouteExecutor
         if (person.NativeRoute is { } route)
         {
             currentSkill = route.MotionAnimationIndex;
-            loop = route.MotionAnimationIndex is not (>= 4 and <= 18);
+            loop = route.MotionAnimationIndex is not ((>= 4 and <= 19) or 22);
         }
         if (person.AnimationPlayback is not { RouteDriven: true } playback || playback.Clip.Name != clip.Name)
         {

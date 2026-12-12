@@ -518,11 +518,11 @@ public sealed partial class LotRenderer
         bool spriteMinified = artTexelScale < 0.99f;
         nint colorSpriteSampler = AntiAliasedSprites && spriteMinified ? GPU.AnisoSampler : spriteSampler;
         SimsSDL.Core.SceneLighting? lighting = ActiveLighting(scene);
-        IReadOnlyDictionary<string, float>? blackboard = AmbientEnabled ? ClientPlugins?.Blackboard : null;
+        IReadOnlyDictionary<string, float>? blackboard = PluginEffectsActive ? ClientPlugins?.Blackboard : null;
         float Bb(string key, float fallback = 0f) =>
             blackboard is not null && blackboard.TryGetValue(key, out float v) ? v : fallback;
-        bool enhancedShadowsActive = AmbientEnabled && LightingEnabled && ShadowsEnabled && Bb("lighting.shadows") > 0.01f;
-        string? terrainOverride = AmbientEnabled ? ClientPlugins?.ActiveTerrainShaderPath : null;
+        bool enhancedShadowsActive = PluginEffectsActive && LightingEnabled && ShadowsEnabled && Bb("lighting.shadows") > 0.01f;
+        string? terrainOverride = PluginEffectsActive ? ClientPlugins?.ActiveTerrainShaderPath : null;
         bool IsOutsideRoom(int? room) =>
             room is not int r || lighting is null || r < 0 || r >= lighting.Rooms.Count || lighting.Rooms[r].Outside;
 
@@ -639,6 +639,8 @@ public sealed partial class LotRenderer
             SDL_PushGPUVertexUniformData(command, 0, (nint)(&copy), (uint)sizeof(Quad));
         }
 
+        void DrawGround()
+        {
         if (!shadowDepthOnly && !skipTerrainAndRoads)
         {
             Vector4 outsideTint = EffectiveOutsideTint(lighting);
@@ -650,9 +652,10 @@ public sealed partial class LotRenderer
                     continue;
                 }
 
-                var transform = new Quad(new Vector4(origin.X, origin.Y, scale, scale), canvas)
+                float soilDrop = scene.ViewingBasement ? PlacementPreview.StoryLiftPerLevel * scale : 0f;
+                var transform = new Quad(new Vector4(origin.X, origin.Y + soilDrop, scale, scale), canvas)
                 {
-                    Tint = outsideTint,
+                    Tint = scene.ViewingBasement && t == 0 ? outsideTint * new Vector4(0.5f, 0.3f, 0.45f, 1f) : outsideTint,
                     UvRect = new Vector4(TerrainDetail, (float)zoom, 0f, 0f),
                 };
                 Bind(GPUContext.Program.Terrain, GPUContext.DepthMode.Flat);
@@ -663,7 +666,7 @@ public sealed partial class LotRenderer
                 }
             }
 
-            if (_surroundingsRoads.Count > 0)
+            if (_surroundingsRoads.Count > 0 && !scene.ViewingBasement)
             {
                 nint roadSampler = settledIntegerUi ? artSampler : GPU.AnisoSampler;
                 Bind(GPUContext.Program.Surface, GPUContext.DepthMode.Flat);
@@ -696,7 +699,7 @@ public sealed partial class LotRenderer
             }
         }
 
-        if (!shadowDepthOnly && ShowsPlacement && _buildGridLevel1Buffer is not null)
+        if (!shadowDepthOnly && ShowsPlacement && _buildGridLevel1Buffer is not null && !scene.ViewingBasement)
         {
             var gridQuad = new Quad(new Vector4(origin.X, origin.Y, scale, scale), canvas);
             Bind(GPUContext.Program.Placement, GPUContext.DepthMode.Flat);
@@ -705,6 +708,8 @@ public sealed partial class LotRenderer
                 Push(in gridQuad);
                 SDL_DrawGPUPrimitives(pass, (uint)_buildGridLevel1Buffer.Count, 1, 0, 0);
             }
+        }
+
         }
 
         void DrawFloorShadow(LotScene.Sprite sprite, bool forceShadow = false, float opacity = 1f)
@@ -911,7 +916,7 @@ public sealed partial class LotRenderer
         }
 
         SpritePassMode primaryPass = SpritePassMode.OpaqueCore;
-        bool drewSurroundingsShadows = shadowDepthOnly || skipTerrainAndRoads || _surroundingsDecorations.Count == 0;
+        bool drewSurroundingsShadows = shadowDepthOnly || skipTerrainAndRoads || _surroundingsDecorations.Count == 0 || scene.ViewingBasement;
         bool drewSurroundingsSprites = drewSurroundingsShadows;
         float surroundingsShadowOpacity = enhancedShadowsActive
             ? 0.50f * (1f - Math.Clamp(Bb("lighting.nightGlow"), 0f, 1f) * 0.80f)
@@ -987,14 +992,39 @@ public sealed partial class LotRenderer
                 : (1, 1),
         };
 
-        int sliceStart = 0;
-        while (sliceStart < _drawItems.Count)
+        for (int phase = 0; phase < 2; phase++)
         {
-            (int itemLevel, int itemLayer) = ItemGroup(_drawItems[sliceStart]);
-            int sliceEnd = sliceStart + 1;
-            while (sliceEnd < _drawItems.Count)
+        bool buriedPhase = phase == 0;
+        List<SceneDrawItem> items = buriedPhase ? _buriedItems : _drawItems;
+        if (buriedPhase && shadowDepthOnly)
+        {
+            continue;
+        }
+
+        if (!buriedPhase)
+        {
+            if (_buriedItems.Count > 0 && !shadowDepthOnly && DepthResetQuad() is var (resetBuffer, resetTexture))
             {
-                (int nextLevel, int nextLayer) = ItemGroup(_drawItems[sliceEnd]);
+                Bind(GPUContext.Program.Surface, GPUContext.DepthMode.DepthReset);
+                if (BindTexture(resetTexture, GPU.PixelSampler) && BindVertices(resetBuffer))
+                {
+                    var reset = new Quad(new Vector4(0f, 0f, canvas.X, canvas.Y), canvas);
+                    Push(in reset);
+                    SDL_DrawGPUPrimitives(pass, (uint)resetBuffer.Count, 1, 0, 0);
+                }
+            }
+
+            DrawGround();
+        }
+
+        int sliceStart = 0;
+        while (sliceStart < items.Count)
+        {
+            (int itemLevel, int itemLayer) = ItemGroup(items[sliceStart]);
+            int sliceEnd = sliceStart + 1;
+            while (sliceEnd < items.Count)
+            {
+                (int nextLevel, int nextLayer) = ItemGroup(items[sliceEnd]);
                 if (nextLevel != itemLevel || nextLayer != itemLayer)
                 {
                     break;
@@ -1003,22 +1033,24 @@ public sealed partial class LotRenderer
                 sliceEnd += 1;
             }
 
-            if (itemLevel >= scene.SelectedLevel || (itemLevel == scene.SelectedLevel - 1 && itemLayer >= 2))
+            int itemElevation = LotScene.Elevation(itemLevel);
+            int viewElevation = LotScene.Elevation(scene.SelectedLevel);
+            if (!buriedPhase && (itemElevation >= viewElevation || (itemElevation == viewElevation - 1 && itemLayer >= 2)))
             {
                 DrawLevel2BuildGridIfNeeded();
             }
 
-            if (itemLevel > 1 || itemLayer >= 1)
+            if (!buriedPhase && (itemLevel > 1 || itemLayer >= 1))
             {
                 DrawFoundationBuildGridIfNeeded();
             }
 
-            if (itemLevel > scene.SelectedLevel || (itemLevel == scene.SelectedLevel && itemLayer >= 1))
+            if (!buriedPhase && (itemElevation > viewElevation || (itemElevation == viewElevation && itemLayer >= 1)))
             {
                 DrawFloorBrushIfNeeded();
             }
 
-            if (!shadowDepthOnly && itemLayer >= 1 && lastShadowLevel < itemLevel)
+            if (!shadowDepthOnly && !buriedPhase && itemLayer >= 1 && lastShadowLevel < itemLevel)
             {
                 lastShadowLevel = itemLevel;
                 if (!drewSurroundingsShadows && itemLevel >= 1)
@@ -1123,7 +1155,7 @@ public sealed partial class LotRenderer
             };
 
             bool interleaveSurroundingsHere = !drewSurroundingsSprites && itemLevel == 1 && itemLayer == 1;
-            if (!drewSurroundingsSprites && (itemLevel > 1 || (itemLevel == 1 && itemLayer > 1)))
+            if (!drewSurroundingsSprites && !buriedPhase && (itemLevel > 1 || (itemLevel == 1 && itemLayer > 1)))
             {
                 drewSurroundingsSprites = true;
                 bool anyDepth = false;
@@ -1143,7 +1175,7 @@ public sealed partial class LotRenderer
             bool hasDepthSprites = false;
             for (int i = sliceStart; i < sliceEnd; i++)
             {
-                SceneDrawItem item = _drawItems[i];
+                SceneDrawItem item = items[i];
                 if (interleaveSurroundingsHere)
                 {
                     float curDepth = ItemSortDepth(item);
@@ -1336,7 +1368,7 @@ public sealed partial class LotRenderer
                 int edgeSurCursor = 0;
                 for (int i = sliceStart; i < sliceEnd; i++)
                 {
-                    SceneDrawItem item = _drawItems[i];
+                    SceneDrawItem item = items[i];
                     if (interleaveSurroundingsHere)
                     {
                         float curDepth = ItemSortDepth(item);
@@ -1360,6 +1392,7 @@ public sealed partial class LotRenderer
             }
 
             sliceStart = sliceEnd;
+        }
         }
 
         if (!drewSurroundingsShadows)

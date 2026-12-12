@@ -404,7 +404,7 @@ internal static partial class SceneExporter
                 Mix((ulong)(uint)tx);
                 Mix((ulong)(uint)ty);
             }
-            if (height < LotGeometry.MaxSupportedStories && item.TypeRecord?.AutonomyAlternativeTypeFlag == 3)
+            if (item.TypeRecord?.AutonomyAlternativeTypeFlag == 3)
             {
                 stairTiles ??= [];
                 stairTiles.Add((tx, ty, height));
@@ -421,7 +421,7 @@ internal static partial class SceneExporter
                 var upperBlocked = false;
                 foreach (var item in world.WalkOrder)
                 {
-                    if (item is XPerson || item.Position.Height != sLevel + 1) continue;
+                    if (item is XPerson || item.Position.Height != LotGeometry.OffsetLevel(sLevel, 1)) continue;
                     if ((item.Position.X >> 4) == sx && (item.Position.Y >> 4) == sy)
                     {
                         upperBlocked = true;
@@ -508,6 +508,7 @@ internal static partial class SceneExporter
             var tileX = position.X >> 4;
             var tileY = position.Y >> 4;
             if (tileX < 0 || tileY < 0 || tileX >= lotSize || tileY >= lotSize) return false;
+            if (LotGeometry.IsBasement(position.Height)) return true;
             return IsCoveredSubtile(cache, position.Height, tileX, tileY, (position.X & 15) / 16f, (position.Y & 15) / 16f);
         }
     }
@@ -521,6 +522,7 @@ internal static partial class SceneExporter
         var tileX = position.X >> 4;
         var tileY = position.Y >> 4;
         if (tileX < 0 || tileY < 0 || tileX >= lotSize || tileY >= lotSize) return false;
+        if (LotGeometry.IsBasement(position.Height)) return true;
         var cache = GetShelterCache(lot, world);
         var fx = (position.X & 15) / 16f;
         var fy = (position.Y & 15) / 16f;
@@ -534,11 +536,20 @@ internal static partial class SceneExporter
         if (cache.Roofs[rLevel] is not { } coverage) return false;
         var row = Math.Clamp((int)MathF.Floor(worldTileY * 2f), 0, coverage.Size - 1);
         var col = Math.Clamp((int)MathF.Floor(worldTileX * 2f), 0, coverage.Size - 1);
-        if (coverage.HasShaped(row, col)) return true;
-        if (coverage.Classic is not { } grid || cache.Rooms[rLevel] is not { } rooms || cache.RoofableRooms[rLevel] is not { } roofable)
-            return false;
         var wx = Math.Clamp((int)MathF.Floor(worldTileX * 16f), 0, Size * 16 - 1);
         var wy = Math.Clamp((int)MathF.Floor(worldTileY * 16f), 0, Size * 16 - 1);
+        if (coverage.HasShaped(row, col))
+        {
+            var tx = (int)MathF.Floor(worldTileX);
+            var ty = (int)MathF.Floor(worldTileY);
+            foreach (var roof in coverage.Roofs)
+            {
+                if (roof.Shape != RoofShape.Dormer && roof.Covers(tx, ty))
+                    return !OutsideDiagonalWall(cache, rLevel, tx, ty, wx, wy);
+            }
+        }
+        if (coverage.Classic is not { } grid || cache.Rooms[rLevel] is not { } rooms || cache.RoofableRooms[rLevel] is not { } roofable)
+            return false;
         var room = rooms.RoomAtPosition(wx, wy);
         if (room == RoomMap.NoRoom || !roofable.Contains(room)) return false;
         return grid.Has(row, col);
@@ -799,7 +810,7 @@ internal static partial class SceneExporter
     }
 
     internal static bool ShouldEmitWallJunction(int wallLevel, int viewLevel, string wallMode) =>
-        wallLevel < viewLevel || wallMode == "up";
+        EntityTransform.Below(wallLevel, viewLevel) || wallMode == "up";
 
     internal static WallStyleArt ResolveWallStyle(ushort style, WallStyleArt? objectStyle) =>
         style == 1 && objectStyle is not null ? objectStyle : WallStyleArt.Base(style);

@@ -736,7 +736,7 @@ public sealed partial class LotRenderer
             var fill = new Vector4(0f, 0f, 0f, 0.125f);
             var bevelWhite = new Vector4(1f, 1f, 1f, 1f);
             var bevelBlack = new Vector4(0f, 0f, 0f, 1f);
-            float lift = (selectedLevel - 1) * PlacementPreview.StoryLiftPerLevel;
+            float lift = LotScene.Elevation(selectedLevel) * PlacementPreview.StoryLiftPerLevel;
 
             for (int y = 0; y < height; y++)
             {
@@ -1185,7 +1185,7 @@ public sealed partial class LotRenderer
 
         foreach (PlacementPreview.TileDiamond diamond in diamonds)
         {
-            List<TerrainVertex> target = diamond.Level > selectedLevel ? upper : lower;
+            List<TerrainVertex> target = LotScene.Elevation(diamond.Level) > LotScene.Elevation(selectedLevel) ? upper : lower;
             AppendDiamondOutline(target, diamond.Top, diamond.Right, diamond.Bottom, diamond.Left, 0.14f, yellow);
             if (!preview.Valid)
             {

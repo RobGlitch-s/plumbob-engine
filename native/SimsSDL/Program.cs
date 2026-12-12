@@ -1173,7 +1173,13 @@ internal static unsafe partial class Program
             int debugFrame = 0;
             bool running = true;
             string? pendingShot = null;
-            var profiler = new FrameProfiler();
+            uint profiledWidth = 0;
+            uint profiledHeight = 0;
+            var profiler = new FrameProfiler
+            {
+                Context = () => FormattableString.Invariant(
+                    $"screen {live?.ScriptScreen ?? "viewer"}, {profiledWidth}x{profiledHeight}, zoom {renderer.Zoom}"),
+            };
             OriginalCursors? cursors = live is not null ? new OriginalCursors(live.Content) : null;
             LotZoom[] sortedZoomLevels = [.. Enum.GetValues<LotZoom>().OrderBy(static z => (int)z)];
 
@@ -1299,6 +1305,8 @@ internal static unsafe partial class Program
                     lastLoopStamp = loopStamp;
 
                     profiler.Mark("swapchain");
+                    profiledWidth = width;
+                    profiledHeight = height;
                     if (swapchain == nint.Zero || width == 0 || height == 0)
                     {
                         commandSubmitted = true;
@@ -1372,6 +1380,7 @@ internal static unsafe partial class Program
                         MainThreadDispatcher.Drain();
                         hotReloader?.TickMainThread(DrainFramesInFlight, swapchainActive: false, out _);
                         AppLog.RecordMainThreadFrame();
+                        profiler.Idle();
                         SDL_Delay(16u);
                         continue;
                     }
@@ -1911,7 +1920,7 @@ internal static unsafe partial class Program
                         bool turntableActive = options.Png is null
                             && !live.Ui.IsModalDialogBlocking
                             && (live.Ui.HouseholdCreation is { ShowsFamilyPage: false }
-                                || live.Ui.OutfitPicker is { Pet: false });
+                                || live.Ui.OutfitPicker is not null);
                         renderer.AdvancePreviewTurntable((float)dtSeconds, turntableActive);
 
                         try

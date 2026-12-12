@@ -700,7 +700,7 @@ void main() {
                     vec3 nW = cr / crLen;
                     if (nW.z < 0.0) nW = -nW;
                     float wFacing = dot(nW, WORLD_UP);
-                    if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || abs(nW.x) <= 0.12) continue;
+                    if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || ((!hasSpriteLayer || sp.a > 0.004) && abs(nW.x) <= 0.12)) continue;
                     vec4 qT = positionAt(pT);
                     if (qT.w >= 0.25 || abs(qT.z - p0.z) >= 130.0 || abs(dot(qT.xyz - p0, nW)) >= planeTol) continue;
                     vec2 pML = clamp(floor(pixel + dir * (0.5 * rP) + perp * (0.5 * wP)) + 0.5, vec2(0.5), maxPx);
@@ -736,7 +736,7 @@ void main() {
                         vec3 nW = cr / crLen;
                         if (nW.z < 0.0) nW = -nW;
                         float wFacing = dot(nW, WORLD_UP);
-                        if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || abs(nW.x) <= 0.12) continue;
+                        if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || ((!hasSpriteLayer || sp.a > 0.004) && abs(nW.x) <= 0.12)) continue;
                         if (abs(dot(p0 - qB.xyz, nW)) >= planeTol * 2.2) continue;
                         vec4 qT = positionAt(pT);
                         if (qT.w >= 0.25 || abs(qT.z - qB.z) >= 130.0 || abs(dot(qT.xyz - qB.xyz, nW)) >= planeTol) continue;

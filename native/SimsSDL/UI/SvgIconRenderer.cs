@@ -27,6 +27,7 @@ public static class SvgIconRenderer
         Ground,
         Middle,
         TopRoofed,
+        Basement,
     }
 
     public static VectorBannerRenderer.RasterImage RenderArchitecturalStorySliceStrip(
@@ -99,6 +100,30 @@ public static class SvgIconRenderer
                         AddRect(fgContours, 150.3f, winTop, 174.9f, winBot);
                     }
                 }
+                break;
+            }
+
+            case ArchitecturalSliceKind.Basement:
+            {
+                float wallBot = MathF.Max(16f, viewH - 8f);
+                ReadOnlySpan<(float X, float Y)> outer =
+                [
+                    (20f, 2.5f),
+                    (200f, 2.5f),
+                    (200f, 13f),
+                    (189f, 13f),
+                    (189f, wallBot),
+                    (30f, wallBot),
+                    (30f, 13f),
+                    (20f, 13f),
+                ];
+                foreach (var pt in outer)
+                {
+                    moatContours.Add(pt);
+                    fgContours.Add(pt);
+                }
+                moatContours.Add((float.NaN, float.NaN));
+                fgContours.Add((float.NaN, float.NaN));
                 break;
             }
 

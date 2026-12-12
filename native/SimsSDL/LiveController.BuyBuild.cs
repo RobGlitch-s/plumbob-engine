@@ -317,7 +317,7 @@ internal sealed partial class LiveController
     private OriginalUniversalControl? HitUniversalControl(CGPoint point)
     {
         var hit = OriginalUniversalControl.Hit(point, _canvas, Scale, Ui.HelpButtonSize);
-        if (hit is not null && Ui.StoryCount > 2 && hit.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
+        if (hit is not null && Ui.UsesStoryStack && hit.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
         {
             return null;
         }
@@ -386,6 +386,7 @@ internal sealed partial class LiveController
         if (IsFoundationTool)
         {
             if (Ui.Build.FoundationSteps
+                || Ui.Build.FoundationBasement
                 || Renderer.ViewLevel != 1
                 || hit?.Tile is not { } houseTile)
             {
@@ -1615,7 +1616,9 @@ internal sealed partial class LiveController
         string command;
         if (IsFoundationTool)
         {
-            command = Ui.Build.FoundationSteps
+            command = Ui.Build.FoundationBasement
+                ? stroke.Deleting ? "BASEMENT_ERASE" : "BASEMENT_RECT"
+                : Ui.Build.FoundationSteps
                 ? stroke.Deleting ? "FOUNDATION_STEPS_ERASE" : "FOUNDATION_STEPS"
                 : stroke.Deleting ? "FOUNDATION_ERASE" : "FOUNDATION_RECT";
         }

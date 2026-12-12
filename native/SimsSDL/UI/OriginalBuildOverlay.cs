@@ -39,7 +39,7 @@ public sealed class OriginalBuildOverlay
 
     private static readonly float[] RoofPitchValues = [0f, 0.4f, 0.6f, 1f];
     private const int RoofTileColumns = 4;
-    private const int FoundationTileColumns = 3;
+    private const int FoundationTileColumns = 4;
     private const double PanelBlockX = 596.0;
     private const int AutoRoofCount = 3;
     private const double RoofShapeStartX = PanelBlockX;
@@ -105,6 +105,8 @@ public sealed class OriginalBuildOverlay
     public int FoundationModeIndex { get; set; }
     public bool FoundationSteps => FoundationModeIndex == 1;
     public bool FoundationHouse => FoundationModeIndex == 2;
+    public bool FoundationBasement => FoundationModeIndex == 3;
+    private bool FoundationHeightless => FoundationSteps || FoundationBasement;
     public int FoundationHeight => SimsEngine.World.LotFoundation.HeightChoices[Math.Clamp(FoundationHeightIndex, 0, SimsEngine.World.LotFoundation.HeightChoices.Length - 1)];
     private readonly OriginalGameplayOverlay.Image[] _roofTrimIcons;
     private readonly OriginalGameplayOverlay.Image[] _roofTrimPreviews;
@@ -243,12 +245,14 @@ public sealed class OriginalBuildOverlay
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderFoundation(false, 36, 36)),
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderFoundation(true, 36, 36)),
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderRaisedHouse(36, 36)),
+            SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderBasement(36, 36)),
         ];
         _foundationPreviews =
         [
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderFoundation(false, 96, 80)),
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderFoundation(true, 96, 80)),
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderRaisedHouse(96, 80)),
+            SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderBasement(96, 80)),
         ];
         var toolFrame = new CGSize(40, 40);
         _foundationTool = SimsVectorUiKit.ToOverlayImage(SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_foundation",
@@ -822,7 +826,7 @@ public sealed class OriginalBuildOverlay
         if (ShowsFoundationPanel)
         {
             for (int i = 0; i < SimsSimulation.SpecialBuildCatalogPage.FoundationHeights.Length; i++)
-                if (!FoundationSteps && Contains(FoundationHeightButton(i, canvas), point))
+                if (!FoundationHeightless && Contains(FoundationHeightButton(i, canvas), point))
                     return new Action.FoundationHeight(i);
             for (int i = 0; i < SimsSimulation.SpecialBuildCatalogPage.FoundationModes.Length; i++)
                 if (Contains(FoundationModeTile(i, canvas), point))
@@ -1169,9 +1173,9 @@ public sealed class OriginalBuildOverlay
             for (int index = 0; index < _foundationHeightButtons.Length; index++)
             {
                 var rect = FoundationHeightButton(index, canvas);
-                bool chosen = !FoundationSteps && FoundationHeightIndex == index;
-                bool hovered = !FoundationSteps && HoveredPoint is { } hp && Contains(rect, hp);
-                var art = FoundationSteps ? RoofShapeIconArt.ButtonState.Disabled
+                bool chosen = !FoundationHeightless && FoundationHeightIndex == index;
+                bool hovered = !FoundationHeightless && HoveredPoint is { } hp && Contains(rect, hp);
+                var art = FoundationHeightless ? RoofShapeIconArt.ButtonState.Disabled
                     : chosen ? RoofShapeIconArt.ButtonState.Selected
                     : RoofShapeIconArt.ButtonState.Normal;
                 result.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4((chosen ? 1f : hovered ? 2f : 0f) / 4f, 0f, 0.25f, 1f)));
