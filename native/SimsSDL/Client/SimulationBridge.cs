@@ -55,6 +55,18 @@ public sealed class SimulationBridge : IDisposable
 
     public Action<SceneAnimation>? Animation { get; set; }
 
+    private long _animationInFlightSince;
+
+    public void AcknowledgeAnimation() => Volatile.Write(ref _animationInFlightSince, 0);
+
+    private bool AnimationTaken()
+    {
+        long since = Volatile.Read(ref _animationInFlightSince);
+        return since == 0 || Stopwatch.GetElapsedTime(since) >= AnimationAcknowledgeTimeout;
+    }
+
+    private static readonly TimeSpan AnimationAcknowledgeTimeout = TimeSpan.FromMilliseconds(250);
+
     public Action<string>? Failed { get; set; }
 
     public Action<string?>? OnExit { get; set; }
@@ -343,6 +355,9 @@ public sealed class SimulationBridge : IDisposable
                     packOverlay: packOverlay);
                 AppLog.Info(FormattableString.Invariant(
                     $"SimulationServer.Load completed for house={house} ({Stopwatch.GetElapsedTime(loadStamp).TotalMilliseconds:0} ms)."));
+                Volatile.Write(ref _animationInFlightSince, 0);
+                var spriteCache = new LotScene.SpriteConversionCache();
+                server.DirectAnimationReady = AnimationTaken;
                 server.DirectAnimationSink = directFrame =>
                 {
                     if (_stopped || generation != Volatile.Read(ref _generation) || Animation is not { } handler)
@@ -350,7 +365,8 @@ public sealed class SimulationBridge : IDisposable
                         return;
                     }
 
-                    handler(ConvertDirectAnimation(directFrame));
+                    Volatile.Write(ref _animationInFlightSince, Stopwatch.GetTimestamp());
+                    handler(ConvertDirectAnimation(directFrame, spriteCache));
                 };
             }
 
@@ -360,7 +376,8 @@ public sealed class SimulationBridge : IDisposable
         }
     }
 
-    private static SceneAnimation ConvertDirectAnimation(SimsSimulation.SceneExporter.DirectAnimationFrame frame)
+    private static SceneAnimation ConvertDirectAnimation(SimsSimulation.SceneExporter.DirectAnimationFrame frame,
+        LotScene.SpriteConversionCache spriteCache)
     {
         SceneAnimation.Mesh[] meshes = frame.Meshes.Length == 0
             ? Array.Empty<SceneAnimation.Mesh>()
@@ -379,7 +396,7 @@ public sealed class SimulationBridge : IDisposable
                 FloorShadowFar = LotScene.ToZoomImage(m.FloorShadowFar),
                 Depth = m.Depth,
                 Vertices = Array.Empty<byte>(),
-                DirectVertices = LotScene.ToMeshVertices(m.Vertices, m.ShiftX, m.ShiftY),
+                DirectVertices = LotScene.ToMeshVertices(m.Vertices, m.ShiftX, m.ShiftY, pooled: true),
                 Tint = m.Tint,
                 Indicator = m.Indicator,
             };
@@ -394,7 +411,7 @@ public sealed class SimulationBridge : IDisposable
             Updates = frame.Updates,
             TextureStart = frame.TextureStart,
             Textures = LotScene.ToTextures(frame.Textures),
-            Sprites = LotScene.ToSprites(frame.Sprites),
+            Sprites = LotScene.ToSprites(frame.Sprites, spriteCache),
             Meshes = meshes,
             CensorRects = LotScene.ToCensorRects(frame.CensorRects),
             OverheadFeedback = LotScene.ToOverheadFeedback(frame.OverheadFeedback),

@@ -16,7 +16,8 @@ for proj in SimsSDL SimsSimulation SimsEngine SimsPluginApi; do
     break
   fi
 done
-if ! grep -q 'Microsoft.NETCore.App.Runtime.osx-arm64' "$task_root/native/SimsSDL/obj/project.assets.json" 2>/dev/null; then
+if ! grep -q 'Microsoft.NETCore.App.Runtime.osx-arm64' "$task_root/native/SimsSDL/obj/project.assets.json" 2>/dev/null \
+  || ! grep -q 'Microsoft.NETCore.App.Crossgen2.osx-arm64' "$task_root/native/SimsSDL/obj/project.assets.json" 2>/dev/null; then
   needs_restore=1
 fi
 if [[ "$needs_restore" -eq 1 ]]; then

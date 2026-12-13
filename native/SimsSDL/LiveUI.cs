@@ -36,7 +36,9 @@ public sealed class LiveUI
     public Action<Vector2, float, SceneViewport?, List<UIDraw>>? WeatherLayer { get; set; }
 
     private readonly Dictionary<uint, UITexture> _overheadBgTextures = new();
-    private readonly Dictionary<(string Text, uint FgRgb), OriginalGameplayOverlay.Image> _overheadTextImages = new();
+    private readonly LruCache<(string Text, uint FgRgb), OriginalGameplayOverlay.Image> _overheadTextImages = new(128);
+    private readonly List<OriginalGameplayOverlay.Part> _drawPartsScratch = [];
+    private List<UIDraw>? _previousDraws;
 
     private readonly UITexture _panel;
     private readonly UITexture _backPatch;
@@ -632,11 +634,28 @@ public sealed class LiveUI
         return false;
     }
 
+    private static void WarmDialogChrome()
+    {
+        if (!SimsBitmapFont.SharpTextEnabled)
+            return;
+        SimsVectorUiKit.RenderSlantedButtonStrip(
+            (int)OriginalMessageDialogLayout.MinButtonWidth,
+            (int)OriginalMessageDialogLayout.ButtonHeight,
+            scale: 4);
+        foreach (var font in new[] { TrueTypeFont.DefaultRegular, TrueTypeFont.DefaultBold })
+        {
+            for (uint code = 32; code < 127 && font is not null; code++)
+                font.Metrics(code);
+        }
+    }
+
     public LiveUI(GameContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
         Content = content;
         Device = new UIDevice();
+        _ = Task.Run(() => SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8));
+        _ = Task.Run(WarmDialogChrome);
 
         UITexture LoadTexture(string path, bool transparent = false)
         {
@@ -694,6 +713,20 @@ public sealed class LiveUI
         Strings = strings;
         _pausedBannerTimeoutSeconds = strings.PausedTimeoutSeconds();
 
+        var font = Font;
+        var mediumFont = MediumFont;
+        var device = Device;
+        var gameplay = Task.Run(() => new OriginalGameplayOverlay(content, font, device, strings));
+        var build = Task.Run(() => new OriginalBuildOverlay(content, device, font, strings));
+        var optionsPanel = Task.Run(() => new OriginalOptionsPanelOverlay(content, device, strings, font));
+        var buy = Task.Run(() => new OriginalBuyOverlay(content, font, device, strings));
+        var help = Task.Run(() => new OriginalHelpOverlay(content, mediumFont, device, strings));
+        var camera = Task.Run(() => new OriginalCameraOverlay(content, device, strings));
+        var album = Task.Run(() => new OriginalPhotoAlbumOverlay(content, font, device, strings));
+        var soundOptions = Task.Run(() => new OriginalSoundOptionsOverlay(content, font, device, strings));
+        var budgetReport = Task.Run(() => new OriginalBudgetReportOverlay(content, font, device, strings));
+        var catalogPopup = Task.Run(() => new OriginalCatalogPopup(content, device));
+
         SimsBitmapFont? candidatePauseFont = null;
         if (content.Language.Code != 11)
         {
@@ -715,18 +748,6 @@ public sealed class LiveUI
         RebuildSplashCopyright();
         RebuildPausedBanner();
 
-        Gameplay = new OriginalGameplayOverlay(content, Font, Device, strings);
-        Buy = new OriginalBuyOverlay(content, Font, Device, strings);
-        Build = new OriginalBuildOverlay(content, Device, Font, strings);
-        Build.SelectedRoofPitch = _roofPitch;
-        OptionsPanel = new OriginalOptionsPanelOverlay(content, Device, strings, Font);
-        OptionsPanel.SetPluginSubpagesFromContent(content);
-        SoundOptions = new OriginalSoundOptionsOverlay(content, Font, Device, strings);
-        Camera = new OriginalCameraOverlay(content, Device, strings);
-        Album = new OriginalPhotoAlbumOverlay(content, Font, Device, strings);
-        HelpOverlay = new OriginalHelpOverlay(content, MediumFont, Device, strings);
-        BudgetReport = new OriginalBudgetReportOverlay(content, Font, Device, strings);
-        CatalogPopup = new OriginalCatalogPopup(content, Device);
         CheatConsole = new OriginalCheatConsoleOverlay(Font, Device);
 
         foreach (var control in OriginalUniversalControl.All)
@@ -750,6 +771,19 @@ public sealed class LiveUI
         }
 
         _tutorialHighlightTexture = TryLoadTexture("UIGraphics/CPanel/TutHigh.bmp", transparent: true);
+
+        Gameplay = gameplay.GetAwaiter().GetResult();
+        Buy = buy.GetAwaiter().GetResult();
+        Build = build.GetAwaiter().GetResult();
+        Build.SelectedRoofPitch = _roofPitch;
+        OptionsPanel = optionsPanel.GetAwaiter().GetResult();
+        OptionsPanel.SetPluginSubpagesFromContent(content);
+        SoundOptions = soundOptions.GetAwaiter().GetResult();
+        Camera = camera.GetAwaiter().GetResult();
+        Album = album.GetAwaiter().GetResult();
+        HelpOverlay = help.GetAwaiter().GetResult();
+        BudgetReport = budgetReport.GetAwaiter().GetResult();
+        CatalogPopup = catalogPopup.GetAwaiter().GetResult();
         _appliedSharpText = SimsBitmapFont.SharpTextEnabled;
     }
 
@@ -1222,6 +1256,40 @@ public sealed class LiveUI
         return null;
     }
 
+    private bool _drawsLotBehindCurtain;
+
+    public List<UIDraw> WarmLotDraws(
+        Vector2 canvas,
+        float scale,
+        int speed,
+        SceneViewport? viewport,
+        LotZoom zoom)
+    {
+        var previousDraws = _previousDraws;
+        var previewPlacement = PreviewPlacement;
+        var livePauseStartedAt = _livePauseStartedAt;
+        var lastPauseMode = _lastPauseMode;
+        bool pausedBannerVisible = _pausedBannerVisible;
+        var pausedBannerExpiresAt = _pausedBannerExpiresAt;
+        var lastLogicalCanvas = _lastLogicalCanvas;
+        _drawsLotBehindCurtain = true;
+        try
+        {
+            return Draws(canvas, scale, speed, viewport, zoom);
+        }
+        finally
+        {
+            _drawsLotBehindCurtain = false;
+            _previousDraws = previousDraws;
+            PreviewPlacement = previewPlacement;
+            _livePauseStartedAt = livePauseStartedAt;
+            _lastPauseMode = lastPauseMode;
+            _pausedBannerVisible = pausedBannerVisible;
+            _pausedBannerExpiresAt = pausedBannerExpiresAt;
+            _lastLogicalCanvas = lastLogicalCanvas;
+        }
+    }
+
     public List<UIDraw> Draws(
         Vector2 canvas,
         float scale,
@@ -1229,7 +1297,8 @@ public sealed class LiveUI
         SceneViewport? viewport = null,
         LotZoom zoom = LotZoom.Medium)
     {
-        var draws = new List<UIDraw>();
+        var draws = new List<UIDraw>(_previousDraws?.Count ?? 0);
+        _previousDraws = draws;
         PreviewPlacement = null;
 
         Vector4 ScaledRect(CGRect r) =>
@@ -1241,7 +1310,7 @@ public sealed class LiveUI
         var size = new CGSize(canvas.X, canvas.Y);
         var logical = new CGSize(canvas.X / scale, canvas.Y / scale);
 
-        if (!ShowsLot)
+        if (!ShowsLot && !_drawsLotBehindCurtain)
         {
             ResetPausedBannerState();
             float screenScale = (float)FullscreenOverlayScale(size, scale);
@@ -1478,7 +1547,8 @@ public sealed class LiveUI
                         ? OptionsPanel.Parts(logical)
                         : [];
 
-        var parts = new List<OriginalGameplayOverlay.Part>();
+        var parts = _drawPartsScratch;
+        parts.Clear();
         if (Camera.Visible || BuildMode || BuyMode || OptionsMode)
         {
             foreach (var part in rawModeParts)

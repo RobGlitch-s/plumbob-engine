@@ -179,8 +179,8 @@ public static partial class SimsVectorUiKit
         w1x = Math.Max(64, w1x) + LivePanelShoulderWidth;
         scale = Math.Clamp(scale, 1, 4);
         int spanKey = Math.Max(64, (int)MathF.Round(gradientSpan));
-        string key = $"panelback_v5:{w1x}:{h1x}:{scale}:{spanKey}";
-        if (Cache.TryGetValue(key, out var cached))
+        var key = (w1x, h1x, scale, spanKey);
+        if (PanelBackCache.TryGetValue(key, out var cached))
             return cached;
 
         int pw = w1x * scale;
@@ -242,7 +242,7 @@ public static partial class SimsVectorUiKit
         });
 
         var img = new VectorBannerRenderer.RasterImage(pw, ph, rgba, new CGSize(w1x, h1x));
-        Cache[key] = img;
+        PanelBackCache[key] = img;
         return img;
     }
 

@@ -1269,9 +1269,20 @@ internal static unsafe partial class Program
             }
 
             long lastLoopStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool throttlesInBackground = script is null && options.Png is null;
             AppLog.SetWindowLoopActive(true);
             while (running && live?.QuitRequested != true)
             {
+                if (throttlesInBackground && IsBackgroundWindow(window))
+                {
+                    double remaining = BackgroundFrameSeconds - System.Diagnostics.Stopwatch.GetElapsedTime(lastLoopStamp).TotalSeconds;
+                    if (remaining >= 0.001)
+                    {
+                        SDL_Delay((uint)(remaining * 1000.0));
+                        profiler.Idle();
+                    }
+                }
+
                 if (toggleFullscreenRequested || explicitFullscreenRequested.HasValue)
                 {
                     bool targetFs = explicitFullscreenRequested ?? ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0);
@@ -1286,6 +1297,8 @@ internal static unsafe partial class Program
 
                 profiler.Begin();
                 renderer.BeginFrame();
+                if (renderer.Scene is null || renderer.IsLoadingScene)
+                    renderer.GPU.PrewarmPipelines(TimeSpan.FromMilliseconds(4));
                 nint command = SDL_AcquireGPUCommandBuffer(device);
                 if (command == nint.Zero)
                 {
@@ -1909,6 +1922,7 @@ internal static unsafe partial class Program
                             SDLAudioPlayer.AdvanceCaptureDiscard((int)Math.Round(dtSeconds * SDLAudioPlayer.SampleRate));
                         }
 
+                        LotCurtainStep curtainStep = live.AdvanceLotCurtain();
                         live.PrepareFrame();
                         live.PumpLotThumbnails(waitForAllPending: pendingShot is not null);
                         live.UpdateAudio();
@@ -1922,6 +1936,17 @@ internal static unsafe partial class Program
                             && (live.Ui.HouseholdCreation is { ShowsFamilyPage: false }
                                 || live.Ui.OutfitPicker is not null);
                         renderer.AdvancePreviewTurntable((float)dtSeconds, turntableActive);
+                        try
+                        {
+                            if (curtainStep == LotCurtainStep.WarmScene)
+                                live.WarmLotSceneBehindCurtain(command, targets.Color, targets.Depth, targets.MsaaColor, targets.MsaaDepth);
+                            else if (curtainStep == LotCurtainStep.WarmInterface)
+                                live.WarmLotInterfaceBehindCurtain(command, new Vector2(width, height));
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLog.WriteExceptionOnce("LotCurtainWarmup", ex);
+                        }
 
                         try
                         {
@@ -2595,6 +2620,14 @@ internal static unsafe partial class Program
         >= 0x21u and < 0x7Fu => new LiveController.Key.Character(char.ToLowerInvariant((char)key).ToString()),
         _ => null,
     };
+
+    private const double BackgroundFrameSeconds = 1.0 / 30.0;
+
+    private static bool IsBackgroundWindow(nint window)
+    {
+        ulong flags = SDL_GetWindowFlags(window);
+        return (flags & SDL_WINDOW_OCCLUDED) != 0 || (flags & SDL_WINDOW_INPUT_FOCUS) == 0;
+    }
 
     internal static bool IsToggleFullscreenShortcut(uint key, ushort mods)
     {

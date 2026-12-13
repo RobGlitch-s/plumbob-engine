@@ -63,6 +63,7 @@ public sealed class OriginalBuyOverlay
     private readonly Dictionary<uint, OriginalGameplayOverlay.Image> _solidColorCache = new();
     private List<OriginalGameplayOverlay.Part> _footer = [];
     private string _statusKey = string.Empty;
+    private (string Clock, string Money)? _pendingStatus;
 
     private IReadOnlyList<BuyCatalogPluginView> _pluginViews = [];
     private int _pluginScrollOffset;
@@ -119,7 +120,6 @@ public sealed class OriginalBuyOverlay
 
         var targa = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
         _universal = OriginalGameplayOverlay.CreateImage(device, targa.Width, targa.Height, targa.Rgba);
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
         _patch = LoadBitmap("Backgrounds/BuyPatch.bmp");
         try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Buy, scale: 8)); } catch { _vectorPatch = _patch; }
 
@@ -152,16 +152,24 @@ public sealed class OriginalBuyOverlay
             _subSortButtons[i] = LoadCategoryButton(path, "BuySub_Room_" + name);
         }
 
+        OriginalGameplayOverlay.Image LoadBackButton(string path, string glyphStem)
+        {
+            var pixels = new SimsBitmap(content.Read("UIGraphics/cpanel/" + path));
+            if (SimsBitmapFont.SharpTextEnabled)
+                return SimsVectorUiKit.ToOverlayImage(SvgIconRenderer.RenderBackButtonStrip(glyphStem, Math.Max(1, pixels.Width / 4), pixels.Height, scale: 4));
+            return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
+        }
+
         _backButtons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.RoomNames.Count];
         for (int i = 0; i < OriginalBuyLayout.RoomNames.Count; i++)
-            _backButtons[i] = LoadBitmap("Catalog/BackButtons/BackR" + OriginalBuyLayout.RoomNames[i] + ".bmp");
+            _backButtons[i] = LoadBackButton("Catalog/BackButtons/BackR" + OriginalBuyLayout.RoomNames[i] + ".bmp", "CPanel.Buy.buyr_" + OriginalBuyLayout.RoomNames[i].ToLowerInvariant());
 
         var otherButton = LoadCategoryButton("Catalog/SubSortIcons/BuySubSortOther.bmp", "BuySub_Other");
         var allButton = LoadCategoryButton("Catalog/SubSortIcons/BuySubSortAll.bmp", "BuySub_All");
 
         _functionBackButtons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.Categories.Count];
         for (int i = 0; i < OriginalBuyLayout.Categories.Count; i++)
-            _functionBackButtons[i] = LoadBitmap("Catalog/BackButtons/BackF" + OriginalBuyLayout.Categories[i] + ".bmp");
+            _functionBackButtons[i] = LoadBackButton("Catalog/BackButtons/BackF" + OriginalBuyLayout.Categories[i] + ".bmp", "CPanel.Buy.buyf_" + OriginalBuyLayout.Categories[i].ToLowerInvariant());
 
         var functionSubSortGroups = new OriginalGameplayOverlay.Image[OriginalBuyLayout.Categories.Count][];
         string[] baseSortNames = ["One", "Two", "Three", "Four"];
@@ -214,6 +222,7 @@ public sealed class OriginalBuyOverlay
         {
             _pluginCategoryIcon = null;
         }
+        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private static SimsBitmapFont? TryLoadFont(GameContent content, string path)
@@ -509,6 +518,17 @@ public sealed class OriginalBuyOverlay
         if (string.Equals(key, _statusKey, StringComparison.Ordinal))
             return;
 
+        _statusKey = key;
+        _pendingStatus = (clock, money);
+    }
+
+    private void RasterizePendingStatus()
+    {
+        if (_pendingStatus is not { } pending)
+            return;
+
+        _pendingStatus = null;
+        var (clock, money) = pending;
         var parts = new List<OriginalGameplayOverlay.Part>(2);
         (string Value, SimsBitmapFont ItemFont, double X, double Y)[] fields =
         [
@@ -528,7 +548,6 @@ public sealed class OriginalBuyOverlay
         }
 
         _footer = parts;
-        _statusKey = key;
     }
 
     public void ClearTextCaches()
@@ -536,6 +555,7 @@ public sealed class OriginalBuyOverlay
         _priceTips.Clear();
         _pluginTextCache.Clear();
         _statusKey = string.Empty;
+        _pendingStatus = null;
         _footer.Clear();
     }
 
@@ -605,6 +625,7 @@ public sealed class OriginalBuyOverlay
 
     public List<OriginalGameplayOverlay.Part> StatusParts(CGSize canvas)
     {
+        RasterizePendingStatus();
         var result = new List<OriginalGameplayOverlay.Part>(_footer.Count);
         double dy = canvas.Height - 150;
         foreach (var part in _footer)

@@ -373,7 +373,7 @@ internal sealed partial class SimulationServer
                 ApplyCutawayTarget(request);
                 if (world is null || lot is null || !SceneExporter.CutawayMaskMatches(world, animationState, revision, viewLevel, wallMode, cameraOrientation,
                         cutawayTile, cutawayRooms, CutawaySimTile(), cutawayZoom, raiseHoveredWalls: wallpaperBuildToolActive))
-                    Export(includeState: !streaming);
+                    ExportCutawayChange(includeState: !streaming);
                 result = streaming
                     ? new { applied = true }
                     : State(includeArchitectureGrids: true, includeObjects: true);

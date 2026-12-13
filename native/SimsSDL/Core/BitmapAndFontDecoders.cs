@@ -1118,28 +1118,29 @@ public sealed class SimsBitmapFont
 
         float pxPerUnit = (_capInkSpanPx * HiDpiScale) / Math.Max(1f, ttf.CapInkSpanUnits);
         float leadPadPx = 0f;
-        uint firstCode = MapTrueTypeCode(text[0], ttf);
-        if (text[0] != ' ' && ttf.HorizontalInkBounds(firstCode) is var (firstLeftU, _) && firstLeftU < 0f)
-            leadPadPx = -firstLeftU * pxPerUnit;
+        if (text[0] != ' ' && ttf.Metrics(MapTrueTypeCode(text[0], ttf)) is { HasInk: true, InkLeftUnits: < 0f } first)
+            leadPadPx = -first.InkLeftUnits * pxPerUnit;
 
         float cursorPx = leadPadPx;
         float maxRightPx = 0f;
         uint prevCode = 0;
+        ushort prevGlyph = 0;
         foreach (char ch in text)
         {
             uint code = MapTrueTypeCode(ch, ttf);
-            if (prevCode != 0 && ttf.HasGlyph(prevCode) && ttf.HasGlyph(code))
-                cursorPx += ttf.GetKerningUnits(prevCode, code) * pxPerUnit;
+            var metrics = ttf.Metrics(code);
+            if (prevCode != 0 && prevGlyph != 0 && metrics.Glyph != 0)
+                cursorPx += ttf.GetGlyphKerningUnits(prevGlyph, metrics.Glyph) * pxPerUnit;
 
             if (ch == ' ')
             {
-                cursorPx += ttf.AdvanceWidthUnits(' ') * pxPerUnit;
+                cursorPx += metrics.AdvanceUnits * pxPerUnit;
                 maxRightPx = MathF.Max(maxRightPx, cursorPx);
             }
-            else if (ttf.HorizontalInkBounds(code) is var (_, rightU))
+            else if (metrics.HasInk)
             {
-                maxRightPx = MathF.Max(maxRightPx, cursorPx + rightU * pxPerUnit);
-                cursorPx += ttf.AdvanceWidthUnits(code) * pxPerUnit;
+                maxRightPx = MathF.Max(maxRightPx, cursorPx + metrics.InkRightUnits * pxPerUnit);
+                cursorPx += metrics.AdvanceUnits * pxPerUnit;
                 maxRightPx = MathF.Max(maxRightPx, cursorPx);
             }
             else
@@ -1149,6 +1150,7 @@ public sealed class SimsBitmapFont
             }
 
             prevCode = code;
+            prevGlyph = metrics.Glyph;
         }
 
         return (MathF.Max(cursorPx, maxRightPx), leadPadPx);

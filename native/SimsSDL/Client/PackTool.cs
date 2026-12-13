@@ -534,6 +534,7 @@ public static class PackTool
 
         Directory.CreateDirectory(outputDir);
         Directory.CreateDirectory(hlslOutDir);
+        bool metal = HasMetalCompiler();
 
         foreach (string shaderPath in sources)
         {
@@ -554,7 +555,13 @@ public static class PackTool
                 mslArgs.Add("--msl-decoration-binding");
             string msl = NormalizeShaderText(RunExternalProcess("spirv-cross", mslArgs));
             ValidateMetalBindings(spvPath, msl);
-            File.WriteAllText(Path.Combine(outputDir, name + ".msl"), msl, new UTF8Encoding(false));
+            string mslPath = Path.Combine(outputDir, name + ".msl");
+            File.WriteAllText(mslPath, msl, new UTF8Encoding(false));
+            string metallibPath = Path.Combine(outputDir, name + ".metallib");
+            if (metal)
+                RunExternalProcess("xcrun", ["-sdk", "macosx", "metal", "-x", "metal", "-mmacosx-version-min=14.0", "-o", metallibPath, mslPath]);
+            else
+                File.Delete(metallibPath);
 
             string hlsl = NormalizeShaderText(RunExternalProcess("spirv-cross", [spvPath, "--hlsl", "--shader-model", "60", "--hlsl-enable-compat"]));
             File.WriteAllText(Path.Combine(hlslOutDir, name + ".hlsl"), hlsl, new UTF8Encoding(false));
@@ -697,6 +704,21 @@ public static class PackTool
                 return candidate;
         }
         return null;
+    }
+
+    private static bool HasMetalCompiler()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return false;
+        try
+        {
+            RunExternalProcess("xcrun", ["-sdk", "macosx", "-f", "metal"]);
+            return true;
+        }
+        catch (Exception ex) when (ex is ContentError or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     private static string RunExternalProcess(string fileName, IReadOnlyList<string> arguments)

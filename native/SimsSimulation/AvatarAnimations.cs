@@ -40,6 +40,17 @@ internal static class AvatarAnimations
     private static readonly ConditionalWeakTable<ObjectRegistry, RegistryAnimationSelectors> CachedSelectors = new();
     private static readonly ConcurrentDictionary<string, SharedCharacterIndex> SharedIndicesByKey = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Dictionary<string, AvatarAnimationClip>> CachedCatalogsByKey = new(StringComparer.Ordinal);
+    private static readonly ConditionalWeakTable<CharacterSearchPath, Tuple<string, CharacterSearchPath, string>> SearchPathCacheKeys = new();
+
+    private static string SearchPathCacheKey(string gameRoot, CharacterSearchPath skins, CharacterSearchPath animationPath)
+    {
+        if (SearchPathCacheKeys.TryGetValue(skins, out var cached) &&
+            ReferenceEquals(cached.Item2, animationPath) && string.Equals(cached.Item1, gameRoot, StringComparison.Ordinal))
+            return cached.Item3;
+        var key = BuildSearchPathCacheKey(gameRoot, skins, animationPath);
+        SearchPathCacheKeys.AddOrUpdate(skins, Tuple.Create(gameRoot, animationPath, key));
+        return key;
+    }
 
     private static string BuildSearchPathCacheKey(string gameRoot, CharacterSearchPath skins, CharacterSearchPath animationPath)
     {
@@ -149,7 +160,7 @@ internal static class AvatarAnimations
         var skins = CharacterSearchPath.Skins(gameRoot, registry);
         var lazyTextures = new Lazy<CharacterSearchPath>(() => CharacterSearchPath.Textures(gameRoot, registry), LazyThreadSafetyMode.ExecutionAndPublication);
         var animationPath = CharacterSearchPath.Animation(gameRoot, registry);
-        var cacheKey = tolerateUnreadable ? BuildSearchPathCacheKey(gameRoot, skins, animationPath) : null;
+        var cacheKey = tolerateUnreadable ? SearchPathCacheKey(gameRoot, skins, animationPath) : null;
         if (cacheKey is not null && SharedIndicesByKey.TryGetValue(cacheKey, out var cachedIndex))
             return cachedIndex;
 
@@ -237,55 +248,59 @@ internal static class AvatarAnimations
         return built;
     }
 
+    private sealed record FileAnimationSelectors(
+        (int StandardIndex, string Name)[]? Walk150,
+        (ushort TableId, int Index, string Name)[]? ObjTables);
+
+    private static readonly ConditionalWeakTable<IffFile, FileAnimationSelectors> FileSelectors = new();
+
+    private static FileAnimationSelectors ReadFileSelectors(IffFile file)
+    {
+        (int StandardIndex, string Name)[]? walk150 = null;
+        var customChunk = file.Find(ResourceType.Str, 150);
+        if (customChunk is not null)
+        {
+            var names = StringTable.Read(file, customChunk).ForLanguage(1);
+            List<(int, string)>? list = null;
+            for (var standardIndex = 0; standardIndex < names.Count; standardIndex++)
+            {
+                var name = names[standardIndex].Trim();
+                if (name.Length == 0) continue;
+                list ??= [];
+                list.Add((standardIndex, name));
+            }
+            if (list is not null) walk150 = list.ToArray();
+        }
+
+        ReadOnlySpan<ushort> ids = [129, 130, 131, 132];
+        List<(ushort, int, string)>? objList = null;
+        for (var t = 0; t < ids.Length; t++)
+        {
+            var tableId = ids[t];
+            var chunk = file.Find(ResourceType.Str, tableId);
+            if (chunk is null) continue;
+            var names = StringTable.Read(file, chunk).ForLanguage(1);
+            for (var idx = 0; idx < names.Count; idx++)
+            {
+                var name = names[idx].Trim();
+                if (name.Length == 0) continue;
+                objList ??= [];
+                objList.Add((tableId, idx, name));
+            }
+        }
+        return new FileAnimationSelectors(walk150, objList?.ToArray());
+    }
+
     private static RegistryAnimationSelectors BuildRegistrySelectors(ObjectRegistry registry)
     {
         var entries = registry.Entries;
-        ReadOnlySpan<ushort> ids = [129, 130, 131, 132];
-        var byFile = new Dictionary<IffFile, ((int StandardIndex, string Name)[]? Walk150, (ushort TableId, int Index, string Name)[]? ObjTables)>(
-            ReferenceEqualityComparer.Instance);
         var customWalkNames = new List<(uint Guid, int StandardIndex, string Name)>();
         var objectTableNames = new List<(int Guid, ushort TableId, int Index, string Name)>();
 
         for (var i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
-            var file = entry.File;
-            if (!byFile.TryGetValue(file, out var fileSelectors))
-            {
-                (int StandardIndex, string Name)[]? walk150 = null;
-                var customChunk = file.Find(ResourceType.Str, 150);
-                if (customChunk is not null)
-                {
-                    var names = StringTable.Read(file, customChunk).ForLanguage(1);
-                    List<(int, string)>? list = null;
-                    for (var standardIndex = 0; standardIndex < names.Count; standardIndex++)
-                    {
-                        var name = names[standardIndex].Trim();
-                        if (name.Length == 0) continue;
-                        list ??= [];
-                        list.Add((standardIndex, name));
-                    }
-                    if (list is not null) walk150 = list.ToArray();
-                }
-
-                List<(ushort, int, string)>? objList = null;
-                for (var t = 0; t < ids.Length; t++)
-                {
-                    var tableId = ids[t];
-                    var chunk = file.Find(ResourceType.Str, tableId);
-                    if (chunk is null) continue;
-                    var names = StringTable.Read(file, chunk).ForLanguage(1);
-                    for (var idx = 0; idx < names.Count; idx++)
-                    {
-                        var name = names[idx].Trim();
-                        if (name.Length == 0) continue;
-                        objList ??= [];
-                        objList.Add((tableId, idx, name));
-                    }
-                }
-                fileSelectors = (walk150, objList?.ToArray());
-                byFile[file] = fileSelectors;
-            }
+            var fileSelectors = FileSelectors.GetValue(entry.File, ReadFileSelectors);
 
             if (fileSelectors.Walk150 is { } w)
             {
@@ -381,7 +396,7 @@ internal static class AvatarAnimations
     private static Dictionary<string, AvatarAnimationClip> ReadCatalog(string gameRoot, ObjectRegistry? registry)
     {
         var shared = GetSharedIndex(gameRoot, registry);
-        var cacheKey = registry is not null ? BuildSearchPathCacheKey(gameRoot, shared.Skins, shared.Animation) : null;
+        var cacheKey = registry is not null ? SearchPathCacheKey(gameRoot, shared.Skins, shared.Animation) : null;
         if (cacheKey is not null && CachedCatalogsByKey.TryGetValue(cacheKey, out var cachedCatalog))
             return cachedCatalog;
 

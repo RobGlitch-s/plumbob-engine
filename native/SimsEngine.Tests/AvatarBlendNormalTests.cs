@@ -61,6 +61,18 @@ public sealed class AvatarBlendNormalTests
             };
             var camera = new LotCamera(0, 64, 64);
 
+            var arena = new SceneExporter.VertexArena();
+            arena.BeginFrame();
+            var firstArenaParts = geometry.Build(person, 1, 0, (_, _) => 0f, camera, vertexArena: arena);
+            var reused = firstArenaParts[0].Vertices;
+            person.Position = new ObjectPosition(0x30, 0x28, 1);
+            arena.BeginFrame();
+            var arenaParts = geometry.Build(person, 1, 0, (_, _) => 0f, camera, vertexArena: arena);
+            var freshParts = geometry.Build(person, 1, 0, (_, _) => 0f, camera);
+            Assert.Same(reused, arenaParts[0].Vertices);
+            Assert.True(freshParts[0].Vertices.AsSpan().SequenceEqual(arenaParts[0].Vertices));
+            person.Position = new ObjectPosition(0x20, 0x20, 1);
+
             var parts = geometry.Build(person, 1, 0, (_, _) => 0f, camera);
             Assert.Single(parts);
             var verts = parts[0].Vertices;

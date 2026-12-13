@@ -5,6 +5,8 @@ namespace SimsSDL;
 
 internal sealed partial class LiveController
 {
+    private readonly List<SimsSDL.Client.ClientPluginHost.HudWidget> _hudWidgetsWithFanIcon = [];
+
     public void ScriptAnswerLocalDialog()
     {
         if (!ScriptAnswersDialogs || Ui.GameDialog is not { } dialog)
@@ -165,7 +167,7 @@ internal sealed partial class LiveController
 
     public CGPoint? ScriptPointOnObject(int id)
     {
-        if (ScriptPixel(id) is { } point)
+        if (ScriptPixel(id, uncovered: true) is { } point)
         {
             return new CGPoint(point.X, point.Y);
         }
@@ -240,16 +242,32 @@ internal sealed partial class LiveController
 
     public string ScriptGroundProjectionInfo => Renderer.GroundProjectionInfo(SimdCanvas);
 
-    private Vector2? ScriptPixel(int id)
+    private Vector2? ScriptPixel(int id, bool uncovered = false)
     {
         int maxY = (int)_canvas.Height;
         int maxX = (int)_canvas.Width;
-        for (int y = 2; y < maxY; y += 4)
+        if (Renderer.ScreenBounds(id, SimdCanvas) is { } bounds
+            && ScanForObject(id,
+                Math.Max(2, 2 + (int)Math.Floor((bounds.Y - 2.0) / 4.0) * 4),
+                Math.Max(2, 2 + (int)Math.Floor((bounds.X - 2.0) / 4.0) * 4),
+                Math.Min(maxY, (int)Math.Ceiling(bounds.Y + bounds.Height) + 1),
+                Math.Min(maxX, (int)Math.Ceiling(bounds.X + bounds.Width) + 1), uncovered) is { } bounded)
         {
-            for (int x = 2; x < maxX; x += 4)
+            return bounded;
+        }
+
+        return ScanForObject(id, 2, 2, maxY, maxX, uncovered);
+    }
+
+    private Vector2? ScanForObject(int id, int minY, int minX, int maxY, int maxX, bool uncovered)
+    {
+        for (int y = minY; y < maxY; y += 4)
+        {
+            for (int x = minX; x < maxX; x += 4)
             {
                 var candidate = new Vector2(x, y);
-                if (Renderer.ObjectAt(candidate, SimdCanvas) == id)
+                if (Renderer.ObjectAt(candidate, SimdCanvas) == id
+                    && (!uncovered || Ui.GameDialog?.Contains(new CGPoint(x, y), OverlayScale) != true))
                 {
                     return candidate;
                 }
@@ -709,7 +727,7 @@ internal sealed partial class LiveController
                 return;
             }
 
-            if ((Ui.Loading || _openingNeighborhoodLot || _switchingLot || _exportingWebPages
+            if ((Ui.Loading || _openingNeighborhoodLot || _switchingLot || _exportingWebPages || PreparingTravelNeighborhood
                     || (_loadingNeighborhood && (Ui.Neighborhood is null || _editingNeighborhood)))
                 && !HasBlockingDialog)
             {
@@ -1067,7 +1085,7 @@ internal sealed partial class LiveController
 
     private void Click(CGPoint point)
     {
-        if ((Ui.Loading || _openingNeighborhoodLot || _switchingLot || _exportingWebPages
+        if ((Ui.Loading || _openingNeighborhoodLot || _switchingLot || _exportingWebPages || PreparingTravelNeighborhood
                 || (_loadingNeighborhood && (Ui.Neighborhood is null || _editingNeighborhood)))
             && !HasBlockingDialog)
         {
@@ -2472,6 +2490,7 @@ internal sealed partial class LiveController
         || _switchingLot
         || _exportingWebPages
         || _pendingNeighborhood is not null
+        || PreparingTravelNeighborhood
         || Ui.GameDialog?.HasProgressBar == true
         || (Ui.ShowsLot && Renderer.Scene is null);
 
@@ -2604,7 +2623,18 @@ internal sealed partial class LiveController
         if (_fanWeather.IconSeason is int fanSeason && _fanSeasons is { } fanPack
             && Ui.ShowsLot && !Ui.BuyMode && !Ui.BuildMode && !Ui.OptionsMode && !Ui.Camera.Visible && !Ui.PanelMinimized)
         {
-            Ui.Gameplay.PluginHudWidgets = [.. Ui.Gameplay.PluginHudWidgets, FanSeasonsPanelIcon.Widget(fanPack.PackId, fanSeason, Ui.Device)];
+            var widgets = _hudWidgetsWithFanIcon;
+            if (!ReferenceEquals(Ui.Gameplay.PluginHudWidgets, widgets))
+            {
+                widgets.Clear();
+                widgets.AddRange(Ui.Gameplay.PluginHudWidgets);
+                widgets.Add(FanSeasonsPanelIcon.Widget(fanPack.PackId, fanSeason, Ui.Device));
+                Ui.Gameplay.PluginHudWidgets = widgets;
+            }
+            else
+            {
+                widgets[^1] = FanSeasonsPanelIcon.Widget(fanPack.PackId, fanSeason, Ui.Device);
+            }
         }
         EnsureSimlessEditingMode();
         if (Ui.Loading && Ui.TravelLoadScreen is null && _splashProgressQueue.Count > 0)

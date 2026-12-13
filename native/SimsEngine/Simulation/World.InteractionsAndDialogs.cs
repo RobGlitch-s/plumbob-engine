@@ -160,6 +160,7 @@ public sealed partial class SimulationWorld
     public T Add<T>(T item) where T : XObject
     {
         var initialTable = item.ObjectTableEntries;
+        NotePlacementMutation();
         if (Objects.TryGetValue(item.Id, out var previous))
         {
             if (!ReferenceEquals(previous, item))
@@ -251,6 +252,7 @@ public sealed partial class SimulationWorld
             }
         }
         WalkOrder.Remove(item);
+        NotePlacementMutation();
         var hadLotListEntries = WorldLotListEntries.Count > 0;
         item.LotListEntries.Clear();
         WorldLotListEntries.RemoveAll(entry => ReferenceEquals(entry, item));

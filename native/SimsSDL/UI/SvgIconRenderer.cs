@@ -1160,7 +1160,48 @@ public static class SvgIconRenderer
         if (StripCache.TryGetValue(key, out var cached))
             return cached;
 
-        var svg = LoadSvg(resourceStem);
+        var img = RasterizeStateStrip(LoadSvg(resourceStem), theme, w1x, h1x, rows, scale, fitInset1x);
+        StripCache[key] = img;
+        return img;
+    }
+
+    public static VectorBannerRenderer.RasterImage RenderBackButtonStrip(string glyphResourceStem, int w1x, int h1x, int scale = 4)
+    {
+        scale = Math.Clamp(scale, 1, 6);
+        string key = $"back:{glyphResourceStem}:{w1x}:{h1x}:{scale}";
+        if (StripCache.TryGetValue(key, out var cached))
+            return cached;
+
+        var ring = LoadSvg("CPanel.Buy.back_ring");
+        var glyph = LoadSvg(glyphResourceStem);
+        float sx = w1x * 10f / ring.ViewWidth;
+        float sy = h1x * 10f / ring.ViewHeight;
+        var layers = new List<SvgLayer>(ring.Layers.Count + glyph.Layers.Count);
+        foreach (var layer in ring.Layers)
+            layers.Add(layer with { PackedContours = layer.PackedContours.Select(p => float.IsNaN(p.X) ? p : (p.X * sx, p.Y * sy)).ToList() });
+
+        const float glyphCenterX = 195f, glyphCenterY = 121f, glyphBoxW = 140f, glyphBoxH = 160f;
+        foreach (var layer in FitLayersUniform(glyph.Layers, glyphBoxW, glyphBoxH, 0f))
+        {
+            float dx = glyphCenterX - glyphBoxW * 0.5f;
+            float dy = glyphCenterY - glyphBoxH * 0.5f;
+            layers.Add(layer with { PackedContours = layer.PackedContours.Select(p => float.IsNaN(p.X) ? p : ((p.X + dx) * sx, (p.Y + dy) * sy)).ToList() });
+        }
+
+        var img = RasterizeStateStrip(new ParsedIconSvg(w1x * 10f, h1x * 10f, layers), IconTheme.OptionsButton, w1x, h1x, 1, scale, null);
+        StripCache[key] = img;
+        return img;
+    }
+
+    private static VectorBannerRenderer.RasterImage RasterizeStateStrip(
+        ParsedIconSvg svg,
+        IconTheme theme,
+        int w1x,
+        int h1x,
+        int rows,
+        int scale,
+        float? fitInset1x)
+    {
         int fw = w1x * scale;
         int fh = h1x * scale;
         int stripW = fw * 4;
@@ -1308,9 +1349,7 @@ public static class SvgIconRenderer
             }
         }
 
-        var img = new VectorBannerRenderer.RasterImage(stripW, stripH, strip, new CGSize(w1x * 4, h1x * rows));
-        StripCache[key] = img;
-        return img;
+        return new VectorBannerRenderer.RasterImage(stripW, stripH, strip, new CGSize(w1x * 4, h1x * rows));
     }
 
     private static (byte R, byte G, byte B, float AlphaMul) ResolveRoleColor(

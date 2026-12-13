@@ -186,12 +186,37 @@ public static class Neighborhoods
                number is >= 1 and <= Maximum ? number : null;
     }
 
+    private sealed record ZoningSnapshot(string Path, DateTime Stamp, long Length, StateClassEntry[] Entries);
+    private static readonly Dictionary<string, ZoningSnapshot> ZoningCache = new(StringComparer.Ordinal);
+
+    internal static void ForgetZoning()
+    {
+        lock (ZoningCache) ZoningCache.Clear();
+    }
+
     internal static IReadOnlyList<StateClassEntry> StateClasses(string userData)
     {
-        var path = Path.Combine(userData, "LotZoning.iff");
-        // Falls back to the nested UserData directory when locating LotZoning.iff in staged user profiles.
-        if (!File.Exists(path)) path = Path.Combine(userData, "UserData", "LotZoning.iff");
-        if (!File.Exists(path)) return [];
+        var info = new FileInfo(Path.Combine(userData, "LotZoning.iff"));
+        if (!info.Exists)
+        {
+            info = new FileInfo(Path.Combine(userData, "UserData", "LotZoning.iff"));
+            if (!info.Exists) return [];
+        }
+        var path = info.FullName;
+        var stamp = info.LastWriteTimeUtc;
+        var length = info.Length;
+        lock (ZoningCache)
+        {
+            if (ZoningCache.TryGetValue(userData, out var cached) && cached.Path == path && cached.Stamp == stamp && cached.Length == length)
+                return cached.Entries;
+        }
+        var entries = ReadStateClasses(path);
+        lock (ZoningCache) ZoningCache[userData] = new ZoningSnapshot(path, stamp, length, entries);
+        return entries;
+    }
+
+    private static StateClassEntry[] ReadStateClasses(string path)
+    {
         var file = IffFile.Open(path);
         var zoningChunk = file.Find(ResourceType.Str, 1)
             ?? throw new InvalidDataException($"{path} has no STR# 1 zoning table.");
@@ -207,11 +232,15 @@ public static class Neighborhoods
             else if (zoningType.Equals("residential", StringComparison.OrdinalIgnoreCase))
                 result.Add(new StateClassEntry(state, 1));
         }
-        return result;
+        return result.ToArray();
     }
 
-    internal static bool IsCommunityLot(string userData, short house) =>
-        StateClasses(userData).Any(entry => entry.State == house && entry.Class == 2);
+    internal static bool IsCommunityLot(string userData, short house)
+    {
+        foreach (var entry in StateClasses(userData))
+            if (entry.State == house && entry.Class == 2) return true;
+        return false;
+    }
 
     private static readonly float[][] ZodiacPersonalityProfiles =
     [

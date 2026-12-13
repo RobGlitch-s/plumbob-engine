@@ -448,15 +448,7 @@ internal sealed partial class LiveController
 
     internal void WireNeighborhoodOverlay(OriginalNeighborhoodOverlay neighborhood)
     {
-        var weakSelf = new WeakReference<LiveController>(this);
-        neighborhood.PlaySound = name =>
-        {
-            if (weakSelf.TryGetTarget(out var self))
-            {
-                self.PlayUISound(name);
-            }
-        };
-
+        WireNeighborhoodSounds(neighborhood);
         if (!string.Equals(Environment.GetEnvironmentVariable("SIMS_CLASSIC_LOT_THUMBNAILS"), "1", StringComparison.Ordinal))
         {
             _lotThumbnails ??= new LotThumbnailGenerator(Renderer.GPU);
@@ -471,8 +463,32 @@ internal sealed partial class LiveController
         }
     }
 
+    private void WireNeighborhoodSounds(OriginalNeighborhoodOverlay neighborhood)
+    {
+        var weakSelf = new WeakReference<LiveController>(this);
+        neighborhood.PlaySound = name =>
+        {
+            if (weakSelf.TryGetTarget(out var self))
+            {
+                self.PlayUISound(name);
+            }
+        };
+    }
+
     public void PumpLotThumbnails(bool waitForAllPending = false)
     {
+        if (_pendingNeighborhoodReveal is { } pending)
+        {
+            if (pending.Generation != _neighborhoodLoadGeneration
+                || pending.Generator.RenderPendingThumbnails(
+                    pending.Thumbnails,
+                    waitForAllPending ? TimeSpan.MaxValue : NeighborhoodThumbnailFrameBudget))
+            {
+                _pendingNeighborhoodReveal = null;
+                pending.Reveal();
+            }
+        }
+
         if (Ui.Neighborhood is not null && !Ui.ShowsLot)
         {
             _lotThumbnails?.PumpMainThread(maxLots: 2, waitForAllPending: waitForAllPending);

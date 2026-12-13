@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using NLayer;
 
@@ -7,7 +8,7 @@ internal sealed class AudioMixer
 {
     public struct Voice
     {
-        public float[] Samples;
+        public AudioClip Clip;
         public double FramePosition;
         public float PitchScale;
         public float Left;
@@ -20,9 +21,13 @@ internal sealed class AudioMixer
 
         public readonly int Frame => (int)FramePosition;
 
-        public Voice(float[] samples)
+        public Voice(float[] samples) : this(new AudioClip(samples))
         {
-            Samples = samples;
+        }
+
+        public Voice(AudioClip clip)
+        {
+            Clip = clip;
             FramePosition = 0.0;
             PitchScale = 1f;
             Left = 1f;
@@ -33,7 +38,18 @@ internal sealed class AudioMixer
             LowLeft = 0f;
             LowRight = 0f;
         }
+
+        public void Apply(in VoiceSettings settings)
+        {
+            Left = settings.Left;
+            Right = settings.Right;
+            Loop = settings.Loop;
+            Outdoors = settings.Outdoors;
+            PitchScale = settings.PitchScale;
+        }
     }
+
+    public readonly record struct VoiceSettings(float Left, float Right, bool Loop, bool Outdoors, float PitchScale);
 
     public delegate void VoiceMutator(ref Voice voice);
 
@@ -86,6 +102,32 @@ internal sealed class AudioMixer
             ref Voice voice = ref CollectionsMarshal.GetValueRefOrNullRef(_voices, id);
             if (!Unsafe.IsNullRef(ref voice))
                 change(ref voice);
+        }
+    }
+
+    public void Apply(ReadOnlySpan<(long Id, VoiceSettings Settings)> updates)
+    {
+        lock (_lock)
+        {
+            foreach (var (id, settings) in updates)
+            {
+                ref Voice voice = ref CollectionsMarshal.GetValueRefOrNullRef(_voices, id);
+                if (!Unsafe.IsNullRef(ref voice))
+                    voice.Apply(settings);
+            }
+        }
+    }
+
+    public void SetLevel(long id, float level)
+    {
+        lock (_lock)
+        {
+            ref Voice voice = ref CollectionsMarshal.GetValueRefOrNullRef(_voices, id);
+            if (Unsafe.IsNullRef(ref voice))
+                return;
+            voice.Left = level;
+            voice.Right = level;
+            voice.Paused = false;
         }
     }
 
@@ -157,11 +199,13 @@ internal sealed class AudioMixer
                 if (Unsafe.IsNullRef(ref voice) || voice.Paused)
                     continue;
 
-                float[] source = voice.Samples;
-                int total = source.Length / 2;
+                AudioClip.Buffer buffer = voice.Clip.Current;
+                float[] source = buffer.Data;
+                int total = buffer.Frames;
+                bool complete = buffer.Complete;
                 if (total <= 0)
                 {
-                    if (!voice.Loop)
+                    if (complete && !voice.Loop)
                     {
                         _voices.Remove(id);
                         _ended.Add(id);
@@ -182,7 +226,7 @@ internal sealed class AudioMixer
                     {
                         if (frame >= total)
                         {
-                            if (!voice.Loop)
+                            if (!voice.Loop || !complete)
                                 break;
                             frame = 0;
                         }
@@ -222,12 +266,12 @@ internal sealed class AudioMixer
                         written += run;
                     }
 
-                    if (frame >= total && voice.Loop)
+                    if (frame >= total && voice.Loop && complete)
                     {
                         frame = 0;
                     }
                     voice.FramePosition = frame;
-                    if (frame >= total && !voice.Loop)
+                    if (frame >= total && !voice.Loop && complete)
                     {
                         _voices.Remove(id);
                         _ended.Add(id);
@@ -245,9 +289,9 @@ internal sealed class AudioMixer
 
                     for (int written = 0; written < frames; written++)
                     {
-                        if (pos >= total)
+                        if (pos >= total || (!complete && (int)pos + 1 >= total))
                         {
-                            if (!voice.Loop)
+                            if (!voice.Loop || !complete)
                                 break;
                             pos -= Math.Floor(pos / total) * total;
                         }
@@ -280,7 +324,7 @@ internal sealed class AudioMixer
                     voice.LowLeft = low0;
                     voice.LowRight = low1;
                     voice.FramePosition = pos;
-                    if (voice.FramePosition >= total)
+                    if (voice.FramePosition >= total && complete)
                     {
                         if (voice.Loop)
                         {
@@ -332,7 +376,8 @@ public sealed class SDLAudioPlayer : IDisposable
     private const int Rate = SampleRate;
     private const long LoadLoopVoice = long.MinValue + 1;
     private const long AmbientVoiceBase = long.MinValue + 16;
-    private const int MaxCacheEntries = 96;
+    private const long MaxPlayBytes = 64L * 1024 * 1024;
+    private const int StreamChunkSamples = 32768;
 
     private static readonly Lock s_captureLock = new();
     private static readonly List<AudioMixer> s_activeMixers = [];
@@ -387,8 +432,9 @@ public sealed class SDLAudioPlayer : IDisposable
     private readonly Dictionary<long, AudioEvent> _events = new();
     private readonly Dictionary<string, (long Id, string Path, float Gain)> _ambient = new(StringComparer.Ordinal);
     private long _nextAmbientOffset;
-    private readonly Dictionary<string, float[]> _cache = new(StringComparer.Ordinal);
-    private readonly Queue<string> _cacheOrder = new();
+    private readonly Dictionary<string, string> _resolvedPaths = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _resolvedLocalPaths = new(StringComparer.Ordinal);
+    private readonly List<(long Id, AudioMixer.VoiceSettings Settings)> _spatialBatch = [];
     private float _ambientMasterVolume = 1f;
     private GCHandle _mixerHandle;
     private nint _stream;
@@ -550,24 +596,7 @@ public sealed class SDLAudioPlayer : IDisposable
                 if (evt.File is not string file)
                     return;
 
-                string audioRoot = Path.TrimEndingDirectorySeparator(Path.Combine(_root, "audio")) + Path.DirectorySeparatorChar;
-                string normalizedRelative = file.Replace('/', Path.DirectorySeparatorChar);
-                if (Path.IsPathRooted(normalizedRelative))
-                    throw new ContentError("Audio resource escapes session or exceeds size limit");
-
-                string resolvedPath = ResolveRealPath(Path.Combine(_root, normalizedRelative));
-                var prefixComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-                    ? StringComparison.OrdinalIgnoreCase
-                    : StringComparison.Ordinal;
-                if (!resolvedPath.StartsWith(audioRoot, prefixComparison) || !File.Exists(resolvedPath))
-                    throw new ContentError("Audio resource escapes session or exceeds size limit");
-
-                if (new FileInfo(resolvedPath).Length > 64L * 1024 * 1024)
-                    throw new ContentError("Audio resource escapes session or exceeds size limit");
-
-                float[] samples = Decode(resolvedPath);
-                if (samples.Length == 0 || samples.Length / 2 > Rate * 3600)
-                    throw new ContentError("Invalid decoded audio duration");
+                AudioClip clip = LoadClip(ResolvePlayPath(file), MaxPlayBytes, "Audio resource escapes session or exceeds size limit");
 
                 if (evt.Loop == true && evt.OwnerID is int owner && owner != 0 && evt.Group != "AMBIENCE")
                 {
@@ -591,8 +620,8 @@ public sealed class SDLAudioPlayer : IDisposable
                 }
 
                 _events[id] = evt;
-                var voice = new AudioMixer.Voice(samples);
-                Configure(ref voice, evt);
+                var voice = new AudioMixer.Voice(clip);
+                voice.Apply(Settings(evt));
                 _mixer.Set(id, voice);
                 break;
             }
@@ -601,7 +630,9 @@ public sealed class SDLAudioPlayer : IDisposable
                 if (!_events.ContainsKey(id))
                     return;
                 _events[id] = evt;
-                _mixer.Update(id, (ref AudioMixer.Voice v) => Configure(ref v, evt));
+                _spatialBatch.Clear();
+                _spatialBatch.Add((id, Settings(evt)));
+                _mixer.Apply(CollectionsMarshal.AsSpan(_spatialBatch));
                 break;
             }
             case AudioEvent.AudioCommand.Pause:
@@ -619,20 +650,150 @@ public sealed class SDLAudioPlayer : IDisposable
         }
     }
 
-    private void Configure(ref AudioMixer.Voice voice, AudioEvent evt)
+    private string ResolvePlayPath(string file)
+    {
+        if (_resolvedPaths.TryGetValue(file, out string? cached))
+            return cached;
+
+        string audioRoot = Path.TrimEndingDirectorySeparator(Path.Combine(_root, "audio")) + Path.DirectorySeparatorChar;
+        string normalizedRelative = file.Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(normalizedRelative))
+            throw new ContentError("Audio resource escapes session or exceeds size limit");
+
+        string resolvedPath = ResolveRealPath(Path.Combine(_root, normalizedRelative));
+        var prefixComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!resolvedPath.StartsWith(audioRoot, prefixComparison) || !File.Exists(resolvedPath))
+            throw new ContentError("Audio resource escapes session or exceeds size limit");
+
+        _resolvedPaths[file] = resolvedPath;
+        return resolvedPath;
+    }
+
+    private string? ResolveLocalPath(string path)
+    {
+        if (_resolvedLocalPaths.TryGetValue(path, out string? cached))
+            return cached;
+        string resolved = ResolveRealPath(path);
+        if (!File.Exists(resolved))
+            return null;
+        _resolvedLocalPaths[path] = resolved;
+        return resolved;
+    }
+
+    private static AudioClip LoadClip(string path, long maxBytes, string missing)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length > maxBytes)
+            throw new ContentError(missing);
+
+        var key = new AudioClipCache.Key(path, info.Length, info.LastWriteTimeUtc.Ticks);
+        if (AudioClipCache.TryGet(key, out AudioClip? cached))
+            return cached;
+
+        if (!LockstepCaptureEnabled && string.Equals(Path.GetExtension(path), ".mp3", StringComparison.OrdinalIgnoreCase)
+            && TryStreamMp3(path, key) is { } streaming)
+            return streaming;
+
+        float[] samples = Decode(path);
+        if (samples.Length == 0 || samples.Length / 2 > Rate * 3600)
+            throw new ContentError("Invalid decoded audio duration");
+        var clip = new AudioClip(samples);
+        AudioClipCache.Add(key, clip);
+        return clip;
+    }
+
+    private static AudioClip? TryStreamMp3(string path, AudioClipCache.Key key)
+    {
+        byte[] data = File.ReadAllBytes(path);
+        MpegFile? mp3 = null;
+        try
+        {
+            float[] pcm = new float[StreamChunkSamples * 8];
+            int filled;
+            try
+            {
+                mp3 = new MpegFile(new MemoryStream(data, writable: false));
+                if (mp3.Channels != 2 || mp3.SampleRate != Rate)
+                    return null;
+                filled = mp3.ReadSamples(pcm, 0, StreamChunkSamples);
+            }
+            catch (Exception ex) when (ex is not ContentError)
+            {
+                throw new ContentError($"Cannot decode {Path.GetFileName(path)}: {ex.Message}");
+            }
+            if (filled <= 0)
+                throw new ContentError($"Cannot decode {Path.GetFileName(path)}");
+
+            var clip = AudioClip.Streaming(pcm, filled / 2);
+            AudioClipCache.AddPending(key, clip);
+            MpegFile decoder = mp3;
+            var worker = new Thread(() => ContinueMp3(decoder, clip, pcm, filled, key))
+            {
+                IsBackground = true,
+                Name = "Plumbob audio decode",
+            };
+            mp3 = null;
+            worker.Start();
+            return clip;
+        }
+        finally
+        {
+            mp3?.Dispose();
+        }
+    }
+
+    private static void ContinueMp3(MpegFile mp3, AudioClip clip, float[] pcm, int filled, AudioClipCache.Key key)
+    {
+        try
+        {
+            while (true)
+            {
+                if (pcm.Length - filled < StreamChunkSamples)
+                {
+                    Array.Resize(ref pcm, checked(pcm.Length * 2));
+                    clip.Publish(pcm, filled / 2, complete: false);
+                }
+                int read = mp3.ReadSamples(pcm, filled, StreamChunkSamples);
+                if (read <= 0)
+                    break;
+                filled = checked(filled + read);
+                if (filled / 2 > Rate * 3600)
+                    throw new ContentError("Invalid decoded audio duration");
+                clip.Publish(pcm, filled / 2, complete: false);
+            }
+            Array.Resize(ref pcm, filled & ~1);
+            clip.Publish(pcm, pcm.Length / 2, complete: true);
+            AudioClipCache.Complete(key, clip);
+        }
+        catch (Exception ex)
+        {
+            clip.Publish([], 0, complete: true);
+            AudioClipCache.Abandon(key, clip);
+            AppLog.Warn($"audio: cannot decode {Path.GetFileName(key.Path)}: {ex.Message}");
+        }
+        finally
+        {
+            mp3.Dispose();
+        }
+    }
+
+    private AudioMixer.VoiceSettings Settings(AudioEvent evt)
     {
         (float Pan, float Gain)? position = (evt.Spatial == true || evt.Zoom == true) && (evt.OwnerID ?? -1) > 0
             ? Spatial?.Invoke(evt.OwnerID!.Value, evt.Spatial ?? false, evt.Zoom ?? false)
             : null;
         float volume = (evt.Volume ?? 1f) * (position?.Gain ?? 1f);
         float pan = evt.Spatial == true ? position?.Pan ?? evt.Pan ?? 0f : evt.Pan ?? 0f;
-        voice.Left = volume * (pan > 0f ? 1f - pan : 1f);
-        voice.Right = volume * (pan < 0f ? 1f + pan : 1f);
-        voice.Loop = evt.Loop == true;
-        voice.Outdoors = evt.Group == "AMBIENCE";
-        voice.PitchScale = evt.PitchScale is float pitch && float.IsFinite(pitch) && pitch > 0f
-            ? Math.Clamp(pitch, 0.0625f, 4f)
-            : 1f;
+        return new AudioMixer.VoiceSettings(
+            volume * (pan > 0f ? 1f - pan : 1f),
+            volume * (pan < 0f ? 1f + pan : 1f),
+            evt.Loop == true,
+            evt.Group == "AMBIENCE",
+            evt.PitchScale is float pitch && float.IsFinite(pitch) && pitch > 0f
+                ? Math.Clamp(pitch, 0.0625f, 4f)
+                : 1f);
     }
 
     public void SetAmbientMasterVolume(float volume)
@@ -655,14 +816,14 @@ public sealed class SDLAudioPlayer : IDisposable
 
     public void UpdateSpatial()
     {
+        _spatialBatch.Clear();
         foreach (var kv in _events)
         {
             if (kv.Value.Spatial == true || kv.Value.Zoom == true)
-            {
-                AudioEvent evt = kv.Value;
-                _mixer.Update(kv.Key, (ref AudioMixer.Voice v) => Configure(ref v, evt));
-            }
+                _spatialBatch.Add((kv.Key, Settings(kv.Value)));
         }
+        if (_spatialBatch.Count > 0)
+            _mixer.Apply(CollectionsMarshal.AsSpan(_spatialBatch));
     }
 
     public void Poll()
@@ -680,13 +841,9 @@ public sealed class SDLAudioPlayer : IDisposable
     {
         try
         {
-            string full = ResolveRealPath(path);
-            if (!File.Exists(full))
+            if (ResolveLocalPath(path) is not { } full)
                 return;
-            float[] samples = Decode(full);
-            if (samples.Length == 0)
-                return;
-            var voice = new AudioMixer.Voice(samples)
+            var voice = new AudioMixer.Voice(LoadClip(full, long.MaxValue, "Missing audio"))
             {
                 Left = volume,
                 Right = volume,
@@ -721,26 +878,22 @@ public sealed class SDLAudioPlayer : IDisposable
                 if (MathF.Abs(blended - existing.Gain) > 0.001f)
                 {
                     _ambient[cue] = (existing.Id, path, blended);
-                    float scaled = blended * _ambientMasterVolume;
-                    _mixer.Update(existing.Id, (ref AudioMixer.Voice v) => { v.Left = scaled; v.Right = scaled; v.Paused = false; });
+                    _mixer.SetLevel(existing.Id, blended * _ambientMasterVolume);
                 }
                 continue;
             }
 
             try
             {
-                string real = ResolveRealPath(path);
-                if (!File.Exists(real))
+                if (ResolveLocalPath(path) is not { } real)
                     continue;
-                float[] samples = Decode(real);
-                if (samples.Length == 0)
-                    continue;
+                AudioClip clip = LoadClip(real, long.MaxValue, "Missing audio");
                 if (existing.Id != 0)
                     _mixer.Set(existing.Id, null);
                 long id = AmbientVoiceBase + (_nextAmbientOffset++ & 0xFFFF);
                 float initial = Math.Min(targetGain, 0.2f * targetGain);
                 float scaledInitial = initial * _ambientMasterVolume;
-                var voice = new AudioMixer.Voice(samples)
+                var voice = new AudioMixer.Voice(clip)
                 {
                     Left = scaledInitial,
                     Right = scaledInitial,
@@ -767,11 +920,8 @@ public sealed class SDLAudioPlayer : IDisposable
             _ = SDL_ClearAudioStream(stream);
     }
 
-    private unsafe float[] Decode(string path)
+    private static unsafe float[] Decode(string path)
     {
-        if (_cache.TryGetValue(path, out float[]? cached))
-            return cached;
-
         byte[] data = File.ReadAllBytes(path);
         SDL_AudioSpec source;
         float[] samples;
@@ -852,14 +1002,10 @@ public sealed class SDLAudioPlayer : IDisposable
             }
         }
 
-        _cache[path] = samples;
-        _cacheOrder.Enqueue(path);
-        if (_cacheOrder.Count > MaxCacheEntries)
-            _cache.Remove(_cacheOrder.Dequeue());
         return samples;
     }
 
-    private unsafe float[] ConvertSamples(ref SDL_AudioSpec source, nint inputPtr, int bytes)
+    private static unsafe float[] ConvertSamples(ref SDL_AudioSpec source, nint inputPtr, int bytes)
     {
         if (bytes <= 0 || inputPtr == nint.Zero)
             throw new ContentError($"Cannot convert audio: {SDL_GetError()}");
@@ -887,4 +1033,101 @@ public sealed class SDLAudioPlayer : IDisposable
     }
 
     private static string ResolveRealPath(string path) => LotScene.ResolveRealPath(path);
+}
+
+internal sealed class AudioClip
+{
+    public sealed record Buffer(float[] Data, int Frames, bool Complete);
+
+    private Buffer _buffer;
+
+    public AudioClip(float[] samples) => _buffer = new Buffer(samples, samples.Length / 2, true);
+
+    private AudioClip(Buffer initial) => _buffer = initial;
+
+    public Buffer Current => Volatile.Read(ref _buffer);
+
+    internal static AudioClip Streaming(float[] data, int frames) => new(new Buffer(data, frames, false));
+
+    internal void Publish(float[] data, int frames, bool complete) =>
+        Volatile.Write(ref _buffer, new Buffer(data, frames, complete));
+}
+
+internal static class AudioClipCache
+{
+    private const int MaxEntries = 96;
+    private const long MaxBytes = 512L * 1024 * 1024;
+
+    internal readonly record struct Key(string Path, long Length, long WriteTicks);
+
+    private static readonly Lock s_lock = new();
+    private static readonly Dictionary<Key, LinkedListNode<(Key Key, AudioClip Clip, long Bytes)>> s_entries = new();
+    private static readonly LinkedList<(Key Key, AudioClip Clip, long Bytes)> s_recency = new();
+    private static readonly Dictionary<Key, AudioClip> s_pending = new();
+    private static long s_bytes;
+
+    public static bool TryGet(Key key, [NotNullWhen(true)] out AudioClip? clip)
+    {
+        lock (s_lock)
+        {
+            if (s_entries.TryGetValue(key, out var node))
+            {
+                s_recency.Remove(node);
+                s_recency.AddFirst(node);
+                clip = node.Value.Clip;
+                return true;
+            }
+            return s_pending.TryGetValue(key, out clip);
+        }
+    }
+
+    public static void AddPending(Key key, AudioClip clip)
+    {
+        lock (s_lock)
+            s_pending[key] = clip;
+    }
+
+    public static void Complete(Key key, AudioClip clip)
+    {
+        lock (s_lock)
+        {
+            if (s_pending.TryGetValue(key, out AudioClip? pending) && ReferenceEquals(pending, clip))
+                s_pending.Remove(key);
+            Insert(key, clip);
+        }
+    }
+
+    public static void Abandon(Key key, AudioClip clip)
+    {
+        lock (s_lock)
+        {
+            if (s_pending.TryGetValue(key, out AudioClip? pending) && ReferenceEquals(pending, clip))
+                s_pending.Remove(key);
+        }
+    }
+
+    public static void Add(Key key, AudioClip clip)
+    {
+        lock (s_lock)
+            Insert(key, clip);
+    }
+
+    private static void Insert(Key key, AudioClip clip)
+    {
+        if (s_entries.Remove(key, out var existing))
+        {
+            s_recency.Remove(existing);
+            s_bytes -= existing.Value.Bytes;
+        }
+        long bytes = (long)clip.Current.Data.Length * sizeof(float);
+        s_entries[key] = s_recency.AddFirst((key, clip, bytes));
+        s_bytes += bytes;
+        while (s_recency.Count > 1 && (s_recency.Count > MaxEntries || s_bytes > MaxBytes))
+        {
+            var oldest = s_recency.Last!;
+            s_recency.RemoveLast();
+            s_entries.Remove(oldest.Value.Key);
+            s_bytes -= oldest.Value.Bytes;
+        }
+    }
 }

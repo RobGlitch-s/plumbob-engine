@@ -342,6 +342,7 @@ internal static partial class SceneExporter
     private static readonly bool ProfileEnabled = Environment.GetEnvironmentVariable("SIMS_PROFILE") is not null;
 
     private static readonly ConditionalWeakTable<IffFile, ShelterCacheEntry> cachedShelters = new();
+    private static readonly ConditionalWeakTable<IffFile, StrongBox<ulong>> cachedLotFingerprints = new();
     private static readonly ushort[] ShelterArrayIds = [0, 1, 2, 11, 12, 101, 102, 111, 112];
     private static readonly ResourceType ArryType = ResourceType.Parse("Arry");
     private static readonly ResourceType RoofType = ResourceType.Parse("ROOF");
@@ -353,7 +354,10 @@ internal static partial class SceneExporter
         (0.32f, 0.32f), (-0.32f, 0.32f), (0.32f, -0.32f), (-0.32f, -0.32f),
     ];
 
-    private static ulong ArchitectureFingerprint(IffFile lot, SimulationWorld world)
+    private static ulong LotArchitectureFingerprint(IffFile lot) =>
+        cachedLotFingerprints.GetValue(lot, static file => new StrongBox<ulong>(HashLotArchitecture(file))).Value;
+
+    private static ulong HashLotArchitecture(IffFile lot)
     {
         var hash = 14695981039346656037UL;
         void Mix(ulong value)
@@ -387,6 +391,19 @@ internal static partial class SceneExporter
             }
         }
         Mix(BitConverter.SingleToUInt32Bits(LotRoof.Read(lot).Pitch));
+        return hash;
+    }
+
+    private static ulong ArchitectureFingerprint(IffFile lot, SimulationWorld world)
+    {
+        var hash = 14695981039346656037UL;
+        void Mix(ulong value)
+        {
+            hash ^= value;
+            hash *= 1099511628211UL;
+        }
+
+        Mix(LotArchitectureFingerprint(lot));
         List<(int X, int Y, int Level)>? stairTiles = null;
         foreach (var item in world.WalkOrder)
         {
@@ -693,7 +710,16 @@ internal static partial class SceneExporter
         byte[]? RoofStories = null,
         float[]? OverhangLift = null,
         int[]? FloorRooms = null,
-        float[]? FloorLifts = null);
+        float[]? FloorLifts = null,
+        CutawaySceneDelta? Delta = null);
+
+    internal sealed record CutawaySceneDelta(
+        long BaseRevision,
+        int TextureStart,
+        int StaticStart,
+        int RemoveCount,
+        Texture[] Textures,
+        SceneSprite[] Sprites);
 
     internal sealed record DirectAnimationMesh(
         int Texture,

@@ -353,6 +353,7 @@ public sealed class GPUContext : IDisposable
         SurfaceInfoSprite,
         SurfaceInfoMesh,
         FloorDepth,
+        SpriteDepthAtlas,
     }
 
     public const uint ColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
@@ -382,7 +383,14 @@ public sealed class GPUContext : IDisposable
     private readonly Dictionary<string, string> _hotCoreShaders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _hotEffectShaders = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activePluginShaders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _shaderAssetSupport = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _shaderFileNames = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<SharedTextureKey, GPUTexture> _sharedTextures = new();
+    private readonly string? _pipelineListPath;
+    private readonly HashSet<string> _usedPipelines = new(StringComparer.Ordinal);
+    private string[] _recordedPipelines = [];
+    private string[] _prewarmQueue = [];
+    private int _prewarmed;
     private nint _batchCommand;
     private nint _batchCopy;
     private int _disposed;
@@ -446,6 +454,7 @@ public sealed class GPUContext : IDisposable
 
     public GPUContext(string? preferredDriver = null, string? dataRoot = null)
     {
+        _pipelineListPath = string.IsNullOrWhiteSpace(dataRoot) ? null : Path.Combine(dataRoot, "Settings", "gpu-pipelines.txt");
         string? driverHint = string.IsNullOrWhiteSpace(preferredDriver)
             ? Environment.GetEnvironmentVariable("SIMS_GPU_DRIVER")
             : preferredDriver;
@@ -477,7 +486,7 @@ public sealed class GPUContext : IDisposable
             }
         }
 
-        uint requestedFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL |
+        uint requestedFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_METALLIB |
             (ShaderDirectory is { } shaderDir && File.Exists(Path.Combine(shaderDir, "sprite.vert.dxil")) ? SDL_GPU_SHADERFORMAT_DXIL : 0);
 
         bool probingDefaultWindows = windowsAuto && driverHint is null;
@@ -547,6 +556,43 @@ public sealed class GPUContext : IDisposable
 
         if (validateCorePipeline && string.Equals(DriverName, "direct3d12", StringComparison.OrdinalIgnoreCase))
             _ = Pipeline(Program.Sprite, DepthMode.Flat);
+
+        _recordedPipelines = ReadRecordedPipelines(_pipelineListPath);
+        _prewarmQueue =
+        [
+            .. _recordedPipelines.Where(static line => !line.StartsWith("pipeline\t", StringComparison.Ordinal)),
+            .. LotPassPipelines.Select(entry => FormattableString.Invariant(
+                $"pipeline\t{entry.Program}\t{entry.Depth}\t{(entry.Multisampled ? PreferredSampleCount : SDL_GPU_SAMPLECOUNT_1)}\t")),
+            .. _recordedPipelines.Where(static line => line.StartsWith("pipeline\t", StringComparison.Ordinal)),
+        ];
+    }
+
+    private static string[] ReadRecordedPipelines(string? path)
+    {
+        try { return path is not null && File.Exists(path) ? File.ReadAllLines(path) : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private void SaveRecordedPipelines()
+    {
+        if (_pipelineListPath is null || _usedPipelines.Count == 0)
+            return;
+        var merged = new SortedSet<string>(_usedPipelines, StringComparer.Ordinal);
+        foreach (string line in _recordedPipelines)
+        {
+            if (RecordedShaderExists(line))
+                merged.Add(line);
+        }
+        if (merged.SetEquals(_recordedPipelines))
+            return;
+        TryWriteTextFile(_pipelineListPath, string.Join('\n', merged) + "\n");
+    }
+
+    private static bool RecordedShaderExists(string line)
+    {
+        string[] fields = line.Split('\t');
+        string basePath = fields[0] == "pipeline" ? fields.ElementAtOrDefault(4) ?? string.Empty : fields.ElementAtOrDefault(1) ?? string.Empty;
+        return basePath.Length == 0 || File.Exists(basePath + ".spv") || File.Exists(basePath + ".msl") || File.Exists(basePath + ".metallib");
     }
 
     private static string? TryReadTrimmedFile(string? path)
@@ -621,10 +667,19 @@ public sealed class GPUContext : IDisposable
     {
         if (string.IsNullOrWhiteSpace(basePath))
             return false;
+        if (_shaderAssetSupport.TryGetValue(basePath, out bool known))
+            return known;
 
+        bool supported = ProbeShaderAsset(basePath);
+        _shaderAssetSupport[basePath] = supported;
+        return supported;
+    }
+
+    private bool ProbeShaderAsset(string basePath)
+    {
         uint formats = SDL_GetGPUShaderFormats(Device);
         if ((formats & SDL_GPU_SHADERFORMAT_MSL) != 0)
-            return File.Exists(basePath + ".msl");
+            return File.Exists(basePath + ".msl") || File.Exists(basePath + ".metallib");
         if ((formats & SDL_GPU_SHADERFORMAT_DXIL) != 0 && File.Exists(basePath + ".dxil"))
             return true;
         if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) != 0 && File.Exists(basePath + ".spv"))
@@ -699,6 +754,10 @@ public sealed class GPUContext : IDisposable
                 new ShaderSpec("avatar.vert", SDL_GPU_SHADERSTAGE_VERTEX),
                 new ShaderSpec("floorDepth.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
                 false, false, true),
+            Program.SpriteDepthAtlas => (
+                new ShaderSpec("spriteAtlas.vert", SDL_GPU_SHADERSTAGE_VERTEX),
+                new ShaderSpec("spriteDepthAtlas.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
+                true, false, false),
             _ => throw new ArgumentOutOfRangeException(nameof(program), program, null),
         };
 
@@ -732,8 +791,12 @@ public sealed class GPUContext : IDisposable
         string basePath,
         IReadOnlyDictionary<string, string>? effectOverrides = null)
     {
-        string fileName = Path.GetFileName(basePath);
-        _activePluginShaders.Add(fileName);
+        if (!_shaderFileNames.TryGetValue(basePath, out string? fileName))
+        {
+            fileName = Path.GetFileName(basePath);
+            _shaderFileNames[basePath] = fileName;
+            _activePluginShaders.Add(fileName);
+        }
         IReadOnlyDictionary<string, string> eff = effectOverrides ?? _hotEffectShaders;
         return eff.TryGetValue(fileName, out string? hotEffect) ? hotEffect : basePath;
     }
@@ -745,6 +808,24 @@ public sealed class GPUContext : IDisposable
         bool dxil = !metal && (formats & SDL_GPU_SHADERFORMAT_DXIL) != 0 && source is not null && File.Exists(source + ".dxil");
         if (string.IsNullOrEmpty(source))
             throw new ContentError($"SDL shaders are missing: {spec.Name} (expected in {Path.Combine(AppContext.BaseDirectory, "Shaders")})");
+
+        var reflected = SpirvReflection.TryReflectFile(source + ".spv");
+        var info = new SDL_GPUShaderCreateInfo
+        {
+            stage = reflected?.Stage ?? spec.Stage,
+            num_samplers = reflected?.Samplers ?? spec.Samplers,
+            num_storage_buffers = reflected?.StorageBuffers ?? spec.StorageBuffers,
+            num_uniform_buffers = reflected?.UniformBuffers ?? spec.Uniforms,
+        };
+
+        if (metal && (formats & SDL_GPU_SHADERFORMAT_METALLIB) != 0 && File.Exists(source + ".metallib"))
+        {
+            info.format = SDL_GPU_SHADERFORMAT_METALLIB;
+            nint fromLibrary = CreateShader(spec.Name, source + ".metallib", File.ReadAllBytes(source + ".metallib"), info);
+            if (fromLibrary != nint.Zero)
+                return fromLibrary;
+            AppLog.Warn($"Precompiled Metal shader {spec.Name} was rejected ({SDL_GetError()}); compiling its source instead.");
+        }
 
         string path = source + (metal ? ".msl" : dxil ? ".dxil" : ".spv");
         byte[] code;
@@ -762,37 +843,42 @@ public sealed class GPUContext : IDisposable
             code = File.ReadAllBytes(path);
         }
 
-        if (code.Length == 0)
-            throw new ContentError($"Empty SDL shader: {path}");
-
-        var reflected = SpirvReflection.TryReflectFile(source + ".spv");
-        int stage = reflected?.Stage ?? spec.Stage;
-        uint samplers = reflected?.Samplers ?? spec.Samplers;
-        uint storageBuffers = reflected?.StorageBuffers ?? spec.StorageBuffers;
-        uint uniformBuffers = reflected?.UniformBuffers ?? spec.Uniforms;
-
-        ReadOnlySpan<byte> entryBytes = metal ? "main0\0"u8 : "main\0"u8;
-        nint created;
-        fixed (byte* codePtr = code)
-        fixed (byte* entryPtr = entryBytes)
-        {
-            var info = new SDL_GPUShaderCreateInfo
-            {
-                code_size = (nuint)code.Length,
-                code = (nint)codePtr,
-                entrypoint = (nint)entryPtr,
-                format = metal ? SDL_GPU_SHADERFORMAT_MSL : dxil ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV,
-                stage = stage,
-                num_samplers = samplers,
-                num_storage_buffers = storageBuffers,
-                num_uniform_buffers = uniformBuffers,
-            };
-            created = SDL_CreateGPUShader(Device, in info);
-        }
-
+        info.format = metal ? SDL_GPU_SHADERFORMAT_MSL : dxil ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
+        nint created = CreateShader(spec.Name, path, code, info);
         if (created == nint.Zero)
             throw new SDLError($"SDL_CreateGPUShader {spec.Name}");
         return created;
+    }
+
+    private unsafe nint CreateShader(string name, string path, byte[] code, SDL_GPUShaderCreateInfo info)
+    {
+        if (code.Length == 0)
+            throw new ContentError($"Empty SDL shader: {path}");
+
+        ReadOnlySpan<byte> entryBytes = info.format is SDL_GPU_SHADERFORMAT_MSL or SDL_GPU_SHADERFORMAT_METALLIB ? "main0\0"u8 : "main\0"u8;
+        fixed (byte* codePtr = code)
+        fixed (byte* entryPtr = entryBytes)
+        {
+            info.code_size = (nuint)code.Length;
+            info.code = (nint)codePtr;
+            info.entrypoint = (nint)entryPtr;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            nint created = SDL_CreateGPUShader(Device, in info);
+            ProfileCreate($"shader {name} ({Path.GetExtension(path)})", t0);
+            return created;
+        }
+    }
+
+    private static readonly bool ProfilesCreates = Environment.GetEnvironmentVariable("SIMS_PROFILE") is not null;
+    private static double _profiledCreateMs;
+
+    private static void ProfileCreate(string what, long start)
+    {
+        if (!ProfilesCreates)
+            return;
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        _profiledCreateMs += ms;
+        AppLog.Info(FormattableString.Invariant($"GPU create {what}: {ms:F1} ms (total {_profiledCreateMs:F0} ms)"));
     }
 
     private nint Shader(ShaderSpec spec)
@@ -894,7 +980,9 @@ public sealed class GPUContext : IDisposable
             info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         }
 
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         nint created = SDL_CreateGPUGraphicsPipeline(Device, in info);
+        ProfileCreate($"pipeline {program}-{depth}-{sampleCount}", t0);
         if (created == nint.Zero)
             throw new SDLError($"SDL_CreateGPUGraphicsPipeline {program}-{depth}-{sampleCount}");
         return created;
@@ -976,7 +1064,9 @@ public sealed class GPUContext : IDisposable
             },
         };
 
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         nint created = SDL_CreateGPUGraphicsPipeline(Device, in info);
+        ProfileCreate($"pipeline plugin-{targetFormat}-{blendMode}-{secondaryFormat}", t0);
         if (created == nint.Zero)
             throw new SDLError("SDL_CreateGPUGraphicsPipeline plugin fullscreen");
         return created;
@@ -1002,6 +1092,7 @@ public sealed class GPUContext : IDisposable
 
         nint created = CreateFullscreenPluginPipelineHandle(vertex, fragment, targetFormat, blendMode, secondaryFormat);
         _pluginPipelines[key] = created;
+        _usedPipelines.Add(FormattableString.Invariant($"plugin\t{fragmentBasePath}\t{targetFormat}\t{blendMode}\t{secondaryFormat}"));
         _pluginPipelineShaderHandles[key] = (vertex, fragment);
         return created;
     }
@@ -1044,10 +1135,13 @@ public sealed class GPUContext : IDisposable
             },
         };
 
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         nint created = SDL_CreateGPUGraphicsPipeline(Device, in info);
+        ProfileCreate($"pipeline depthcopy-{sampleCount}", t0);
         if (created == nint.Zero)
             throw new SDLError("SDL_CreateGPUGraphicsPipeline depth copy");
         _depthCopyPipelines[(resolvedFrag, sampleCount)] = created;
+        _usedPipelines.Add(FormattableString.Invariant($"depthcopy\t{fragmentBasePath}\t{sampleCount}"));
         return created;
     }
 
@@ -1077,8 +1171,64 @@ public sealed class GPUContext : IDisposable
         }
         nint created = CreateGraphicsPipelineHandle(program, depth, sampleCount, vertex, fragment, blended, multiplied, depthOnly);
         _pipelines[key] = created;
+        _usedPipelines.Add(FormattableString.Invariant($"pipeline\t{program}\t{depth}\t{sampleCount}\t{(resolvedOverride.Length > 0 ? fragmentOverrideBasePath : string.Empty)}"));
         _pipelineShaderHandles[key] = (vertex, fragment);
         return created;
+    }
+
+    private static readonly (Program Program, DepthMode Depth, bool Multisampled)[] LotPassPipelines =
+    [
+        (Program.Terrain, DepthMode.Flat, true),
+        (Program.Surface, DepthMode.Flat, true),
+        (Program.Sprite, DepthMode.Flat, true),
+        (Program.SpriteDepth, DepthMode.Mesh, true),
+        (Program.Avatar, DepthMode.Mesh, true),
+        (Program.SpriteDepth, DepthMode.MeshEdge, true),
+        (Program.Placement, DepthMode.Flat, true),
+        (Program.Surface, DepthMode.Mesh, true),
+        (Program.Terrain, DepthMode.Flat, false),
+        (Program.Surface, DepthMode.Flat, false),
+        (Program.SpriteDepth, DepthMode.Mesh, false),
+        (Program.SpriteDepth, DepthMode.MeshEdge, false),
+        (Program.Sprite, DepthMode.Flat, false),
+        (Program.Avatar, DepthMode.Mesh, false),
+    ];
+
+    public void PrewarmPipelines(TimeSpan budget)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_prewarmed < _prewarmQueue.Length && System.Diagnostics.Stopwatch.GetElapsedTime(start) < budget)
+        {
+            string line = _prewarmQueue[_prewarmed++];
+            try
+            {
+                PrewarmPipeline(line);
+            }
+            catch (Exception ex) when (ex is ContentError or SDLError or IOException or FormatException or ArgumentException)
+            {
+                AppLog.Warn($"Skipped warming GPU pipeline ({line.Replace('\t', ' ')}): {ex.Message}");
+            }
+        }
+    }
+
+    private void PrewarmPipeline(string line)
+    {
+        string[] f = line.Split('\t');
+        if (!RecordedShaderExists(line))
+            return;
+        switch (f[0])
+        {
+            case "pipeline" when f.Length == 5:
+                if (f[4].Length == 0 || SupportsShaderAsset(f[4]))
+                    Pipeline(Enum.Parse<Program>(f[1]), Enum.Parse<DepthMode>(f[2]), int.Parse(f[3], CultureInfo.InvariantCulture), f[4].Length > 0 ? f[4] : null);
+                break;
+            case "plugin" when f.Length == 5 && SupportsShaderAsset(f[1]):
+                FullscreenPluginPipeline(f[1], uint.Parse(f[2], CultureInfo.InvariantCulture), Enum.Parse<SimsNative.Plugins.PluginBlendMode>(f[3]), uint.Parse(f[4], CultureInfo.InvariantCulture));
+                break;
+            case "depthcopy" when f.Length == 3 && SupportsShaderAsset(f[1]):
+                FullscreenDepthCopyPipeline(f[1], int.Parse(f[2], CultureInfo.InvariantCulture));
+                break;
+        }
     }
 
     public bool TryHotReloadShaders(
@@ -1228,6 +1378,7 @@ public sealed class GPUContext : IDisposable
         _hotEffectShaders.Clear();
         foreach (var (k, v) in nextEffect)
             _hotEffectShaders[k] = v;
+        _shaderAssetSupport.Clear();
 
         foreach (var (k, h) in stagedShaders)
             _shaders[k] = h;
@@ -2032,6 +2183,8 @@ public sealed class GPUContext : IDisposable
         _pluginPipelineShaderHandles.Clear();
         _depthCopyPipelines.Clear();
         _activePluginShaders.Clear();
+        _shaderAssetSupport.Clear();
+        _shaderFileNames.Clear();
         _shaders.Clear();
         _hotCoreShaders.Clear();
         _hotEffectShaders.Clear();
@@ -2048,6 +2201,7 @@ public sealed class GPUContext : IDisposable
 
     public void Dispose()
     {
+        SaveRecordedPipelines();
         ReleaseNative();
         GC.SuppressFinalize(this);
     }

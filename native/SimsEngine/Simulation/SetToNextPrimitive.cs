@@ -218,7 +218,10 @@ public static class SetToNextPrimitive
         if (target.Short != 0)
         {
             var resolved = ResolveStackObject(world, me, target.Short);
-            var current = resolved is null ? -1 : order.IndexOf(resolved);
+            var hint = world.SetToNextWalkHint;
+            var current = resolved is null ? -1
+                : hint < order.Count && ReferenceEquals(order[hint], resolved) ? hint
+                : order.IndexOf(resolved);
             if (current < 0) return PrimitiveResult.False;
             next = current + 1;
         }
@@ -233,6 +236,7 @@ public static class SetToNextPrimitive
             };
             if (take)
             {
+                world.SetToNextWalkHint = i;
                 target.Short = candidate.StackObjectKey;
                 return PrimitiveResult.True;
             }

@@ -19,7 +19,7 @@ namespace SimsSimulation;
 internal static partial class SceneExporter
 {
 
-    private static object Build(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, bool roofsVisible, AnimationState? retain, bool animating, long sequence, long updates, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals = false, float subTickAlpha = 0f, bool directAnimation = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int cachedSpriteVariant = 0, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true)
+    private static object Build(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, bool roofsVisible, AnimationState? retain, bool animating, long sequence, long updates, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals = false, float subTickAlpha = 0f, bool directAnimation = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int cachedSpriteVariant = 0, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true, bool cutawayDeltaOnly = false)
     {
         if (roofsVisible) wallMode = "up";
         var shadowParts = GetShadowParts(registry);
@@ -113,7 +113,10 @@ internal static partial class SceneExporter
             candidateStatic.StaticMeshVertices is not null
             ? candidateStatic
             : null;
-        var kept = animating ? (Kept)retain!.Kept! : new Kept();
+        if (cutawayDeltaOnly &&
+            (prevStatic is null || !ReferenceEquals(prevStatic, retain!.Kept) || prevStatic.Exported is null || prevStatic.WallMode != wallMode))
+            return null!;
+        var kept = animating || cutawayDeltaOnly ? (Kept)retain!.Kept! : new Kept();
         var heights = animating ? kept.Heights : prevStatic is not null ? prevStatic.Heights : ReadHeights(lot);
         var baseHeight = animating ? kept.BaseHeight : prevStatic is not null ? prevStatic.BaseHeight : heights[0];
         var foundation = animating ? kept.Foundation : prevStatic is not null ? prevStatic.Foundation : LotFoundation.Read(lot);
@@ -149,7 +152,7 @@ internal static partial class SceneExporter
         }
         else
         {
-            baseLighting = SceneLighting.Build(world, rooms, house);
+            baseLighting = SceneLighting.Build(world, rooms, house, lightingCacheSource?.CachedLighting);
             kept.CachedLighting = baseLighting;
             kept.CachedLightingHouse = house;
             kept.CachedLightingXor = stamp.Xor;
@@ -406,6 +409,8 @@ internal static partial class SceneExporter
         Dictionary<(int Texture, int Width, bool Right), int>? exportedWallStripTextures = null;
         Dictionary<(int Left, int Right), int>? exportedWallSplitTextures = null;
         Mesh[]? exportedStaticMeshes = null;
+        var wallSpriteStart = 0;
+        var wallSpriteEnd = 0;
 
         if (!animating)
         {
@@ -1419,6 +1424,7 @@ internal static partial class SceneExporter
             if ((srcFlags & 128) != 0 && !ne) return false;
             return true;
         }
+        wallSpriteStart = sprites.Count;
         foreach (var wallLevel in EntityTransform.DrawnLevels(viewLevel, buriedBasement))
         {
         var walls = wallLevel == viewLevel ? viewLevelWalls : ReadWalls(lot, wallLevel);
@@ -1936,14 +1942,24 @@ internal static partial class SceneExporter
         }
 
         }
+        wallSpriteEnd = sprites.Count;
 
         }
+
+        if (cutawayDeltaOnly)
+            return CommitCutawayDelta(kept, retain!, revision, directory, sprites, wallSpriteStart, wallSpriteEnd, textures, files,
+                cutawayMask, wallAdjacentTiles, viewLevelWalls, cutawayWallPairs, cutawayDiagonalTiles, objectStyles, wallObjectKinds,
+                wallObjectIds, savedDoors, cutawayTile, cutawayRooms, cutawaySim, cutawayZoom, raiseHoveredWalls,
+                exportedWallTextures!, exportedWallJunctionTextures!, exportedWallJunctionDepthTextures!, exportedWallDepthTextures!,
+                exportedWallStripTextures!, exportedWallSplitTextures!, BuildJsonScene)!;
 
         var mediumUnitHeight = (float)(Math.Sqrt(64 * 64 / 2.0) * Math.Cos(Math.PI / 6));
         // Sims.exe SLOT height-code table (1-based).
         float[] slotHeightOffsets = [0f, 2.5f, 4f, 4.05f, 0f, 0f, 0f, 4f, 0f];
         var avatarGeometry = AvatarSceneGeometry.For(gameRoot, registry);
         var avatarParts = new Dictionary<short, IReadOnlyList<AvatarSceneGeometry.Part>>();
+        var avatarVertexArena = animating && directAnimation ? retain?.AvatarVertices : null;
+        avatarVertexArena?.BeginFrame();
         var buildingAvatars = new HashSet<short>();
         XPerson? selectedPerson = null;
         if (allowPlumbbob && world[SimulationGlobal.SimlessBuildMode] == 0)
@@ -2062,7 +2078,7 @@ internal static partial class SceneExporter
                     camera, attachmentRoot: attachmentRoot, inheritedRootDirection: inheritedRootDirection,
                     headIndicatorKind: headIndicatorKind, subTickAlpha: animating ? subTickAlpha : 0f, updates: updates,
                     careerHost: world.CareerHost, heldPropGuids: heldPropGuidsByPerson?.GetValueOrDefault(person.Id),
-                    poseOnly: poseOnly);
+                    poseOnly: poseOnly, vertexArena: avatarVertexArena);
                 avatarParts[person.Id] = poseOnly && hadPreviousParts ? previousParts! : built;
             }
             catch
@@ -2078,6 +2094,11 @@ internal static partial class SceneExporter
         var traceSpriteGuid = uint.TryParse(Environment.GetEnvironmentVariable("SIMS_NATIVE_TRACE_SPRITE_GUID"),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsedTraceSpriteGuid) ? parsedTraceSpriteGuid : 0;
         var tracedSpriteResources = new HashSet<(short Id, ushort Graphic, int Direction)>();
+        Func<XPerson, Vector3>? headSlotPosition = null;
+        Func<XObject, int, Vector3>? authoredSlotPosition = null;
+        Func<XPerson, Vector3>? handSlotPosition = null;
+        Func<XPerson, Vector3>? pelvisSlotPosition = null;
+        Func<XPerson, Vector3>? headAttachmentSlotPosition = null;
         Vector3 ObjectPosition(XObject entity)
         {
             if (objectPositions.TryGetValue(entity, out var cached)) return cached;
@@ -2089,17 +2110,17 @@ internal static partial class SceneExporter
                 var position = ResolveObjectPosition(entity, container,
                     tile => RootPosition(tile) + new Vector3(0f, 0f, WallMountExtra(unchecked((ushort)entity[ObjectData.FlagField2]),
                         entity[ObjectData.WallPlacementFlags], entity[ObjectData.Direction], tile.X / 16f, tile.Y / 16f, tile.Height) / 40f),
-                    (person) => avatarParts.ContainsKey(person.Id)
+                    headSlotPosition ??= (person) => avatarParts.ContainsKey(person.Id)
                         ? avatarGeometry.HeadPosition(person) ?? SlotPosition(person, 1)
                         : SlotPosition(person, 1),
-                    (parent, slotIndex) => SlotPosition(parent, slotIndex),
-                    (person) => avatarParts.ContainsKey(person.Id)
+                    authoredSlotPosition ??= (parent, slotIndex) => SlotPosition(parent, slotIndex),
+                    handSlotPosition ??= (person) => avatarParts.ContainsKey(person.Id)
                         ? avatarGeometry.HandPosition(person) ?? SlotPosition(person, 0)
                         : SlotPosition(person, 0),
-                    (person) => avatarParts.ContainsKey(person.Id)
+                    pelvisSlotPosition ??= (person) => avatarParts.ContainsKey(person.Id)
                         ? avatarGeometry.PelvisPosition(person) ?? SlotPosition(person, 2)
                         : SlotPosition(person, 2),
-                    (person) => avatarParts.ContainsKey(person.Id)
+                    headAttachmentSlotPosition ??= (person) => avatarParts.ContainsKey(person.Id)
                         ? avatarGeometry.HeadAttachmentPosition(person) ?? SlotPosition(person, 3)
                         : SlotPosition(person, 3));
                 objectPositions.Add(entity, position);
@@ -3000,7 +3021,13 @@ internal static partial class SceneExporter
             var partIndex = 0;
             foreach (var part in parts)
             {
-                var name = $"avatar-{person.Id}-{partIndex}-{part.TextureHash}.{part.Encoding}";
+                if (!kept.AvatarTextureNames.TryGetValue((person.Id, partIndex), out var cachedName) ||
+                    cachedName.Hash != part.TextureHash || cachedName.Encoding != part.Encoding)
+                {
+                    cachedName = (part.TextureHash, part.Encoding, $"avatar-{person.Id}-{partIndex}-{part.TextureHash}.{part.Encoding}");
+                    kept.AvatarTextureNames[(person.Id, partIndex)] = cachedName;
+                }
+                var name = cachedName.Name;
                 if (!kept.AvatarTextures.TryGetValue(name, out var texture))
                 {
                     files[name] = part.Texture;
@@ -3008,14 +3035,7 @@ internal static partial class SceneExporter
                     textures.Add(new Texture(name, part.Width, part.Height, part.Encoding));
                     kept.AvatarTextures[name] = texture;
                 }
-                var sourceVertices = part.Vertices;
-                var vertices = new Vertex[sourceVertices.Length];
-                for (var vIdx = 0; vIdx < sourceVertices.Length; vIdx++)
-                {
-                    ref readonly var vertex = ref sourceVertices[vIdx];
-                    vertices[vIdx] = new Vertex(vertex.X, vertex.Y, vertex.Z, vertex.U, vertex.V,
-                        vertex.Nx, vertex.Ny, vertex.Nz);
-                }
+                var vertices = part.Vertices;
                 var applyTint = avatarTint is not null && !part.IgnoreRoomLighting;
                 var room = part.IgnoreRoomLighting || house == 99 || applyTint
                     ? null
@@ -3046,7 +3066,8 @@ internal static partial class SceneExporter
             {
                 depParts = avatarGeometry.Build(depPerson.Person, depPerson.Level, cameraOrientation, ClampedElevation,
                     camera, attachmentRoot: depRoot, inheritedRootDirection: depPerson.RootDirection,
-                    headIndicatorKind: 0, subTickAlpha: transitAlpha, updates: updates, careerHost: world.CareerHost);
+                    headIndicatorKind: 0, subTickAlpha: transitAlpha, updates: updates, careerHost: world.CareerHost,
+                    vertexArena: avatarVertexArena);
             }
             catch
             {
@@ -3089,14 +3110,7 @@ internal static partial class SceneExporter
                     textures.Add(new Texture(name, part.Width, part.Height, part.Encoding));
                     kept.AvatarTextures[name] = texture;
                 }
-                var srcVerts = part.Vertices;
-                var verts = new Vertex[srcVerts.Length];
-                for (var vIdx = 0; vIdx < srcVerts.Length; vIdx++)
-                {
-                    ref readonly var vertex = ref srcVerts[vIdx];
-                    verts[vIdx] = new Vertex(vertex.X, vertex.Y, vertex.Z, vertex.U, vertex.V,
-                        vertex.Nx, vertex.Ny, vertex.Nz);
-                }
+                var verts = part.Vertices;
                 var depRoom = part.IgnoreRoomLighting || house == 99 ? (int?)null : RoomMap.NoRoom;
                 meshes.Add(new Mesh(texture, depPerson.SyntheticObjectId, camera.DepthOrder(depTileX, depTileY), verts,
                     EntityTransform.SliceLevel(depPerson.Level, viewLevel), depRoom,
@@ -3788,11 +3802,22 @@ internal static partial class SceneExporter
                 }
                 Array.Sort(order, 0, count);
                 animatedSprites = new SceneSprite[count];
+                var previousShifted = kept.ShiftedSprites;
+                var nextShifted = kept.ShiftedSpritesSpare;
+                nextShifted.Clear();
+                var reuseShifted = kept.ShiftedSpritesX == dx && kept.ShiftedSpritesY == dy;
                 for (var i = 0; i < count; i++)
                 {
                     var sprite = sprites[order[i].Index];
-                    animatedSprites[i] = sprite with { X = sprite.X + dx, Y = sprite.Y + dy };
+                    if (!reuseShifted || !previousShifted.TryGetValue(sprite, out var shifted))
+                        shifted = sprite with { X = sprite.X + dx, Y = sprite.Y + dy };
+                    nextShifted[sprite] = shifted;
+                    animatedSprites[i] = shifted;
                 }
+                kept.ShiftedSprites = nextShifted;
+                kept.ShiftedSpritesSpare = previousShifted;
+                kept.ShiftedSpritesX = dx;
+                kept.ShiftedSpritesY = dy;
             }
 
             var dynamicMeshCount = 0;
@@ -4027,10 +4052,9 @@ internal static partial class SceneExporter
             IncludeShadowMax(m.FloorShadowNear);
             IncludeShadowMax(m.FloorShadowFar);
         }
-        for (var i = 0; i < sprites.Count; i++)
+        void IncludeSprite(SceneSprite s)
         {
-            var s = sprites[i];
-            if (!IsOnLotBoundsItem(s.ObjectID)) continue;
+            if (!IsOnLotBoundsItem(s.ObjectID)) return;
             if (s.X < minX) minX = s.X;
             var sx2 = s.X + s.Width;
             if (sx2 > maxX) maxX = sx2;
@@ -4038,6 +4062,12 @@ internal static partial class SceneExporter
             var sy2 = s.Y + s.Height;
             if (sy2 > maxY) maxY = sy2;
         }
+        for (var i = 0; i < sprites.Count; i++)
+            if (animating || i < wallSpriteStart || i >= wallSpriteEnd) IncludeSprite(sprites[i]);
+        var nonWallBounds = (MinX: minX, MinY: minY, MaxX: maxX, MaxY: maxY);
+        if (!animating)
+            for (var i = wallSpriteStart; i < wallSpriteEnd; i++) IncludeSprite(sprites[i]);
+        var wallsBound = IsOnLotBoundsItem(0);
 
         var shiftX = 2 - minX;
         var shiftY = 2 - minY;
@@ -4648,6 +4678,11 @@ internal static partial class SceneExporter
             kept.HasCachedScenery = !lotThumbnail;
             kept.CachedScenery = scenery;
             kept.CachedSceneryTypes = sceneryTypes;
+            kept.WallSpriteStart = wallSpriteStart;
+            kept.WallSpriteCount = wallSpriteEnd - wallSpriteStart;
+            kept.NonWallBounds = nonWallBounds;
+            kept.WallsBound = wallsBound;
+            kept.Exported = exported;
             retain.Revision = revision;
             retain.Kept = kept;
         }

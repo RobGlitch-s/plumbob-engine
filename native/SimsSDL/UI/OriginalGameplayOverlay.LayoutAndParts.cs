@@ -7,6 +7,8 @@ namespace SimsSDL.UI;
 public sealed partial class OriginalGameplayOverlay
 {
 
+    private readonly List<Part> _partsScratch = [];
+
     public IReadOnlyList<Part> Parts(CGSize canvas, bool panelMinimized = false)
     {
         TryPrepare(canvas);
@@ -57,7 +59,8 @@ public sealed partial class OriginalGameplayOverlay
             }
         }
 
-        var parts = new List<Part>(_body.Count + 64);
+        var parts = _partsScratch;
+        parts.Clear();
         foreach (var part in _body)
         {
             if (panelMinimized && part.Rect.X >= 220.0)

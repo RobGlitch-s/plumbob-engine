@@ -1140,17 +1140,30 @@ public sealed record LotScene
         };
     }
 
+    private sealed record ConvertedRooms(SimsSimulation.SceneLighting.Room[] Source, SceneLighting.Room[] Rooms);
+
+    private static ConvertedRooms? s_lastRooms;
+
+    private static SceneLighting.Room[] ToRooms(SimsSimulation.SceneLighting.Room[] source)
+    {
+        if (Volatile.Read(ref s_lastRooms) is { } last && ReferenceEquals(last.Source, source))
+            return last.Rooms;
+        var rooms = new SceneLighting.Room[source.Length];
+        for (int i = 0; i < source.Length; i++)
+        {
+            var r = source[i];
+            rooms[i] = new SceneLighting.Room(r.Id, r.Outside, r.Ambient, r.Daylight, r.R, r.G, r.B);
+        }
+        Volatile.Write(ref s_lastRooms, new ConvertedRooms(source, rooms));
+        return rooms;
+    }
+
     internal static SceneLighting? ToLighting(SimsSimulation.SceneLighting.State? state)
     {
         if (state is null)
             return null;
 
-        var rooms = new SceneLighting.Room[state.Rooms.Length];
-        for (int i = 0; i < state.Rooms.Length; i++)
-        {
-            var r = state.Rooms[i];
-            rooms[i] = new SceneLighting.Room(r.Id, r.Outside, r.Ambient, r.Daylight, r.R, r.G, r.B);
-        }
+        var rooms = ToRooms(state.Rooms);
 
         SceneLighting.Light[]? lights = null;
         if (state.Lights is { } sourceLights)
@@ -1197,52 +1210,77 @@ public sealed record LotScene
         return result;
     }
 
+    internal sealed class SpriteConversionCache
+    {
+        internal Dictionary<SimsSimulation.SceneExporter.SceneSprite, Sprite> Current = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<SimsSimulation.SceneExporter.SceneSprite, Sprite> Spare = new(ReferenceEqualityComparer.Instance);
+    }
+
+    internal static Sprite[] ToSprites(SimsSimulation.SceneExporter.SceneSprite[] source, SpriteConversionCache cache)
+    {
+        var previous = cache.Current;
+        var next = cache.Spare;
+        next.Clear();
+        var result = source.Length == 0 ? Array.Empty<Sprite>() : new Sprite[source.Length];
+        for (int i = 0; i < source.Length; i++)
+        {
+            var s = source[i];
+            if (!previous.TryGetValue(s, out var sprite))
+                sprite = ToSprite(s);
+            next[s] = sprite;
+            result[i] = sprite;
+        }
+        cache.Current = next;
+        cache.Spare = previous;
+        return result;
+    }
+
     internal static Sprite[] ToSprites(SimsSimulation.SceneExporter.SceneSprite[] source)
     {
         if (source.Length == 0)
             return Array.Empty<Sprite>();
         var result = new Sprite[source.Length];
         for (int i = 0; i < source.Length; i++)
-        {
-            var s = source[i];
-            result[i] = new Sprite
-            {
-                Texture = s.Texture,
-                X = s.X,
-                Y = s.Y,
-                Width = s.Width,
-                Height = s.Height,
-                Flip = s.Flip,
-                ObjectID = s.ObjectID == 0 ? null : s.ObjectID,
-                Depth = s.Depth,
-                Layer = s.Layer,
-                DepthTexture = s.DepthTexture,
-                DepthNear = s.DepthNear,
-                DepthFar = s.DepthFar,
-                Wall = s.Wall is { } w
-                    ? new WallSide(w.X, w.Y, w.Level, w.Direction, w.Cut, w.Edge, w.Side)
-                    : null,
-                Level = s.Level,
-                Room = s.Room,
-                Junction = s.Junction is { } j
-                    ? new WallJunction(j.X, j.Y, j.Level, j.Flags, j.Frame, j.Down, j.Roofed)
-                    : null,
-                ArchitectureDepth = s.ArchitectureDepth is { } d
-                    ? new WallDepth(d.X, d.Y, d.Level, d.Configuration)
-                    : null,
-                Near = ToZoomImage(s.Near),
-                Far = ToZoomImage(s.Far),
-                HideAtFarZoom = s.HideAtFarZoom,
-                DynamicShadow = s.DynamicShadow,
-                Shadow = s.Shadow,
-                ShadowBrightness = s.ShadowBrightness,
-                FloorShadow = ToZoomImage(s.FloorShadow),
-                FloorShadowNear = ToZoomImage(s.FloorShadowNear),
-                FloorShadowFar = ToZoomImage(s.FloorShadowFar)
-            };
-        }
+            result[i] = ToSprite(source[i]);
         return result;
     }
+
+    private static Sprite ToSprite(SimsSimulation.SceneExporter.SceneSprite s) =>
+        new Sprite
+        {
+            Texture = s.Texture,
+            X = s.X,
+            Y = s.Y,
+            Width = s.Width,
+            Height = s.Height,
+            Flip = s.Flip,
+            ObjectID = s.ObjectID == 0 ? null : s.ObjectID,
+            Depth = s.Depth,
+            Layer = s.Layer,
+            DepthTexture = s.DepthTexture,
+            DepthNear = s.DepthNear,
+            DepthFar = s.DepthFar,
+            Wall = s.Wall is { } w
+                ? new WallSide(w.X, w.Y, w.Level, w.Direction, w.Cut, w.Edge, w.Side)
+                : null,
+            Level = s.Level,
+            Room = s.Room,
+            Junction = s.Junction is { } j
+                ? new WallJunction(j.X, j.Y, j.Level, j.Flags, j.Frame, j.Down, j.Roofed)
+                : null,
+            ArchitectureDepth = s.ArchitectureDepth is { } d
+                ? new WallDepth(d.X, d.Y, d.Level, d.Configuration)
+                : null,
+            Near = ToZoomImage(s.Near),
+            Far = ToZoomImage(s.Far),
+            HideAtFarZoom = s.HideAtFarZoom,
+            DynamicShadow = s.DynamicShadow,
+            Shadow = s.Shadow,
+            ShadowBrightness = s.ShadowBrightness,
+            FloorShadow = ToZoomImage(s.FloorShadow),
+            FloorShadowNear = ToZoomImage(s.FloorShadowNear),
+            FloorShadowFar = ToZoomImage(s.FloorShadowFar)
+        };
 
     internal static CensorRect[] ToCensorRects(SimsSimulation.SceneExporter.CensorRect[] source)
     {
@@ -1257,11 +1295,11 @@ public sealed record LotScene
         return result;
     }
 
-    internal static MeshVertex[] ToMeshVertices(SimsSimulation.SceneExporter.Vertex[] source, float shiftX = 0f, float shiftY = 0f)
+    internal static MeshVertex[] ToMeshVertices(SimsSimulation.SceneExporter.Vertex[] source, float shiftX = 0f, float shiftY = 0f, bool pooled = false)
     {
         if (source.Length == 0)
             return Array.Empty<MeshVertex>();
-        var result = new MeshVertex[source.Length];
+        var result = pooled ? MeshVertexPool.Rent(source.Length) : new MeshVertex[source.Length];
         for (int i = 0; i < source.Length; i++)
         {
             var v = source[i];
@@ -1949,5 +1987,39 @@ public sealed record LotScene
         }
 
         return Path.GetFullPath(current).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+}
+
+internal static class MeshVertexPool
+{
+    private const int MaxPerLength = 16;
+    private const int MaxLengths = 512;
+    private static readonly Dictionary<int, Stack<LotScene.MeshVertex[]>> s_free = [];
+
+    internal static LotScene.MeshVertex[] Rent(int length)
+    {
+        lock (s_free)
+        {
+            if (s_free.TryGetValue(length, out var stack) && stack.TryPop(out var array))
+                return array;
+        }
+        return new LotScene.MeshVertex[length];
+    }
+
+    internal static void Return(LotScene.MeshVertex[] array)
+    {
+        if (array.Length == 0)
+            return;
+        lock (s_free)
+        {
+            if (!s_free.TryGetValue(array.Length, out var stack))
+            {
+                if (s_free.Count >= MaxLengths)
+                    return;
+                s_free[array.Length] = stack = new Stack<LotScene.MeshVertex[]>();
+            }
+            if (stack.Count < MaxPerLength)
+                stack.Push(array);
+        }
     }
 }

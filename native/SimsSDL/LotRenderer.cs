@@ -66,6 +66,7 @@ public sealed partial class LotRenderer : IDisposable
         public required Vector4[] AllMeshBounds { get; init; }
         public required Vector4[] StaticMeshBounds { get; init; }
         public GroundTilePicker? GroundPicker { get; init; }
+        public (int Margin, SimsSDL.Core.LotSurroundings Value)? Surroundings { get; set; }
     }
 
     private sealed class PreviewMeshes
@@ -174,6 +175,8 @@ public sealed partial class LotRenderer : IDisposable
     private IReadOnlyList<LotScene.Sprite> _surroundingsDecorations = [];
     private IReadOnlyList<SimsNative.Plugins.PluginSceneryInstance> _surroundingsScenery = [];
     private int _surroundingsMargin;
+    private (int Margin, SimsSDL.Core.LotSurroundings Value)? _preparedSurroundings;
+    private Vector2? _lastAmbientCanvas;
     private long _surroundingsGeneration;
     private List<MeshSlice?> _meshSlices = [];
     private readonly GPUBuffer?[] _dynamicMeshRing = new GPUBuffer?[3];
@@ -215,6 +218,7 @@ public sealed partial class LotRenderer : IDisposable
     private List<MeshSlice?> _staticMeshSlices = [];
     private (MeshSlice Slice, int Texture)? _floorDepth;
     private Vector4[] _staticMeshBounds = [];
+    private readonly Vector4[][] _animationMeshBounds = [[], []];
     private List<OrderedDrawEntry> _staticDrawEntries = [];
     private int[] _staticShadowSpriteIndices = [];
     private List<int> _activeShadowSpriteIndices = [];
@@ -449,19 +453,22 @@ public sealed partial class LotRenderer : IDisposable
     }
 
     private readonly Dictionary<int, PreviewMeshes> _previews = new();
-    private Dictionary<UITexture, (UITexture Source, int Version, GPUTexture Texture)> _uiTextures =
-        new(ReferenceEqualityComparer.Instance);
-    private Dictionary<UITexture, (UITexture Source, int Version, GPUTexture Texture)> _uiTexturesAlt =
+    private readonly Dictionary<UITexture, (int Version, GPUTexture Texture, long LastUsed)> _uiTextures =
         new(ReferenceEqualityComparer.Instance);
     private readonly List<UITexture> _uiUploadsScratch = [];
     private readonly HashSet<UITexture> _uiUploadSeenScratch = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<GPUTexture> _retainedUiScratch = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(long LastUsed, UITexture Key)> _uiIdleScratch = [];
+    private long _uiOverlayFrame;
+    private const int UiTextureGraceFrames = 90;
+    private const int MaxIdleUiTextures = 96;
 
     private int _sceneLoadsInFlight;
     private long _newestRequestedRevision;
     private long _sceneLoadEpoch;
 
-    private List<SceneAnimation> _pendingFrames = [];
+    private readonly List<SceneAnimation> _pendingFrames = [];
+    private readonly Queue<SceneAnimation> _pooledVertexFrames = new();
+    private const int PooledVertexFramesRetained = 2;
 
     public ClientPluginHost? ClientPlugins { get; private set; }
     public bool AmbientEnabled { get; set; } = true;
@@ -499,6 +506,12 @@ public sealed partial class LotRenderer : IDisposable
     private Vector4? _cachedSceneryFullBounds;
     private IReadOnlyList<LotScene.Sprite>? _sceneryShadowDecorations;
     private string _sceneryShadowKey = string.Empty;
+    private (int House, long Generation, int? Orientation, int Margin, int Decorations, Vector2 Origin, float Scale, int Width, int Height) _sceneryShadowKeyInputs;
+    private string? _sceneryShadowKeyText;
+    private (int House, long Revision, int? Orientation, int ViewLevel, bool Roofs, long SpriteSeq, int Width, int Height) _worldShadowStaticKeyInputs;
+    private string? _worldShadowStaticKeyText;
+    private long _worldShadowKeyAnimSeq;
+    private string? _worldShadowKeyText;
     private enum ShadowItemFilter { All, StaticOnly, DynamicOnly }
     private GPUTexture? _overheadMap;
     private int _uploadedOverheadWidth;
@@ -537,7 +550,7 @@ public sealed partial class LotRenderer : IDisposable
     private long _pluginEncodeCount;
 
     private readonly Dictionary<(string PackId, string Key), PluginTargetSizes> _pluginRenderTargets = new();
-    private readonly Dictionary<(string PackId, string Key), (int Width, int Height, ulong Hash, GPUTexture Texture)> _pluginUploadedTextures = new();
+    private readonly Dictionary<(string PackId, string Key), (int Width, int Height, GPUContext.SharedTextureKey Hash, GPUTexture Texture)> _pluginUploadedTextures = new();
 
     public void SetClientPlugins(ClientPluginHost? clientPlugins)
     {
@@ -632,7 +645,7 @@ public sealed partial class LotRenderer : IDisposable
                 continue;
             }
 
-            if (_dynamicMeshRing.Contains(buffer, ReferenceEqualityComparer.Instance) ||
+            if (Array.IndexOf(_dynamicMeshRing, buffer) >= 0 ||
                 (excluded is not null && excluded.Contains(buffer)))
             {
                 continue;
@@ -752,6 +765,11 @@ public sealed partial class LotRenderer : IDisposable
         foreach (GPUBuffer? ring in _depthStampBatchRing) Collect(all, ring);
         foreach (GPUBuffer? ring in _depthColorBatchRing) Collect(all, ring);
         foreach (GPUTexture tex in _sceneTextures) all.Add(tex);
+        foreach (SpriteAtlasPage page in _spriteAtlasPages)
+        {
+            all.Add(page.Color);
+            all.Add(page.Depth);
+        }
         foreach (GPUTexture tex in _cachedTextures.Values) all.Add(tex);
         foreach (var entry in _lotTextureLru.Values) all.Add(entry.Texture);
         foreach (GPUTexture tex in _dynamicTextureCache.Values) all.Add(tex);
@@ -781,7 +799,6 @@ public sealed partial class LotRenderer : IDisposable
         _pluginRenderTargets.Clear();
         _pluginUploadedTextures.Clear();
         _uiTextures.Clear();
-        _uiTexturesAlt.Clear();
         _previews.Clear();
         _ghostPixels = null;
         _ghostTextures = [];
@@ -904,8 +921,7 @@ public sealed partial class LotRenderer : IDisposable
             _wallPaintTextures = GPU.UploadTextures(wallPixels);
         }
 
-        var next = _uiTexturesAlt;
-        next.Clear();
+        long frame = ++_uiOverlayFrame;
         List<UITexture> uploads = _uiUploadsScratch;
         uploads.Clear();
         _uiUploadSeenScratch.Clear();
@@ -913,16 +929,25 @@ public sealed partial class LotRenderer : IDisposable
         for (int i = 0; i < Overlay.Count; i++)
         {
             UITexture texture = Overlay[i].Texture;
-            if (next.ContainsKey(texture))
+            ref var cached = ref CollectionsMarshal.GetValueRefOrNullRef(_uiTextures, texture);
+            if (!Unsafe.IsNullRef(ref cached))
             {
-                continue;
+                if (cached.LastUsed == frame)
+                {
+                    continue;
+                }
+
+                if (cached.Version == texture.Version)
+                {
+                    cached.LastUsed = frame;
+                    continue;
+                }
+
+                Retire(cached.Texture);
+                _uiTextures.Remove(texture);
             }
 
-            if (_uiTextures.TryGetValue(texture, out var cached) && cached.Version == texture.Version)
-            {
-                next[texture] = cached;
-            }
-            else if (_uiUploadSeenScratch.Add(texture))
+            if (_uiUploadSeenScratch.Add(texture))
             {
                 uploads.Add(texture);
             }
@@ -943,31 +968,46 @@ public sealed partial class LotRenderer : IDisposable
             for (int i = 0; i < uploads.Count; i++)
             {
                 UITexture source = uploads[i];
-                next[source] = (source, source.Version, uploadedTextures[i]);
+                _uiTextures[source] = (source.Version, uploadedTextures[i], frame);
             }
         }
 
-        if (_uiTextures.Count > 0 && (uploads.Count > 0 || next.Count != _uiTextures.Count))
+        if (uploads.Count > 0 || (frame & 15) == 0)
         {
-            HashSet<GPUTexture> retainedUi = _retainedUiScratch;
-            retainedUi.Clear();
-            foreach (var entry in next.Values)
-            {
-                retainedUi.Add(entry.Texture);
-            }
+            EvictIdleUiTextures(frame);
+        }
+    }
 
-            foreach (var entry in _uiTextures.Values)
+    private void EvictIdleUiTextures(long frame)
+    {
+        List<(long LastUsed, UITexture Key)> idle = _uiIdleScratch;
+        idle.Clear();
+        foreach (var (key, entry) in _uiTextures)
+        {
+            if (entry.LastUsed != frame)
             {
-                if (retainedUi.Add(entry.Texture))
+                idle.Add((entry.LastUsed, key));
+            }
+        }
+
+        if (idle.Count > MaxIdleUiTextures)
+        {
+            idle.Sort(static (a, b) => a.LastUsed.CompareTo(b.LastUsed));
+        }
+
+        int excess = idle.Count - MaxIdleUiTextures;
+        for (int i = 0; i < idle.Count; i++)
+        {
+            var (lastUsed, key) = idle[i];
+            if (i < excess || frame - lastUsed > UiTextureGraceFrames)
+            {
+                if (_uiTextures.Remove(key, out var evicted))
                 {
-                    Retire(entry.Texture);
+                    Retire(evicted.Texture);
                 }
             }
         }
-
-        _uiTexturesAlt = _uiTextures;
-        _uiTexturesAlt.Clear();
-        _uiTextures = next;
+        idle.Clear();
     }
 
     private SimsSDL.Core.SceneLighting? ActiveLighting(LotScene scene) => LightingEnabled ? scene.Lighting : null;
@@ -993,6 +1033,21 @@ public sealed partial class LotRenderer : IDisposable
             image.Height,
             depth8,
             depth8 ? data : SpritePixels.PremultipliedSRGB(data, decontaminateEdges: true, width: image.Width, height: image.Height));
+    }
+
+    private string? _animationTexturePathRoot;
+    private readonly Dictionary<string, string> _animationTexturePaths = new(StringComparer.Ordinal);
+
+    private string AnimationTexturePath(string rootDir, string file)
+    {
+        if (!string.Equals(_animationTexturePathRoot, rootDir, StringComparison.Ordinal) || _animationTexturePaths.Count > 4096)
+        {
+            _animationTexturePaths.Clear();
+            _animationTexturePathRoot = rootDir;
+        }
+        if (!_animationTexturePaths.TryGetValue(file, out var path))
+            _animationTexturePaths[file] = path = CacheTexturePath(rootDir, file);
+        return path;
     }
 
     private static string CacheTexturePath(string rootDir, string file) =>
@@ -1268,6 +1323,7 @@ public sealed partial class LotRenderer : IDisposable
         _sceneLoadEpoch++;
         _newestRequestedRevision = 0;
         _pendingFrames.Clear();
+        AnimationFramesTaken?.Invoke();
     }
 
     public void LoadSceneInBackground(string path, long revision, Action<Exception?> loaded)
@@ -1278,6 +1334,8 @@ public sealed partial class LotRenderer : IDisposable
         var cachedSpecs = SnapshotCachedTextureSpecs();
         const bool deferMasks = false;
         GPUContext gpu = GPU;
+        LotScene? previousScene = Scene;
+        int surroundingsMargin = _lastAmbientCanvas is { } ambientCanvas ? SurroundingsMargin(ambientCanvas) : 0;
         _ = Task.Run(async () =>
         {
             PreparedScene? prepared = null;
@@ -1288,7 +1346,21 @@ public sealed partial class LotRenderer : IDisposable
                 if (epoch == _sceneLoadEpoch && revision >= _newestRequestedRevision)
                 {
                     var decoded = LotScene.LoadMetadataWithRoot(path);
+                    Task<SimsSDL.Core.LotSurroundings>? surroundings =
+                        surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene))
+                            ? Task.Run(() => new SimsSDL.Core.LotSurroundings(decoded.Scene, surroundingsMargin))
+                            : null;
                     prepared = PrepareScene(decoded, path, cachedSpecs, deferMasks, gpu);
+                    if (surroundings is not null)
+                    {
+                        try
+                        {
+                            prepared.Surroundings = (surroundingsMargin, await surroundings.ConfigureAwait(false));
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
                 }
             }
             catch (Exception error)
@@ -1682,6 +1754,7 @@ public sealed partial class LotRenderer : IDisposable
 
         LotScene? previousScene = Scene;
         Scene = loaded.Scene;
+        _pooledVertexFrames.Clear();
         if (previousScene is not null &&
                  previousScene.House == loaded.Scene.House &&
                  previousScene.Camera != loaded.Scene.Camera &&
@@ -1718,6 +1791,7 @@ public sealed partial class LotRenderer : IDisposable
             fileMap[loaded.Scene.Textures[index].File] = index;
         }
 
+        _preparedSurroundings = null;
         if (_surroundingsMargin > 0
             && _terrainBuffer is not null
             && previousScene is not null
@@ -1747,6 +1821,7 @@ public sealed partial class LotRenderer : IDisposable
             _surroundingsScenery = [];
             _surroundingsMargin = 0;
             _surroundingsGeneration++;
+            _preparedSurroundings = loaded.Surroundings;
         }
 
         _buildGridDirty = true;
@@ -1786,28 +1861,7 @@ public sealed partial class LotRenderer : IDisposable
         _staticMeshCount = keptMeshes.Count;
         _staticMeshBounds = loaded.StaticMeshBounds;
 
-        bool hasElevatedOrBuilding = false;
-        foreach (LotScene.Mesh mesh in allMeshes)
-        {
-            if (mesh.Roof is not null || mesh.Floor is null)
-            {
-                hasElevatedOrBuilding = true;
-                break;
-            }
-        }
-        if (!hasElevatedOrBuilding)
-        {
-            foreach (LotScene.Sprite sprite in loaded.Scene.Sprites)
-            {
-                if (sprite.Wall is not null || sprite.Junction is not null || sprite.ArchitectureDepth is not null ||
-                    ((sprite.ObjectID ?? 0) != 0 && MathF.Max(sprite.Width, sprite.Height) >= 44f))
-                {
-                    hasElevatedOrBuilding = true;
-                    break;
-                }
-            }
-        }
-        HasElevatedOrBuildingContent = hasElevatedOrBuilding;
+        HasElevatedOrBuildingContent = HasElevatedOrBuilding(allMeshes, loaded.Scene.Sprites);
         bool hasStaticRenderableMesh = false;
         foreach (LotScene.Mesh mesh in keptMeshes)
         {
@@ -1823,15 +1877,7 @@ public sealed partial class LotRenderer : IDisposable
                                       dynamicMeshesInitial.Count > 0 ||
                                       loaded.Scene.Sprites.Count > keptSprites.Count;
 
-        List<int> staticShadowIndices = [];
-        for (int index = 0; index < keptSprites.Count; index++)
-        {
-            if (HasFloorShadow(keptSprites[index]))
-            {
-                staticShadowIndices.Add(index);
-            }
-        }
-        _staticShadowSpriteIndices = [.. staticShadowIndices];
+        _staticShadowSpriteIndices = StaticShadowSpriteIndices(keptSprites);
 
         _activeShadowSpriteIndices.Clear();
         for (int index = 0; index < loaded.Scene.Sprites.Count; index++)
@@ -1842,33 +1888,7 @@ public sealed partial class LotRenderer : IDisposable
             }
         }
 
-        List<OrderedDrawEntry> cachedStaticEntries = new(keptSprites.Count + keptMeshes.Count);
-        for (int index = 0; index < keptSprites.Count; index++)
-        {
-            LotScene.Sprite sprite = keptSprites[index];
-            cachedStaticEntries.Add(new OrderedDrawEntry(
-                sprite.Level ?? 1,
-                sprite.Layer ?? 0,
-                sprite.Depth ?? index,
-                false,
-                index,
-                SceneDrawItem.Sprite(index)));
-        }
-
-        for (int index = 0; index < keptMeshes.Count; index++)
-        {
-            LotScene.Mesh mesh = keptMeshes[index];
-            cachedStaticEntries.Add(new OrderedDrawEntry(
-                mesh.Level ?? 1,
-                mesh.Layer ?? 1,
-                mesh.Depth,
-                true,
-                index,
-                SceneDrawItem.Mesh(index)));
-        }
-
-        int staticTotalSprites = keptSprites.Count;
-        cachedStaticEntries.Sort((a, b) => OrderedDrawEntry.Compare(in a, in b, staticTotalSprites));
+        List<OrderedDrawEntry> cachedStaticEntries = StaticDrawEntries(keptSprites, keptMeshes);
         _staticDrawEntries = cachedStaticEntries;
 
         List<int> staticMeshOrder = [];
@@ -1985,98 +2005,269 @@ public sealed partial class LotRenderer : IDisposable
         }
     }
 
+    internal bool TryApplyCutawayDelta(string path, long baseRevision, long revision)
+    {
+        if (Scene is not { } previousScene || SceneRoot is null || _sceneRevision != baseRevision || _sceneLoadsInFlight > 0 ||
+            !SimsSimulation.InMemorySessionAssets.TryGetPayload<SimsSimulation.SceneExporter.ExportedLotScene>(path, out var exported) ||
+            exported?.Delta is not { } delta || delta.BaseRevision != baseRevision ||
+            delta.TextureStart != BaseTextureCount || delta.TextureStart > _sceneTextures.Count ||
+            delta.StaticStart + delta.RemoveCount > _staticSprites.Count)
+        {
+            return false;
+        }
+
+        GPU.BatchingUploads(() => ApplyCutawayDelta(previousScene, delta, revision));
+        return true;
+    }
+
+    private void ApplyCutawayDelta(LotScene previousScene, SimsSimulation.SceneExporter.CutawaySceneDelta delta, long revision)
+    {
+        LotScene.Texture[] appended = LotScene.ToTextures(delta.Textures);
+        var (resolvedNew, resolvedMasks) = ResolveAppendedTextures(appended, previousScene);
+
+        var textures = new List<LotScene.Texture>(delta.TextureStart + appended.Length);
+        for (int i = 0; i < delta.TextureStart; i++)
+            textures.Add(previousScene.Textures[i]);
+        textures.AddRange(appended);
+
+        _sceneTextures.RemoveRange(delta.TextureStart, _sceneTextures.Count - delta.TextureStart);
+        if (_sceneMasks.Count > delta.TextureStart)
+            _sceneMasks.RemoveRange(delta.TextureStart, _sceneMasks.Count - delta.TextureStart);
+        _deferredPixelTextures.Clear();
+        bool anyMissingMask = false;
+        for (int offset = 0; offset < appended.Length; offset++)
+        {
+            LotScene.Texture image = appended[offset];
+            int index = _sceneTextures.Count;
+            GPUTexture texture = resolvedNew[offset]!;
+            _sceneTextures.Add(texture);
+            _textureIndexByFile[image.File] = index;
+            if (!anyMissingMask && _sceneMasks.Count == index)
+                _sceneMasks.Add(resolvedMasks[offset]);
+            else
+                anyMissingMask = true;
+            string key = CacheTexturePath(SceneRoot!, image.File);
+            _cachedTextures[key] = texture;
+            _cachedMasks[key] = resolvedMasks[offset];
+        }
+        if (anyMissingMask)
+            _deferredPixelTextures = [.. textures];
+        BaseTextureCount = _sceneTextures.Count;
+
+        LotScene.Sprite[] walls = LotScene.ToSprites(delta.Sprites);
+        var staticSprites = new List<LotScene.Sprite>(_staticSprites.Count - delta.RemoveCount + walls.Length);
+        staticSprites.AddRange(_staticSprites.GetRange(0, delta.StaticStart));
+        staticSprites.AddRange(walls);
+        int tail = delta.StaticStart + delta.RemoveCount;
+        staticSprites.AddRange(_staticSprites.GetRange(tail, _staticSprites.Count - tail));
+
+        var sprites = new List<LotScene.Sprite>(staticSprites.Count + previousScene.Sprites.Count - _staticSpriteCount);
+        sprites.AddRange(staticSprites);
+        foreach (LotScene.Sprite sprite in previousScene.Sprites)
+        {
+            if ((sprite.ObjectID ?? 0) != 0)
+                sprites.Add(sprite);
+        }
+
+        LotScene scene = previousScene with { Textures = textures, Sprites = sprites };
+        Scene = scene;
+        _sceneRevision = revision;
+        _newestRequestedRevision = Math.Max(_newestRequestedRevision, revision);
+        _animationSequence = 0;
+        _lastPluginSceneRevision = -1;
+        _buildGridDirty = true;
+
+        _staticSprites = staticSprites;
+        _staticSpriteCount = staticSprites.Count;
+        _staticShadowSpriteIndices = StaticShadowSpriteIndices(staticSprites);
+        _staticDrawEntries = StaticDrawEntries(staticSprites, _staticMeshes);
+
+        _activeShadowSpriteIndices.Clear();
+        List<int> staticDynShadowIndices = [];
+        List<int> allDynShadowIndices = [];
+        for (int index = 0; index < sprites.Count; index++)
+        {
+            LotScene.Sprite sprite = sprites[index];
+            if (HasFloorShadow(sprite))
+                _activeShadowSpriteIndices.Add(index);
+            if (sprite.DynamicShadow == true && sprite.DepthTexture is not null)
+            {
+                allDynShadowIndices.Add(index);
+                if (index < staticSprites.Count)
+                    staticDynShadowIndices.Add(index);
+            }
+        }
+        _staticDynamicShadowSpriteIndices = [.. staticDynShadowIndices];
+        _dynamicShadowSpriteIndices = allDynShadowIndices;
+        _hasDynamicShadowSprites = allDynShadowIndices.Count > 0;
+
+        IReadOnlyList<LotScene.Mesh> meshes = scene.Meshes ?? [];
+        HasElevatedOrBuildingContent = HasElevatedOrBuilding(meshes, sprites);
+        HasRenderableOverlayContent = _hasStaticRenderableMesh || sprites.Count > 0 || meshes.Count > _staticMeshCount;
+
+        _drawItems = SceneDrawItem.Ordered(scene);
+        SplitBuriedItems(scene);
+        _picker = null;
+        _pickerDirty = true;
+        _cachedObjectHit = null;
+        _cachedWallHit = null;
+
+        if (_pendingFrames.Count > 0)
+        {
+            ApplyPendingAnimation();
+        }
+    }
+
+    private static int[] StaticShadowSpriteIndices(List<LotScene.Sprite> staticSprites)
+    {
+        List<int> indices = [];
+        for (int index = 0; index < staticSprites.Count; index++)
+        {
+            if (HasFloorShadow(staticSprites[index]))
+            {
+                indices.Add(index);
+            }
+        }
+        return [.. indices];
+    }
+
+    private static List<OrderedDrawEntry> StaticDrawEntries(List<LotScene.Sprite> staticSprites, List<LotScene.Mesh> staticMeshes)
+    {
+        List<OrderedDrawEntry> entries = new(staticSprites.Count + staticMeshes.Count);
+        for (int index = 0; index < staticSprites.Count; index++)
+        {
+            LotScene.Sprite sprite = staticSprites[index];
+            entries.Add(new OrderedDrawEntry(
+                sprite.Level ?? 1,
+                sprite.Layer ?? 0,
+                sprite.Depth ?? index,
+                false,
+                index,
+                SceneDrawItem.Sprite(index)));
+        }
+
+        for (int index = 0; index < staticMeshes.Count; index++)
+        {
+            LotScene.Mesh mesh = staticMeshes[index];
+            entries.Add(new OrderedDrawEntry(
+                mesh.Level ?? 1,
+                mesh.Layer ?? 1,
+                mesh.Depth,
+                true,
+                index,
+                SceneDrawItem.Mesh(index)));
+        }
+
+        int spriteCount = staticSprites.Count;
+        entries.Sort((a, b) => OrderedDrawEntry.Compare(in a, in b, spriteCount));
+        return entries;
+    }
+
+    private static bool HasElevatedOrBuilding(IReadOnlyList<LotScene.Mesh> meshes, IReadOnlyList<LotScene.Sprite> sprites)
+    {
+        foreach (LotScene.Mesh mesh in meshes)
+        {
+            if (mesh.Roof is not null || mesh.Floor is null)
+            {
+                return true;
+            }
+        }
+
+        foreach (LotScene.Sprite sprite in sprites)
+        {
+            if (sprite.Wall is not null || sprite.Junction is not null || sprite.ArchitectureDepth is not null ||
+                ((sprite.ObjectID ?? 0) != 0 && MathF.Max(sprite.Width, sprite.Height) >= 44f))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal bool HasPendingFrames => _pendingFrames.Count > 0;
     internal bool HasElevatedOrBuildingContent { get; private set; }
     internal bool HasRenderableOverlayContent { get; private set; }
     private bool _hasStaticRenderableMesh;
 
-    public void QueueAnimation(SceneAnimation frame) => _pendingFrames.Add(frame);
+    internal Action? AnimationFramesTaken { get; set; }
+
+    public void QueueAnimation(SceneAnimation frame)
+    {
+        if (frame.BaseRevision < _sceneRevision)
+        {
+            return;
+        }
+
+        for (int i = _pendingFrames.Count - 1; i >= 0; i--)
+        {
+            SceneAnimation pending = _pendingFrames[i];
+            if (pending.BaseRevision == frame.BaseRevision)
+            {
+                _pendingFrames[i] = CarryVoxelMap(frame, pending);
+                return;
+            }
+        }
+
+        if (_pendingFrames.Count >= MaxPendingAnimationRevisions)
+        {
+            _pendingFrames.RemoveAt(0);
+        }
+        _pendingFrames.Add(frame);
+    }
+
+    private const int MaxPendingAnimationRevisions = 4;
+
+    private static SceneAnimation CarryVoxelMap(SceneAnimation frame, SceneAnimation earlier) =>
+        !frame.HasDirectVoxelMapState && frame.VoxelMap is null && !frame.VoxelMapCleared
+            && (earlier.VoxelMap is not null || earlier.VoxelMapCleared)
+            ? frame with { VoxelMap = earlier.VoxelMap, VoxelMapCleared = earlier.VoxelMapCleared }
+            : frame;
 
     public void ApplyPendingAnimation(nint command = 0)
     {
+        AnimationFramesTaken?.Invoke();
         if (_pendingFrames.Count == 0)
         {
             return;
         }
 
-        List<SceneAnimation> future = [];
-        List<SceneAnimation> matching = [];
-        foreach (SceneAnimation frame in _pendingFrames)
+        SceneAnimation? targetFrame = null;
+        int kept = 0;
+        for (int i = 0; i < _pendingFrames.Count; i++)
         {
+            SceneAnimation frame = _pendingFrames[i];
             if (frame.BaseRevision == _sceneRevision)
             {
-                matching.Add(frame);
+                targetFrame = frame;
             }
             else if (frame.BaseRevision > _sceneRevision)
             {
-                future.Add(frame);
+                _pendingFrames[kept++] = frame;
             }
         }
 
-        _pendingFrames = future;
-        if (matching.Count == 0)
+        _pendingFrames.RemoveRange(kept, _pendingFrames.Count - kept);
+        if (targetFrame is null)
         {
             return;
         }
         _worldShadowAnimSeq++;
 
-        int last = matching.Count - 1;
-        SceneAnimation targetFrame = matching[last];
-        if (!targetFrame.HasDirectVoxelMapState && targetFrame.VoxelMap is null && !targetFrame.VoxelMapCleared)
-        {
-            for (int i = last - 1; i >= 0; i--)
-            {
-                if (matching[i].VoxelMap is not null || matching[i].VoxelMapCleared)
-                {
-                    targetFrame = targetFrame with
-                    {
-                        VoxelMap = matching[i].VoxelMap,
-                        VoxelMapCleared = matching[i].VoxelMapCleared,
-                    };
-                    break;
-                }
-            }
-        }
         GPU.BatchingUploads(command, () =>
         {
             ApplyAnimation(targetFrame);
         });
     }
 
-    public void ApplyAnimation(SceneAnimation frame)
+    private (GPUTexture?[] Resolved, PickerAlphaMask[] Masks) ResolveAppendedTextures(IReadOnlyList<LotScene.Texture> images, LotScene previousScene)
     {
-        if (Scene is null || SceneRoot is null)
-        {
-            throw new ContentError("Animation requires a scene snapshot");
-        }
+        var resolvedNew = images.Count > 0 ? new GPUTexture?[images.Count] : [];
+        var resolvedMasks = images.Count > 0 ? new PickerAlphaMask[images.Count] : [];
 
-        LotScene previousScene = Scene;
-        int keepCount = frame.TextureStart;
-        if (keepCount < 0 || keepCount > _sceneTextures.Count || (BaseTextureCount > 0 && keepCount != BaseTextureCount))
+        if (images.Count > 0)
         {
-            throw new ContentError($"Animation TextureStart ({keepCount}) is out of range for scene texture count ({_sceneTextures.Count}) / base ({BaseTextureCount})");
-        }
-
-        LotScene updated = frame.Applying(previousScene, _staticSprites, _staticMeshes, _sceneRevision, _animationSequence);
-        ulong staticShadowSpriteHash = ComputeDynamicSpriteHash(frame.Sprites, updated.Textures, staticShadowOnly: true);
-        if (staticShadowSpriteHash != _lastStaticShadowSpriteHash)
-        {
-            _lastStaticShadowSpriteHash = staticShadowSpriteHash;
-            _worldStaticShadowSpriteSeq++;
-        }
-        ulong dynamicSpriteHash = ComputeDynamicSpriteHash(frame.Sprites, updated.Textures, staticShadowOnly: false);
-        if (dynamicSpriteHash != _lastDynamicSpriteHash)
-        {
-            _lastDynamicSpriteHash = dynamicSpriteHash;
-            _worldShadowSpriteSeq++;
-        }
-
-        var resolvedNew = frame.Textures.Count > 0 ? new GPUTexture?[frame.Textures.Count] : [];
-        var resolvedMasks = frame.Textures.Count > 0 ? new PickerAlphaMask[frame.Textures.Count] : [];
-
-        if (frame.Textures.Count > 0)
-        {
-            int count = frame.Textures.Count;
+            int count = images.Count;
             List<int> missingIndices = [];
             List<LotScene.Texture> missingTextures = [];
             List<string> missingKeys = [];
@@ -2085,7 +2276,7 @@ public sealed partial class LotRenderer : IDisposable
 
             for (int offset = 0; offset < count; offset++)
             {
-                LotScene.Texture image = frame.Textures[offset];
+                LotScene.Texture image = images[offset];
                 var format = string.Equals(image.Encoding, "depth8", StringComparison.Ordinal)
                     ? SDL_GPU_TEXTUREFORMAT_R8_UNORM
                     : GPUContext.ColorFormat;
@@ -2111,7 +2302,7 @@ public sealed partial class LotRenderer : IDisposable
                     }
                 }
 
-                string key = CacheTexturePath(SceneRoot, image.File);
+                string key = AnimationTexturePath(SceneRoot!, image.File);
                 GPUTexture? cached = _cachedTextures.GetValueOrDefault(key) ?? _dynamicTextureCache.GetValueOrDefault(key);
                 PickerAlphaMask? mask = deferMasks
                     ? default
@@ -2138,7 +2329,7 @@ public sealed partial class LotRenderer : IDisposable
 
             if (missingTextures.Count > 0)
             {
-                string standardizedRoot = ResolveRealPath(SceneRoot);
+                string standardizedRoot = ResolveRealPath(SceneRoot!);
                 List<byte[]> rawData = LotScene.ReadPixels(missingTextures, standardizedRoot);
                 var uploadBatch = new List<(int Width, int Height, bool Depth8, byte[] Pixels)>(missingTextures.Count);
                 var uploadBatchMips = new List<bool>(missingTextures.Count);
@@ -2194,6 +2385,39 @@ public sealed partial class LotRenderer : IDisposable
             }
         }
 
+        return (resolvedNew, resolvedMasks);
+    }
+
+    public void ApplyAnimation(SceneAnimation frame)
+    {
+        if (Scene is null || SceneRoot is null)
+        {
+            throw new ContentError("Animation requires a scene snapshot");
+        }
+
+        LotScene previousScene = Scene;
+        int keepCount = frame.TextureStart;
+        if (keepCount < 0 || keepCount > _sceneTextures.Count || (BaseTextureCount > 0 && keepCount != BaseTextureCount))
+        {
+            throw new ContentError($"Animation TextureStart ({keepCount}) is out of range for scene texture count ({_sceneTextures.Count}) / base ({BaseTextureCount})");
+        }
+
+        LotScene updated = frame.Applying(previousScene, _staticSprites, _staticMeshes, _sceneRevision, _animationSequence);
+        ulong staticShadowSpriteHash = ComputeDynamicSpriteHash(frame.Sprites, updated.Textures, staticShadowOnly: true);
+        if (staticShadowSpriteHash != _lastStaticShadowSpriteHash)
+        {
+            _lastStaticShadowSpriteHash = staticShadowSpriteHash;
+            _worldStaticShadowSpriteSeq++;
+        }
+        ulong dynamicSpriteHash = ComputeDynamicSpriteHash(frame.Sprites, updated.Textures, staticShadowOnly: false);
+        if (dynamicSpriteHash != _lastDynamicSpriteHash)
+        {
+            _lastDynamicSpriteHash = dynamicSpriteHash;
+            _worldShadowSpriteSeq++;
+        }
+
+        var (resolvedNew, resolvedMasks) = ResolveAppendedTextures(frame.Textures, previousScene);
+
         IReadOnlyList<LotScene.Mesh> allUpdatedMeshes = updated.Meshes ?? [];
         List<LotScene.Mesh> dynamicMeshes = _dynamicMeshesScratch;
         dynamicMeshes.Clear();
@@ -2224,10 +2448,15 @@ public sealed partial class LotRenderer : IDisposable
         else
         {
             int totalMeshCount = _staticMeshBounds.Length + dynamicMeshes.Count;
-            nextBounds = new Vector4[totalMeshCount];
+            bool useFirst = !ReferenceEquals(_meshBounds, _animationMeshBounds[0]);
+            nextBounds = _animationMeshBounds[useFirst ? 0 : 1];
+            if (nextBounds.Length != totalMeshCount)
+            {
+                nextBounds = new Vector4[totalMeshCount];
+                _animationMeshBounds[useFirst ? 0 : 1] = nextBounds;
+            }
             Array.Copy(_staticMeshBounds, nextBounds, _staticMeshBounds.Length);
-            Vector4[] dynBounds = ScenePicker.ComputeMeshBounds(dynamicMeshes);
-            Array.Copy(dynBounds, 0, nextBounds, _staticMeshBounds.Length, dynBounds.Length);
+            ScenePicker.ComputeMeshBounds(dynamicMeshes, nextBounds.AsSpan(_staticMeshBounds.Length));
         }
 
         List<int> nextShadows = _activeShadowSpriteIndicesScratch;
@@ -2362,7 +2591,7 @@ public sealed partial class LotRenderer : IDisposable
             for (int offset = 0; offset < frame.Textures.Count; offset++)
             {
                 LotScene.Texture image = frame.Textures[offset];
-                string key = CacheTexturePath(SceneRoot, image.File);
+                string key = AnimationTexturePath(SceneRoot, image.File);
                 if (!_cachedTextures.ContainsKey(key))
                 {
                     CacheDynamicTexture(resolvedNew[offset]!, resolvedMasks[offset], key);
@@ -2399,6 +2628,7 @@ public sealed partial class LotRenderer : IDisposable
 
         _hasDynamicShadowSprites = _dynamicShadowSpriteIndices.Count > 0;
         Scene = updated;
+        ReleaseSupersededVertices(frame);
         HasRenderableOverlayContent = _hasStaticRenderableMesh ||
                                       updated.Sprites.Count > 0 ||
                                       dynamicMeshes.Count > 0;
@@ -2407,6 +2637,25 @@ public sealed partial class LotRenderer : IDisposable
         _cachedObjectHit = null;
         _cachedWallHit = null;
         _animationSequence = frame.Sequence;
+    }
+
+    private void ReleaseSupersededVertices(SceneAnimation applied)
+    {
+        if (applied.IsTrustedInProcess)
+        {
+            _pooledVertexFrames.Enqueue(applied);
+        }
+
+        while (_pooledVertexFrames.Count > PooledVertexFramesRetained)
+        {
+            foreach (SceneAnimation.Mesh mesh in _pooledVertexFrames.Dequeue().Meshes)
+            {
+                if (mesh.DirectVertices is { } vertices)
+                {
+                    MeshVertexPool.Return(vertices);
+                }
+            }
+        }
     }
 
     private ScenePicker? EnsurePicker()

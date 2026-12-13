@@ -337,6 +337,57 @@ public class HitVmAndAudioParityTests
     }
 
     [Fact]
+    public void AudioMixer_StreamingClip_MatchesCompleteClipWhileDecodingStaysAhead()
+    {
+        var samples = new float[2 * 500];
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = MathF.Sin(i * 0.37f) * 0.5f;
+
+        var reference = new AudioMixer();
+        reference.Set(1, new AudioMixer.Voice(samples) { Left = 0.8f, Right = 0.6f, PitchScale = 0.75f });
+        var clip = AudioClip.Streaming(samples, 64);
+        var streaming = new AudioMixer();
+        streaming.Set(1, new AudioMixer.Voice(clip) { Left = 0.8f, Right = 0.6f, PitchScale = 0.75f });
+
+        int published = 64;
+        for (int callback = 0; callback < 30; callback++)
+        {
+            published = Math.Min(500, published + 48);
+            clip.Publish(samples, published, complete: published == 500);
+            var expected = new float[64];
+            var actual = new float[64];
+            reference.MixAccumulate(expected, 32);
+            streaming.MixAccumulate(actual, 32);
+            Assert.Equal(expected, actual);
+            Assert.Equal(reference.TakeEnded(), streaming.TakeEnded());
+        }
+        Assert.Equal(0, streaming.Count);
+    }
+
+    [Fact]
+    public void AudioMixer_StreamingClip_HoldsAtDecodedEdgeWithoutEnding()
+    {
+        var samples = new float[2 * 30];
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = (i + 1) / 100f;
+        var clip = AudioClip.Streaming(samples, 10);
+        var mixer = new AudioMixer();
+        mixer.Set(1, new AudioMixer.Voice(clip));
+
+        var first = new float[40];
+        mixer.MixAccumulate(first, 20);
+        Assert.Equal(samples[..20], first[..20]);
+        Assert.All(first[20..], value => Assert.Equal(0f, value));
+        Assert.Empty(mixer.TakeEnded());
+
+        clip.Publish(samples, 30, complete: true);
+        var second = new float[40];
+        mixer.MixAccumulate(second, 20);
+        Assert.Equal(samples[20..60], second);
+        Assert.Equal([1L], mixer.TakeEnded());
+    }
+
+    [Fact]
     public void HitAudioRuntime_ModeTransitionsPlaylistsTvAndPersistence_RealAssets()
     {
         var gameDir = LocateGameDirectory();

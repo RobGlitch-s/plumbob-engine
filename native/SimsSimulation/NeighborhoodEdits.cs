@@ -141,6 +141,7 @@ internal static class NeighborhoodEdits
         var updatedFile = file.WithChunkDataResized(ResourceType.Str, 1, updatedBytes);
         var profileZoningPath = Path.Combine(userPath, "LotZoning.iff");
         WriteReplace(profileZoningPath, updatedFile.Bytes);
+        Neighborhoods.ForgetZoning();
         return new { rezoned = house, type };
     }
 
@@ -802,6 +803,7 @@ internal static class NeighborhoodEdits
         var updatedBytes = table.WriteWithValue(index + 1, $"{house}, {(type == 1 ? "community" : "residential")}", 1);
         var updatedFile = file.WithChunkDataResized(ResourceType.Str, 1, updatedBytes);
         WriteReplace(Path.Combine(userPath, "LotZoning.iff"), updatedFile.Bytes);
+        Neighborhoods.ForgetZoning();
     }
 
     private static ParsedFam ParseFam(string path, byte language = 1)

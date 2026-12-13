@@ -133,7 +133,6 @@ public sealed class OriginalCameraOverlay
 
         var universalTarga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
         _universal = OriginalGameplayOverlay.CreateImage(device, universalTarga.Width, universalTarga.Height, universalTarga.Rgba);
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
 
         OriginalGameplayOverlay.Image UploadBackground(string name)
         {
@@ -221,6 +220,7 @@ public sealed class OriginalCameraOverlay
         _popupSizeBody = MakeLines(strings.Camera(17, "Snapshots come in three sizes; small, medium and large."));
         _popupQualityTitle = MakeText(strings.Camera(18, "Quality Settings"), titleFont, (255, 255, 255));
         _popupQualityBody = MakeLines(strings.Camera(19, "Choose low, medium, or high quality settings for your photo."));
+        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     public bool ConsumeWhoosh()

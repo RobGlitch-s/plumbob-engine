@@ -398,7 +398,6 @@ public sealed partial class OriginalGameplayOverlay
         try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Live, scale: 8)); } catch { _vectorPatch = _patch; }
         var baseTarga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
         _universal = CreateImage(device, baseTarga.Width, baseTarga.Height, baseTarga.Rgba);
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
         _vectorLcdFriendSmiley = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderLcdGreenSmiley(10, scale: 4));
         _gadget = Bitmap("Backgrounds/LiveGadget.bmp");
         _vectorGadget = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderLiveGadget(scale: 8));
@@ -541,6 +540,7 @@ public sealed partial class OriginalGameplayOverlay
             SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderRelationshipFilterStrip(3, scale: 4)),
         ];
         _missingInventoryIcon = Bitmap("Catalog/BackButtons/BackCTwo.bmp");
+        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private void RebuildStaticLabels()

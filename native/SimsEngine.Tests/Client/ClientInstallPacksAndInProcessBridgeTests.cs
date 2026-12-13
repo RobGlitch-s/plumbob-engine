@@ -511,7 +511,7 @@ public sealed class ClientInstallPacksAndInProcessBridgeTests
                 tga[p + 3] = 255;
             }
 
-            var verts = new AvatarSceneGeometry.Vertex[]
+            var verts = new SceneExporter.Vertex[]
             {
                 new(0f, 0f, 0.5f, 0f, 0f, 0f, 0f, 1f),
                 new(1f, 0f, 0.5f, 1f, 0f, 0f, 0f, 1f),

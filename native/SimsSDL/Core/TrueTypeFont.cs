@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 
 namespace SimsSDL.Core;
 
@@ -32,6 +33,7 @@ public sealed class TrueTypeFont
     private readonly ushort _numGlyphs;
     private readonly ushort _numberOfHMetrics;
     private readonly Dictionary<ushort, GlyphOutline> _outlineCache = new();
+    private readonly CharMetrics?[] _charMetrics = new CharMetrics?[0x3000];
     private readonly Lock _cacheLock = new();
 
     public ushort UnitsPerEm { get; }
@@ -138,12 +140,31 @@ public sealed class TrueTypeFont
         return (-1, 0);
     }
 
+    public sealed record CharMetrics(ushort Glyph, float AdvanceUnits, bool HasInk, float InkLeftUnits, float InkRightUnits);
+
+    public CharMetrics Metrics(uint codePoint)
+    {
+        if (codePoint < (uint)_charMetrics.Length && _charMetrics[codePoint] is { } cached)
+            return cached;
+        ushort glyphId = GlyphIndex(codePoint);
+        var ink = HorizontalInkBounds(codePoint);
+        var metrics = new CharMetrics(glyphId, AdvanceWidthForGlyph(glyphId), ink.HasValue, ink?.LeftUnits ?? 0f, ink?.RightUnits ?? 0f);
+        if (codePoint < (uint)_charMetrics.Length)
+            _charMetrics[codePoint] = metrics;
+        return metrics;
+    }
+
     public float GetKerningUnits(uint leftCodePoint, uint rightCodePoint)
     {
         if (_kernSubtableOffset < 0 || _kernPairCount == 0)
             return 0f;
-        ushort gLeft = GlyphIndex(leftCodePoint);
-        ushort gRight = GlyphIndex(rightCodePoint);
+        return GetGlyphKerningUnits(GlyphIndex(leftCodePoint), GlyphIndex(rightCodePoint));
+    }
+
+    public float GetGlyphKerningUnits(ushort gLeft, ushort gRight)
+    {
+        if (_kernSubtableOffset < 0 || _kernPairCount == 0)
+            return 0f;
         if (gLeft == 0 || gRight == 0)
             return 0f;
         uint key = ((uint)gLeft << 16) | gRight;
@@ -259,7 +280,7 @@ public sealed class TrueTypeFont
 
                 if (hits.Count >= 2)
                 {
-                    hits.Sort(HitComparer);
+                    CollectionsMarshal.AsSpan(hits).Sort(HitComparison);
                     int wind = 0;
                     float enterX = 0f;
                     foreach (var hit in hits)
@@ -849,17 +870,30 @@ public sealed class TrueTypeFont
         const float InvSub = 1f / SubSamples;
         var covBuf = new float[boxH * rowSpan];
         var hits = new (float X, int Wind)[Math.Max(16, edges.Count)];
+        var rowEdges = new Edge[edges.Count];
 
         for (int py = minRow; py <= maxRow; py++)
         {
             int boxRow = (py - minRow) * rowSpan;
+            int rowEdgeCount = 0;
+            float rowTop = py;
+            float rowBottom = py + 1f;
+            for (int i = 0; i < edges.Count; i++)
+            {
+                Edge e = edges[i];
+                if (MathF.Max(e.Y0, e.Y1) > rowTop && MathF.Min(e.Y0, e.Y1) < rowBottom)
+                    rowEdges[rowEdgeCount++] = e;
+            }
+            if (rowEdgeCount < 2)
+                continue;
+
             for (int sub = 0; sub < SubSamples; sub++)
             {
                 float ySub = py + (sub + 0.5f) * InvSub;
                 int hitCount = 0;
-                for (int i = 0; i < edges.Count; i++)
+                for (int i = 0; i < rowEdgeCount; i++)
                 {
-                    Edge e = edges[i];
+                    Edge e = rowEdges[i];
                     bool up = e.Y0 <= ySub && e.Y1 > ySub;
                     bool down = e.Y1 <= ySub && e.Y0 > ySub;
                     if (!up && !down)
@@ -875,7 +909,7 @@ public sealed class TrueTypeFont
                 if (hitCount < 2)
                     continue;
 
-                Array.Sort(hits, 0, hitCount, HitComparer);
+                hits.AsSpan(0, hitCount).Sort(HitComparison);
                 int wind = 0;
                 float enterX = 0f;
                 for (int h = 0; h < hitCount; h++)
@@ -969,8 +1003,7 @@ public sealed class TrueTypeFont
         }
     }
 
-    private static readonly IComparer<(float X, int Wind)> HitComparer =
-        Comparer<(float X, int Wind)>.Create(static (a, b) => a.X.CompareTo(b.X));
+    private static readonly Comparison<(float X, int Wind)> HitComparison = static (a, b) => a.X.CompareTo(b.X);
 
     private ushort U16(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(offset, 2));
     private short S16(int offset) => BinaryPrimitives.ReadInt16BigEndian(_data.AsSpan(offset, 2));

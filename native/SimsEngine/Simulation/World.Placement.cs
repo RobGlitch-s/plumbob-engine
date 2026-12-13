@@ -637,86 +637,16 @@ public sealed partial class SimulationWorld
         if (at.Height <= MaxIndexedLevel)
         {
         var candidateChain = candidatePerson is null && candidate is not XPerson ? MultiTileChainIds(candidate) : null;
-        foreach (var other in WalkOrder)
+        if (candidatePerson is not null && PersonCollisionIndexScopes > 0 &&
+            bounds.MinX < bounds.MaxX && bounds.MinY < bounds.MaxY)
         {
-            if (ReferenceEquals(candidate, other) || other.Position.Height != at.Height) continue;
-            if (other[ObjectData.ParentId] > 0 && other[ObjectData.SlotHierNumber] > 0) continue;
-            if (candidateChain is not null && Array.IndexOf(candidateChain, other.Id) >= 0) continue;
-
-            FootprintBounds otherBounds;
-            if (candidatePerson is not null)
-            {
-                var otherFlags = other[ObjectData.Flags];
-                var checksOverlap = (otherFlags & 4) == 0
-                    ? (otherFlags & 0x10) == 0
-                    : (otherFlags & 2) != 0;
-                if (!checksOverlap) continue;
-                if (other is XPerson neighborPerson)
-                {
-                    neighborPerson.RefreshFootprintBounds();
-                    otherBounds = neighborPerson.FootprintBounds;
-                }
-                else otherBounds = PlacementFootprintBounds(other, other.Position);
-            }
-            else if (other.Definition[(int)ObjdField.Type] == XPerson.PersonType)
-            {
-                var person = (XPerson)other;
-                var candidateFlags = candidate[ObjectData.Flags];
-                var checksPersonOverlap = (candidatePerson is not null &&
-                                           (candidatePerson[PersonData.IsLivingGhost] & 1) != 0) ||
-                                          ((candidateFlags & 4) == 0
-                    ? (candidateFlags & 0x10) == 0
-                    : (candidateFlags & 2) != 0);
-                if ((person[PersonData.IsGhost] & 1) != 0 || !checksPersonOverlap) continue;
-                person.RefreshFootprintBounds();
-                otherBounds = person.FootprintBounds;
-            }
-            else
-            {
-                var candidateFlags = candidate[ObjectData.Flags];
-                var otherFlags = other[ObjectData.Flags];
-                var sharesRootTile = (other.Position.X >> 4) == (at.X >> 4) &&
-                                     (other.Position.Y >> 4) == (at.Y >> 4) &&
-                                     (((candidateFlags | otherFlags) & 4) != 0);
-                if (sharesRootTile &&
-                    (candidate[ObjectData.ExclusivePlacementFlags] & other[ObjectData.ExclusivePlacementFlags] & 1) != 0)
-                {
-                    LastPlacementFailureCode = 0x0b;
+            if (CollidesWithIndexedObject(candidate, candidatePerson, at, bounds, checkStack)) return false;
+        }
+        else
+        {
+            foreach (var other in WalkOrder)
+                if (CollidesWithObject(candidate, candidatePerson, candidateChain, at, bounds, other, checkStack))
                     return false;
-                }
-                var candidateBuildModeType = candidate.TypeRecord?.AutonomyAlternativeTypeFlag is > 0 and var candidateAlt
-                    ? candidateAlt
-                    : candidate.Definition[(int)ObjdField.BuildModeType];
-                var otherBuildModeType = other.TypeRecord?.AutonomyAlternativeTypeFlag is > 0 and var otherAlt
-                    ? otherAlt
-                    : other.Definition[(int)ObjdField.BuildModeType];
-                if (sharesRootTile && (candidateFlags & 4) != 0 && (otherFlags & 4) != 0 &&
-                    ((candidateBuildModeType == 2) == (otherBuildModeType == 2)))
-                {
-                    var useLegacyObjectIdField = candidate[ObjectData.WallPlacementFlags] == 0 &&
-                        other[ObjectData.WallPlacementFlags] == 0 &&
-                        (candidate[ObjectData.ObjectId] != candidate.ClockManagerIndex ||
-                         other[ObjectData.ObjectId] != other.ClockManagerIndex);
-                    var candidateManagerState = PlacementManagerState(candidate, useLegacyObjectIdField);
-                    var otherManagerState = PlacementManagerState(other, useLegacyObjectIdField);
-                    if (candidateManagerState != 0 && candidateManagerState == otherManagerState)
-                    {
-                        LastPlacementFailureCode = 0x16;
-                        return false;
-                    }
-                }
-                if ((candidateFlags & 4) != 0 || (otherFlags & 4) != 0) continue;
-                otherBounds = PlacementFootprintBounds(other, other.Position);
-            }
-
-            if (otherBounds.MinX < bounds.MaxX && bounds.MinX < otherBounds.MaxX &&
-                otherBounds.MinY < bounds.MaxY && bounds.MinY < otherBounds.MaxY &&
-                !PlacementFunctionFiveAllowsOverlap(candidate, other, checkStack))
-            {
-                LastPlacementFailureCode = 0x0b;
-                LastPlacementBlockingObjectId = other.ClockManagerIndex;
-                return false;
-            }
         }
         }
         if ((unchecked((ushort)candidate[ObjectData.PlacementFlags]) & 0x0400) == 0 &&
@@ -726,6 +656,112 @@ public sealed partial class SimulationWorld
             return false;
         }
         return true;
+    }
+
+    private bool CollidesWithObject(XObject candidate, XPerson? candidatePerson, short[]? candidateChain,
+        ObjectPosition at, FootprintBounds bounds, XObject other, TreeStack? checkStack)
+    {
+        if (ReferenceEquals(candidate, other) || other.Position.Height != at.Height) return false;
+        if (other[ObjectData.ParentId] > 0 && other[ObjectData.SlotHierNumber] > 0) return false;
+        if (candidateChain is not null && Array.IndexOf(candidateChain, other.Id) >= 0) return false;
+
+        FootprintBounds otherBounds;
+        if (candidatePerson is not null)
+        {
+            var otherFlags = other[ObjectData.Flags];
+            var checksOverlap = (otherFlags & 4) == 0
+                ? (otherFlags & 0x10) == 0
+                : (otherFlags & 2) != 0;
+            if (!checksOverlap) return false;
+            if (other is XPerson neighborPerson)
+            {
+                neighborPerson.RefreshFootprintBounds();
+                otherBounds = neighborPerson.FootprintBounds;
+            }
+            else otherBounds = PlacementFootprintBounds(other, other.Position);
+        }
+        else if (other.Definition[(int)ObjdField.Type] == XPerson.PersonType)
+        {
+            var person = (XPerson)other;
+            var candidateFlags = candidate[ObjectData.Flags];
+            var checksPersonOverlap = (candidatePerson is not null &&
+                                       (candidatePerson[PersonData.IsLivingGhost] & 1) != 0) ||
+                                      ((candidateFlags & 4) == 0
+                ? (candidateFlags & 0x10) == 0
+                : (candidateFlags & 2) != 0);
+            if ((person[PersonData.IsGhost] & 1) != 0 || !checksPersonOverlap) return false;
+            person.RefreshFootprintBounds();
+            otherBounds = person.FootprintBounds;
+        }
+        else
+        {
+            var candidateFlags = candidate[ObjectData.Flags];
+            var otherFlags = other[ObjectData.Flags];
+            var sharesRootTile = (other.Position.X >> 4) == (at.X >> 4) &&
+                                 (other.Position.Y >> 4) == (at.Y >> 4) &&
+                                 (((candidateFlags | otherFlags) & 4) != 0);
+            if (sharesRootTile &&
+                (candidate[ObjectData.ExclusivePlacementFlags] & other[ObjectData.ExclusivePlacementFlags] & 1) != 0)
+            {
+                LastPlacementFailureCode = 0x0b;
+                return true;
+            }
+            var candidateBuildModeType = candidate.TypeRecord?.AutonomyAlternativeTypeFlag is > 0 and var candidateAlt
+                ? candidateAlt
+                : candidate.Definition[(int)ObjdField.BuildModeType];
+            var otherBuildModeType = other.TypeRecord?.AutonomyAlternativeTypeFlag is > 0 and var otherAlt
+                ? otherAlt
+                : other.Definition[(int)ObjdField.BuildModeType];
+            if (sharesRootTile && (candidateFlags & 4) != 0 && (otherFlags & 4) != 0 &&
+                ((candidateBuildModeType == 2) == (otherBuildModeType == 2)))
+            {
+                var useLegacyObjectIdField = candidate[ObjectData.WallPlacementFlags] == 0 &&
+                    other[ObjectData.WallPlacementFlags] == 0 &&
+                    (candidate[ObjectData.ObjectId] != candidate.ClockManagerIndex ||
+                     other[ObjectData.ObjectId] != other.ClockManagerIndex);
+                var candidateManagerState = PlacementManagerState(candidate, useLegacyObjectIdField);
+                var otherManagerState = PlacementManagerState(other, useLegacyObjectIdField);
+                if (candidateManagerState != 0 && candidateManagerState == otherManagerState)
+                {
+                    LastPlacementFailureCode = 0x16;
+                    return true;
+                }
+            }
+            if ((candidateFlags & 4) != 0 || (otherFlags & 4) != 0) return false;
+            otherBounds = PlacementFootprintBounds(other, other.Position);
+        }
+
+        if (otherBounds.MinX < bounds.MaxX && bounds.MinX < otherBounds.MaxX &&
+            otherBounds.MinY < bounds.MaxY && bounds.MinY < otherBounds.MaxY &&
+            !PlacementFunctionFiveAllowsOverlap(candidate, other, checkStack))
+        {
+            LastPlacementFailureCode = 0x0b;
+            LastPlacementBlockingObjectId = other.ClockManagerIndex;
+            return true;
+        }
+        return false;
+    }
+
+    private bool CollidesWithIndexedObject(XObject candidate, XPerson candidatePerson, ObjectPosition at,
+        FootprintBounds bounds, TreeStack? checkStack)
+    {
+        var walk = WalkOrder.GetEnumerator();
+        var index = _personCollisionIndex ??= new PersonCollisionIndex();
+        if (!index.IsCurrent(this, at.Height)) index.Build(this, at.Height);
+        var hits = index.Query(bounds);
+        var stamp = PlacementMutationStamp;
+        foreach (var walkIndex in hits)
+        {
+            if (CollidesWithObject(candidate, candidatePerson, null, at, bounds, index.Objects[walkIndex], checkStack))
+                return true;
+            if (PlacementMutationStamp == stamp) continue;
+            for (var visited = 0; visited <= walkIndex; visited++) walk.MoveNext();
+            while (walk.MoveNext())
+                if (CollidesWithObject(candidate, candidatePerson, null, at, bounds, walk.Current, checkStack))
+                    return true;
+            return false;
+        }
+        return false;
     }
 
     private bool PlacementNeighborCallbackFilters(XObject candidate, XObject other) =>
@@ -779,6 +815,7 @@ public sealed partial class SimulationWorld
     {
         if (checkStack is null) return false;
 
+        NotePlacementMutation();
         var previous = SelfRemovalEndsRun;
         SelfRemovalEndsRun = false;
         try

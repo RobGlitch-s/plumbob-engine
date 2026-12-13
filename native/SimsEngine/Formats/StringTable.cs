@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SimsEngine.Formats;
 
 public sealed record StringEntry(string Value, string Comment, byte Language);
@@ -16,6 +18,25 @@ public sealed class StringTable
         Format = format;
         Entries = entries;
         Truncated = truncated;
+    }
+
+    private static readonly ConditionalWeakTable<IffChunk, StringTable> Parsed = new();
+    private Dictionary<byte, string[]>? _languages;
+
+    public static IReadOnlyList<string> CachedLanguage(IffFile file, IffChunk chunk, byte language)
+    {
+        if (!Parsed.TryGetValue(chunk, out var table))
+        {
+            table = Read(file, chunk);
+            Parsed.AddOrUpdate(chunk, table);
+        }
+        lock (table)
+        {
+            table._languages ??= new Dictionary<byte, string[]>();
+            if (!table._languages.TryGetValue(language, out var strings))
+                table._languages[language] = strings = [.. table.ForLanguage(language)];
+            return strings;
+        }
     }
 
     public static StringTable Read(IffFile file, IffChunk chunk)

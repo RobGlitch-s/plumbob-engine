@@ -727,6 +727,8 @@ public sealed partial class SimulationWorld
     public List<ObjectCreationDiagnostic> ObjectCreationTrace { get; } = [];
     public List<ObjectRemovalDiagnostic> ObjectRemovalTrace { get; } = [];
     public List<XObject> WalkOrder { get; } = [];
+    internal int SetToNextWalkHint { get; set; }
+    internal Dictionary<int, RouteExecutor.RouteWallRects> RouteWallRectCache { get; } = [];
     public List<XObject> InteractionLookupOrder { get; } = [];
     public bool InteractionRefreshManagerEnabled { get; set; } = true;
     public int InteractionRefreshTypeKey { get; set; }

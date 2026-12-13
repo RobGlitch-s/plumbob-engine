@@ -1879,25 +1879,45 @@ internal sealed partial class SimulationServer
     private string ModeMusic(string mode) =>
         ModeMusic(mode, house, Neighborhoods.IsCommunityLot(Neighborhoods.UserData(profile), house));
 
+    private (short House, string Profile, long CheckedAt, bool Community)? autoSpeedCommunityLot;
+
+    private bool AutoSpeedCommunityLot()
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (autoSpeedCommunityLot is { } cached && cached.House == house && ReferenceEquals(cached.Profile, profile) &&
+            Stopwatch.GetElapsedTime(cached.CheckedAt, now).TotalSeconds < 1)
+            return cached.Community;
+        var community = Neighborhoods.IsCommunityLot(Neighborhoods.UserData(profile), house);
+        autoSpeedCommunityLot = (house, profile, now, community);
+        return community;
+    }
+
     private void UpdateAutoSpeed(SimulationWorld current)
     {
         if (testFixtureEnabled || house is 7 or >= 20 and <= 89 or >= 93 and <= 99 ||
             current[SimulationGlobal.SimlessBuildMode] != 0 ||
             current[SimulationGlobal.IsTutorialHouseNoYes] != 0 ||
-            Neighborhoods.IsCommunityLot(Neighborhoods.UserData(profile), house))
+            AutoSpeedCommunityLot())
             return;
 
-        var humanResidents = current.WalkOrder.OfType<XPerson>()
-            .Where(person => person[PersonData.PersonType] == 0 && person[PersonData.Gender] < 2)
-            .ToArray();
-        if (humanResidents.Length == 0) return;
-
-        var anyAwakeOnLot = humanResidents.Any(person =>
-            person[ObjectData.Hidden] == 0 &&
-            person.Position.X >= 0 && person.Position.Y >= 0 &&
-            person[PersonData.JobData] == 0 &&
-            person[PersonData.IsPersonAtWorkSchool] == 0 &&
-            person[Motive.SleepState] >= 0f);
+        var anyHumanResident = false;
+        var anyAwakeOnLot = false;
+        foreach (var item in current.WalkOrder)
+        {
+            if (item is not XPerson person || person[PersonData.PersonType] != 0 || person[PersonData.Gender] >= 2)
+                continue;
+            anyHumanResident = true;
+            if (person[ObjectData.Hidden] == 0 &&
+                person.Position.X >= 0 && person.Position.Y >= 0 &&
+                person[PersonData.JobData] == 0 &&
+                person[PersonData.IsPersonAtWorkSchool] == 0 &&
+                person[Motive.SleepState] >= 0f)
+            {
+                anyAwakeOnLot = true;
+                break;
+            }
+        }
+        if (!anyHumanResident) return;
 
         if (!anyAwakeOnLot)
         {

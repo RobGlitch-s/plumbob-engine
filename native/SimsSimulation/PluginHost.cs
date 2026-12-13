@@ -72,6 +72,7 @@ internal sealed class PluginHost : IDisposable
     private LoadedPlugin[] menuPlugins = [];
     private LoadedPlugin[] groundMenuPlugins = [];
     private LoadedPlugin[] globalCallPlugins = [];
+    private HashSet<ushort>?[] globalCallFilters = [];
     private LoadedPlugin[] spriteModifiers = [];
     private string? choosingPack;
     private string? shownPanel;
@@ -341,7 +342,16 @@ internal sealed class PluginHost : IDisposable
         interactionFilters = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 2 && Implements(plugin.Instance, nameof(ISimsPlugin.AllowInteraction))).ToArray();
         menuPlugins = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 2 && Implements(plugin.Instance, nameof(ISimsPlugin.GetMenuEntries))).ToArray();
         groundMenuPlugins = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 4 && Implements(plugin.Instance, nameof(ISimsPlugin.GetGroundMenuEntries))).ToArray();
-        globalCallPlugins = loaded.Where(plugin => !plugin.Failed && Implements(plugin.Instance, nameof(ISimsPlugin.OnSimAnticsGlobalCall))).ToArray();
+        var callPlugins = loaded.Where(plugin => !plugin.Failed && Implements(plugin.Instance, nameof(ISimsPlugin.OnSimAnticsGlobalCall))).ToArray();
+        var callFilters = new HashSet<ushort>?[callPlugins.Length];
+        for (var index = 0; index < callPlugins.Length; index++)
+        {
+            var plugin = callPlugins[index];
+            Guard(plugin, nameof(ISimsPlugin.InterceptedGlobalCalls), () =>
+                callFilters[index] = plugin.Instance.InterceptedGlobalCalls is { } ids ? new HashSet<ushort>(ids) : null);
+        }
+        globalCallPlugins = callPlugins;
+        globalCallFilters = callFilters;
         spriteModifiers = loaded.Where(plugin => !plugin.Failed && plugin.Instance is IPluginObjectSpriteModifier).ToArray();
     }
 
@@ -466,13 +476,21 @@ internal sealed class PluginHost : IDisposable
         return allowed;
     }
 
-    public bool HasGlobalCallInterceptors => globalCallPlugins.Length > 0;
+    public bool InterceptsGlobalCall(ushort subroutineId)
+    {
+        for (var index = 0; index < globalCallPlugins.Length; index++)
+            if (!globalCallPlugins[index].Failed && (globalCallFilters[index] is not { } ids || ids.Contains(subroutineId)))
+                return true;
+        return false;
+    }
 
     public bool? InterceptGlobalCall(ushort subroutineId, PluginObject caller, short stackObjectId)
     {
         bool? decision = null;
-        foreach (var plugin in globalCallPlugins)
+        for (var index = 0; index < globalCallPlugins.Length; index++)
         {
+            var plugin = globalCallPlugins[index];
+            if (globalCallFilters[index] is { } ids && !ids.Contains(subroutineId)) continue;
             Guard(plugin, "OnSimAnticsGlobalCall", () =>
             {
                 var next = plugin.Instance.OnSimAnticsGlobalCall(subroutineId, caller, stackObjectId);

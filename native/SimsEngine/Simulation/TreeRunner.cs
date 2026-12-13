@@ -63,17 +63,31 @@ public static class TreeRunner
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(stack);
-        owner.SavedStack.Clear();
+        var saved = owner.SavedStack;
+        var count = 0;
         var size = 0;
         foreach (var frame in stack.Frames)
         {
             var tree = frame.TreeId == -1 ? ushort.MaxValue : unchecked((ushort)frame.TreeId);
             if (frame.TreeBreakpoint) tree |= 0x8000;
-            owner.SavedStack.Add(new ObjectStackFrame(frame.StackObject, tree, checked((short)frame.Instruction),
-                frame.Parameters.ToArray(), frame.Locals.ToArray(), frame.WaitState, frame.CodeOwner));
+            var node = checked((short)frame.Instruction);
+            if (count >= saved.Count || !Matches(saved[count], frame, tree, node))
+            {
+                var record = new ObjectStackFrame(frame.StackObject, tree, node,
+                    frame.Parameters.ToArray(), frame.Locals.ToArray(), frame.WaitState, frame.CodeOwner);
+                if (count < saved.Count) saved[count] = record;
+                else saved.Add(record);
+            }
+            count++;
             size = checked(size + (((frame.Parameters.Length + 3 + frame.Locals.Length) & ~3) * 2 + 0x10));
         }
+        if (saved.Count > count) saved.RemoveRange(count, saved.Count - count);
         owner.SavedStackSize = size;
+
+        static bool Matches(ObjectStackFrame saved, StackFrame frame, ushort tree, short node) =>
+            saved.StackObject == frame.StackObject && saved.Tree == tree && saved.Node == node &&
+            saved.Value0x08 == frame.WaitState && saved.CodeOwner == frame.CodeOwner &&
+            saved.Parameters.AsSpan().SequenceEqual(frame.Parameters) && saved.Locals.AsSpan().SequenceEqual(frame.Locals);
     }
 
     public static bool RunRestoredObjectStack(SimulationWorld world, XObject owner)
@@ -158,6 +172,9 @@ public static class TreeRunner
         public IReadOnlyList<short>? Constants(ushort id) => rest?.Constants(id);
     }
 
+    private static readonly object[] RunToReturnStates =
+        [(false, false), (true, false), (false, true), (true, true)];
+
     private sealed class Runner(SimulationWorld world, XObject me) : TreeStack
     {
         public override int EffectiveDepth =>
@@ -167,7 +184,7 @@ public static class TreeRunner
 
         protected override object BeginRunToReturn()
         {
-            var saved = (world.SelfRemovalEndsRun, world.ActionStringRecordWriteEnabled);
+            var saved = RunToReturnStates[(world.SelfRemovalEndsRun ? 1 : 0) | (world.ActionStringRecordWriteEnabled ? 2 : 0)];
             world.SelfRemovalEndsRun = false;
             world.ActionStringRecordWriteEnabled = false;
             return saved;
@@ -190,8 +207,9 @@ public static class TreeRunner
         protected override bool TryInterceptSubroutine(StackFrame caller, short treeId, short[]? parameters, out bool result)
         {
             var opcode = unchecked((ushort)treeId);
+            world.NotePlacementMutation();
             if (opcode is >= 256 and < 4096 && world.GlobalSubroutineInterceptor is { } interceptor &&
-                interceptor(opcode, me, caller.StackObject, parameters) is bool overridden)
+                interceptor(opcode, me, caller.StackObject, parameters?.ToArray()) is bool overridden)
             {
                 result = overridden;
                 return true;
@@ -207,6 +225,7 @@ public static class TreeRunner
                     Convert.ToHexString(instruction.Operand), frame.StackObject, (me as XPerson)?.Temporaries.ToArray() ?? [],
                     frame.Parameters.ToArray(), frame.Locals.ToArray()));
             PrimitiveResult result;
+            world.NotePlacementMutation();
             try
             {
                 result = Dispatch(new TreeContext(world, me, frame) { Stack = this }, instruction);

@@ -35,7 +35,7 @@ public sealed record ObjectEntry(int Index, ObjectScan Scan, string Source, IffF
     {
         var chunk = File.Find(ResourceType.Ctss, Definition[ObjdField.CatalogStringsId]);
         if (chunk is null) return null;
-        var strings = StringTable.Read(File, chunk).ForLanguage(language);
+        var strings = StringTable.CachedLanguage(File, chunk, language);
         return index >= 0 && index < strings.Count ? strings[index] : null;
     }
 

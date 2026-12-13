@@ -301,15 +301,20 @@ public sealed partial class LotRenderer
             : rescaled;
     }
 
+    private int SurroundingsMargin(Vector2 canvas)
+    {
+        float scale = MathF.Max(0.01f, UIScale * MathF.Min(Zoom.Factor(), _visualZoomFactor));
+        return (int)MathF.Ceiling((canvas.X + canvas.Y) / (32f * scale)) + 8;
+    }
+
     private void UpdateAmbientMaps(Vector2 canvas, nint command)
     {
+        _lastAmbientCanvas = canvas;
         if (Scene is not { } scene || !DrawsLot)
         {
             return;
         }
 
-        float zoomFactor = MathF.Min(Zoom.Factor(), _visualZoomFactor);
-        float scale = MathF.Max(0.01f, UIScale * zoomFactor);
         if (HasActiveRenderPasses)
         {
             float ambientScale = MathF.Max(0.01f, UIScale * Zoom.Factor());
@@ -329,14 +334,17 @@ public sealed partial class LotRenderer
             }
         }
 
-        int margin = (int)MathF.Ceiling((canvas.X + canvas.Y) / (32f * scale)) + 8;
+        int margin = SurroundingsMargin(canvas);
         if (margin <= _surroundingsMargin)
         {
             return;
         }
 
         bool firstSurroundingsForScene = _surroundingsMargin == 0;
-        var surroundings = new SimsSDL.Core.LotSurroundings(scene, margin);
+        var surroundings = _preparedSurroundings is { } prepared && prepared.Margin == margin
+            ? prepared.Value
+            : new SimsSDL.Core.LotSurroundings(scene, margin);
+        _preparedSurroundings = null;
         _surroundingsDecorations = surroundings.Decorations;
         _surroundingsScenery = surroundings.SceneryInstances;
         GPU.BatchingUploads(command, () =>
@@ -1477,6 +1485,7 @@ public sealed partial class LotRenderer
         GPUTexture? msaaDepth = null)
     {
         EventProfiler.RecordPass("host:encode", (long)color.Width * color.Height);
+        UploadSpriteAtlas(command);
         var canvas = new Vector2(color.Width, color.Height);
         bool previewing = PreviewPlacement is { } pp && pp.Rects.Keys.Any(k => _previews.ContainsKey(k));
         if (TryEncodeUpscaledFrame(command, color, depth, msaaColor, msaaDepth, canvas, previewing))

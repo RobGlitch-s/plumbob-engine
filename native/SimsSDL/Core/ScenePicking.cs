@@ -275,6 +275,12 @@ public sealed class ScenePicker
             return [];
 
         var bounds = new Vector4[meshes.Count];
+        ComputeMeshBounds(meshes, bounds);
+        return bounds;
+    }
+
+    public static void ComputeMeshBounds(IReadOnlyList<LotScene.Mesh> meshes, Span<Vector4> bounds)
+    {
         for (int i = 0; i < meshes.Count; i++)
         {
             var vertices = meshes[i].Vertices;
@@ -301,8 +307,6 @@ public sealed class ScenePicker
 
             bounds[i] = new Vector4(minX, minY, maxX, maxY);
         }
-
-        return bounds;
     }
 
     public ScenePicker(

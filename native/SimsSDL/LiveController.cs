@@ -372,6 +372,8 @@ internal sealed partial class LiveController
     private string? _pendingOutfitPreview;
     private IReadOnlyList<int> _outfitPickerValues = [];
     private bool _loadingNeighborhood;
+    private static readonly TimeSpan NeighborhoodThumbnailFrameBudget = TimeSpan.FromMilliseconds(8);
+    private (ulong Generation, LotThumbnailGenerator Generator, LotThumbnailGenerator.PendingThumbnails Thumbnails, Action Reveal)? _pendingNeighborhoodReveal;
     private bool _editingNeighborhood;
     private bool _exportingWebPages;
     private bool _openingNeighborhoodLot;
@@ -508,6 +510,7 @@ internal sealed partial class LiveController
         }
         Options = resolvedOptions;
         Renderer = renderer;
+        renderer.AnimationFramesTaken = () => Bridge?.AcknowledgeAnimation();
         _currentNeighborhood = resolvedOptions.Neighborhood;
         Ui = new LiveUI(Content);
         AppLog.Info("LiveUI initialized.");
@@ -1113,6 +1116,11 @@ internal sealed partial class LiveController
         return (mix.Pan, mix.Gain * floor * (zoom ? Renderer.Zoom.SoundGain() : 1f));
     }
 
+    private Action<string>? _sendAudioEvent;
+
+    private void SendAudioEvent(string name) =>
+        _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = name });
+
     public void UpdateAudio()
     {
         _frontendAudioPlayer?.Poll();
@@ -1125,15 +1133,14 @@ internal sealed partial class LiveController
         bool audioPaused = _liveModePaused || HasBlockingDialog || !Renderer.LiveMode || !Ui.ShowsLot;
         if (_clientPlugins is not null && Renderer.LiveMode && Ui.ShowsLot)
         {
-            _clientPlugins.UpdateAudio(audio, audioPaused,
-                name => _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = name }));
+            _clientPlugins.UpdateAudio(audio, audioPaused, _sendAudioEvent ??= SendAudioEvent);
         }
         else
         {
             audio.SetEnvironmentAudio(1f, 0f);
             audio.UpdateAmbientBeds(null);
         }
-        _fanWeather.UpdateSound(name => _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = name }));
+        _fanWeather.UpdateSound(_sendAudioEvent ??= SendAudioEvent);
         if (Renderer.Pan != _lastAudioPan
             || Renderer.Zoom != _lastAudioZoom
             || Renderer.SceneRevisionNumber != _lastAudioSceneRevision
@@ -1737,8 +1744,8 @@ internal sealed partial class LiveController
                     return;
                 }
 
+                bool wasNonLive = !IsInLiveMode || (Ui.TutorialIcon is not null && !_tutorialLiveModeClicked);
                 _tutorialLiveModeClicked = true;
-                bool wasNonLive = !IsInLiveMode;
                 CloseCameraOverlay();
                 CloseOptionsOverlay();
                 if (wasNonLive)

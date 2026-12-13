@@ -45,7 +45,7 @@ public sealed class CareerCatalog : SimsEngine.Simulation.ISimulationCareerHost
         var file = track.Strings ?? _file;
         var chunk = file.Find(ResourceType.Str, unchecked((ushort)career));
         if (chunk is null) return null;
-        var strings = StringTable.Read(file, chunk).ForLanguage(language);
+        var strings = StringTable.CachedLanguage(file, chunk, language);
         return (uint)index < strings.Count ? strings[index] : null;
     }
 
@@ -55,7 +55,7 @@ public sealed class CareerCatalog : SimsEngine.Simulation.ISimulationCareerHost
         var file = track.Strings ?? _file;
         var chunk = file.Find(ResourceType.Str, unchecked((ushort)career));
         if (chunk is null) return null;
-        var strings = StringTable.Read(file, chunk).ForLanguage(language);
+        var strings = StringTable.CachedLanguage(file, chunk, language);
         string? At(int index) => (uint)index < strings.Count ? strings[index] : null;
         string? Pick(int male, int femaleIndex) => female && !string.IsNullOrEmpty(At(femaleIndex)) ? At(femaleIndex) : At(male);
         return kind switch
@@ -70,7 +70,7 @@ public sealed class CareerCatalog : SimsEngine.Simulation.ISimulationCareerHost
     {
         var chunk = _file.Find(ResourceType.Str, SchoolGradeStringTableId);
         if (chunk is null || performance < 0) return null;
-        var strings = StringTable.Read(_file, chunk).ForLanguage(language);
+        var strings = StringTable.CachedLanguage(_file, chunk, language);
         return (uint)performance < strings.Count ? strings[performance] : "?";
     }
 

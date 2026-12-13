@@ -179,6 +179,33 @@ internal static partial class SceneExporter
     {
         internal long Revision;
         internal object? Kept;
+        internal readonly VertexArena AvatarVertices = new();
+    }
+
+    internal sealed class VertexArena
+    {
+        private readonly List<Vertex[]> _buffers = [];
+        private int _cursor;
+
+        internal void BeginFrame()
+        {
+            if (_cursor < _buffers.Count) _buffers.RemoveRange(_cursor, _buffers.Count - _cursor);
+            _cursor = 0;
+        }
+
+        internal Vertex[] Rent(int length)
+        {
+            if (length == 0) return [];
+            for (var i = _cursor; i < _buffers.Count; i++)
+            {
+                if (_buffers[i].Length != length) continue;
+                (_buffers[_cursor], _buffers[i]) = (_buffers[i], _buffers[_cursor]);
+                return _buffers[_cursor++];
+            }
+            var created = new Vertex[length];
+            _buffers.Insert(_cursor++, created);
+            return created;
+        }
     }
 
     private readonly record struct ObjectSpriteCacheKey(
@@ -218,6 +245,7 @@ internal static partial class SceneExporter
         public Dictionary<(uint Guid, int SpriteId, int Frame), int> SpriteDepthTextures = [];
         public Dictionary<(int Shadow, int Attenuation, int Zoom), int?> FloorShadowTextures = [];
         public Dictionary<string, int> AvatarTextures = new(StringComparer.Ordinal);
+        public Dictionary<(short Person, int Part), (string Hash, string Encoding, string Name)> AvatarTextureNames = [];
         public Dictionary<short, CachedObjectSprites> ObjectSprites = [];
         public HashSet<string> Written = new(StringComparer.Ordinal);
         public float[] Heights = [];
@@ -238,6 +266,9 @@ internal static partial class SceneExporter
         public HashSet<short> WallObjectIds = [];
         public SavedDoor[] SavedDoors = [];
         public float ShiftX, ShiftY;
+        public Dictionary<SceneSprite, SceneSprite> ShiftedSprites = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<SceneSprite, SceneSprite> ShiftedSpritesSpare = new(ReferenceEqualityComparer.Instance);
+        public float ShiftedSpritesX = float.NaN, ShiftedSpritesY = float.NaN;
         public SceneLighting.State? CachedLighting;
         public ulong CachedLightingXor;
         public ulong CachedLightingSum;
@@ -295,6 +326,11 @@ internal static partial class SceneExporter
         public bool HasCachedScenery;
         public SceneSprite[][]? CachedScenery;
         public SceneryType[]? CachedSceneryTypes;
+        public int WallSpriteStart;
+        public int WallSpriteCount;
+        public (float MinX, float MinY, float MaxX, float MaxY) NonWallBounds;
+        public bool WallsBound;
+        public ExportedLotScene? Exported;
     }
 
     private static bool VoxelStampsStructureEqual(VoxelStamp[]? left, List<VoxelStamp> right)
@@ -667,6 +703,124 @@ internal static partial class SceneExporter
             }
         }
         return true;
+    }
+
+    internal static string? CutawayDelta(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, AnimationState state, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals, bool raiseHoveredWalls, long updates, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier, int? storiesOverride, bool externalSeasonsPresented, bool includeVoxelMap) =>
+        wallMode == "cutaway" && state.Kept is Kept { Exported: not null } && state.Revision == revision - 1 &&
+        SimsSimulation.InMemorySessionAssets.IsInMemoryPath(directory)
+            ? (string?)Build(lot, world, registry, gameRoot, directory, house, revision, viewLevel, wallMode, cameraOrientation, cutawayTile, false, state, false, 0, updates, cutawayRooms, cutawaySim, cutawayZoom, showLoweredPortals, 0f, raiseHoveredWalls: raiseHoveredWalls, spriteModifier: spriteModifier, storiesOverride: storiesOverride, externalSeasonsPresented: externalSeasonsPresented, includeVoxelMap: includeVoxelMap, cutawayDeltaOnly: true)
+            : null;
+
+    private static string? CommitCutawayDelta(
+        Kept kept,
+        AnimationState retain,
+        long revision,
+        string directory,
+        List<SceneSprite> sprites,
+        int wallSpriteStart,
+        int wallSpriteEnd,
+        List<Texture> textures,
+        Dictionary<string, byte[]> files,
+        bool[]? cutawayMask,
+        bool[]? wallAdjacentTiles,
+        LotArray? viewLevelWalls,
+        List<(int X1, int Y1, int X2, int Y2)>? cutawayWallPairs,
+        List<(int X, int Y)>? cutawayDiagonalTiles,
+        Dictionary<(int Level, int X, int Y, int Side), WallStyleArt> objectStyles,
+        Dictionary<(int Level, int X, int Y, int Side), int> wallObjectKinds,
+        HashSet<short> wallObjectIds,
+        SavedDoor[] savedDoors,
+        (int X, int Y)? cutawayTile,
+        IReadOnlyList<ushort>? cutawayRooms,
+        (int X, int Y)? cutawaySim,
+        int cutawayZoom,
+        bool raiseHoveredWalls,
+        Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int> wallTextures,
+        Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> wallJunctionTextures,
+        Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> wallJunctionDepthTextures,
+        Dictionary<(int Configuration, int Width, int Height), int> wallDepthTextures,
+        Dictionary<(int Texture, int Width, bool Right), int> wallStripTextures,
+        Dictionary<(int Left, int Right), int> wallSplitTextures,
+        Func<ExportedLotScene, object> jsonScene)
+    {
+        var previous = kept.Exported!;
+        if (wallSpriteStart != kept.WallSpriteStart || kept.WallSpriteStart + kept.WallSpriteCount > previous.Sprites.Length)
+            return null;
+        var (minX, minY, maxX, maxY) = kept.NonWallBounds;
+        if (kept.WallsBound)
+        {
+            for (var i = wallSpriteStart; i < wallSpriteEnd; i++)
+            {
+                var s = sprites[i];
+                if (s.X < minX) minX = s.X;
+                if (s.X + s.Width > maxX) maxX = s.X + s.Width;
+                if (s.Y < minY) minY = s.Y;
+                if (s.Y + s.Height > maxY) maxY = s.Y + s.Height;
+            }
+        }
+        if (2 - minX != kept.ShiftX || 2 - minY != kept.ShiftY ||
+            maxX - minX + 4 != previous.Width || maxY - minY + 4 != previous.Height)
+            return null;
+
+        var wallSprites = new SceneSprite[wallSpriteEnd - wallSpriteStart];
+        for (var i = 0; i < wallSprites.Length; i++)
+        {
+            var sprite = sprites[wallSpriteStart + i];
+            wallSprites[i] = sprite with { X = sprite.X + kept.ShiftX, Y = sprite.Y + kept.ShiftY };
+        }
+        var previousSprites = previous.Sprites;
+        var tailStart = wallSpriteStart + kept.WallSpriteCount;
+        var merged = new SceneSprite[previousSprites.Length - kept.WallSpriteCount + wallSprites.Length];
+        Array.Copy(previousSprites, 0, merged, 0, wallSpriteStart);
+        Array.Copy(wallSprites, 0, merged, wallSpriteStart, wallSprites.Length);
+        Array.Copy(previousSprites, tailStart, merged, wallSpriteStart + wallSprites.Length, previousSprites.Length - tailStart);
+        var staticStart = 0;
+        for (var i = 0; i < wallSpriteStart; i++)
+            if (previousSprites[i].ObjectID == 0) staticStart++;
+
+        var textureArray = textures.ToArray();
+        var textureStart = kept.BaseTextureCount;
+        var delta = new CutawaySceneDelta(retain.Revision, textureStart, staticStart, kept.WallSpriteCount,
+            textureArray[textureStart..], wallSprites);
+        foreach (var pair in files)
+        {
+            var target = Path.Combine(directory, pair.Key);
+            if (kept.Written.Add(pair.Key) || !SimsSimulation.InMemorySessionAssets.ContainsFile(target))
+                SimsSimulation.InMemorySessionAssets.StoreFile(target, pair.Value);
+        }
+        var payload = previous with { Textures = textureArray, Sprites = merged, Delta = delta };
+        var path = Path.Combine(directory, $"scene-{revision}.json");
+        SimsSimulation.InMemorySessionAssets.StoreScene(path, payload, () => JsonSerializer.SerializeToUtf8Bytes(jsonScene(payload), Json));
+        SimsSimulation.InMemorySessionAssets.PruneOldScenes(directory, revision - 3);
+
+        kept.Textures = textures;
+        kept.BaseTextureCount = textures.Count;
+        kept.WallTextures = wallTextures;
+        kept.WallJunctionTextures = wallJunctionTextures;
+        kept.WallJunctionDepthTextures = wallJunctionDepthTextures;
+        kept.WallDepthTextures = wallDepthTextures;
+        kept.WallStripTextures = wallStripTextures;
+        kept.WallSplitTextures = wallSplitTextures;
+        kept.CutawayMask = cutawayMask;
+        kept.WallAdjacentTiles = wallAdjacentTiles;
+        kept.CutawayTile = cutawayTile;
+        kept.CutawayRooms = cutawayRooms is null or { Count: 0 } ? [] : [.. cutawayRooms];
+        kept.CutawaySim = cutawaySim;
+        kept.CutawayZoom = cutawayZoom;
+        kept.CutawayRaiseHoveredWalls = raiseHoveredWalls;
+        kept.ViewLevelWalls = viewLevelWalls;
+        kept.CutawayWallPairs = cutawayWallPairs;
+        kept.CutawayDiagonalTiles = cutawayDiagonalTiles;
+        kept.ObjectStyles = objectStyles;
+        kept.WallObjectKinds = wallObjectKinds;
+        kept.WallObjectIds = wallObjectIds;
+        kept.SavedDoors = savedDoors;
+        kept.WallSpriteCount = wallSprites.Length;
+        kept.Exported = payload;
+        kept.CachedNonCarriedObjectSprites = null;
+        kept.LastAnimatedUpdates = -1;
+        retain.Revision = revision;
+        return path;
     }
 
     public static string Export(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel = 1, string wallMode = "down", int cameraOrientation = 0, (int X, int Y)? cutawayTile = null, bool roofsVisible = false, AnimationState? state = null, IReadOnlyList<ushort>? cutawayRooms = null, (int X, int Y)? cutawaySim = null, int cutawayZoom = 2, bool showLoweredPortals = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, long updates = 0, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true) =>

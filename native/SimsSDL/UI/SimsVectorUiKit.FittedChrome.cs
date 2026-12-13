@@ -334,6 +334,19 @@ public static partial class SimsVectorUiKit
                 Lerp(c0 & 0xFF, c1 & 0xFF, f));
         }
 
+        var columnWeights = new (float L, float R)[pw];
+        var columnLeft = new (float R, float G, float B)[pw];
+        var columnRight = new (float R, float G, float B)[pw];
+        for (int px = 0; px < pw; px++)
+        {
+            float x = (px + 0.5f) * inv;
+            float dL = x;
+            float dR = w1x - x;
+            columnWeights[px] = (MathF.Exp(-MathF.Min(dL, 40f) / tau), MathF.Exp(-MathF.Min(dR, 40f) / tau));
+            columnLeft[px] = SampleProfile(PopupFrameLeft, dL);
+            columnRight[px] = SampleProfile(PopupFrameRight, dR);
+        }
+
         Parallel.For(0, ph, py =>
         {
             float y = (py + 0.5f) * inv;
@@ -347,12 +360,9 @@ public static partial class SimsVectorUiKit
             for (int px = 0; px < pw; px++)
             {
                 float x = (px + 0.5f) * inv;
-                float dL = x;
-                float dR = w1x - x;
-                float wL = MathF.Exp(-MathF.Min(dL, 40f) / tau);
-                float wR = MathF.Exp(-MathF.Min(dR, 40f) / tau);
-                var pL = SampleProfile(PopupFrameLeft, dL);
-                var pR = SampleProfile(PopupFrameRight, dR);
+                var (wL, wR) = columnWeights[px];
+                var pL = columnLeft[px];
+                var pR = columnRight[px];
 
                 float wSum = wT + wB + wL + wR;
                 float r = intR + (wT * (pT.R - intR) + wB * (pB.R - intR) + wL * (pL.R - intR) + wR * (pR.R - intR)) / wSum;

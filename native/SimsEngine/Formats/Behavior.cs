@@ -32,6 +32,26 @@ public sealed class Bhav
 
     public bool StartsAtCallerInstruction => Type == 4;
 
+    private static readonly object NoGosubParameters = new();
+    private object?[]? _gosubParameters;
+
+    internal short[]? GosubParameters(int index, Func<Bhav, int, short[]?> build)
+    {
+        var cache = _gosubParameters;
+        if (cache is null)
+        {
+            Interlocked.CompareExchange(ref _gosubParameters, new object?[Instructions.Count], null);
+            cache = _gosubParameters;
+        }
+        var cached = Volatile.Read(ref cache[index]);
+        if (cached is null)
+        {
+            cached = build(this, index) ?? NoGosubParameters;
+            Volatile.Write(ref cache[index], cached);
+        }
+        return cached as short[];
+    }
+
     internal Bhav(ushort signature, byte type, byte arguments, byte locals, uint version, IReadOnlyList<BhavInstruction> instructions, int trailing)
     {
         Signature = signature;

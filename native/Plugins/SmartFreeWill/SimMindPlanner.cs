@@ -172,7 +172,7 @@ internal sealed class SimMindPlanner(HouseholdBlackboard blackboard, BalloonDire
                     readyFoodOnLot, someoneElseCooking, hungryHouseholdCount)
                 : ScoreMastermindCandidate(
                     lot, settings, sim, cand, leadObj, targetSim, classified,
-                    allSims, relationships, relByObjectId,
+                    allSims, allObjects, relationships, relByObjectId,
                     context.Hours, context.AwayLot, minutesToShift, isNightSleepWindow,
                     readyFoodOnLot, someoneElseCooking, hungryHouseholdCount);
 
@@ -842,6 +842,7 @@ internal sealed class SimMindPlanner(HouseholdBlackboard blackboard, BalloonDire
         PluginSimProfile? targetSim,
         ClassifiedAction classified,
         IReadOnlyList<PluginSimProfile> allSims,
+        IReadOnlyList<PluginObject> allObjects,
         IReadOnlyList<PluginSimRelationship> relationships,
         IReadOnlyDictionary<short, PluginSimRelationship> relByObjectId,
         int hour,
@@ -937,7 +938,7 @@ internal sealed class SimMindPlanner(HouseholdBlackboard blackboard, BalloonDire
         {
             if (isNightSleepWindow || energy > -20 || minutesToShift is <= 65)
                 return new(0f, false);
-            var anyFreeBed = !awayLot && lot.Objects.Any(o =>
+            var anyFreeBed = !awayLot && allObjects.Any(o =>
                 o.ObjectId == o.LeadObjectId && o.UseCount == 0 &&
                 InteractionClassifier.ClassifyObject(o, false) is SmartObjectKind.Bed or SmartObjectKind.DoubleBed);
             if (anyFreeBed && energy < -55)

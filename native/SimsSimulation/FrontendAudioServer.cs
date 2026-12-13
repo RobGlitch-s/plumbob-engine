@@ -13,7 +13,7 @@ internal sealed class FrontendAudioServer(TextWriter output, string session, str
     private HitAudioRuntime? audio;
     private bool running = true;
 
-    public async Task Run(ChannelReader<string>? externalInput = null)
+    public Task Run(ChannelReader<string>? externalInput = null)
     {
         audio = new HitAudioRuntime(Path.Combine(session, "audio"), profile, Write, game);
         Write(new { type = "hello", protocolVersion = 1, mode = "frontendAudio", architecture = RuntimeInformation.ProcessArchitecture.ToString(),
@@ -40,6 +40,7 @@ internal sealed class FrontendAudioServer(TextWriter output, string session, str
             });
             reader = channel.Reader;
         }
+        var inputWaiter = new InputWaiter(reader);
         var watch = Stopwatch.StartNew();
         var nextTick = watch.Elapsed.TotalSeconds;
         while (running)
@@ -53,10 +54,12 @@ internal sealed class FrontendAudioServer(TextWriter output, string session, str
                 nextTick += 1.0 / 60;
                 if (now - nextTick > 0.25) nextTick = now;
             }
-            await Task.Delay(2);
+            var waitMs = (int)Math.Ceiling((nextTick - watch.Elapsed.TotalSeconds) * 1000.0);
+            if (waitMs > 0 && !reader.TryPeek(out _)) inputWaiter.Wait(waitMs);
         }
         audio.Dispose();
         Write(new { type = "stopped" });
+        return Task.CompletedTask;
     }
 
     private void Handle(string line)

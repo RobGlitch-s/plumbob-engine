@@ -378,7 +378,6 @@ public sealed class OriginalOptionsPanelOverlay
 
         var baseTga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
         _universal = OriginalGameplayOverlay.CreateImage(device, baseTga.Width, baseTga.Height, baseTga.Rgba);
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
         _patch = Bitmap("UIGraphics/cpanel/Backgrounds/OptionsPatch.bmp");
         try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Options, scale: 8)); } catch { _vectorPatch = _patch; }
         _popupTiles = Bitmap("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp");
@@ -420,6 +419,7 @@ public sealed class OriginalOptionsPanelOverlay
 
         _resetTutorialAbout = strings.OptionString(71, string.Empty);
         RefreshText();
+        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private void RebuildVectorChrome()

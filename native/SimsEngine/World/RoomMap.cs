@@ -791,6 +791,8 @@ public sealed class RoomMap
                 _roomKeyWallAdjacency[cellY * Width + cellX] = ComputeRoomKeyWallAdjacency(cellX, cellY);
     }
 
+    public int WallRevision { get; private set; }
+
     public RoomExpandedWallRecord? ExpandedWallAt(int x, int y)
     {
         if (x < 0 || y < 0 || x >= Width || y >= Height) return null;
@@ -852,6 +854,7 @@ public sealed class RoomMap
         RoomExpandedWallRecord refreshedWall)
     {
         if (ExpandedWallAt(x, y) is null) return false;
+        WallRevision++;
         var currentIndex = y * Width + x;
         var current = _runtimeWallTiles[currentIndex];
         var sourceSegments = refreshedWall.UInt32At(0);

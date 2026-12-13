@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Enumeration;
 using System.Text;
 
 namespace SimsEngine.Formats;
@@ -198,7 +199,7 @@ public sealed class SoundBank : IDisposable
             var wavFiles = new List<string>();
             var utkFiles = new List<string>();
             var mp3Files = new List<string>();
-            foreach (var file in Directory.EnumerateFiles(gameDirectory, "*", recursiveCaseInsensitive))
+            foreach (var file in EnumerateIndexedSoundFiles(gameDirectory))
             {
                 var ext = Path.GetExtension(file);
                 if (ext.Equals(".xa", StringComparison.OrdinalIgnoreCase)) xaFiles.Add(file);
@@ -222,6 +223,27 @@ public sealed class SoundBank : IDisposable
         catch { }
         return hotFiles;
     }
+
+    private static FileSystemEnumerable<string> EnumerateIndexedSoundFiles(string gameDirectory)
+    {
+        const FileAttributes skipped = FileAttributes.Hidden | FileAttributes.System;
+        return new FileSystemEnumerable<string>(
+            gameDirectory,
+            static (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+        {
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) => (entry.Attributes & skipped) == 0,
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && IsIndexedSoundExtension(Path.GetExtension(entry.FileName)) && (entry.Attributes & skipped) == 0,
+        };
+    }
+
+    private static bool IsIndexedSoundExtension(ReadOnlySpan<char> ext) =>
+        ext.Equals(".xa", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".wav", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".utk", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".hot", StringComparison.OrdinalIgnoreCase);
 
     private void IndexHotFiles(List<string> hotFiles)
     {

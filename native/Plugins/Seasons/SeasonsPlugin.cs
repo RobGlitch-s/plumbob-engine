@@ -441,6 +441,10 @@ public sealed partial class SeasonsPlugin : ISimsPlugin
             context.ShowPanel("forecast");
     }
 
+    private static readonly ushort[] SnowGlobalCalls = [428];
+
+    public IReadOnlyCollection<ushort> InterceptedGlobalCalls => SnowGlobalCalls;
+
     public bool? OnSimAnticsGlobalCall(ushort subroutineId, PluginObject caller, short stackObjectId)
     {
         if (subroutineId != 428 || !SnowLotObjects.Contains(caller.Guid) || FollowingExternal)

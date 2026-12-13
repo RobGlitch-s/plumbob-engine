@@ -141,7 +141,9 @@ public abstract class TreeStack
 
     internal void RestoreFrame(StackFrame frame) => Frames.Add(frame);
 
-    public static short[]? GosubParameters(Bhav tree, int index)
+    public static short[]? GosubParameters(Bhav tree, int index) => tree.GosubParameters(index, BuildGosubParameters);
+
+    private static short[]? BuildGosubParameters(Bhav tree, int index)
     {
         var operand = tree.Instructions[index].Operand;
         if (operand.All(value => value == 0xFF)) return null;

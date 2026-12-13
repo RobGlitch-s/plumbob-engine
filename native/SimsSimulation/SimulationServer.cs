@@ -48,6 +48,22 @@ internal sealed partial class SimulationServer
         10 => (172.0 - 171.0 * 994.0 / 1000.0) / 1000.0,
         _ => (172.0 - 171.0 * 760.0 / 1000.0) / 1000.0,
     };
+    private const double BlockingWaitMarginSeconds = 0.0005;
+
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "usleep")]
+    private static extern int MicroSleep(uint microseconds);
+
+    private static void PreciseSleep(double seconds)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            MicroSleep((uint)Math.Max(1.0, seconds * 1_000_000.0));
+            return;
+        }
+        var deadline = Stopwatch.GetTimestamp() + (long)(seconds * Stopwatch.Frequency);
+        while (Stopwatch.GetTimestamp() < deadline) Thread.Yield();
+    }
+
     private readonly TextWriter output;
     private readonly string session;
     private readonly string profile;
@@ -157,6 +173,7 @@ internal sealed partial class SimulationServer
     private IffFile? initialValuationLot;
     private bool lotValuationEdited;
     internal Action<SceneExporter.DirectAnimationFrame>? DirectAnimationSink { get; set; }
+    internal Func<bool>? DirectAnimationReady { get; set; }
     private static bool IsExplicitNativeEnv =>
         string.Equals(Environment.GetEnvironmentVariable("SIMS_ENGINE")?.Trim(), "native", StringComparison.OrdinalIgnoreCase);
 
@@ -355,7 +372,7 @@ internal sealed partial class SimulationServer
     {
         target.GlobalSubroutineInterceptor = (subroutineId, caller, stackObjectId, _) =>
         {
-            if (!ReferenceEquals(world, target) || plugins is null || pluginWorld is null || !plugins.HasGlobalCallInterceptors)
+            if (!ReferenceEquals(world, target) || plugins is null || pluginWorld is null || !plugins.InterceptsGlobalCall(subroutineId))
                 return null;
             return plugins.InterceptGlobalCall(subroutineId, pluginWorld.Describe(caller), stackObjectId);
         };
@@ -942,6 +959,7 @@ internal sealed partial class SimulationServer
         }
         var lastDialogToken = DialogTokens();
         string? pending = null;
+        var inputWaiter = new InputWaiter(reader);
         while (running)
         {
             while (pending is not null || reader.TryRead(out pending))
@@ -1008,12 +1026,13 @@ internal sealed partial class SimulationServer
                 {
                     if (!SceneExporter.CutawayMaskMatches(world, animationState, revision, viewLevel, wallMode, cameraOrientation,
                             cutawayTile, cutawayRooms, CutawaySimTile(), cutawayZoom, raiseHoveredWalls: wallpaperBuildToolActive))
-                        Export(includeState: false);
+                        ExportCutawayChange(includeState: false);
                     else
                         exportedCutawaySimKey = currentCutawaySimKey;
                 }
             }
-            if (!simulatorBlocked && streaming && speed > 0 && world is not null && lot is not null && registry is not null && now >= nextAnimation)
+            if (!simulatorBlocked && streaming && speed > 0 && world is not null && lot is not null && registry is not null && now >= nextAnimation
+                && DirectAnimationReady?.Invoke() != false)
             {
                 if (animationState.Kept is null || animationState.Revision != revision)
                     Export();
@@ -1060,6 +1079,8 @@ internal sealed partial class SimulationServer
                 }
                 nextAnimation = now + (speed >= 10 ? 1.0 / 60 : 1.0 / 120);
             }
+            else if (now >= nextAnimation && DirectAnimationReady is not null)
+                nextAnimation = now + 1.0 / 240;
             if (now >= nextScene && streaming)
             {
                 if (!simulatorBlocked && world is not null)
@@ -1093,31 +1114,20 @@ internal sealed partial class SimulationServer
             }
             var afterWork = watch.Elapsed.TotalSeconds;
             var nextDeadline = Math.Min(nextUpdate, nextAudioTick);
-            if (streaming && speed > 0 && !simulatorBlocked && nextAnimation < nextDeadline)
+            if (streaming && speed > 0 && !simulatorBlocked && world is not null && lot is not null && registry is not null && nextAnimation < nextDeadline)
                 nextDeadline = nextAnimation;
             var sleepSeconds = nextDeadline - afterWork;
-            if (sleepSeconds > 0.0015 && !reader.TryPeek(out _))
+            if (sleepSeconds > 0 && !reader.TryPeek(out _))
             {
-                if (sleepSeconds < 0.004)
+                var blockMs = (int)((sleepSeconds - BlockingWaitMarginSeconds) * 1000.0);
+                if (blockMs < 1)
                 {
-                    Thread.Sleep(1);
+                    PreciseSleep(sleepSeconds);
                 }
                 else
                 {
-                    var sleepMs = Math.Clamp((int)(sleepSeconds * 1000.0), 1, 15);
-                    var readTask = reader.WaitToReadAsync().AsTask();
-                    if (!readTask.IsCompleted)
-                    {
-                        using var delayCts = new CancellationTokenSource();
-                        var delayTask = Task.Delay(sleepMs, delayCts.Token);
-                        var completed = await Task.WhenAny(readTask, delayTask);
-                        if (completed == readTask) delayCts.Cancel();
-                    }
+                    inputWaiter.Wait(Math.Min(blockMs, 15));
                 }
-            }
-            else
-            {
-                await Task.Yield();
             }
         }
         if (read is not null && reader.Completion.IsCompleted) await read;

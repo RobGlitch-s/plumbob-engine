@@ -7,7 +7,7 @@ namespace SimsSimulation;
 internal static class SceneLighting
 {
     internal record RGB(byte R, byte G, byte B);
-    internal record Room(int Id, bool Outside, int Ambient, int Daylight, byte R, byte G, byte B);
+    internal readonly record struct Room(int Id, bool Outside, int Ambient, int Daylight, byte R, byte G, byte B);
     internal record State(RGB Outside, Room[] Rooms, RGB Backdrop, int Minutes, int Phase, Light[]? Lights = null,
         Window[]? Windows = null);
     internal record Light(float X, float Y, float Toward, int Strength, int Level, bool Fire = false);
@@ -142,7 +142,10 @@ internal static class SceneLighting
         return x > 0 && y > 0 && x < LotGeometry.LotDimension - 1 && y < LotGeometry.LotDimension - 1;
     }
 
-    public static State? Build(SimulationWorld world, RoomMap? roomMap, short house)
+    [ThreadStatic]
+    private static Room[]? s_roomScratch;
+
+    public static State? Build(SimulationWorld world, RoomMap? roomMap, short house, State? previous = null)
     {
         var allRoomIds = new SortedSet<ushort>();
         if (roomMap is not null)
@@ -157,8 +160,11 @@ internal static class SceneLighting
         var phase = world.Clock.TimeOfDay;
         var outside = Level(ClampSpriteLight(OutsideLight(phase), phase));
         var maxRoomId = Math.Max((int)allRoomIds.Max, RoomMap.NoRoom);
-        var rooms = Enumerable.Range(0, maxRoomId + 1)
-            .Select(id => new Room(id, true, 0, 100, outside, outside, outside)).ToArray();
+        var count = maxRoomId + 1;
+        var rooms = s_roomScratch;
+        if (rooms is null || rooms.Length < count) s_roomScratch = rooms = new Room[Math.Max(count, 256)];
+        for (var id = 0; id < count; id++)
+            rooms[id] = new Room(id, true, 0, 100, outside, outside, outside);
         foreach (var roomId in allRoomIds)
         {
             var id = (int)roomId;
@@ -173,7 +179,11 @@ internal static class SceneLighting
             var level = Level(light);
             rooms[id] = new Room(id, false, Math.Min(100, entry.LightingObjectCount140), 0, level, level, level);
         }
-        return new State(new RGB(outside, outside, outside), rooms, Backdrop(phase, house),
+        var previousRooms = previous?.Rooms;
+        var built = previousRooms is not null && previousRooms.AsSpan().SequenceEqual(rooms.AsSpan(0, count))
+            ? previousRooms
+            : rooms.AsSpan(0, count).ToArray();
+        return new State(new RGB(outside, outside, outside), built, Backdrop(phase, house),
             world.Clock.Hour * 60 + world.Clock.Minute, phase);
     }
 

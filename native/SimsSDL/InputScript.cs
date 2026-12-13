@@ -1086,6 +1086,8 @@ internal sealed class InputScript
         return new Action.None();
     }
 
+    private string? _dialogBeforeInput;
+
     private void SetCondition(string name, int timeoutFrames)
     {
         long minTicks = Stopwatch.GetTimestamp() + (long)(Math.Max(1, timeoutFrames) / 60.0 * Stopwatch.Frequency);
@@ -1184,6 +1186,7 @@ internal sealed class InputScript
 
     private void HandleKey(string argument, LiveController live)
     {
+        _dialogBeforeInput = live.Ui.GameDialog?.Dialog.Token;
         _revisionBefore = live.Renderer.SceneRevisionNumber;
         _soundsBefore = live.ScriptUISounds?.Count ?? 0;
 
@@ -1304,6 +1307,7 @@ internal sealed class InputScript
 
     private void Click(CGPoint point, LiveController live)
     {
+        _dialogBeforeInput = live.Ui.GameDialog?.Dialog.Token;
         _placedBefore = [.. live.ScriptEditableObjects.Keys];
         _revisionBefore = live.Renderer.SceneRevisionNumber;
         _soundsBefore = live.ScriptUISounds?.Count ?? 0;
@@ -1333,6 +1337,9 @@ internal sealed class InputScript
             case "head": return live.ScriptPieHeadSettled;
             case "panel": return live.Ui.PluginPanel is not null;
             case "dialog": return live.Ui.GameDialog is { Submitting: false };
+            case "nodialog":
+                return live.Ui.GameDialog is not { Submitting: false } dialog
+                    || (_dialogBeforeInput is { } before && dialog.Dialog.Token != before);
             case "preview": return live.ScriptPreviewsReady;
             case "popup": return live.Ui.CatalogPopup.IsFullyOpen;
             case "catalog": return live.ScriptCatalogReady;

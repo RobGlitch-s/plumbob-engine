@@ -471,7 +471,7 @@ public sealed partial class ContentPack
     {
         "iff", "far", "flr", "wll", "bmp", "png", "tga", "jpg", "jpeg", "skn", "cmx", "bcf", "cfp",
         "hit", "hot", "hsm", "wav", "mp3", "xa", "fnt", "pal", "rt", "txt", "bmf", "bco", "msl",
-        "spv", "dxil", "obj", "mtl"
+        "spv", "dxil", "metallib", "obj", "mtl"
     };
 
     private static readonly HashSet<string> SupportedRoots = new(StringComparer.OrdinalIgnoreCase)

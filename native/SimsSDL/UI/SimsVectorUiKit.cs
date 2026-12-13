@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Numerics;
 using SimsSDL.Core;
 
@@ -31,19 +30,26 @@ public static partial class SimsVectorUiKit
     public static readonly (byte R, byte G, byte B) TextWarnAmber = (255, 218, 108);
     public static readonly (byte R, byte G, byte B) TextErrorRed = (255, 112, 118);
 
-    private static readonly ConcurrentDictionary<string, VectorBannerRenderer.RasterImage> Cache = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<byte[], UITexture> TextureCache =
-        new(ReferenceEqualityComparer.Instance);
+    private const long RasterCacheBytes = 256L * 1024 * 1024;
+    private static readonly LruCache<string, VectorBannerRenderer.RasterImage> Cache =
+        new(1024, RasterCacheBytes, static image => image.Rgba.LongLength, StringComparer.Ordinal);
+    private static readonly LruCache<(int Width, int Height, int Scale, int Span), VectorBannerRenderer.RasterImage> PanelBackCache =
+        new(8, RasterCacheBytes / 4, static image => image.Rgba.LongLength);
+    private static readonly ConditionalWeakTable<byte[], UITexture> TextureCache = new();
 
     public static int CurrentScale() => SimsBitmapFont.SharpTextEnabled ? 4 : 1;
 
-    public static UITexture ToTexture(VectorBannerRenderer.RasterImage image) =>
-        TextureCache.GetOrAdd(
-            image.Rgba,
-            bytes => new UITexture(
-                image.PixelWidth,
-                image.PixelHeight,
-                SpritePixels.PremultipliedSRGB(bytes, removeMagenta: false)));
+    public static UITexture ToTexture(VectorBannerRenderer.RasterImage image)
+    {
+        if (TextureCache.TryGetValue(image.Rgba, out UITexture? existing))
+            return existing;
+
+        var created = new UITexture(
+            image.PixelWidth,
+            image.PixelHeight,
+            SpritePixels.PremultipliedSRGB(image.Rgba, removeMagenta: false));
+        return TextureCache.GetValue(image.Rgba, _ => created);
+    }
 
     public static OriginalGameplayOverlay.Image ToOverlayImage(VectorBannerRenderer.RasterImage image) =>
         new(ToTexture(image), image.LogicalSize);

@@ -76,7 +76,13 @@ def require_non_empty_shaders(path: Path, label: str) -> None:
         raise SystemExit(f"Missing compiled shaders (.msl/.spv) in {label}: {path}")
 
 
-def require_bundled_packs(packs_dir: Path, require_dxil: bool = False) -> None:
+def require_metallibs(path: Path, label: str) -> None:
+    missing = sorted(item.stem for item in path.glob("*.msl") if not item.with_suffix(".metallib").is_file())
+    if missing:
+        raise SystemExit(f"Missing precompiled .metallib shaders in {label} ({path}): {missing}")
+
+
+def require_bundled_packs(packs_dir: Path, require_dxil: bool = False, require_metallib: bool = False) -> None:
     plugin_dlls = {
         "lighting": "LocalLighting.dll",
         "seasons": "LocalSeasons.dll",
@@ -87,6 +93,8 @@ def require_bundled_packs(packs_dir: Path, require_dxil: bool = False) -> None:
         require_file(pack_dir / "plugin" / plugin_dlls[pack_name], f"bundled {pack_name} plugin dll")
         shaders = pack_dir / "files" / "Downloads" / f"local.{pack_name}" / "shaders"
         require_non_empty_shaders(shaders, f"bundled {pack_name} shaders")
+        if require_metallib:
+            require_metallibs(shaders, f"bundled {pack_name} pack")
         if require_dxil:
             spvs = sorted(item for item in shaders.iterdir() if item.is_file() and item.suffix == ".spv")
             missing_dxil = [item.stem for item in spvs if not (shaders / f"{item.stem}.dxil").is_file()]
@@ -158,7 +166,8 @@ def check_macos(bundle: Path) -> None:
     require_file(exe, "macOS executable (SimsSDL)")
     require_file(contents / "Resources" / "AppIcon.icns", "AppIcon.icns")
     require_non_empty_shaders(shaders_dir, "bundled Shaders directory")
-    require_bundled_packs(contents / "Resources" / "Packs", require_dxil=False)
+    require_metallibs(shaders_dir, "bundled Shaders directory")
+    require_bundled_packs(contents / "Resources" / "Packs", require_dxil=False, require_metallib=True)
     require_file(sdl_dylib, "bundled libSDL3.0.dylib")
 
     for entry in macos_dir.iterdir():

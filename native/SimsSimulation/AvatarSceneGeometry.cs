@@ -9,18 +9,40 @@ using SimsEngine.Character;
 using SimsEngine.Content;
 using SimsEngine.Formats;
 using SimsEngine.Simulation;
+using Vertex = SimsSimulation.SceneExporter.Vertex;
 
 namespace SimsSimulation;
 
 internal sealed class AvatarSceneGeometry
 {
-    internal readonly record struct Vertex(float X, float Y, float Z, float U, float V, float Nx, float Ny, float Nz);
-
     [ThreadStatic]
     private static Vertex[]? s_projectedScratch;
 
     [ThreadStatic]
     private static (Vector3 Position, Vector3 Normal, Vector2 UV)[]? s_posedScratch;
+
+    [ThreadStatic]
+    private static Matrix4x4[]? s_boneMatrixScratch;
+
+    [ThreadStatic]
+    private static Dictionary<int, BonePose[]>? s_poseScratch;
+
+    [ThreadStatic]
+    private static HashSet<string>? s_coreRequiredBones;
+
+    [ThreadStatic]
+    private static HashSet<string>? s_allRequiredBones;
+
+    [ThreadStatic]
+    private static HashSet<string>? s_seenBodySignatures;
+
+    private static BonePose[] PoseScratch(int count)
+    {
+        var scratch = s_poseScratch ??= new Dictionary<int, BonePose[]>();
+        if (!scratch.TryGetValue(count, out var pose)) scratch[count] = pose = new BonePose[count];
+        return pose;
+    }
+
     internal sealed record Part(byte[] Texture, string TextureHash, string Encoding, int Width, int Height, Vertex[] Vertices, bool IgnoreRoomLighting = false);
     internal sealed record CensorBounds(float X, float Y, float Width, float Height, float Depth);
 
@@ -183,6 +205,7 @@ internal sealed class AvatarSceneGeometry
     private readonly CharacterSearchPath textures;
     private readonly Dictionary<string, AppearanceSource> appearances = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Mesh> meshes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(CharacterSearchPath Path, string Name), Mesh> meshesByName = [];
     private readonly Dictionary<string, TextureSource> textureCache = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string>? textureStemByLower;
     private bool? fanSeasonsInstalled;
@@ -260,7 +283,7 @@ internal sealed class AvatarSceneGeometry
         Func<float, float, float> elevation, LotCamera camera, List<PosedHeadMesh>? headMeshes = null,
         Vector3? attachmentRoot = null, float? inheritedRootDirection = null, int headIndicatorKind = 0,
         float subTickAlpha = 0f, long updates = 0, ISimulationCareerHost? careerHost = null,
-        IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false)
+        IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false, SceneExporter.VertexArena? vertexArena = null)
     {
         var character = person.PresentationCharacter ?? person.SavedCharacter;
         if (character is null)
@@ -381,8 +404,10 @@ internal sealed class AvatarSceneGeometry
             return Array.Empty<Part>();
         }
 
-        var coreRequiredBones = new HashSet<string>(StringComparer.Ordinal);
-        var allRequiredBones = new HashSet<string>(StringComparer.Ordinal);
+        var coreRequiredBones = s_coreRequiredBones ??= new HashSet<string>(StringComparer.Ordinal);
+        var allRequiredBones = s_allRequiredBones ??= new HashSet<string>(StringComparer.Ordinal);
+        coreRequiredBones.Clear();
+        allRequiredBones.Clear();
         AppearanceSource? bodySource = null;
         var primaryBodyName = selected[0].Name;
         for (var r = 0; r < resolved.Count; r++)
@@ -410,9 +435,12 @@ internal sealed class AvatarSceneGeometry
         }
         var skeletonInfo = GetSkeletonInfo(skeleton);
         var pose = headMeshes is null
-            ? Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, subTickAlpha), person.AnimatorHeadAdjustment)
+            ? Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, subTickAlpha), person.AnimatorHeadAdjustment,
+                PoseScratch(skeleton.Bones.Count))
             : Pose.BindPose(skeleton);
-        var boneMatrices = new Matrix4x4[pose.Count];
+        var boneMatrices = s_boneMatrixScratch;
+        if (boneMatrices is null || boneMatrices.Length < pose.Count)
+            s_boneMatrixScratch = boneMatrices = new Matrix4x4[Math.Max(pose.Count, 64)];
         for (var b = 0; b < pose.Count; b++)
         {
             var bone = pose[b];
@@ -463,23 +491,23 @@ internal sealed class AvatarSceneGeometry
         BonePose? FindBoneIgnoreCase(string name) =>
             skeletonInfo.IndexByNameIgnoreCase.TryGetValue(name, out var idx) ? pose[idx] : null;
         var headIndex = skeletonInfo.IndexByNameIgnoreCase.TryGetValue("HEAD", out var foundHeadIdx) ? foundHeadIdx : -1;
-        var head = headIndex >= 0 ? pose[headIndex] : null;
+        BonePose? head = headIndex >= 0 ? pose[headIndex] : null;
         Vector3? headOrigin = null;
         Vector3? pieHeadPivot = null;
         var pieHeadHeight = 0.24f * scale;
-        if (head is not null)
+        if (head is { } headBone)
         {
             if (headMeshes is not null)
             {
                 // Override bind-pose neck tilt (e.g. quadrupeds) to upright camera-facing pose with 10-degree isometric pitch.
                 var uprightHead = Matrix4x4.CreateRotationZ(MathF.PI * 0.5f) * Matrix4x4.CreateRotationX(10f * MathF.PI / 180f);
-                uprightHead.M41 = head.WorldTranslation.X;
-                uprightHead.M42 = head.WorldTranslation.Y;
-                uprightHead.M43 = head.WorldTranslation.Z;
+                uprightHead.M41 = headBone.WorldTranslation.X;
+                uprightHead.M42 = headBone.WorldTranslation.Y;
+                uprightHead.M43 = headBone.WorldTranslation.Z;
                 boneMatrices[headIndex] = uprightHead;
             }
             var personState = StateFor(person);
-            var headRoot = Vector3.Transform(head.WorldTranslation, rootTransform);
+            var headRoot = Vector3.Transform(headBone.WorldTranslation, rootTransform);
             personState.HeadPosition = AvatarCoordinates.ToLot(headRoot);
             headOrigin = headRoot;
             pieHeadPivot = headRoot + new Vector3(0f, 0.105f * scale, 0f);
@@ -492,9 +520,9 @@ internal sealed class AvatarSceneGeometry
             ? bodyStrings[4]
             : "Top";
         var headAttachmentBone = FindBoneIgnoreCase(headAttachmentBoneName) ?? head;
-        if (headAttachmentBone is not null)
+        if (headAttachmentBone is { } attachmentBone)
         {
-            var headAttachmentRoot = Vector3.Transform(Pose.RegistrationTranslation(headAttachmentBone, headAttachmentSuffix), rootTransform);
+            var headAttachmentRoot = Vector3.Transform(Pose.RegistrationTranslation(attachmentBone, headAttachmentSuffix), rootTransform);
             activePersonState.HeadAttachmentPosition = AvatarCoordinates.ToLot(headAttachmentRoot);
         }
         var handBoneName = bodyStrings is { Count: > 5 } && !string.IsNullOrWhiteSpace(bodyStrings[5])
@@ -504,15 +532,15 @@ internal sealed class AvatarSceneGeometry
             ? bodyStrings[6]
             : "Palm";
         var hand = FindBoneIgnoreCase(handBoneName) ?? FindBoneIgnoreCase("R_HAND");
-        if (hand is not null)
+        if (hand is { } handBone)
         {
-            var handRoot = Vector3.Transform(Pose.RegistrationTranslation(hand, handSuffix), rootTransform);
+            var handRoot = Vector3.Transform(Pose.RegistrationTranslation(handBone, handSuffix), rootTransform);
             activePersonState.HandPosition = AvatarCoordinates.ToLot(handRoot);
         }
         var leftHand = FindBoneIgnoreCase("L_HAND");
-        if (leftHand is not null)
+        if (leftHand is { } leftHandBone)
         {
-            var leftHandRoot = Vector3.Transform(Pose.RegistrationTranslation(leftHand, handSuffix), rootTransform);
+            var leftHandRoot = Vector3.Transform(Pose.RegistrationTranslation(leftHandBone, handSuffix), rootTransform);
             activePersonState.LeftHandPosition = AvatarCoordinates.ToLot(leftHandRoot);
         }
         else
@@ -520,9 +548,9 @@ internal sealed class AvatarSceneGeometry
             activePersonState.LeftHandPosition = null;
         }
         var pelvis = FindBoneIgnoreCase("PELVIS");
-        if (pelvis is not null)
+        if (pelvis is { } pelvisBone)
         {
-            var pelvisRoot = Vector3.Transform(pelvis.WorldTranslation, rootTransform);
+            var pelvisRoot = Vector3.Transform(pelvisBone.WorldTranslation, rootTransform);
             activePersonState.PelvisPosition = AvatarCoordinates.ToLot(pelvisRoot);
         }
         if (poseOnly) return Array.Empty<Part>();
@@ -644,7 +672,7 @@ internal sealed class AvatarSceneGeometry
                     meshLayout.FacesTuples, texture.Bytes, pieHeadPivot, pieHeadHeight, headOrigin, scale));
             }
             var flatFaces = meshLayout.FlatFaceIndices;
-            var vertices = new Vertex[flatFaces.Length];
+            var vertices = vertexArena?.Rent(flatFaces.Length) ?? new Vertex[flatFaces.Length];
             if (censorThisBinding)
             {
                 for (var output = 0; output < flatFaces.Length; output++)
@@ -729,11 +757,11 @@ internal sealed class AvatarSceneGeometry
             }
         }
         if (hasSkates)
-            AddSkateParts(person, parts, skateFootPositions!, tileX, tileY, altitude, camera);
+            AddSkateParts(person, parts, skateFootPositions!, tileX, tileY, altitude, camera, vertexArena);
         if (headMeshes is null && heldPropGuids is { Count: > 0 })
-            AddHandPropParts(person, heldPropGuids, skeletonInfo, boneMatrices, facingMatrix, rootTransform, camera, parts);
-        if (headMeshes is null && headIndicatorKind is 1 or 2 or 3 && head is not null)
-            AddHeadIndicatorPart(person, headIndicatorKind, head, facingMatrix, rootTransform, camera, parts, subTickAlpha);
+            AddHandPropParts(person, heldPropGuids, skeletonInfo, boneMatrices, facingMatrix, rootTransform, camera, parts, vertexArena);
+        if (headMeshes is null && headIndicatorKind is 1 or 2 or 3 && head is { } indicatorHead)
+            AddHeadIndicatorPart(person, headIndicatorKind, indicatorHead, facingMatrix, rootTransform, camera, parts, vertexArena, subTickAlpha);
         return parts;
 
         void AddPair((string, string) pair, int role)
@@ -1661,7 +1689,7 @@ internal sealed class AvatarSceneGeometry
             }
             var weight = playback.EvaluatePracticeWeight(person.AnimatorMilliseconds, subTickAlpha);
             return Pose.Sample(skeleton, source.Animation, source.Curves, sampleFrame, basis, weight,
-                playback.Loop, playback.InterpolatePose, playback.AllowUnblendedOverride);
+                playback.Loop, playback.InterpolatePose, playback.AllowUnblendedOverride, PoseScratch(skeleton.Bones.Count));
         }
     }
 
@@ -1905,9 +1933,12 @@ internal sealed class AvatarSceneGeometry
         Skeleton? bestSkeleton = null;
         var bestPreferred = false;
         var bestCoverage = -1;
-        HashSet<string>? seenBodySignatures = body.Data.Skeletons.Count > 0
-            ? new HashSet<string>(body.Data.Skeletons.Count, StringComparer.Ordinal)
-            : null;
+        HashSet<string>? seenBodySignatures = null;
+        if (body.Data.Skeletons.Count > 0)
+        {
+            seenBodySignatures = s_seenBodySignatures ??= new HashSet<string>(StringComparer.Ordinal);
+            seenBodySignatures.Clear();
+        }
         for (var i = 0; i < body.Data.Skeletons.Count; i++)
         {
             var info = GetSkeletonInfo(body.Data.Skeletons[i]);
@@ -1942,6 +1973,14 @@ internal sealed class AvatarSceneGeometry
     }
 
     private Mesh ReadMesh(CharacterSearchPath path, string name)
+    {
+        if (meshesByName.TryGetValue((path, name), out var named)) return named;
+        var mesh = ReadMeshUncached(path, name);
+        meshesByName[(path, name)] = mesh;
+        return mesh;
+    }
+
+    private Mesh ReadMeshUncached(CharacterSearchPath path, string name)
     {
         CharacterFile resource;
         try
@@ -2031,7 +2070,7 @@ internal sealed class AvatarSceneGeometry
 
     private void AddHeadIndicatorPart(XPerson person, int indicatorKind, BonePose head,
         Matrix4x4 facingMatrix, Matrix4x4 parentRootTransform, LotCamera camera, List<Part> parts,
-        float subTickAlpha = 0f)
+        SceneExporter.VertexArena? vertexArena, float subTickAlpha = 0f)
     {
         var appearanceName = indicatorKind switch
         {
@@ -2111,7 +2150,7 @@ internal sealed class AvatarSceneGeometry
                 posed[vertexIndex] = (rootPosition, normal, mesh.TextureCoordinates[vertexIndex]);
             }
             var flatFaces = GetMeshLayout(mesh).FlatFaceIndices;
-            var vertices = new Vertex[flatFaces.Length];
+            var vertices = vertexArena?.Rent(flatFaces.Length) ?? new Vertex[flatFaces.Length];
             for (var tri = 0; tri + 2 < flatFaces.Length; tri += 3)
             {
                 var a = posed[flatFaces[tri]];
@@ -2155,7 +2194,7 @@ internal sealed class AvatarSceneGeometry
 
     private void AddSkateParts(XPerson person, List<Part> parts,
         IReadOnlyDictionary<string, List<Vector3>> footPositions,
-        float tileX, float tileY, float altitude, LotCamera camera)
+        float tileX, float tileY, float altitude, LotCamera camera, SceneExporter.VertexArena? vertexArena)
     {
         var age = PersonAgeCategory.IsChild(person) ? "child" : "adult";
         Add("left");
@@ -2182,7 +2221,7 @@ internal sealed class AvatarSceneGeometry
             var sourceMinZ = mesh.Positions.Min(point => point.Z);
             var sourceMaxZ = mesh.Positions.Max(point => point.Z);
 
-            var vertices = new Vertex[mesh.Corners.Length];
+            var vertices = vertexArena?.Rent(mesh.Corners.Length) ?? new Vertex[mesh.Corners.Length];
             for (var index = 0; index < mesh.Corners.Length; index++)
             {
                 var corner = mesh.Corners[index];
@@ -2336,7 +2375,8 @@ internal sealed class AvatarSceneGeometry
     }
 
     private void AddHandPropParts(XPerson person, IReadOnlyList<uint> heldPropGuids, SkeletonInfo skeletonInfo,
-        Matrix4x4[] boneMatrices, Matrix4x4 facingMatrix, Matrix4x4 rootTransform, LotCamera camera, List<Part> parts)
+        Matrix4x4[] boneMatrices, Matrix4x4 facingMatrix, Matrix4x4 rootTransform, LotCamera camera, List<Part> parts,
+        SceneExporter.VertexArena? vertexArena)
     {
         var bindings = ReadHandPropBindings();
         if (bindings.Count == 0) return;
@@ -2348,7 +2388,7 @@ internal sealed class AvatarSceneGeometry
             var mesh = ReadSkateMesh(binding.Stem);
             var localMatrix = isChild ? binding.ChildMatrix : binding.AdultMatrix;
             var combined = localMatrix * boneMatrices[handBoneIndex];
-            var vertices = new Vertex[mesh.Corners.Length];
+            var vertices = vertexArena?.Rent(mesh.Corners.Length) ?? new Vertex[mesh.Corners.Length];
             for (var index = 0; index < mesh.Corners.Length; index++)
             {
                 var corner = mesh.Corners[index];

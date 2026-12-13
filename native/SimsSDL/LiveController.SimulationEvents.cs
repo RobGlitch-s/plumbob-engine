@@ -971,98 +971,29 @@ internal sealed partial class LiveController
                 long revision = evt.JsonInt64("revision") ?? 0;
                 _latestQueuedSceneRevision = Math.Max(_latestQueuedSceneRevision, revision);
                 _highestReceivedSceneRevision = Math.Max(_highestReceivedSceneRevision, revision);
-                var weakSelf = new WeakReference<LiveController>(this);
-                Renderer.LoadSceneInBackground(scene, revision, error => RunOnMainThread(() =>
+                if (evt.JsonInt64("cutawayBase") is long cutawayBase && Renderer.TryApplyCutawayDelta(scene, cutawayBase, revision))
                 {
-                    if (!weakSelf.TryGetTarget(out var self))
+                    SceneInstalled(revision);
+                }
+                else
+                {
+                    var weakSelf = new WeakReference<LiveController>(this);
+                    Renderer.LoadSceneInBackground(scene, revision, error => RunOnMainThread(() =>
                     {
-                        return;
-                    }
-
-                    if (error is not null)
-                    {
-                        Log($"scene {revision}: {error}");
-                        return;
-                    }
-
-                    if (self._pendingViewRequestID is null
-                        && self._pendingViewSceneRevision is long targetRevision
-                        && revision >= targetRevision)
-                    {
-                        self.ClearPendingViewState();
-                    }
-
-                    if (self._stateAwaitingScene is { } waitingState && self.Renderer.SceneRoot is { } sceneRoot)
-                    {
-                        self._stateAwaitingScene = null;
-                        try
+                        if (!weakSelf.TryGetTarget(out var self))
                         {
-                            self.Ui.Update(waitingState, sceneRoot);
+                            return;
                         }
-                        catch (Exception stateError)
-                        {
-                            Log($"state: {stateError}");
-                        }
-                    }
 
-                    if (!self._awaitingLotSwitchChange && revision >= self._minimumSceneRevisionToFinishLoading)
-                    {
-                        bool wasOpeningOrLoading = self._openingNeighborhoodLot || self._switchingLot || self.Ui.Loading;
-                        self._hasCompletedInitialLoad = true;
-                        self._switchingLot = false;
-                        if (self._openingNeighborhoodLot)
+                        if (error is not null)
                         {
-                            self._openingNeighborhoodLot = false;
-                            if (self._pendingHouseholdCreation is null && self.Renderer.Scene is not null)
-                                self.Ui.Neighborhood = null;
+                            Log($"scene {revision}: {error}");
+                            return;
                         }
-                        if (self.Ui.Loading && self.Bridge is not null && self.Renderer.Scene is not null)
-                        {
-                            self.Ui.Loading = false;
-                            self._audio?.StopLoadLoop();
-                        }
-                        self.EnsureSimlessEditingMode();
 
-                        if (wasOpeningOrLoading)
-                        {
-                            AppLog.SetStage(
-                                FormattableString.Invariant($"Ready: Lot {self._currentHouse ?? 0} (scene revision {revision})"),
-                                isSteadyState: true);
-                        }
-                    }
-
-                    if (self._pendingMoveClearRevision is long clearRevision && revision >= clearRevision)
-                    {
-                        self._pendingMoveClearRevision = null;
-                        if (self._desiredPlacement is null)
-                        {
-                            try
-                            {
-                                self.Renderer.UpdatePlacement(null);
-                            }
-                            catch
-                            {
-                            }
-                        }
-                    }
-
-                    if (self.Pointer is { } pointer)
-                    {
-                        self.UpdatePlacement(pointer);
-                        if (self._lastCutawayTile is null)
-                        {
-                            self.UpdateCutaway(pointer);
-                        }
-                    }
-
-                    self.CentreOnSelectedSimIfPending();
-                    self.CentreRelationshipIfPending();
-                    self.CentrePipObjectIfPending();
-                    if (revision > 0)
-                    {
-                        _ = self.Send("sceneAck", new Dictionary<string, object?>(StringComparer.Ordinal) { ["revision"] = revision });
-                    }
-                }));
+                        self.SceneInstalled(revision);
+                    }));
+                }
             }
 
             Dictionary<string, JsonElement>? state = evt.JsonDict("state") ?? evt.JsonDict("result");
@@ -1123,6 +1054,91 @@ internal sealed partial class LiveController
         catch (Exception error)
         {
             Log($"{error}");
+        }
+    }
+
+    private void SceneInstalled(long revision)
+    {
+        if (_pendingViewRequestID is null
+            && _pendingViewSceneRevision is long targetRevision
+            && revision >= targetRevision)
+        {
+            ClearPendingViewState();
+        }
+
+        if (_stateAwaitingScene is { } waitingState && Renderer.SceneRoot is { } sceneRoot)
+        {
+            _stateAwaitingScene = null;
+            try
+            {
+                Ui.Update(waitingState, sceneRoot);
+            }
+            catch (Exception stateError)
+            {
+                Log($"state: {stateError}");
+            }
+        }
+
+        if (!_awaitingLotSwitchChange && revision >= _minimumSceneRevisionToFinishLoading)
+        {
+            bool wasOpeningOrLoading = _openingNeighborhoodLot || _switchingLot || Ui.Loading;
+            _hasCompletedInitialLoad = true;
+            _switchingLot = false;
+            OriginalNeighborhoodOverlay? coveringNeighborhood = null;
+            if (_openingNeighborhoodLot)
+            {
+                if (_pendingHouseholdCreation is null && Renderer.Scene is not null && Ui.Neighborhood is not null)
+                    coveringNeighborhood = Ui.Neighborhood;
+                else
+                    _openingNeighborhoodLot = false;
+            }
+            bool coveringLoadScreen = Ui.Loading && Bridge is not null && Renderer.Scene is not null;
+            string? readyStage = wasOpeningOrLoading
+                ? FormattableString.Invariant($"Ready: Lot {_currentHouse ?? 0} (scene revision {revision})")
+                : null;
+            if (coveringNeighborhood is not null || coveringLoadScreen)
+            {
+                if (_lotCurtain is null || !ReferenceEquals(_lotCurtain.Bridge, Bridge))
+                    _lotCurtain = new LotCurtain(Bridge, coveringNeighborhood, coveringLoadScreen, readyStage);
+            }
+            else
+            {
+                if (readyStage is not null)
+                    AppLog.SetStage(readyStage, isSteadyState: true);
+                EnsureSimlessEditingMode();
+            }
+        }
+
+        if (_pendingMoveClearRevision is long clearRevision && revision >= clearRevision)
+        {
+            _pendingMoveClearRevision = null;
+            if (_desiredPlacement is null)
+            {
+                try
+                {
+                    Renderer.UpdatePlacement(null);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        if (Pointer is { } pointer)
+        {
+            UpdatePlacement(pointer);
+            if (_lastCutawayTile is null)
+            {
+                UpdateCutaway(pointer);
+            }
+        }
+
+        CentreOnSelectedSimIfPending();
+        CentreRelationshipIfPending();
+        CentrePipObjectIfPending();
+        if (revision > 0)
+        {
+            _ = Send("sceneAck", new Dictionary<string, object?>(StringComparer.Ordinal) { ["revision"] = revision });
         }
     }
 
@@ -1207,9 +1223,9 @@ internal sealed partial class LiveController
 
         if (state.TryGetValue("dialogs", out JsonElement dialogsEl) && dialogsEl.ValueKind == JsonValueKind.Array)
         {
-            var pending = JsonSerializer.Deserialize<List<GameDialog>>(
-                dialogsEl.GetRawText(),
-                PackContentPaths.JsonReadOptions) ?? [];
+            var pending = dialogsEl.GetArrayLength() == 0
+                ? []
+                : dialogsEl.Deserialize<List<GameDialog>>(PackContentPaths.JsonReadOptions) ?? [];
             GameDialog? travel = pending.FirstOrDefault(static d => OriginalNeighborhoodOverlay.ModeForDialogKind(d.Kind) is not null);
             if (travel is not null && OriginalNeighborhoodOverlay.ModeForDialogKind(travel.Kind) is int mode)
             {

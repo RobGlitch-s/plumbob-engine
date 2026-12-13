@@ -74,7 +74,9 @@ public sealed class LotFoundation
 
     public LotFoundation Clone() => new(tiles.ToArray(), units.ToArray(), patterns.ToArray());
 
-    public bool Any => tiles.Any(value => value != 0);
+    public bool Any => tiles.AsSpan().ContainsAnyExcept((byte)0);
+
+    public int Revision { get; private set; }
 
     public LotFoundation WithOverhangs(RoomMap? groundRooms, Func<int, int, bool>? builtAbove = null)
     {
@@ -138,6 +140,7 @@ public sealed class LotFoundation
         var index = (x * LotWalls.Size + y) * 4 + side;
         if (patterns[index] == Valid(pattern)) return false;
         patterns[index] = Valid(pattern);
+        Revision++;
         return true;
     }
 
@@ -223,6 +226,7 @@ public sealed class LotFoundation
     private void Set(int x, int y, byte value, int height, ushort pattern)
     {
         if (!InBounds(x, y)) return;
+        Revision++;
         var index = x * LotWalls.Size + y;
         tiles[index] = value;
         units[index] = value == 0 ? (byte)0 : (byte)(HeightChoices.Contains(height) ? height : DefaultUnits);

@@ -8,6 +8,7 @@ public static partial class SimsVectorUiKit
 {
     private static readonly ConcurrentDictionary<string, FittedPanel> FittedPanels = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<int, float[]> MasterRibbonSdfByScale = new();
+    private static readonly ConcurrentDictionary<string, Lazy<VectorBannerRenderer.RasterImage>> FittedPanelRenders = new(StringComparer.Ordinal);
 
     private const float LivePanelOriginX = 220f - LivePanelShoulderWidth;
     private const float LivePanelOriginY = 83f;
@@ -165,7 +166,11 @@ public static partial class SimsVectorUiKit
         string key = $"panel_fit_v50:{name}:{scale}";
         if (Cache.TryGetValue(key, out var cached))
             return cached;
+        return FittedPanelRenders.GetOrAdd(key, _ => new Lazy<VectorBannerRenderer.RasterImage>(() => RasterizeFittedPanel(name, scale, key))).Value;
+    }
 
+    private static VectorBannerRenderer.RasterImage RasterizeFittedPanel(string name, int scale, string key)
+    {
         var panel = FittedPanels.GetOrAdd(name, LoadFittedPanel);
         int pw = panel.Width * scale;
         int ph = panel.Height * scale;

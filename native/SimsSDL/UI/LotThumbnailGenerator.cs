@@ -30,7 +30,7 @@ internal sealed class LotThumbnailGenerator : IDisposable
         byte[] ClosedPremultipliedRgba,
         byte[] OpenPremultipliedRgba);
 
-    private readonly record struct ColdLotItem(
+    internal readonly record struct ColdLotItem(
         OriginalNeighborhoodOverlay.Manifest.Entry Entry,
         string HouseIffPath,
         byte[] HouseBytes,
@@ -163,6 +163,23 @@ internal sealed class LotThumbnailGenerator : IDisposable
             .ConfigureAwait(false);
     }
 
+    internal sealed class PendingThumbnails
+    {
+        internal PendingThumbnails(OriginalNeighborhoodOverlay overlay, List<ColdLotItem> items)
+        {
+            Overlay = overlay;
+            Items = items;
+        }
+
+        internal OriginalNeighborhoodOverlay Overlay { get; }
+
+        internal List<ColdLotItem> Items { get; }
+
+        internal int Next { get; set; }
+
+        public bool IsComplete => Next >= Items.Count;
+    }
+
     public void AttachOverlay(
         OriginalNeighborhoodOverlay overlay,
         GameContent content,
@@ -172,12 +189,25 @@ internal sealed class LotThumbnailGenerator : IDisposable
         int neighborhood,
         bool nativeEngine)
     {
+        if (ApplyCachedThumbnails(overlay, content, workspace, dataRoot, profileId, neighborhood, nativeEngine) is { } pending)
+            RenderPendingThumbnails(pending, TimeSpan.MaxValue);
+    }
+
+    public PendingThumbnails? ApplyCachedThumbnails(
+        OriginalNeighborhoodOverlay overlay,
+        GameContent content,
+        string workspace,
+        string? dataRoot,
+        string profileId,
+        int neighborhood,
+        bool nativeEngine)
+    {
         if (_disposed)
-            return;
+            return null;
 
         var entries = overlay.HouseEntries;
         if (entries.Count == 0)
-            return;
+            return null;
 
         string storageRoot = dataRoot ?? workspace;
         string cacheDir = Path.Combine(storageRoot, "runtime", "cache", "lot-thumbnails");
@@ -230,7 +260,7 @@ internal sealed class LotThumbnailGenerator : IDisposable
         }
 
         if (coldItems.Count == 0)
-            return;
+            return null;
 
         if (unpreparedColdItems.Count > 0)
         {
@@ -247,24 +277,42 @@ internal sealed class LotThumbnailGenerator : IDisposable
             }
         }
 
-        foreach (var item in coldItems)
-        {
-            if (!_preparedCpuScenes.TryRemove(item.CacheKey, out var job))
-                continue;
+        return new PendingThumbnails(overlay, coldItems);
+    }
 
-            try
+    public bool RenderPendingThumbnails(PendingThumbnails pending, TimeSpan budget)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!pending.IsComplete)
+        {
+            if (_disposed)
             {
-                var pair = RenderAndCropOnGpu(job);
-                StoreInMemory(item.CacheKey, pair);
-                string diskPath = item.DiskCachePath;
-                _ = Task.Run(() => WriteDiskCacheSafe(diskPath, pair));
-                ApplyPairToOverlay(overlay, item.Entry.House, pair);
+                pending.Next = pending.Items.Count;
+                break;
             }
-            catch (Exception ex)
+
+            var item = pending.Items[pending.Next++];
+            if (_preparedCpuScenes.TryRemove(item.CacheKey, out var job))
             {
-                AppLog.Warn($"LotThumbnailGenerator GPU render failed for house {item.Entry.House}: {ex.Message}");
+                try
+                {
+                    var pair = RenderAndCropOnGpu(job);
+                    StoreInMemory(item.CacheKey, pair);
+                    string diskPath = item.DiskCachePath;
+                    _ = Task.Run(() => WriteDiskCacheSafe(diskPath, pair));
+                    ApplyPairToOverlay(pending.Overlay, item.Entry.House, pair);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"LotThumbnailGenerator GPU render failed for house {item.Entry.House}: {ex.Message}");
+                }
             }
+
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(start) >= budget)
+                break;
         }
+
+        return pending.IsComplete;
     }
 
     public void PumpMainThread(int maxLots = 2, bool waitForAllPending = false)

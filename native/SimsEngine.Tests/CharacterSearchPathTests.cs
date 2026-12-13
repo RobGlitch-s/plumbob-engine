@@ -75,6 +75,41 @@ public sealed class CharacterSearchPathTests
         finally { Directory.Delete(game, true); }
     }
 
+    private static void Backdate(string game)
+    {
+        var past = DateTime.UtcNow.AddHours(-1);
+        foreach (var directory in Directory.EnumerateDirectories(game, "*", SearchOption.AllDirectories).Append(game))
+            Directory.SetLastWriteTimeUtc(directory, past);
+    }
+
+    [Fact]
+    public void SkinsPathIsReusedUntilASearchedFolderChanges()
+    {
+        var game = Directory.CreateTempSubdirectory("skins-memo").FullName;
+        try
+        {
+            Write(game, @"GameData\Skins\B001.cmx", "base");
+            Backdate(game);
+            var first = CharacterSearchPath.Skins(game);
+            Assert.Same(first, CharacterSearchPath.Skins(game));
+
+            Write(game, @"GameData\Skins\B002.cmx", "added");
+            var updated = CharacterSearchPath.Skins(game);
+            Assert.NotSame(first, updated);
+            Assert.Equal("added", Text(updated.Find("B002.cmx")!));
+
+            Backdate(game);
+            var settled = CharacterSearchPath.Skins(game);
+            Assert.Same(settled, CharacterSearchPath.Skins(game));
+            Assert.Equal("added", Text(settled.Find("B002.cmx")!));
+
+            Write(game, @"ExpansionShared\Skins\S.cmx", "shared");
+            MarkHousePartyInstalled(game);
+            Assert.Equal(@"ExpansionShared\Skins", CharacterSearchPath.Skins(game).Find("S.cmx")!.Folder);
+        }
+        finally { Directory.Delete(game, true); }
+    }
+
     [Fact]
     public void TexturePathPutsPackAccessoriesBeforeSkinsAndTexturesLast()
     {

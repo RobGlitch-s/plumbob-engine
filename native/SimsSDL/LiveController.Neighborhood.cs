@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using SimsSDL.Client;
 using StbImageWriteSharp;
 
 namespace SimsSDL;
@@ -135,6 +137,112 @@ internal sealed partial class LiveController
         _ = LoadBaseNeighborhoodCoreAsync(mode, reopenFamilyPicker, requestGen, targetNeighborhood, lotThumbnails);
     }
 
+    private sealed record PreparedNeighborhood(
+        OriginalNeighborhoodOverlay? Overlay,
+        LotThumbnailGenerator.PendingThumbnails? Thumbnails,
+        ExceptionDispatchInfo? Error);
+
+    private readonly record struct NeighborhoodOverlayBuild(
+        GameContent Content,
+        UIDevice Device,
+        SimsBitmapFont? Font,
+        ClientPluginHost? Plugins,
+        string Workspace,
+        string? DataRoot,
+        string Profile,
+        bool NativeEngine,
+        bool OffMainThread);
+
+    private NeighborhoodOverlayBuild NeighborhoodOverlayInputs() => new(
+        Content,
+        Ui.Device,
+        Ui.Font,
+        _clientPlugins,
+        Workspace,
+        Options.DataRoot,
+        Options.Profile,
+        UsesNativeEngine,
+        _clientPlugins is not { TransformsNeighborhoodTextures: true });
+
+    private static PreparedNeighborhood PrepareNeighborhoodOverlay(
+        WeakReference<LiveController> weakSelf,
+        ulong requestGen,
+        NeighborhoodOverlayBuild inputs,
+        (string Session, string Manifest) exported,
+        LotThumbnailGenerator? lotThumbnails)
+    {
+        if (!inputs.OffMainThread
+            || !weakSelf.TryGetTarget(out var owner)
+            || owner._neighborhoodLoadGeneration != requestGen)
+        {
+            return new PreparedNeighborhood(null, null, null);
+        }
+
+        try
+        {
+            var overlay = new OriginalNeighborhoodOverlay(
+                inputs.Content,
+                inputs.Device,
+                exported.Manifest,
+                exported.Session,
+                inputs.Font,
+                inputs.Plugins);
+            var thumbnails = lotThumbnails?.ApplyCachedThumbnails(
+                overlay,
+                inputs.Content,
+                inputs.Workspace,
+                inputs.DataRoot,
+                inputs.Profile,
+                overlay.Neighborhood,
+                inputs.NativeEngine);
+            return new PreparedNeighborhood(overlay, thumbnails, null);
+        }
+        catch (Exception error)
+        {
+            return new PreparedNeighborhood(null, null, ExceptionDispatchInfo.Capture(error));
+        }
+    }
+
+    private OriginalNeighborhoodOverlay InstallPreparedNeighborhoodOverlay(
+        PreparedNeighborhood prepared,
+        (string Session, string Manifest) exported)
+    {
+        prepared.Error?.Throw();
+        if (prepared.Overlay is { } overlay)
+        {
+            WireNeighborhoodSounds(overlay);
+            return overlay;
+        }
+
+        var neighborhood = new OriginalNeighborhoodOverlay(
+            Content,
+            Ui.Device,
+            exported.Manifest,
+            exported.Session,
+            Ui.Font,
+            _clientPlugins);
+        WireNeighborhoodOverlay(neighborhood);
+        return neighborhood;
+    }
+
+    private void RevealNeighborhoodWhenThumbnailsReady(
+        ulong requestGen,
+        LotThumbnailGenerator? lotThumbnails,
+        LotThumbnailGenerator.PendingThumbnails? thumbnails,
+        Action reveal)
+    {
+        if (lotThumbnails is null
+            || thumbnails is null
+            || thumbnails.IsComplete
+            || _neighborhoodLoadGeneration != requestGen)
+        {
+            reveal();
+            return;
+        }
+
+        _pendingNeighborhoodReveal = (requestGen, lotThumbnails, thumbnails, reveal);
+    }
+
     private LotThumbnailGenerator? EnsureLotThumbnailGenerator()
     {
         if (string.Equals(Environment.GetEnvironmentVariable("SIMS_CLASSIC_LOT_THUMBNAILS"), "1", StringComparison.Ordinal))
@@ -152,6 +260,7 @@ internal sealed partial class LiveController
         LotThumbnailGenerator? lotThumbnails)
     {
         var weakSelf = new WeakReference<LiveController>(this);
+        var overlayInputs = NeighborhoodOverlayInputs();
         try
         {
             AppLog.SetStage(FormattableString.Invariant($"Neighborhood: loading N{targetNeighborhood} (mode {mode})"));
@@ -171,7 +280,8 @@ internal sealed partial class LiveController
                     UsesNativeEngine,
                     isCancelled: () => !weakSelf.TryGetTarget(out var current) || current._neighborhoodLoadGeneration != requestGen).ConfigureAwait(false);
             }
-            MainThreadDispatcher.Post(() =>
+            var prepared = await Task.Run(() => PrepareNeighborhoodOverlay(weakSelf, requestGen, overlayInputs, exported, lotThumbnails)).ConfigureAwait(false);
+            MainThreadDispatcher.Post(() => (weakSelf.TryGetTarget(out var owner) ? owner : null)?.RevealNeighborhoodWhenThumbnailsReady(requestGen, lotThumbnails, prepared.Thumbnails, () =>
             {
                 if (!weakSelf.TryGetTarget(out var self))
                 {
@@ -187,14 +297,7 @@ internal sealed partial class LiveController
                         return;
                     }
 
-                    var neighborhood = new OriginalNeighborhoodOverlay(
-                        self.Content,
-                        self.Ui.Device,
-                        exported.Manifest,
-                        exported.Session,
-                        self.Ui.Font,
-                        self._clientPlugins);
-                    self.WireNeighborhoodOverlay(neighborhood);
+                    var neighborhood = self.InstallPreparedNeighborhoodOverlay(prepared, exported);
                     self.Ui.Neighborhood = neighborhood;
                     self.Ui.Loading = false;
                     self._hasCompletedInitialLoad = true;
@@ -261,7 +364,7 @@ internal sealed partial class LiveController
                 {
                     self.TryPresentPendingUpdatePrompt();
                 }
-            });
+            }));
         }
         catch (Exception error)
         {
@@ -999,6 +1102,7 @@ internal sealed partial class LiveController
         LotThumbnailGenerator? lotThumbnails = null)
     {
         var weakSelf = new WeakReference<LiveController>(this);
+        var overlayInputs = NeighborhoodOverlayInputs();
         try
         {
             var exported = await FetchNeighborhoodManifest(
@@ -1018,7 +1122,8 @@ internal sealed partial class LiveController
                     UsesNativeEngine,
                     isCancelled: () => !weakSelf.TryGetTarget(out var current) || current._neighborhoodLoadGeneration != requestGen).ConfigureAwait(false);
             }
-            MainThreadDispatcher.Post(() =>
+            var prepared = await Task.Run(() => PrepareNeighborhoodOverlay(weakSelf, requestGen, overlayInputs, exported, lotThumbnails)).ConfigureAwait(false);
+            MainThreadDispatcher.Post(() => (weakSelf.TryGetTarget(out var owner) ? owner : null)?.RevealNeighborhoodWhenThumbnailsReady(requestGen, lotThumbnails, prepared.Thumbnails, () =>
             {
                 if (!weakSelf.TryGetTarget(out var self))
                 {
@@ -1033,14 +1138,7 @@ internal sealed partial class LiveController
                     }
 
                     int? previousMode = self.Ui.Neighborhood?.Mode;
-                    var neighborhood = new OriginalNeighborhoodOverlay(
-                        self.Content,
-                        self.Ui.Device,
-                        exported.Manifest,
-                        exported.Session,
-                        self.Ui.Font,
-                        self._clientPlugins);
-                    self.WireNeighborhoodOverlay(neighborhood);
+                    var neighborhood = self.InstallPreparedNeighborhoodOverlay(prepared, exported);
                     self.Ui.Neighborhood = neighborhood;
                     self._neighborhoodHouseSelected = house =>
                     {
@@ -1072,7 +1170,7 @@ internal sealed partial class LiveController
                 {
                     FinishNeighborhoodReload(self, edit, requestGen);
                 }
-            });
+            }));
         }
         catch (Exception error)
         {

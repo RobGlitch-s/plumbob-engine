@@ -10,6 +10,9 @@ layout(set = 2, binding = 1) uniform sampler2D depthMap;
 layout(location = 0) in vec2 inUV;
 layout(location = 1) flat in vec4 inTint;
 layout(location = 2) flat in vec4 inDepthInterval;
+#ifdef SPRITE_ATLAS
+layout(location = 3) flat in vec4 inAtlas;
+#endif
 layout(location = 0) out vec4 color;
 
 float colorDist(vec4 a, vec4 b) {
@@ -24,6 +27,15 @@ float semiTap(float a) {
     return (a > 0.03 && a < 0.95) ? 1.0 : 0.0;
 }
 
+#ifdef SPRITE_ATLAS
+vec4 fetchArt(ivec2 dims, ivec2 c) {
+    return texelFetch(art, ivec2(inAtlas.xy) + clamp(c, ivec2(0), dims - 1), 0);
+}
+
+float fetchDepth(ivec2 dims, ivec2 c) {
+    return texelFetch(depthMap, ivec2(inAtlas.xy) + clamp(c, ivec2(0), dims - 1), 0).r;
+}
+#else
 vec4 fetchArt(ivec2 dims, ivec2 c) {
     return texelFetch(art, clamp(c, ivec2(0), dims - 1), 0);
 }
@@ -31,6 +43,7 @@ vec4 fetchArt(ivec2 dims, ivec2 c) {
 float fetchDepth(ivec2 dims, ivec2 c) {
     return texelFetch(depthMap, clamp(c, ivec2(0), dims - 1), 0).r;
 }
+#endif
 
 bool shouldBevelCorner(
     vec4 K, vec4 A, vec4 B, vec4 O,
@@ -157,8 +170,13 @@ vec4 reshapeEdge(
 }
 
 void main() {
+#ifdef SPRITE_ATLAS
+    ivec2 artDims = ivec2(inAtlas.zw);
+    ivec2 depthDims = artDims;
+#else
     ivec2 artDims = textureSize(art, 0);
     ivec2 depthDims = textureSize(depthMap, 0);
+#endif
     vec2 texSize = vec2(artDims);
     vec2 halfTexel = 0.5 / texSize;
     vec2 clampedUV = clamp(inUV, halfTexel, 1.0 - halfTexel);
@@ -170,9 +188,9 @@ void main() {
     // inDepthInterval.w < 0.5: non-AA two-pass mode (0 = core Z-write, -1 = fringe blend).
     if (inDepthInterval.w < 0.5) {
         ivec2 nearest = clamp(ivec2(clamp(inUV, 0.0, 1.0) * texSize), ivec2(0), artDims - 1);
-        vec4 raw = texelFetch(art, nearest, 0);
+        vec4 raw = fetchArt(artDims, nearest);
         ivec2 depthCoord = clamp(ivec2(clamp(inUV, 0.0, 1.0) * vec2(depthDims)), ivec2(0), depthDims - 1);
-        float d = texelFetch(depthMap, depthCoord, 0).r;
+        float d = fetchDepth(depthDims, depthCoord);
         if (d >= 1.0) discard;
         if (inDepthInterval.w < -0.5) {
             float rawLow = inDepthInterval.z < 0.0 ? min(fringeDepthCoverage, cutoff) : (1.0 / 255.0);
@@ -207,7 +225,11 @@ void main() {
     vec4 sampled;
     float maxTapA;
     if (minified) {
+#ifdef SPRITE_ATLAS
+        sampled = texture(art, (inAtlas.xy + clampedUV * texSize) / vec2(textureSize(art, 0)));
+#else
         sampled = texture(art, clampedUV);
+#endif
         if (sampled.a < (1.0 / 255.0)) discard;
         maxTapA = sampled.a;
         c00 = fetchArt(artDims, i0);

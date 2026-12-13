@@ -505,6 +505,7 @@ internal sealed class PluginWorld(
             var currentWorld = World;
             var familyChunk = family();
             var friendsCount = familyFriends?.Invoke() ?? 0;
+            var shelter = SceneExporter.CaptureShelterQuery(lot?.Invoke(), currentWorld, lotSize?.Invoke() ?? 64);
             var result = new List<PluginSimProfile>();
             foreach (var person in Persons())
             {
@@ -553,7 +554,7 @@ internal sealed class PluginWorld(
                     Level: person.Position.Height,
                     RoomId: roomId,
                     Outside: Outside(person),
-                    Sheltered: Sheltered(person),
+                    Sheltered: shelter.IsSheltered(person.Position),
                     Sitting: person[PersonData.Sitting] != 0,
                     Asleep: person.Motives[(int)Motive.SleepState] < 0,
                     AtWorkOrSchool: person[PersonData.IsPersonAtWorkSchool] != 0 || person[PersonData.JobData] != 0,

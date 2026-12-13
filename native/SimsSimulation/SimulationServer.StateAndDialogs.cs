@@ -151,6 +151,46 @@ internal sealed partial class SimulationServer
         }
     }
 
+    private sealed class FootstepSurfaceCache(IffFile lot)
+    {
+        public readonly IffFile Lot = lot;
+        public LotPool? Pool;
+        public LotWater? Water;
+        public readonly Dictionary<int, LotFloors?> Floors = [];
+    }
+
+    private FootstepSurfaceCache? footstepSurfaces;
+
+    private FootstepSurfaceCache FootstepCache(IffFile current)
+    {
+        if (footstepSurfaces is not { } cache || !ReferenceEquals(cache.Lot, current))
+            footstepSurfaces = cache = new FootstepSurfaceCache(current);
+        return cache;
+    }
+
+    private LotPool FootstepPool(IffFile current)
+    {
+        var cache = FootstepCache(current);
+        return cache.Pool ??= LotPool.Read(current);
+    }
+
+    private LotWater FootstepWater(IffFile current)
+    {
+        var cache = FootstepCache(current);
+        return cache.Water ??= LotWater.Read(current);
+    }
+
+    private LotFloors? FootstepFloors(IffFile current, int level)
+    {
+        var cache = FootstepCache(current);
+        if (!cache.Floors.TryGetValue(level, out var floors))
+        {
+            try { floors = LotFloors.Read(current, level); } catch { floors = null; }
+            cache.Floors[level] = floors;
+        }
+        return floors;
+    }
+
     private string ResolveFootstepCue(XPerson person)
     {
         // Outfit values 1, 2, 5, and 14 represent barefoot attire for footsteps.
@@ -160,10 +200,10 @@ internal sealed partial class SimulationServer
         var level = Math.Max(1, (int)person.Position.Height);
 
         if (person[PersonData.IsSwimming] != 0 ||
-            (level == 1 && lot is not null && LotPool.Read(lot).IsPool(tx, ty, 1)))
+            (level == 1 && lot is not null && FootstepPool(lot).IsPool(tx, ty, 1)))
             return "footstep_pool_swim_stroke";
 
-        if (level == 1 && lot is not null && LotWater.Read(lot).IsWater(tx, ty, 1))
+        if (level == 1 && lot is not null && FootstepWater(lot).IsWater(tx, ty, 1))
             return "footstep_puddle";
 
         if (ResolveObjectSurfaceFootstepCue(world, tx, ty, level) is { } objectCue)
@@ -172,7 +212,7 @@ internal sealed partial class SimulationServer
         ushort floorPattern = 0;
         if (lot is not null && tx is >= 0 and < LotFloors.Size && ty is >= 0 and < LotFloors.Size)
         {
-            try { floorPattern = LotFloors.Read(lot, level)[tx, ty]; } catch { }
+            if (FootstepFloors(lot, level) is { } floors) floorPattern = floors[tx, ty];
         }
 
         if (floorPattern == 0)
@@ -1454,6 +1494,25 @@ internal sealed partial class SimulationServer
         else
             Write(new { type = "frame", revision, scene = scenePath });
         return scenePath;
+    }
+
+    private void ExportCutawayChange(bool includeState)
+    {
+        var exportLot = ExportedLot;
+        if (streaming && DirectAnimationSink is not null && world is not null && exportLot is not null && registry is not null &&
+            SceneExporter.CutawayDelta(exportLot, world, registry, game, SceneDirectory, house, revision + 1, animationState, viewLevel, wallMode,
+                cameraOrientation, cutawayTile, cutawayRooms, CutawaySimTile(), cutawayZoom, doorWindowBuildToolActive,
+                wallpaperBuildToolActive, updates, plugins?.ActiveSpriteModifier, Stories, plugins?.PresentsExternalSeasons ?? false,
+                voxelMapEnabled) is { } scenePath)
+        {
+            var baseRevision = revision++;
+            animationSequence = 0;
+            exportedCutawaySimKey = CutawaySimKey();
+            Write(new { type = "frame", revision, scene = scenePath, cutawayBase = baseRevision });
+            RefreshDynamicOrExport();
+            return;
+        }
+        Export(includeState);
     }
 
     private void RefreshDynamicOrExport()

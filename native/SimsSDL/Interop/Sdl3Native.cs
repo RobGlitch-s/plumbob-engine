@@ -67,6 +67,8 @@ public static unsafe partial class Sdl3Native
     public const uint SDL_INIT_VIDEO = 0x20u;
 
     public const ulong SDL_WINDOW_FULLSCREEN = 0x1UL;
+    public const ulong SDL_WINDOW_OCCLUDED = 0x4UL;
+    public const ulong SDL_WINDOW_INPUT_FOCUS = 0x200UL;
     public const ulong SDL_WINDOW_RESIZABLE = 0x20UL;
     public const ulong SDL_WINDOW_HIGH_PIXEL_DENSITY = 0x2000UL;
 
@@ -140,6 +142,7 @@ public static unsafe partial class Sdl3Native
     public const uint SDL_GPU_SHADERFORMAT_SPIRV = 1u << 1;
     public const uint SDL_GPU_SHADERFORMAT_DXIL = 1u << 3;
     public const uint SDL_GPU_SHADERFORMAT_MSL = 1u << 4;
+    public const uint SDL_GPU_SHADERFORMAT_METALLIB = 1u << 5;
 
     public const int SDL_GPU_SHADERSTAGE_VERTEX = 0;
     public const int SDL_GPU_SHADERSTAGE_FRAGMENT = 1;

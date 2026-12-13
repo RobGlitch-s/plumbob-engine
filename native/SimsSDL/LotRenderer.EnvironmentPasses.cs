@@ -544,8 +544,20 @@ public sealed partial class LotRenderer
 
         int shadowW = (int)shadowCanvas.X;
         int shadowH = (int)shadowCanvas.Y;
-        string staticKey = $"{scene.House}:{_sceneRevision}:{scene.CameraOrientation}:{ViewLevel}:{RoofsVisible}:{_worldStaticShadowSpriteSeq}:{HeightTexelsPerTile:0.##}:{shadowW}x{shadowH}";
-        string key = $"{staticKey}:{_worldShadowAnimSeq}";
+        var staticInputs = (scene.House, _sceneRevision, scene.CameraOrientation, ViewLevel, RoofsVisible, _worldStaticShadowSpriteSeq, shadowW, shadowH);
+        if (_worldShadowStaticKeyText is null || staticInputs != _worldShadowStaticKeyInputs)
+        {
+            _worldShadowStaticKeyInputs = staticInputs;
+            _worldShadowStaticKeyText = $"{scene.House}:{_sceneRevision}:{scene.CameraOrientation}:{ViewLevel}:{RoofsVisible}:{_worldStaticShadowSpriteSeq}:{HeightTexelsPerTile:0.##}:{shadowW}x{shadowH}";
+            _worldShadowKeyText = null;
+        }
+        string staticKey = _worldShadowStaticKeyText;
+        if (_worldShadowKeyText is null || _worldShadowKeyAnimSeq != _worldShadowAnimSeq)
+        {
+            _worldShadowKeyAnimSeq = _worldShadowAnimSeq;
+            _worldShadowKeyText = $"{staticKey}:{_worldShadowAnimSeq}";
+        }
+        string key = _worldShadowKeyText;
         if (_worldShadowDepth is not null
             && _worldShadowBackDepth is not null
             && _heightMapTexture is not null
@@ -851,6 +863,7 @@ public sealed partial class LotRenderer
             (nint T0, nint T1)? lastBound = null;
             SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[2];
 
+            bool hidePostAmbientOverlays = HasActiveRenderPasses;
             for (int k = 0; k < _dynamicShadowSpriteIndices.Count; k++)
             {
                 int spIdx = _dynamicShadowSpriteIndices[k];
@@ -859,7 +872,7 @@ public sealed partial class LotRenderer
                 LotScene.Sprite sprite = scene.Sprites[spIdx];
                 if (scene.Buried(sprite.Level ?? 1) || sprite.HideAtFarZoom == true ||
                     (scene.RoofsVisible == true && sprite.Junction is { Down: false, Roofed: true }) ||
-                    (HasActiveRenderPasses && IsPostAmbientOverlaySprite(sprite)))
+                    (hidePostAmbientOverlays && IsPostAmbientOverlaySprite(sprite)))
                     continue;
 
                 int texture = sprite.Texture;
@@ -1035,7 +1048,13 @@ public sealed partial class LotRenderer
 
         int scW = (int)scCanvas.X;
         int scH = (int)scCanvas.Y;
-        string key = $"{scene.House}:{_surroundingsGeneration}:{scene.CameraOrientation}:{_surroundingsMargin}:{_surroundingsDecorations.Count}:{scViewport.Origin.X:0.#},{scViewport.Origin.Y:0.#}:{scViewport.Scale:0.####}:{scW}x{scH}";
+        var sceneryInputs = (scene.House, _surroundingsGeneration, scene.CameraOrientation, _surroundingsMargin, _surroundingsDecorations.Count, scViewport.Origin, scViewport.Scale, scW, scH);
+        if (_sceneryShadowKeyText is null || sceneryInputs != _sceneryShadowKeyInputs)
+        {
+            _sceneryShadowKeyInputs = sceneryInputs;
+            _sceneryShadowKeyText = $"{scene.House}:{_surroundingsGeneration}:{scene.CameraOrientation}:{_surroundingsMargin}:{_surroundingsDecorations.Count}:{scViewport.Origin.X:0.#},{scViewport.Origin.Y:0.#}:{scViewport.Scale:0.####}:{scW}x{scH}";
+        }
+        string key = _sceneryShadowKeyText;
         if (_sceneryShadowDepth is not null
             && ReferenceEquals(_sceneryShadowDecorations, _surroundingsDecorations)
             && string.Equals(_sceneryShadowKey, key, StringComparison.Ordinal))
@@ -2254,9 +2273,7 @@ public sealed partial class LotRenderer
             if (width is <= 0 or > 4096 || height is <= 0 or > 4096 || rgba.Length != checked(width * height * 4))
                 throw new ArgumentException("Invalid RGBA upload dimensions");
 
-            ulong hash = 14695981039346656037UL ^ (uint)rgba.Length;
-            for (int i = 0; i < rgba.Length; i++)
-                hash = (hash ^ rgba[i]) * 1099511628211UL;
+            var hash = GPUContext.ComputeContentKey(width, height, false, false, rgba);
 
             var dictKey = (ActivePackId, key);
             if (renderer._pluginUploadedTextures.TryGetValue(dictKey, out var cached)

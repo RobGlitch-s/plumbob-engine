@@ -68,6 +68,7 @@ public sealed class SpirvAndPackToolTests
             new[]
             {
                 "ambient.frag.spv",
+                "ambientApply.frag.spv",
                 "ambientBlur.frag.spv",
                 "ambientDebug.frag.spv",
                 "aoDebugAa.frag.spv",

@@ -4,11 +4,24 @@ using SimsEngine.Formats;
 
 namespace SimsEngine.Character;
 
-public sealed record BonePose(string Name, string Parent, bool Animated, Vector3 LocalTranslation, Quaternion LocalRotation,
+public readonly record struct BonePose(string Name, string Parent, bool Animated, Vector3 LocalTranslation, Quaternion LocalRotation,
     Vector3 WorldTranslation, Quaternion WorldRotation);
 
 public static class Pose
 {
+    [ThreadStatic]
+    private static Local[]? s_localScratch;
+
+    [ThreadStatic]
+    private static (Vector3 Translation, Quaternion Rotation)[]? s_worldScratch;
+
+    private static Local[] LocalScratch(int count)
+    {
+        var scratch = s_localScratch;
+        if (scratch is null || scratch.Length < count) s_localScratch = scratch = new Local[Math.Max(count, 64)];
+        return scratch;
+    }
+
     public static float AdvanceHeadAdjustment(float current, float baselineDirection, float targetDirection, bool seeking)
         => AdvanceHeadAdjustment(current, baselineDirection, targetDirection, seeking, out _);
 
@@ -40,7 +53,7 @@ public static class Pose
     }
 
     public static IReadOnlyList<BonePose> ApplyHeadAdjustment(Skeleton skeleton, IReadOnlyList<BonePose> pose,
-        float adjustment)
+        float adjustment, BonePose[]? destination = null)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         ArgumentNullException.ThrowIfNull(pose);
@@ -63,13 +76,13 @@ public static class Pose
         var sourceEuler = Quaternion.CreateFromAxisAngle(Vector3.UnitX, adjustedAngle);
         var adjustedRotation = Quaternion.Multiply(sourceEuler, sourceRotation);
 
-        var local = new Local[pose.Count];
+        var local = LocalScratch(pose.Count);
         for (var index = 0; index < pose.Count; index++)
         {
             var bone = pose[index];
             local[index] = new Local(bone.LocalTranslation, index == headBoneId ? adjustedRotation : bone.LocalRotation, bone.Animated);
         }
-        return Recompose(skeleton, layout, local);
+        return Recompose(skeleton, layout, local, destination);
     }
 
     public static float LocomotionStrideAtPhase(float phase, float markerOnePhase, float markerTwoPhase,
@@ -78,7 +91,6 @@ public static class Pose
 
     public static Vector3 RegistrationTranslation(BonePose bone, string? suffix)
     {
-        ArgumentNullException.ThrowIfNull(bone);
         var offset = suffix switch
         {
             "Palm" => new Vector3(0.5f, 0f, 0f),
@@ -159,7 +171,7 @@ public static class Pose
 
     public static IReadOnlyList<BonePose> Sample(Skeleton skeleton, Animation animation, AnimationCurves curves, double frame,
         IReadOnlyList<BonePose>? basePose = null, float practiceWeight = 1f, bool loop = false,
-        bool interpolateFrame = true, bool allowUnblendedOverride = true)
+        bool interpolateFrame = true, bool allowUnblendedOverride = true, BonePose[]? destination = null)
     {
         var bones = skeleton.Bones;
         if (basePose is not null && basePose.Count != bones.Count)
@@ -169,7 +181,7 @@ public static class Pose
         if (basePose is null && (length <= 0 || practiceWeight <= 0f) && layout.BindPose is { } cachedBindPose)
             return cachedBindPose;
 
-        var local = new Local[bones.Count];
+        var local = LocalScratch(bones.Count);
         if (basePose is null)
         {
             for (var i = 0; i < bones.Count; i++)
@@ -233,7 +245,7 @@ public static class Pose
             }
         }
 
-        return Recompose(skeleton, layout, local);
+        return Recompose(skeleton, layout, local, destination);
     }
 
     private sealed class SkeletonLayout(Dictionary<string, int> indexByName, int[] parentIndices, int[]? evalOrder, BonePose[]? bindPose)
@@ -286,11 +298,13 @@ public static class Pose
         }
     }
 
-    private static BonePose[] RecomposeOrdered(IReadOnlyList<Bone> bones, int[] parents, int[] evalOrder, Local[] local)
+    private static BonePose[] RecomposeOrdered(IReadOnlyList<Bone> bones, int[] parents, int[] evalOrder, Local[] local,
+        BonePose[]? destination = null)
     {
         var count = bones.Count;
-        var worlds = new (Vector3 Translation, Quaternion Rotation)[count];
-        var result = new BonePose[count];
+        var worlds = s_worldScratch;
+        if (worlds is null || worlds.Length < count) s_worldScratch = worlds = new (Vector3 Translation, Quaternion Rotation)[Math.Max(count, 64)];
+        var result = destination is not null && destination.Length == count ? destination : new BonePose[count];
         for (var i = 0; i < evalOrder.Length; i++)
         {
             var boneIndex = evalOrder[i];
@@ -306,10 +320,11 @@ public static class Pose
         return result;
     }
 
-    private static IReadOnlyList<BonePose> Recompose(Skeleton skeleton, SkeletonLayout layout, Local[] local)
+    private static IReadOnlyList<BonePose> Recompose(Skeleton skeleton, SkeletonLayout layout, Local[] local,
+        BonePose[]? destination = null)
     {
         if (layout.EvalOrder is { } order)
-            return RecomposeOrdered(skeleton.Bones, layout.ParentIndices, order, local);
+            return RecomposeOrdered(skeleton.Bones, layout.ParentIndices, order, local, destination);
 
         var bones = skeleton.Bones;
         var parents = layout.ParentIndices;

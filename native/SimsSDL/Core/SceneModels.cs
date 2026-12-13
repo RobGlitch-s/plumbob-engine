@@ -514,11 +514,25 @@ public sealed record SceneAnimation
         }
         else
         {
-            var combinedTextures = new List<LotScene.Texture>(TextureStart + Textures.Count);
-            for (int i = 0; i < TextureStart; i++)
-                combinedTextures.Add(scene.Textures[i]);
-            combinedTextures.AddRange(Textures);
-            updatedTextures = combinedTextures;
+            IReadOnlyList<LotScene.Texture>? baseTextures = scene.Textures.Count == TextureStart
+                ? scene.Textures
+                : scene.Textures is ConcatReadOnlyList<LotScene.Texture> appended && appended.First.Count == TextureStart
+                    ? appended.First
+                    : null;
+            if (baseTextures is null)
+            {
+                var combinedTextures = new List<LotScene.Texture>(TextureStart + Textures.Count);
+                for (int i = 0; i < TextureStart; i++)
+                    combinedTextures.Add(scene.Textures[i]);
+                combinedTextures.AddRange(Textures);
+                updatedTextures = combinedTextures;
+            }
+            else
+            {
+                updatedTextures = Textures.Count == 0
+                    ? baseTextures
+                    : new ConcatReadOnlyList<LotScene.Texture>(baseTextures, Textures);
+            }
         }
 
         LotScene.OverheadMapData? updatedVoxelMap = HasDirectVoxelMapState
@@ -749,6 +763,8 @@ internal sealed class StrictCamelCaseEnumConverter<TEnum> : JsonConverter<TEnum>
 
 internal sealed class ConcatReadOnlyList<T>(IReadOnlyList<T> first, IReadOnlyList<T> second) : IReadOnlyList<T>
 {
+    public IReadOnlyList<T> First => first;
+
     public int Count => first.Count + second.Count;
 
     public T this[int index] => index < first.Count ? first[index] : second[index - first.Count];

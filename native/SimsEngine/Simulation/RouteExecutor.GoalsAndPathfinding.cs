@@ -22,17 +22,25 @@ internal static partial class RouteExecutor
         var candidates = AuthoredRouteSlotCandidates(world, person, anchor, center, slot, orientation);
         var capacity = AuthoredRouteCandidateCapacity(world, person);
         var placeable = new List<RouteGoalCandidate>(capacity);
-        foreach (var candidate in candidates)
+        world.EnterPersonCollisionScope();
+        try
         {
-            if (!Walkable(world, person, anchor, candidate.Position, slot, stack: stack,
-                    candidateSector: candidate.SearchDirection))
+            foreach (var candidate in candidates)
             {
-                TraceCandidate(world, person, anchor, candidate.Position, false, slot.Flags);
-                continue;
-            }
+                if (!Walkable(world, person, anchor, candidate.Position, slot, stack: stack,
+                        candidateSector: candidate.SearchDirection))
+                {
+                    TraceCandidate(world, person, anchor, candidate.Position, false, slot.Flags);
+                    continue;
+                }
 
-            placeable.Add(candidate);
-            TraceCandidate(world, person, anchor, candidate.Position, true, slot.Flags);
+                placeable.Add(candidate);
+                TraceCandidate(world, person, anchor, candidate.Position, true, slot.Flags);
+            }
+        }
+        finally
+        {
+            world.ExitPersonCollisionScope();
         }
 
         var routeCandidates = SampleRouteCandidates(world, placeable, capacity);
@@ -86,6 +94,7 @@ internal static partial class RouteExecutor
             }
         }
 
+        floorPartition?.Release();
         if (bestGoal is { } selectedGoal)
             return new SelectedRouteGoal(selectedGoal.Position, selectedGoal.SearchDirection,
                 selectedGoal.EntryFlags, selectedGoal.ChairObjectId);
@@ -924,8 +933,10 @@ internal static partial class RouteExecutor
         ushort startRoom,
         int startId,
         bool allowCrossRoom,
-        List<PartitionCell> cells,
-        List<(int Id, int X, int Y)>[] neighbors,
+        PartitionCell[] cells,
+        int cellCount,
+        int[] neighborStart,
+        (int Id, int X, int Y)[] neighbors,
         IReadOnlySet<short>? startOverlappingObjectKeys = null,
         IReadOnlyList<FootprintBounds>? startOverlappingBounds = null)
     {
@@ -940,34 +951,56 @@ internal static partial class RouteExecutor
         public ushort StartRoom { get; } = startRoom;
         public int StartId { get; } = startId;
         public bool AllowCrossRoom { get; } = allowCrossRoom;
-        public List<PartitionCell> Cells { get; } = cells;
-        public List<(int Id, int X, int Y)>[] Neighbors { get; } = neighbors;
+        public PartitionCell[] Cells { get; } = cells;
+        public int CellCount { get; } = cellCount;
+        public ReadOnlySpan<(int Id, int X, int Y)> NeighborsOf(int id) =>
+            neighbors.AsSpan(neighborStart[id], neighborStart[id + 1] - neighborStart[id]);
         public IReadOnlySet<short>? StartOverlappingObjectKeys { get; } = startOverlappingObjectKeys;
         public IReadOnlyList<FootprintBounds>? StartOverlappingBounds { get; } = startOverlappingBounds;
-        public Dictionary<int, bool> PlacementCache { get; } = [];
+        public sbyte[] PlacementCache { get; } = RentClearedPlacementCache(cellCount);
+
+        private static sbyte[] RentClearedPlacementCache(int count)
+        {
+            var cache = ArrayPool<sbyte>.Shared.Rent(Math.Max(1, count));
+            cache.AsSpan(0, count).Clear();
+            return cache;
+        }
+
+        public void Release()
+        {
+            ArrayPool<PartitionCell>.Shared.Return(Cells);
+            ArrayPool<sbyte>.Shared.Return(PlacementCache);
+            ArrayPool<int>.Shared.Return(neighborStart);
+            ArrayPool<(int Id, int X, int Y)>.Shared.Return(neighbors);
+        }
     }
 
-    private static FloorPartition? TryBuildFloorPartition(SimulationWorld world, XPerson person, XObject anchor,
-        bool allowCrossRoom = true, TreeStack? stack = null,
-        (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null)
+    internal readonly record struct RouteCostRect(int MinX, int MinY, int MaxX, int MaxY, int Cost, ushort Room);
+
+    internal sealed record RouteWallRects(SimsEngine.World.RoomMap Map, int MapRevision,
+        SimsEngine.World.LotFoundation? Foundation, int FoundationRevision, RouteCostRect[] Rects);
+
+    private static void AddClampedRouteCostRect(List<RouteCostRect> rects, SimsEngine.World.RoomMap map,
+        int minX, int minY, int maxX, int maxY, int cost, ushort room, int inflateX, int inflateY)
     {
-        if (!world.LotRoomMaps.TryGetValue(person.Position.Height, out var map))
-            return null;
-        var startPointX = person.Position.X;
-        var startPointY = person.Position.Y;
-        var startTile = startTileOverride ?? (X: startPointX >> 4, Y: startPointY >> 4);
-        if (startTile.X < 0 || startTile.Y < 0 || startTile.X >= map.Width || startTile.Y >= map.Height)
-            return null;
+        minX = Math.Max(0, minX - inflateX);
+        minY = Math.Max(0, minY - inflateY);
+        maxX = Math.Min(map.Width * 16, maxX + inflateX);
+        maxY = Math.Min(map.Height * 16, maxY + inflateY);
+        if (minX < maxX && minY < maxY)
+            rects.Add(new RouteCostRect(minX, minY, maxX, maxY, cost, room));
+    }
 
-        var startRoom = map.RoomAt(startTile.X, startTile.Y);
-        if (startRoom == SimsEngine.World.RoomMap.NoRoom) return null;
+    private static RouteCostRect[] StaticRouteCostRects(SimulationWorld world, SimsEngine.World.RoomMap map, int level)
+    {
+        var lotFoundation = level == 1 && world.LotFoundation is { Any: true } current ? current : null;
+        if (world.RouteWallRectCache.TryGetValue(level, out var entry) &&
+            ReferenceEquals(entry.Map, map) && entry.MapRevision == map.WallRevision &&
+            ReferenceEquals(entry.Foundation, lotFoundation) && entry.FoundationRevision == (lotFoundation?.Revision ?? 0))
+            return entry.Rects;
 
-        var penaltyRects = new List<(int MinX, int MinY, int MaxX, int MaxY, int Cost, ushort Room)>();
-        const int wallPenaltyInflate = 8;
+        var rects = new List<RouteCostRect>();
         const int roomWallClearanceInflate = 7;
-
-        var ghostIgnoresWalls = (person[PersonData.IsGhost] & 1) != 0;
-        if (!ghostIgnoresWalls)
         for (var tileY = 0; tileY < map.Height; tileY++)
         for (var tileX = 0; tileX < map.Width; tileX++)
         {
@@ -997,7 +1030,7 @@ internal static partial class RouteExecutor
             }
         }
 
-        if (!ghostIgnoresWalls && person.Position.Height == 1 && world.LotFoundation is { Any: true } foundation)
+        if (lotFoundation is { } foundation)
         for (var tileY = 0; tileY < map.Height; tileY++)
         for (var tileX = 0; tileX < map.Width; tileX++)
         {
@@ -1008,6 +1041,37 @@ internal static partial class RouteExecutor
                 AddRouteCostRect(tileX * 16, tileY * 16, (tileX + 1) * 16, tileY * 16,
                     10_000, SimsEngine.World.RoomMap.NoRoom, roomWallClearanceInflate, roomWallClearanceInflate);
         }
+
+        var built = rects.ToArray();
+        world.RouteWallRectCache[level] = new RouteWallRects(map, map.WallRevision, lotFoundation,
+            lotFoundation?.Revision ?? 0, built);
+        return built;
+
+        void AddRouteCostRect(int minX, int minY, int maxX, int maxY, int cost,
+            ushort room, int inflateX = 0, int inflateY = 0) =>
+            AddClampedRouteCostRect(rects, map, minX, minY, maxX, maxY, cost, room, inflateX, inflateY);
+    }
+
+    private static FloorPartition? TryBuildFloorPartition(SimulationWorld world, XPerson person, XObject anchor,
+        bool allowCrossRoom = true, TreeStack? stack = null,
+        (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null)
+    {
+        if (!world.LotRoomMaps.TryGetValue(person.Position.Height, out var map))
+            return null;
+        var startPointX = person.Position.X;
+        var startPointY = person.Position.Y;
+        var startTile = startTileOverride ?? (X: startPointX >> 4, Y: startPointY >> 4);
+        if (startTile.X < 0 || startTile.Y < 0 || startTile.X >= map.Width || startTile.Y >= map.Height)
+            return null;
+
+        var startRoom = map.RoomAt(startTile.X, startTile.Y);
+        if (startRoom == SimsEngine.World.RoomMap.NoRoom) return null;
+
+        var penaltyRects = new List<RouteCostRect>();
+        const int wallPenaltyInflate = 8;
+
+        var ghostIgnoresWalls = (person[PersonData.IsGhost] & 1) != 0;
+        RouteCostRect[] staticRects = ghostIgnoresWalls ? [] : StaticRouteCostRects(world, map, person.Position.Height);
 
         if (startTileOverride is { } retained && startCellCenterOverride is null)
         {
@@ -1122,21 +1186,15 @@ internal static partial class RouteExecutor
         }
 
         void AddRouteCostRect(int minX, int minY, int maxX, int maxY, int cost,
-            ushort room, int inflateX = 0, int inflateY = 0)
-        {
-            minX = Math.Max(0, minX - inflateX);
-            minY = Math.Max(0, minY - inflateY);
-            maxX = Math.Min(map.Width * 16, maxX + inflateX);
-            maxY = Math.Min(map.Height * 16, maxY + inflateY);
-            if (minX < maxX && minY < maxY)
-                penaltyRects.Add((minX, minY, maxX, maxY, cost, room));
-        }
+            ushort room, int inflateX = 0, int inflateY = 0) =>
+            AddClampedRouteCostRect(penaltyRects, map, minX, minY, maxX, maxY, cost, room, inflateX, inflateY);
 
         var mapWidth = map.Width;
         var mapHeight = map.Height;
         var tileCount = mapWidth * mapHeight;
-        var singleTileCells = new PartitionCell[tileCount];
-        var tilePresent = new bool[tileCount];
+        var singleTileCells = ArrayPool<PartitionCell>.Shared.Rent(tileCount);
+        var tilePresent = ArrayPool<bool>.Shared.Rent(tileCount);
+        tilePresent.AsSpan(0, tileCount).Clear();
         List<PartitionCell>[]? splitTileCells = null;
 
         for (var tileY = 0; tileY < mapHeight; tileY++)
@@ -1151,13 +1209,14 @@ internal static partial class RouteExecutor
             tilePresent[tileIdx] = true;
         }
 
-        if (penaltyRects.Count > 0)
+        if (staticRects.Length + penaltyRects.Count > 0)
         {
             var nextTileCells = new List<PartitionCell>(16);
             Span<int> xValues = stackalloc int[4];
             Span<int> yValues = stackalloc int[4];
-            foreach (var rect in penaltyRects)
+            for (var rectIndex = 0; rectIndex < staticRects.Length + penaltyRects.Count; rectIndex++)
             {
+                var rect = rectIndex < staticRects.Length ? staticRects[rectIndex] : penaltyRects[rectIndex - staticRects.Length];
                 var txMin = Math.Max(0, rect.MinX >> 4);
                 var txMax = Math.Min(mapWidth - 1, (rect.MaxX - 1) >> 4);
                 var tyMin = Math.Max(0, rect.MinY >> 4);
@@ -1252,25 +1311,50 @@ internal static partial class RouteExecutor
             }
         }
 
-        var cells = new List<PartitionCell>(tileCount + 64);
+        var cellCount = 0;
         for (var tileIdx = 0; tileIdx < tileCount; tileIdx++)
         {
             if (!tilePresent[tileIdx]) continue;
-            if (splitTileCells?[tileIdx] is { } list) cells.AddRange(list);
-            else cells.Add(singleTileCells[tileIdx]);
+            cellCount += splitTileCells?[tileIdx] is { } list ? list.Count : 1;
+        }
+        var cells = ArrayPool<PartitionCell>.Shared.Rent(Math.Max(1, cellCount));
+        cellCount = 0;
+        for (var tileIdx = 0; tileIdx < tileCount; tileIdx++)
+        {
+            if (!tilePresent[tileIdx]) continue;
+            if (splitTileCells?[tileIdx] is { } list)
+            {
+                list.CopyTo(cells, cellCount);
+                cellCount += list.Count;
+            }
+            else cells[cellCount++] = singleTileCells[tileIdx];
+        }
+        ArrayPool<PartitionCell>.Shared.Return(singleTileCells);
+        ArrayPool<bool>.Shared.Return(tilePresent);
+
+        var startId = -1;
+        for (var id = 0; id < cellCount; id++)
+        {
+            var cell = cells[id];
+            if (startLookupX >= cell.MinX && startLookupX < cell.MaxX &&
+                startLookupY >= cell.MinY && startLookupY < cell.MaxY)
+            {
+                startId = id;
+                break;
+            }
+        }
+        if (startId < 0)
+        {
+            ArrayPool<PartitionCell>.Shared.Return(cells);
+            return null;
         }
 
-        var startId = cells.FindIndex(cell => startLookupX >= cell.MinX && startLookupX < cell.MaxX &&
-            startLookupY >= cell.MinY && startLookupY < cell.MaxY);
-        if (startId < 0) return null;
-
-        var neighbors = new List<(int Id, int X, int Y)>[cells.Count];
-        for (var i = 0; i < cells.Count; i++) neighbors[i] = new List<(int Id, int X, int Y)>(4);
+        var links = new List<(int First, int Second, int X, int Y)>(cellCount * 2);
         var minXEdges = new Dictionary<int, List<int>>(mapWidth * 2);
         var maxXEdges = new Dictionary<int, List<int>>(mapWidth * 2);
         var minYEdges = new Dictionary<int, List<int>>(mapHeight * 2);
         var maxYEdges = new Dictionary<int, List<int>>(mapHeight * 2);
-        for (var id = 0; id < cells.Count; id++)
+        for (var id = 0; id < cellCount; id++)
         {
             var cell = cells[id];
             AddEdge(minXEdges, cell.MinX, id); AddEdge(maxXEdges, cell.MaxX, id);
@@ -1279,8 +1363,7 @@ internal static partial class RouteExecutor
         void Connect(int firstId, int secondId)
         {
             var point = FindPartitionInterface(cells[firstId], cells[secondId]);
-            neighbors[firstId].Add((secondId, point.X, point.Y));
-            neighbors[secondId].Add((firstId, point.X, point.Y));
+            links.Add((firstId, secondId, point.X, point.Y));
         }
         var compareByMinY = Comparer<int>.Create((a, b) => cells[a].MinY.CompareTo(cells[b].MinY));
         var compareByMinX = Comparer<int>.Create((a, b) => cells[a].MinX.CompareTo(cells[b].MinX));
@@ -1350,8 +1433,26 @@ internal static partial class RouteExecutor
             return count;
         }
 
+        var neighborStart = ArrayPool<int>.Shared.Rent(cellCount + 1);
+        neighborStart.AsSpan(0, cellCount + 1).Clear();
+        foreach (var link in links)
+        {
+            neighborStart[link.First + 1]++;
+            neighborStart[link.Second + 1]++;
+        }
+        for (var id = 0; id < cellCount; id++) neighborStart[id + 1] += neighborStart[id];
+        var neighbors = ArrayPool<(int Id, int X, int Y)>.Shared.Rent(Math.Max(1, links.Count * 2));
+        var neighborFill = ArrayPool<int>.Shared.Rent(cellCount);
+        neighborStart.AsSpan(0, cellCount).CopyTo(neighborFill);
+        foreach (var link in links)
+        {
+            neighbors[neighborFill[link.First]++] = (link.Second, link.X, link.Y);
+            neighbors[neighborFill[link.Second]++] = (link.First, link.X, link.Y);
+        }
+        ArrayPool<int>.Shared.Return(neighborFill);
+
         return new FloorPartition(world, person, anchor, stack, map, startTile, startPointX, startPointY,
-            startRoom, startId, allowCrossRoom, cells, neighbors,
+            startRoom, startId, allowCrossRoom, cells, cellCount, neighborStart, neighbors,
             startOverlappingObjectKeys, startOverlappingBounds);
     }
 
@@ -1378,7 +1479,14 @@ internal static partial class RouteExecutor
             return false;
         if (TryBuildFloorPartition(world, person, anchor, allowCrossRoom, stack, startTileOverride, startCellCenterOverride) is not { } partition)
             return false;
-        return TryPathWithPartition(partition, destination, out path, out pathCost);
+        try
+        {
+            return TryPathWithPartition(partition, destination, out path, out pathCost);
+        }
+        finally
+        {
+            partition.Release();
+        }
     }
 
     private static bool TryPathWithPartition(FloorPartition partition, ObjectPosition destination,
@@ -1399,11 +1507,19 @@ internal static partial class RouteExecutor
 
         var cells = partition.Cells;
         var startId = partition.StartId;
-        var endId = cells.FindIndex(cell => destination.X >= cell.MinX && destination.X < cell.MaxX &&
-            destination.Y >= cell.MinY && destination.Y < cell.MaxY);
+        var endId = -1;
+        for (var id = 0; id < partition.CellCount; id++)
+        {
+            var cell = cells[id];
+            if (destination.X >= cell.MinX && destination.X < cell.MaxX &&
+                destination.Y >= cell.MinY && destination.Y < cell.MaxY)
+            {
+                endId = id;
+                break;
+            }
+        }
         if (endId < 0) return false;
 
-        var neighbors = partition.Neighbors;
         var anchor = partition.Anchor;
         var stack = partition.Stack;
         var startTile = partition.StartTile;
@@ -1411,11 +1527,12 @@ internal static partial class RouteExecutor
         var startPointY = partition.StartPointY;
         var startRoom = partition.StartRoom;
 
-        var nodeCount = cells.Count;
+        var nodeCount = partition.CellCount;
         var queue = new PriorityQueue<int, (double Estimate, double Cost, long Sequence)>();
         var costs = ArrayPool<double>.Shared.Rent(nodeCount);
         var previous = ArrayPool<int>.Shared.Rent(nodeCount);
         var visited = ArrayPool<byte>.Shared.Rent(nodeCount);
+        world.EnterPersonCollisionScope();
         try
         {
             costs.AsSpan(0, nodeCount).Fill(double.PositiveInfinity);
@@ -1468,10 +1585,10 @@ internal static partial class RouteExecutor
                     return world.LastPlacementFailureCode == 0x0b &&
                            world.LastPlacementBlockingObjectId == anchor.ClockManagerIndex;
                 }
-                if (placementCache.TryGetValue(id, out var allowed)) return allowed;
+                if (placementCache[id] != 0) return placementCache[id] > 0;
                 var cell = cells[id];
                 var candidate = new ObjectPosition(cell.CenterX, cell.CenterY, person.Position.Height);
-                allowed = Walkable(world, person, anchor, candidate, writeCandidateResults: false, stack: stack);
+                var allowed = Walkable(world, person, anchor, candidate, writeCandidateResults: false, stack: stack);
                 if (!allowed &&
                     partition.StartOverlappingObjectKeys is { Count: > 0 } startOverlapKeys &&
                     IsStartOverlapCollar(id) &&
@@ -1482,7 +1599,7 @@ internal static partial class RouteExecutor
                               (unchecked((ushort)person[ObjectData.PlacementFlags]) & 0x0400) != 0 ||
                               !world.FootprintIntersectsWall(person.FootprintBoundsAt(candidate), candidate.Height);
                 }
-                placementCache[id] = allowed;
+                placementCache[id] = allowed ? (sbyte)1 : (sbyte)-1;
                 if (!allowed) rejectedPlacements++;
                 return allowed;
             }
@@ -1500,7 +1617,7 @@ internal static partial class RouteExecutor
                     break;
                 }
                 var current = cells[currentId];
-                foreach (var (nextId, interfaceX, interfaceY) in neighbors[currentId])
+                foreach (var (nextId, interfaceX, interfaceY) in partition.NeighborsOf(currentId))
                 {
                     if (nextId < 0 || visited[nextId] != 0) continue;
                     var next = cells[nextId];
@@ -1622,6 +1739,7 @@ internal static partial class RouteExecutor
         }
         finally
         {
+            world.ExitPersonCollisionScope();
             ArrayPool<double>.Shared.Return(costs);
             ArrayPool<int>.Shared.Return(previous);
             ArrayPool<byte>.Shared.Return(visited);

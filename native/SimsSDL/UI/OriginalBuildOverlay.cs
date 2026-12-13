@@ -189,7 +189,6 @@ public sealed class OriginalBuildOverlay
 
         var targa = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
         _universal = OriginalGameplayOverlay.CreateImage(device, targa.Width, targa.Height, targa.Rgba);
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
         _patch = LoadBitmap("Backgrounds/BuildPatch.bmp");
         try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Build, scale: 8)); } catch { _vectorPatch = _patch; }
 
@@ -273,6 +272,7 @@ public sealed class OriginalBuildOverlay
             LoadVectorTool("Buttons/Undo.bmp", "Undo"),
             LoadVectorTool("Buttons/Redo.bmp", "Redo")
         ];
+        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private static HashSet<int> BuildEnabledTools()

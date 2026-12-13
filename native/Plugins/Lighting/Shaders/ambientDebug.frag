@@ -535,21 +535,45 @@ void stepHullCone4(
     }
 }
 
-bool hasFloorSlabAt(ivec2 cell, int row, vec2 localU) {
-    if (maskCatAt(cell, 1, row) == 0) return false;
-    int part = maskCatAt(cell, 2, row) & 7;
+bool inCellPart(int part, vec2 localU) {
     if (part == 0) return true;
     vec2 toward = part == 1 ? vec2(1.0, -1.0) : part == 2 ? vec2(-1.0, 1.0) : part == 3 ? vec2(-1.0) : vec2(1.0);
     return dot(localU - 0.5, toward) >= 0.0;
 }
 
+bool hasFloorSlabAt(ivec2 cell, int row, vec2 localU) {
+    if (maskCatAt(cell, 1, row) == 0) return false;
+    return inCellPart(maskCatAt(cell, 2, row) & 7, localU);
+}
+
+float lampFoundationVis(vec3 here, vec3 lampLot) {
+    vec3 lo = here.z < lampLot.z ? here : lampLot;
+    vec3 hi = here.z < lampLot.z ? lampLot : here;
+    ivec2 hiCell = ivec2(floor(hi.xy + ambient.frame.w));
+    if (maskCatAt(hiCell, 1, 0) == 0) return 1.0;
+    float topZ = floorAt(hiCell, 0, lo.z);
+    float depth = topZ - lo.z;
+    if (depth < 0.06 || hi.z < topZ + 0.05) return 1.0;
+    float t = depth / (hi.z - lo.z);
+    vec2 dirXY = hi.xy - lo.xy;
+    float lenXY = length(dirXY);
+    vec2 p = lo.xy + dirXY * t + (lenXY > 1e-4 ? dirXY / lenXY * 0.04 : vec2(0.0)) + ambient.frame.w;
+    ivec2 c = ivec2(floor(p));
+    int bits = maskCatAt(c, 2, 0);
+    if ((bits & 8) == 0 || abs(floorAt(c, 0, topZ - 1.0) - topZ) > 0.2 || !inCellPart(bits & 7, p - vec2(c))) return 1.0;
+    return 1.0 - smoothstep(0.06, 0.14, depth);
+}
+
 float lampFloorVis(vec3 here, vec3 lampLot, float onFlatFloor) {
+    float foundationVis = lampFoundationVis(here, lampLot);
+    if (foundationVis <= 0.01) return 0.0;
     int stories = indoorStories();
-    if (stories <= 1) return 1.0;
+    if (stories <= 1) return foundationVis;
     ivec2 hCell = ivec2(floor(here.xy + ambient.frame.w));
     ivec2 lCell = ivec2(floor(lampLot.xy + ambient.frame.w));
-    float base0 = floorAt(hCell, 0, floorAt(lCell, 0, min(here.z, lampLot.z)));
     float zMin = min(here.z, lampLot.z);
+    float base0 = max(floorAt(hCell, 0, -1.0e4), floorAt(lCell, 0, -1.0e4));
+    if (base0 < -1.0e3) base0 = zMin;
     float zMax = max(here.z, lampLot.z);
     float dz = here.z - lampLot.z;
     int sMin = max(1, int(floor((zMin - base0 - 0.30) / STORY_HEIGHT)));
@@ -569,7 +593,7 @@ float lampFloorVis(vec3 here, vec3 lampLot, float onFlatFloor) {
             return 0.0;
         }
     }
-    return 1.0;
+    return foundationVis;
 }
 
 float lampWallVis(vec3 here, vec3 lampLot, float onFlatFloor, vec2 horizN) {
@@ -661,6 +685,13 @@ float lampWallVis(vec3 here, vec3 lampLot, float onFlatFloor, vec2 horizN) {
     return vis;
 }
 
+int lampSampleMode(vec3 q, vec3 lampLot, bool isFire) {
+    float xy = length(q.xy - lampLot.xy);
+    if (isFire) return xy >= 0.45 ? 1 : 0;
+    if (xy >= 0.42) return 1;
+    return q.z > lampLot.z - 0.50 ? 0 : 2;
+}
+
 float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, float nUp, vec2 horizN, bool isFire, float onSim) {
     vec3 origin = here + vec3(horizN * (0.16 * isVertical), 0.0);
     vec3 toReceiver = origin - lampLot;
@@ -699,6 +730,7 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
     float keyRate = abs(signedKeyRate);
     float keyPerPx = signedKeyRate / max(projLen * wScale, 1.0);
     float horizLen = length(outDir.xy);
+    vec2 lampAzimuth = horizLen > 1e-4 ? outDir.xy / horizLen : vec2(1.0, 0.0);
     vec2 perpTexel = horizLen > 1e-4 ? vec2(-outDir.y, outDir.x) / horizLen * 1.45 : vec2(1.45, 0.0);
     float lightRadiusScenePx = isFire ? 11.0 : 7.0;
     vec2 diskJitter = vec2(0.0);
@@ -721,8 +753,8 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
         if (stepLen <= 1e-4) break;
         float rMid = r + 0.5 * stepLen;
         vec3 q = lampLot + outDir * rMid;
-        float xyFromLamp = length(q.xy - lampLot.xy);
-        if (xyFromLamp >= (isFire ? 0.45 : 0.42)) {
+        int sampleMode = lampSampleMode(q, lampLot, isFire);
+        if (sampleMode != 0) {
             vec2 texel = (q.xy + ambient.frame.w) * ambient.frame.z;
             if (all(greaterThanEqual(texel, vec2(1.0))) && all(lessThanEqual(texel, gridSize - 1.0))) {
                 float dToReceiver = max(rEnd - rMid, 0.0);
@@ -734,14 +766,26 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
                 if (hasVoxels) {
                     vec3 dQ = outDir * stepLen;
                     float halfDz = 0.5 * abs(dQ.z);
-                    bool checkLampHull = !hasColBounds || voxelColumnOverlap(q.xy, q.z - halfDz, q.z + halfDz, vAoSize, vAoYBase, lotSz);
-                    if (checkLampHull) {
-                        float rTiles = clamp(0.017 + (isFire ? 0.175 : 0.125) * coneFrac, 0.017, 0.195);
-                        float pad = 0.22 + 1.05 * rTiles;
-                        float kTop = 0.06 + 0.38 * rTiles;
-                        stepHullCone4(q, dQ, coneU, coneV, rTiles, pad, kTop, fade, vSize, vHalfH, vTopMarginHalf, vSliceMax, lotSz, invVSize, laneLit);
+                    float rTiles = clamp(0.017 + (isFire ? 0.175 : 0.125) * coneFrac, 0.017, 0.195);
+                    float pad = 0.22 + 1.05 * rTiles;
+                    float kTop = 0.06 + 0.38 * rTiles;
+                    if (sampleMode == 1) {
+                        if (!hasColBounds || voxelColumnOverlap(q.xy, q.z - halfDz, q.z + halfDz, vAoSize, vAoYBase, lotSz)) {
+                            stepHullCone4(q, dQ, coneU, coneV, rTiles, pad, kTop, fade, vSize, vHalfH, vTopMarginHalf, vSliceMax, lotSz, invVSize, laneLit);
+                        }
+                    } else {
+                        vec3 qA = vec3(lampLot.xy + lampAzimuth * 0.42, q.z);
+                        vec3 qB = vec3(lampLot.xy - lampAzimuth * 0.42, q.z);
+                        if (!hasColBounds || (voxelColumnOverlap(qA.xy, q.z - halfDz, q.z + halfDz, vAoSize, vAoYBase, lotSz)
+                                              && voxelColumnOverlap(qB.xy, q.z - halfDz, q.z + halfDz, vAoSize, vAoYBase, lotSz))) {
+                            vec4 litA = laneLit;
+                            vec4 litB = laneLit;
+                            stepHullCone4(qA, dQ, coneU, coneV, rTiles, pad, kTop, fade, vSize, vHalfH, vTopMarginHalf, vSliceMax, lotSz, invVSize, litA);
+                            stepHullCone4(qB, dQ, coneU, coneV, rTiles, pad, kTop, fade, vSize, vHalfH, vTopMarginHalf, vSliceMax, lotSz, invVSize, litB);
+                            laneLit = max(litA, litB);
+                        }
                     }
-                    float simLampGuard = onSim > 0.5 ? smoothstep(0.40, 0.65, dToReceiver) : 1.0;
+                    float simLampGuard = sampleMode != 1 ? 0.0 : onSim > 0.5 ? smoothstep(0.40, 0.65, dToReceiver) : 1.0;
                     if (simLampGuard > 0.01) {
                         float rSimPx = clamp(0.35 + (isFire ? 2.40 : 1.75) * coneFrac, 0.35, 2.40) * wScale;
                         stepSimCone2(q, dQ, 0.18, rSimPx, rayPerp, fade * simLampGuard, wSize, simLaneLit);
@@ -749,7 +793,7 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
                     float maxLane = max(max(laneLit.x, laneLit.y), max(laneLit.z, laneLit.w));
                     float maxSim = max(simLaneLit.x, simLaneLit.y);
                     if (min(maxLane, maxSim) <= 0.008) return 0.0;
-                } else if (onSim < 0.5 || dToReceiver > 0.45) {
+                } else if (sampleMode == 1 && (onSim < 0.5 || dToReceiver > 0.45)) {
                     float penZ = 0.08 + 0.11 * dToReceiver;
                     vec4 tops = (0.5 - textureGather(heightMap, texel / gridSize)) * HEIGHT_RANGE;
                     vec4 blocked = clamp((tops - q.z - 0.05) / penZ, 0.0, 1.0);

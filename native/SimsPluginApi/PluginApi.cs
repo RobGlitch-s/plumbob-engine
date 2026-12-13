@@ -93,6 +93,12 @@ public interface ISimsPlugin
     /// </summary>
     bool? OnSimAnticsGlobalCall(ushort subroutineId, PluginObject caller, short stackObjectId) => null;
 
+    /// <summary>
+    /// The global subroutine ids <see cref="OnSimAnticsGlobalCall"/> handles, read once when the plugin loads. Null, the
+    /// default, passes every global call; listing the ids lets the host skip describing the caller for all the others.
+    /// </summary>
+    IReadOnlyCollection<ushort>? InterceptedGlobalCalls => null;
+
     /// <summary>Called when this pack's client plugin sends a command to the simulation thread.</summary>
     void OnClientCommand(string command, string? payload) { }
 

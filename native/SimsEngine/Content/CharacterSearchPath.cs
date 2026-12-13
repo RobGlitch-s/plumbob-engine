@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using SimsEngine.Formats;
 
@@ -46,14 +47,88 @@ public sealed class CharacterSearchPath
 
     private static readonly string[] LivinLarge = ["ExpansionPack", "ExpansionPack1"];
 
-    public static CharacterSearchPath Skins(string game, ObjectRegistry? registry = null)
+    private static readonly ConcurrentDictionary<string, (DiskStamp Stamp, CharacterSearchPath Path)> Memo = new(StringComparer.Ordinal);
+
+    private static CharacterSearchPath Memoized(string kind, string game, ObjectRegistry? registry, bool lastRegisteredFirst,
+        Func<byte, DiskStamp, CharacterSearchPath> build)
+    {
+        var gameEditionMask = registry?.GameEditionMask ?? DetectGameEditionMask(game);
+        var key = string.Join('\0', kind, Path.GetFullPath(game), gameEditionMask.ToString(),
+            Environment.GetEnvironmentVariable("SIMS_DISABLED_DOWNLOADS") ?? "",
+            registry is null ? "-" : string.Join('\n', DownloadFolders(registry, lastRegisteredFirst).Select(static f => f.Path + "\u0001" + f.ArchivePrefix)));
+        if (Memo.TryGetValue(key, out var cached) && cached.Stamp.IsCurrent())
+            return cached.Path;
+        var stamp = new DiskStamp();
+        var path = build(gameEditionMask, stamp);
+        Memo[key] = (stamp, path);
+        return path;
+    }
+
+    private sealed class DiskStamp
+    {
+        private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
+        private readonly List<(string Path, bool Directory, long Ticks, long Length)> _entries = [];
+        private readonly HashSet<(string, bool)> _seen = [];
+        private bool _unsettled;
+
+        public void Directory(string? path)
+        {
+            if (path is not null && _seen.Add((path, true)))
+                Record(path, directory: true);
+        }
+
+        public void File(string path)
+        {
+            if (_seen.Add((path, false)))
+                Record(path, directory: false);
+        }
+
+        public void Chain(string game, string windowsFolder)
+        {
+            Directory(game);
+            var parts = windowsFolder.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            for (var depth = 1; depth < parts.Length; depth++)
+            {
+                var ancestor = ObjectRegistry.Resolve(game, string.Join('\\', parts[..depth]));
+                if (ancestor is null) return;
+                Directory(ancestor);
+            }
+        }
+
+        private void Record(string path, bool directory)
+        {
+            var (ticks, length) = Read(path, directory);
+            if (DateTime.UtcNow.Ticks - ticks < SettleTime.Ticks) _unsettled = true;
+            _entries.Add((path, directory, ticks, length));
+        }
+
+        public bool IsCurrent()
+        {
+            if (_unsettled) return false;
+            foreach (var (path, directory, ticks, length) in _entries)
+                if (Read(path, directory) != (ticks, length)) return false;
+            return true;
+        }
+
+        private static (long Ticks, long Length) Read(string path, bool directory)
+        {
+            if (directory)
+                return System.IO.Directory.Exists(path) ? (System.IO.Directory.GetLastWriteTimeUtc(path).Ticks, 0) : (0, -1);
+            var info = new FileInfo(path);
+            return info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : (0, -1);
+        }
+    }
+
+    public static CharacterSearchPath Skins(string game, ObjectRegistry? registry = null) =>
+        Memoized("skins", game, registry, lastRegisteredFirst: true, (gameEditionMask, stamp) => BuildSkins(game, registry, gameEditionMask, stamp));
+
+    private static CharacterSearchPath BuildSkins(string game, ObjectRegistry? registry, byte gameEditionMask, DiskStamp stamp)
     {
         var folders = new List<string> { @"GameData\Skins" };
         folders.Add(@"GameData\cmx");
         for (var index = 2; index < 11; index++) folders.Add($@"GameData\cmx{index}");
         folders.Add(@"GameData\cmxpreview");
         folders.AddRange([@"GameData\People1", @"GameData\People2", @"GameData\Accessories1", @"GameData\Accessories2"]);
-        var gameEditionMask = registry?.GameEditionMask ?? DetectGameEditionMask(game);
         if (gameEditionMask > 3)
             folders.AddRange([@"ExpansionShared\Skins", @"ExpansionShared\SkinsBuy", @"ExpansionShared\Animations",
                 @"ExpansionShared\Skeletons", "TemplateNPCs", @"ExpansionShared\Accessories"]);
@@ -62,12 +137,14 @@ public sealed class CharacterSearchPath
                 folders.AddRange([$@"{root}\Skins", $@"{root}\Animations", $@"{root}\Accessories"]);
         if ((gameEditionMask & 0x01) != 0 && Root(game, LivinLarge) is { } livinLarge) folders.Add($@"{livinLarge}\ExpansionPackAssets");
         folders.AddRange(ObjectRegistry.FanExpansionFolders(game));
-        return Build(game, folders, registry, lastRegisteredFirst: true);
+        return Build(game, folders, registry, lastRegisteredFirst: true, stamp);
     }
 
-    public static CharacterSearchPath Textures(string game, ObjectRegistry? registry = null)
+    public static CharacterSearchPath Textures(string game, ObjectRegistry? registry = null) =>
+        Memoized("textures", game, registry, lastRegisteredFirst: false, (gameEditionMask, stamp) => BuildTextures(game, registry, gameEditionMask, stamp));
+
+    private static CharacterSearchPath BuildTextures(string game, ObjectRegistry? registry, byte gameEditionMask, DiskStamp stamp)
     {
-        var gameEditionMask = registry?.GameEditionMask ?? DetectGameEditionMask(game);
         var folders = new List<string>();
         if (gameEditionMask > 3)
             folders.AddRange([@"ExpansionShared\Accessories", @"ExpansionShared\Skins", @"ExpansionShared\SkinsBuy", "TemplateNPCs"]);
@@ -77,11 +154,11 @@ public sealed class CharacterSearchPath
         if ((gameEditionMask & 0x01) != 0 && Root(game, LivinLarge) is { } livinLarge) folders.Add($@"{livinLarge}\ExpansionPackAssets");
         folders.InsertRange(0, ObjectRegistry.FanExpansionFolders(game));
         folders.AddRange([@"GameData\Skins", @"GameData\Textures2", @"GameData\Textures"]);
-        return Build(game, folders, registry, lastRegisteredFirst: false);
+        return Build(game, folders, registry, lastRegisteredFirst: false, stamp);
     }
 
     public static CharacterSearchPath Animation(string game, ObjectRegistry? registry = null) =>
-        Build(game, [@"GameData\Animation"], registry, lastRegisteredFirst: true);
+        Memoized("animation", game, registry, lastRegisteredFirst: true, (_, stamp) => Build(game, [@"GameData\Animation"], registry, lastRegisteredFirst: true, stamp));
 
     private static string? Root(string game, string[] names) =>
         names.FirstOrDefault(name => ObjectRegistry.Resolve(game, name) is not null);
@@ -155,10 +232,16 @@ public sealed class CharacterSearchPath
             return index;
         });
 
-    private static CharacterSearchPath Build(string game, List<string> windowsFolders, ObjectRegistry? registry, bool lastRegisteredFirst)
+    private static CharacterSearchPath Build(string game, List<string> windowsFolders, ObjectRegistry? registry, bool lastRegisteredFirst,
+        DiskStamp stamp)
     {
         var archives = new Dictionary<string, FarArchive>(StringComparer.Ordinal);
-        FarArchive Archive(string path) => archives.TryGetValue(path, out var archive) ? archive : archives[path] = FarArchive.Open(path);
+        FarArchive Archive(string path)
+        {
+            if (archives.TryGetValue(path, out var archive)) return archive;
+            stamp.File(path);
+            return archives[path] = FarArchive.Open(path);
+        }
         var folders = new List<(string, IReadOnlyList<string>)>();
         var files = new List<CharacterFile>();
 
@@ -166,6 +249,8 @@ public sealed class CharacterSearchPath
         {
             var sources = new List<string>();
             var found = new List<CharacterFile>();
+            stamp.Chain(game, windowsFolder);
+            stamp.Directory(folder);
             if (folder is not null)
             {
                 sources.Add(folder);
@@ -178,6 +263,7 @@ public sealed class CharacterSearchPath
             foreach (var (directory, prefix) in new[] { (folder, ""), (parent, parts[^1]) })
             {
                 if (directory is null) continue;
+                stamp.Directory(directory);
                 foreach (var path in Directory.EnumerateFiles(directory, "*.far", CaseInsensitiveTopLevel).Order(StringComparer.OrdinalIgnoreCase))
                 {
                     var archive = Archive(path);
@@ -200,8 +286,10 @@ public sealed class CharacterSearchPath
             {
                 void WalkSubdirs(string subRoot)
                 {
+                    stamp.Directory(subRoot);
                     foreach (var subDir in Directory.EnumerateDirectories(subRoot).Order(StringComparer.OrdinalIgnoreCase))
                     {
+                        stamp.Directory(subDir);
                         var subFiles = new List<CharacterFile>();
                         foreach (var path in Directory.EnumerateFiles(subDir).Order(StringComparer.OrdinalIgnoreCase))
                         {
@@ -250,6 +338,7 @@ public sealed class CharacterSearchPath
                 {
                     var fullDir = Path.GetFullPath(folder.Path);
                     seenDownloadDirs.Add(fullDir);
+                    stamp.Directory(fullDir);
                     if (Directory.Exists(fullDir))
                     {
                         foreach (var farPath in Directory.EnumerateFiles(fullDir, "*.far", CaseInsensitiveTopLevel).Order(StringComparer.OrdinalIgnoreCase))
@@ -277,11 +366,14 @@ public sealed class CharacterSearchPath
                 }
             }
 
+        stamp.Directory(game);
+        stamp.File(Path.Combine(game, ".disabled-downloads.txt"));
         var disabledDownloads = LoadDisabledDownloads(game);
         if (ObjectRegistry.Resolve(game, "Downloads") is { } downloadRoot)
         {
             void WalkDownloads(string dir)
             {
+                stamp.Directory(dir);
                 var fullDir = Path.GetFullPath(dir);
                 var logicalFolder = Path.GetRelativePath(game, dir).Replace('/', '\\');
                 if (seenDownloadDirs.Add(fullDir))

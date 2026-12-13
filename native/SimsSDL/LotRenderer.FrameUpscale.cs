@@ -87,7 +87,7 @@ public sealed partial class LotRenderer
             nint depthPass = BeginPass(command, color, depth, clearColor: true);
             try
             {
-                EncodeLot(depthPass, command, canvas, SDL_GPU_SAMPLECOUNT_1, deferTranslucentAvatars: true);
+                EncodeLot(depthPass, command, canvas, SDL_GPU_SAMPLECOUNT_1, deferTranslucentAvatars: true, depthOnly: true);
             }
             finally
             {

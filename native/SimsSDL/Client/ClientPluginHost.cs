@@ -193,6 +193,7 @@ public sealed class ClientPluginHost : IDisposable
     private UiFrameContext? _uiFrame;
     private AudioFrameContext? _audioFrame;
     private bool _disposed;
+    private readonly Dictionary<(string PackId, string Resource), (LoadedClientPlugin? Plugin, string? Path)> _shaderBasePaths = new();
 
     public bool HasClientPlugins => _plugins.Any(static p => !p.Failed);
     public IReadOnlyDictionary<string, float> Blackboard => _mergedBlackboard;
@@ -203,10 +204,7 @@ public sealed class ClientPluginHost : IDisposable
         {
             foreach (var plugin in _plugins)
             {
-                if (plugin.Failed) continue;
-                bool suppress = false;
-                Guard(plugin, "SuppressVanillaRoomLighting", () => suppress = plugin.Instance.SuppressVanillaRoomLighting);
-                if (suppress) return true;
+                if (Query(plugin, "SuppressVanillaRoomLighting", static p => p.Instance.SuppressVanillaRoomLighting)) return true;
             }
             return false;
         }
@@ -235,10 +233,7 @@ public sealed class ClientPluginHost : IDisposable
         {
             foreach (var plugin in _plugins)
             {
-                if (plugin.Failed) continue;
-                bool any = false;
-                Guard(plugin, "RenderStages", () => any = plugin.Instance.RenderStages.Count > 0);
-                if (any) return true;
+                if (Query(plugin, "RenderStages", static p => p.Instance.RenderStages.Count > 0)) return true;
             }
             return false;
         }
@@ -368,6 +363,15 @@ public sealed class ClientPluginHost : IDisposable
         return handled;
     }
 
+    public bool TransformsNeighborhoodTextures => _plugins.Any(static p => !p.Failed && OverridesTransformNeighborhoodTexture(p.Instance.GetType()));
+
+    private static bool OverridesTransformNeighborhoodTexture(Type type)
+    {
+        var map = type.GetInterfaceMap(typeof(ISimsClientPlugin));
+        int index = Array.FindIndex(map.InterfaceMethods, static m => m.Name == nameof(ISimsClientPlugin.TransformNeighborhoodTexture));
+        return index < 0 || map.TargetMethods[index].DeclaringType != typeof(ISimsClientPlugin);
+    }
+
     public void TransformNeighborhoodTexture(PluginNeighborhoodTexture descriptor, Span<byte> rgba)
     {
         if (_plugins.Count == 0)
@@ -403,9 +407,20 @@ public sealed class ClientPluginHost : IDisposable
 
     public string? ResolveShaderBasePath(string packId, string shaderResource)
     {
+        if (_shaderBasePaths.TryGetValue((packId, shaderResource), out var known))
+            return known.Plugin is { Failed: false } ? known.Path : null;
+
         var plugin = _plugins.FirstOrDefault(p => !p.Failed && string.Equals(p.PackId, packId, StringComparison.Ordinal));
-        if (plugin is null || string.IsNullOrWhiteSpace(shaderResource))
+        if (plugin is null)
             return null;
+
+        string? path = string.IsNullOrWhiteSpace(shaderResource) ? null : FindShaderBasePath(plugin, shaderResource);
+        _shaderBasePaths[(packId, shaderResource)] = (plugin, path);
+        return path;
+    }
+
+    private static string? FindShaderBasePath(LoadedClientPlugin plugin, string shaderResource)
+    {
 
         string spvKey = PackContentPaths.ResourceKey(shaderResource + ".spv");
         if (plugin.Pack.Assets.TryGetValue(spvKey, out string? spvPath) && spvPath.EndsWith(".spv", StringComparison.OrdinalIgnoreCase))
@@ -423,11 +438,20 @@ public sealed class ClientPluginHost : IDisposable
         foreach (var plugin in _plugins)
         {
             if (plugin.Failed) continue;
-            bool participates = false;
-            Guard(plugin, "RenderStages", () => participates = plugin.Instance.RenderStages.Contains(stage));
-            if (!participates || plugin.Failed) continue;
+            bool participates;
+            try { participates = plugin.Instance.RenderStages.Contains(stage); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Fail(plugin, "RenderStages", ex);
+                continue;
+            }
+            if (!participates) continue;
             var ctx = contextFactory(plugin.PackId);
-            Guard(plugin, $"Render({stage})", () => plugin.Instance.Render(ctx));
+            try { plugin.Instance.Render(ctx); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Fail(plugin, $"Render({stage})", ex);
+            }
         }
     }
 
@@ -453,7 +477,11 @@ public sealed class ClientPluginHost : IDisposable
         {
             if (plugin.Failed) continue;
             _audioFrame.ActivePackId = plugin.PackId;
-            Guard(plugin, "UpdateAudio", () => plugin.Instance.UpdateAudio(_audioFrame));
+            try { plugin.Instance.UpdateAudio(_audioFrame); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Fail(plugin, "UpdateAudio", ex);
+            }
         }
 
         audioPlayer.SetEnvironmentAudio(_audioFrame.CombinedGain, _audioFrame.CombinedCutoff);
@@ -477,9 +505,25 @@ public sealed class ClientPluginHost : IDisposable
         try { action(); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            plugin.Failed = true;
-            AppLog.Warn($"Client plugin {plugin.PackId} failed in {op}: {Unwrap(ex).Message}");
+            Fail(plugin, op, ex);
         }
+    }
+
+    private static bool Query(LoadedClientPlugin plugin, string op, Func<LoadedClientPlugin, bool> read)
+    {
+        if (plugin.Failed) return false;
+        try { return read(plugin); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Fail(plugin, op, ex);
+            return false;
+        }
+    }
+
+    private static void Fail(LoadedClientPlugin plugin, string op, Exception ex)
+    {
+        plugin.Failed = true;
+        AppLog.Warn($"Client plugin {plugin.PackId} failed in {op}: {Unwrap(ex).Message}");
     }
 
     private static Exception Unwrap(Exception error) =>
@@ -497,6 +541,7 @@ public sealed class ClientPluginHost : IDisposable
             catch { }
         }
         _plugins.Clear();
+        _shaderBasePaths.Clear();
         _registeredImages.Clear();
     }
 }

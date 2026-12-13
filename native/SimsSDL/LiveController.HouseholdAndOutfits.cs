@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 
 namespace SimsSDL;
 
@@ -1036,10 +1037,122 @@ internal sealed partial class LiveController
         }
     }
 
+    private string? _preparingTravelNeighborhoodToken;
+
+    private bool PreparingTravelNeighborhood =>
+        _preparingTravelNeighborhoodToken is { } token
+        && _activeNeighborhoodDialog?.Token == token
+        && Ui.Neighborhood is null;
+
     private void PresentTravelNeighborhood(NeighborhoodRequest request, string session, string manifest)
     {
-        var neighborhood = new OriginalNeighborhoodOverlay(Content, Ui.Device, manifest, session, Ui.Font, _clientPlugins);
-        WireNeighborhoodOverlay(neighborhood);
+        _preparingTravelNeighborhoodToken = request.Dialog.Token;
+        _ = PrepareTravelNeighborhoodAsync(
+            request,
+            (session, manifest),
+            _neighborhoodLoadGeneration,
+            Bridge,
+            EnsureLotThumbnailGenerator());
+    }
+
+    private async Task PrepareTravelNeighborhoodAsync(
+        NeighborhoodRequest request,
+        (string Session, string Manifest) exported,
+        ulong requestGen,
+        SimulationBridge? bridge,
+        LotThumbnailGenerator? lotThumbnails)
+    {
+        var weakSelf = new WeakReference<LiveController>(this);
+        var overlayInputs = NeighborhoodOverlayInputs();
+        bool IsCurrent(LiveController owner) =>
+            owner._neighborhoodLoadGeneration == requestGen
+            && ReferenceEquals(owner.Bridge, bridge)
+            && owner._activeNeighborhoodDialog?.Token == request.Dialog.Token
+            && owner.Ui.Neighborhood is null;
+
+        PreparedNeighborhood prepared;
+        try
+        {
+            if (lotThumbnails is not null)
+            {
+                await lotThumbnails.PrepareManifestAsync(
+                    exported.Manifest,
+                    overlayInputs.Content,
+                    overlayInputs.Workspace,
+                    overlayInputs.DataRoot,
+                    overlayInputs.Profile,
+                    _currentNeighborhood,
+                    overlayInputs.NativeEngine,
+                    isCancelled: () => !weakSelf.TryGetTarget(out var current) || current._neighborhoodLoadGeneration != requestGen).ConfigureAwait(false);
+            }
+            prepared = await Task.Run(() => PrepareNeighborhoodOverlay(weakSelf, requestGen, overlayInputs, exported, lotThumbnails)).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            prepared = new PreparedNeighborhood(null, null, ExceptionDispatchInfo.Capture(error));
+        }
+
+        void FinishPreparing(LiveController owner)
+        {
+            if (owner._preparingTravelNeighborhoodToken == request.Dialog.Token)
+                owner._preparingTravelNeighborhoodToken = null;
+        }
+
+        MainThreadDispatcher.Post(() =>
+        {
+            if (!weakSelf.TryGetTarget(out var owner))
+            {
+                return;
+            }
+
+            if (!IsCurrent(owner))
+            {
+                FinishPreparing(owner);
+                return;
+            }
+
+            if (prepared.Error is not null)
+            {
+                FinishPreparing(owner);
+                owner.FailTravelNeighborhood(request, prepared.Error.SourceException);
+                return;
+            }
+
+            owner.RevealNeighborhoodWhenThumbnailsReady(requestGen, lotThumbnails, prepared.Thumbnails, () =>
+            {
+                if (!weakSelf.TryGetTarget(out var self))
+                {
+                    return;
+                }
+
+                FinishPreparing(self);
+                if (!IsCurrent(self))
+                {
+                    return;
+                }
+
+                try
+                {
+                    self.ShowTravelNeighborhood(request, self.InstallPreparedNeighborhoodOverlay(prepared, exported));
+                }
+                catch (Exception error)
+                {
+                    self.FailTravelNeighborhood(request, error);
+                }
+            });
+        });
+    }
+
+    private void FailTravelNeighborhood(NeighborhoodRequest request, Exception error)
+    {
+        _failedNeighborhoodTokens.Add(request.Dialog.Token);
+        Ui.Neighborhood = null;
+        _neighborhoodHouseSelected = null;
+        ShowNeighborhoodError(error);
+    }
+
+    private void ShowTravelNeighborhood(NeighborhoodRequest request, OriginalNeighborhoodOverlay neighborhood)
+    {
         if (neighborhood.Mode != request.Mode)
         {
             throw new ContentError("Neighborhood export returned the wrong mode");

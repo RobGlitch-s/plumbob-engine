@@ -15,6 +15,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
     private static readonly string[] TermSlotKeys = ["term0", "term1", "term2"];
     private static readonly string[] SunSlotKeys = ["sun0", "sun1", "sun2"];
     private static readonly string[] AoSlotKeys = ["ao0", "ao1", "ao2"];
+    private static readonly string[] LightKeys = ["light0", "light1"];
     private static readonly PluginRenderStage[] ActiveStages = [PluginRenderStage.Lighting];
     private static readonly PluginRenderStage[] EmptyStages = [];
 
@@ -162,6 +163,13 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
     private int _activeAmbSlot;
     private int _activeSunSlot;
     private int _activeAoSlot;
+    private readonly long[] _termVersion = new long[CacheSlots];
+    private long _termWriteClock;
+    private bool _lightValid;
+    private int _lightBuffer;
+    private int _lightSlot;
+    private long _lightVersion;
+    private CacheSlotState _lightState;
     private long _cacheUseClock;
     private double _runningClockSeconds;
     private int _lastPanHouse;
@@ -753,6 +761,11 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         bool sunPoolReady = false;
         Span<PluginTextureHandle> aoPool = stackalloc PluginTextureHandle[CacheSlots];
         bool aoPoolReady = false;
+        int lightDonor = -1;
+        long lightDonorVersion = 0;
+        CacheSlotState lightDonorState = default;
+        int lightPanDx = 0;
+        int lightPanDy = 0;
 
         if (scene.DebugViewMode > 0)
         {
@@ -764,6 +777,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
             Array.Clear(_ambSlots);
             Array.Clear(_sunSlots);
             Array.Clear(_aoSlots);
+            _lightValid = false;
         }
         else
         {
@@ -775,6 +789,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 if (created)
                 {
                     _ambSlots[i].Valid = false;
+                    _termVersion[i] = ++_termWriteClock;
                     anyTermCreated = true;
                 }
             }
@@ -843,6 +858,15 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     scene.AnimationDirtySceneBoxes,
                     0L,
                     null);
+                RollForwardSlotDirty(
+                    new Span<CacheSlotState>(ref _lightState),
+                    scene.PreviousAnimationSequence,
+                    scene.AnimationSequence,
+                    scene.PreviousDynamicSpriteSequence,
+                    scene.DynamicSpriteSequence,
+                    scene.AnimationDirtySceneBoxes,
+                    printDirtySeq,
+                    curPrintBox);
                 if (fireTicked && hasFireBox)
                 {
                     for (int i = 0; i < CacheSlots; i++)
@@ -1371,6 +1395,14 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             if (area < (long)termW * termH * 78 / 100)
                             {
                                 useAmbientScissor = true;
+                                lightDonor = chosenDonor;
+                                lightDonorVersion = _termVersion[chosenDonor];
+                                lightDonorState = _ambSlots[chosenDonor];
+                                if (isPanDonor)
+                                {
+                                    lightPanDx = panDxTerm;
+                                    lightPanDy = panDyTerm;
+                                }
                                 if (isPanDonor)
                                 {
                                     int ambDst = PickReplacementSlot(_ambSlots, scene.ViewportOrigin, scaleFactor, forbiddenSlot: chosenDonor);
@@ -1952,6 +1984,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 uniformBytes,
                 linearSamplerMask: (1u << 10) | (1u << 12),
                 scissors: ambScissors);
+            _termVersion[_activeAmbSlot] = ++_termWriteClock;
 
             if (scene.DebugViewMode == 0 && !scene.HasBuildOverlay)
             {
@@ -1973,6 +2006,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
         if (scene.DebugViewMode != 0)
         {
+            _lightValid = false;
             if (scene.DebugViewMode == 1)
             {
                 ReadOnlySpan<PluginTextureHandle> aaInputs = [term];
@@ -1990,15 +2024,106 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         _historyKey = historyKey;
         render.ShareTexture("lighting.term", term);
 
+        int lightW = sceneColor.Width;
+        int lightH = sceneColor.Height;
+        var lightMap = render.GetOrCreateTarget(LightKeys[_lightBuffer], lightW, lightH, PluginTextureFormat.Float16Rgba, out bool lightCreated);
+        bool lightCacheable = !scene.HasBuildOverlay;
+        bool lightCurrent = false;
+        Span<PluginPixelRect> lightRects = stackalloc PluginPixelRect[12];
+        int lightRectCount = 0;
+        if (lightCacheable && _lightValid && !lightCreated)
+        {
+            if (skipAmbientCompute)
+            {
+                lightCurrent = _lightSlot == _activeAmbSlot
+                    && _lightVersion == _termVersion[_activeAmbSlot]
+                    && _lightState.Key == nextAmbientStaticKey
+                    && _lightState.AnimSeq == scene.AnimationSequence
+                    && _lightState.DynSpriteSeq == scene.DynamicSpriteSequence
+                    && _lightState.PrintSeq == printDirtySeq;
+            }
+            else if (lightDonor >= 0
+                && _lightSlot == lightDonor
+                && _lightVersion == lightDonorVersion
+                && _lightState.Key == lightDonorState.Key
+                && _lightState.AnimSeq == lightDonorState.AnimSeq
+                && _lightState.DynSpriteSeq == lightDonorState.DynSpriteSeq
+                && _lightState.PrintSeq == lightDonorState.PrintSeq)
+            {
+                int margin = 5 * scaleFactor + 2 * (int)MathF.Ceiling(1.15f * MathF.Max(scene.ViewportScale, 1f)) + 8;
+                if (lightPanDx != 0 || lightPanDy != 0)
+                {
+                    var shifted = render.GetOrCreateTarget(LightKeys[1 - _lightBuffer], lightW, lightH, PluginTextureFormat.Float16Rgba, out _);
+                    render.CopyTextureShifted(lightMap, shifted, lightPanDx * scaleFactor, lightPanDy * scaleFactor);
+                    _lightBuffer = 1 - _lightBuffer;
+                    lightMap = shifted;
+                    int band = Math.Min(margin, Math.Min(lightW, lightH) / 2);
+                    lightRects[lightRectCount++] = new PluginPixelRect(0, 0, lightW, band);
+                    lightRects[lightRectCount++] = new PluginPixelRect(0, lightH - band, lightW, band);
+                    lightRects[lightRectCount++] = new PluginPixelRect(0, band, band, lightH - 2 * band);
+                    lightRects[lightRectCount++] = new PluginPixelRect(lightW - band, band, band, lightH - 2 * band);
+                }
+                for (int i = 0; i < termScissorCount && lightRectCount < lightRects.Length; i++)
+                {
+                    var r = termScissorsBuf[i];
+                    int x0 = Math.Clamp(r.X * scaleFactor - margin, 0, lightW);
+                    int y0 = Math.Clamp(r.Y * scaleFactor - margin, 0, lightH);
+                    int x1 = Math.Clamp((r.X + r.Width) * scaleFactor + margin, x0, lightW);
+                    int y1 = Math.Clamp((r.Y + r.Height) * scaleFactor + margin, y0, lightH);
+                    if (x1 > x0 && y1 > y0)
+                        lightRects[lightRectCount++] = new PluginPixelRect(x0, y0, x1 - x0, y1 - y0);
+                }
+                long maxMergeWaste = (long)lightW * lightH / 64;
+                lightRectCount = MergeRects(lightRects[..lightRectCount], maxMergeWaste);
+                while (lightRectCount > 8)
+                {
+                    lightRects[lightRectCount - 2] = UnionRect(lightRects[lightRectCount - 2], lightRects[lightRectCount - 1]);
+                    lightRectCount--;
+                    lightRectCount = MergeRects(lightRects[..lightRectCount], maxMergeWaste);
+                }
+                long lightArea = 0;
+                for (int i = 0; i < lightRectCount; i++)
+                    lightArea += (long)lightRects[i].Width * lightRects[i].Height;
+                if (lightRectCount == 0)
+                    lightCurrent = true;
+                else if (lightArea >= (long)lightW * lightH * 78 / 100)
+                    lightRectCount = 0;
+            }
+        }
+
+        if (!lightCurrent)
+        {
+            ReadOnlySpan<PluginTextureHandle> resolveInputs = [term, sceneDepth, groundDepth, liftMap, simMask];
+            render.DrawFullscreenPass(
+                Assets + "ambientBlur.frag",
+                lightMap,
+                PluginBlendMode.Opaque,
+                loadTarget: lightRectCount > 0,
+                resolveInputs,
+                MemoryMarshal.AsBytes(uniforms),
+                scissors: lightRects[..lightRectCount]);
+        }
+        _lightValid = lightCacheable;
+        _lightSlot = _activeAmbSlot;
+        _lightVersion = _termVersion[_activeAmbSlot];
+        _lightState = new CacheSlotState
+        {
+            Valid = true,
+            Key = nextAmbientStaticKey,
+            AnimSeq = scene.AnimationSequence,
+            DynSpriteSeq = scene.DynamicSpriteSequence,
+            PrintSeq = printDirtySeq,
+        };
+
         var sceneColorCopy = render.GetOrCreateTarget("sceneColorCopy", sceneColor.Width, sceneColor.Height, PluginTextureFormat.ColorSrgb8, out _);
         render.CopyTexture(sceneColor, sceneColorCopy);
-        ReadOnlySpan<PluginTextureHandle> blurInputs = [term, sceneDepth, groundDepth, liftMap, simMask, sceneColorCopy];
+        ReadOnlySpan<PluginTextureHandle> applyInputs = [lightMap, sceneDepth, sceneColorCopy];
         render.DrawFullscreenPass(
-            Assets + "ambientBlur.frag",
+            Assets + "ambientApply.frag",
             sceneColor,
             PluginBlendMode.DoubleModulate,
             loadTarget: true,
-            blurInputs,
+            applyInputs,
             MemoryMarshal.AsBytes(uniforms));
     }
 
