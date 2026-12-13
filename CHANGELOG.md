@@ -2,6 +2,25 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.9] - 2026-12-13
+
+### ⚡ Faster Everywhere
+
+- The game opens your first lot in about half the time.
+- Playing uses far less of your computer's processor and memory.
+- No more stutter right after a lot appears, while placing foundations, or when you leave for the neighborhood or take the cab.
+- The Lighting pack runs much smoother, close to full frame rate.
+
+### 🛋️ Buy Mode
+
+- The back button inside each Buy Mode category is now sharp at any screen size, matching the category icons.
+
+### 🔧 Fixes
+
+- Windows can go on walls along the edge of a foundation, like doors already could.
+- Objects land on the raised tile under the cursor in every camera rotation.
+- The picture-in-picture camera in Live Mode no longer slows down the Lighting pack.
+
 ## [0.9.8] - 2026-12-12
 
 ### 🕳️ Basements
