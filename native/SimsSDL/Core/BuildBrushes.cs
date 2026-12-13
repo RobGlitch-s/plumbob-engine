@@ -71,88 +71,97 @@ public sealed class GroundTilePicker
             return null;
         }
 
-        static Vector2? Coordinates(
-            LotScene.TerrainVertex a,
-            LotScene.TerrainVertex b,
-            LotScene.TerrainVertex c,
-            Vector2 p)
-        {
-            var ab = new Vector2(b.X - a.X, b.Y - a.Y);
-            var ac = new Vector2(c.X - a.X, c.Y - a.Y);
-            var ap = p - new Vector2(a.X, a.Y);
-            float determinant = ab.X * ac.Y - ab.Y * ac.X;
-            if (!float.IsFinite(determinant) || MathF.Abs(determinant) <= 0.000001f)
-            {
-                return null;
-            }
-
-            float u = (ap.X * ac.Y - ap.Y * ac.X) / determinant;
-            float v = (ab.X * ap.Y - ab.Y * ap.X) / determinant;
-            if (!(u >= -0.00001f && v >= -0.00001f && u + v <= 1.00001f))
-            {
-                return null;
-            }
-
-            return new Vector2(u, v);
-        }
-
-        bool InHalf(int start, int half, Vector2 p)
-        {
-            int[] corners = FloorBrushRectangle.HalfCorners(half);
-            return Coordinates(_vertices[start + corners[0]], _vertices[start + corners[1]], _vertices[start + corners[2]], p) is not null;
-        }
-
+        LotCamera camera = _scene.Camera;
+        var lotSize = new Vector2(_width, _vertices.Count / 6 / _width);
+        FloorTileHit? best = null;
+        float bestDepth = float.NegativeInfinity;
         for (int index = (_vertices.Count / 6) - 1; index >= 0; index--)
         {
-            int start = index * 6;
             var tile = new GroundTile(index % _width, index / _width);
-            if (_diagonals[index] is var split and not 0)
-            {
-                int first = split == 32 ? 1 : 3;
-                float firstLift = _scene.FloorLift(tile.X, tile.Y, first);
-                float secondLift = _scene.FloorLift(tile.X, tile.Y, first + 1);
-                if (firstLift != secondLift)
-                {
-                    int raised = firstLift > secondLift ? first : first + 1;
-                    int lowered = raised == first ? first + 1 : first;
-                    if (InHalf(start, raised, point + new Vector2(0f, MathF.Max(firstLift, secondLift))))
-                    {
-                        return new FloorTileHit(tile, raised);
-                    }
-
-                    if (InHalf(start, lowered, point + new Vector2(0f, MathF.Min(firstLift, secondLift))))
-                    {
-                        return new FloorTileHit(tile, lowered);
-                    }
-
-                    continue;
-                }
-            }
-
-            Vector2 local;
-            if (Coordinates(_vertices[start], _vertices[start + 1], _vertices[start + 2], point) is { } w1)
-            {
-                local = new Vector2(w1.X + w1.Y, w1.Y);
-            }
-            else if (Coordinates(_vertices[start + 3], _vertices[start + 4], _vertices[start + 5], point) is { } w2)
-            {
-                local = new Vector2(1f - w2.X - w2.Y, 1f - w2.Y);
-            }
-            else
+            Vector2 centre = camera.CameraPoint(new Vector2(tile.X + 0.5f, tile.Y + 0.5f), lotSize);
+            float depth = centre.X + centre.Y;
+            if (depth <= bestDepth || TileHit(index, tile, point) is not { } hit)
             {
                 continue;
             }
 
-            byte diag = _diagonals[index];
-            int half = diag == 32
-                ? (local.X >= local.Y ? 1 : 2)
-                : diag == 16
-                    ? (local.X + local.Y <= 1f ? 3 : 4)
-                    : 0;
-            return new FloorTileHit(tile, half);
+            best = hit;
+            bestDepth = depth;
         }
 
-        return null;
+        return best;
+    }
+
+    private FloorTileHit? TileHit(int index, GroundTile tile, Vector2 point)
+    {
+        int start = index * 6;
+        if (_diagonals[index] is var split and not 0)
+        {
+            int first = split == 32 ? 1 : 3;
+            float firstLift = _scene.FloorLift(tile.X, tile.Y, first);
+            float secondLift = _scene.FloorLift(tile.X, tile.Y, first + 1);
+            if (firstLift != secondLift)
+            {
+                int raised = firstLift > secondLift ? first : first + 1;
+                int lowered = raised == first ? first + 1 : first;
+                if (InHalf(start, raised, point + new Vector2(0f, MathF.Max(firstLift, secondLift))))
+                {
+                    return new FloorTileHit(tile, raised);
+                }
+
+                return InHalf(start, lowered, point + new Vector2(0f, MathF.Min(firstLift, secondLift)))
+                    ? new FloorTileHit(tile, lowered)
+                    : null;
+            }
+        }
+
+        Vector2 local;
+        if (Coordinates(_vertices[start], _vertices[start + 1], _vertices[start + 2], point) is { } w1)
+        {
+            local = new Vector2(w1.X + w1.Y, w1.Y);
+        }
+        else if (Coordinates(_vertices[start + 3], _vertices[start + 4], _vertices[start + 5], point) is { } w2)
+        {
+            local = new Vector2(1f - w2.X - w2.Y, 1f - w2.Y);
+        }
+        else
+        {
+            return null;
+        }
+
+        byte diag = _diagonals[index];
+        int half = diag == 32
+            ? (local.X >= local.Y ? 1 : 2)
+            : diag == 16
+                ? (local.X + local.Y <= 1f ? 3 : 4)
+                : 0;
+        return new FloorTileHit(tile, half);
+    }
+
+    private bool InHalf(int start, int half, Vector2 p)
+    {
+        int[] corners = FloorBrushRectangle.HalfCorners(half);
+        return Coordinates(_vertices[start + corners[0]], _vertices[start + corners[1]], _vertices[start + corners[2]], p) is not null;
+    }
+
+    private static Vector2? Coordinates(
+        LotScene.TerrainVertex a,
+        LotScene.TerrainVertex b,
+        LotScene.TerrainVertex c,
+        Vector2 p)
+    {
+        var ab = new Vector2(b.X - a.X, b.Y - a.Y);
+        var ac = new Vector2(c.X - a.X, c.Y - a.Y);
+        var ap = p - new Vector2(a.X, a.Y);
+        float determinant = ab.X * ac.Y - ab.Y * ac.X;
+        if (!float.IsFinite(determinant) || MathF.Abs(determinant) <= 0.000001f)
+        {
+            return null;
+        }
+
+        float u = (ap.X * ac.Y - ap.Y * ac.X) / determinant;
+        float v = (ab.X * ap.Y - ab.Y * ap.X) / determinant;
+        return u >= -0.00001f && v >= -0.00001f && u + v <= 1.00001f ? new Vector2(u, v) : null;
     }
 }
 

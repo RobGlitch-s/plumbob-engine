@@ -215,7 +215,7 @@ public sealed partial class SimulationWorld
         var lead = item.MultiTileMasterId == 0 ? item : ObjectById(item.MultiTileMasterId) ?? item;
         var visited = new HashSet<short>();
         bool? raised = null;
-        var straddlesWall = (unchecked((ushort)lead[ObjectData.FlagField2]) & 0x8000) != 0 && lead.Definition[(int)ObjdField.WallStyle] != 0;
+        var straddlesWall = lead.Definition[(int)ObjdField.WallStyle] != 0;
         for (var member = lead; member is not null && visited.Add(member.Id);
              member = member.MultiTileNextId == 0 ? null : ObjectById(member.MultiTileNextId))
         {

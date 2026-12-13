@@ -2214,21 +2214,37 @@ public sealed partial class LotRenderer
                 : SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
 
             var dictKey = (ActivePackId, key);
-            if (renderer._pluginRenderTargets.TryGetValue(dictKey, out GPUTexture? existing)
-                && existing.Width == width
-                && existing.Height == height
-                && existing.Format == gpuFormat)
+            renderer._pluginRenderTargets.TryGetValue(dictKey, out PluginTargetSizes sizes);
+            long now = renderer._pluginEncodeCount;
+            if (sizes.Older is not null && now - sizes.OlderUse > PluginTargetSizes.IdleEncodes)
             {
+                renderer.Retire(sizes.Older);
+                sizes = sizes with { Older = null };
+            }
+
+            if (sizes.Recent is { } recent && Matches(recent))
+            {
+                renderer._pluginRenderTargets[dictKey] = sizes with { RecentUse = now };
                 wasCreated = false;
-                return Register(existing);
+                return Register(recent);
+            }
+
+            if (sizes.Older is { } older && Matches(older))
+            {
+                renderer._pluginRenderTargets[dictKey] = new PluginTargetSizes(older, now, sizes.Recent, sizes.RecentUse);
+                wasCreated = false;
+                return Register(older);
             }
 
             EventProfiler.RecordPass("host:targetCreated", 0);
-            renderer.Retire(existing);
+            renderer.Retire(sizes.Older);
             GPUTexture created = renderer.GPU.MakeTexture(width, height, gpuFormat, usage);
-            renderer._pluginRenderTargets[dictKey] = created;
+            renderer._pluginRenderTargets[dictKey] = new PluginTargetSizes(created, now, sizes.Recent, sizes.RecentUse);
             wasCreated = true;
             return Register(created);
+
+            bool Matches(GPUTexture texture) =>
+                texture.Width == width && texture.Height == height && texture.Format == gpuFormat;
         }
 
         public PluginTextureHandle UploadTexture(string key, int width, int height, ReadOnlySpan<byte> rgba)
@@ -2492,6 +2508,7 @@ public sealed partial class LotRenderer
         if (ClientPlugins is not { HasActiveRenderPasses: true } clientPlugins || Scene is not { ViewingBasement: false } scene)
             return;
 
+        _pluginEncodeCount++;
         RestoreFloorDepth(command, depth, viewport, canvas);
 
         ulong nowTicks = SDL_GetTicks();

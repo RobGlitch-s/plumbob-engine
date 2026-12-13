@@ -527,7 +527,16 @@ public sealed partial class LotRenderer : IDisposable
     private GPUTexture? _depthSpritePrepassDepth;
     private GPUTexture? _depthSpriteColorTexture;
     private GPUTexture? _emptyTransparent;
-    private readonly Dictionary<(string PackId, string Key), GPUTexture> _pluginRenderTargets = new();
+    // The main view and the picture-in-picture camera draw at different sizes in the same frame, so each named
+    // plugin target keeps a texture for each of its two latest sizes; a size left unused for a while is released.
+    private readonly record struct PluginTargetSizes(GPUTexture? Recent, long RecentUse, GPUTexture? Older, long OlderUse)
+    {
+        public const long IdleEncodes = 600;
+    }
+
+    private long _pluginEncodeCount;
+
+    private readonly Dictionary<(string PackId, string Key), PluginTargetSizes> _pluginRenderTargets = new();
     private readonly Dictionary<(string PackId, string Key), (int Width, int Height, ulong Hash, GPUTexture Texture)> _pluginUploadedTextures = new();
 
     public void SetClientPlugins(ClientPluginHost? clientPlugins)
@@ -540,8 +549,11 @@ public sealed partial class LotRenderer : IDisposable
 
     private void ClearPluginGpuResources()
     {
-        foreach (GPUTexture tex in _pluginRenderTargets.Values)
-            Retire(tex);
+        foreach (PluginTargetSizes sizes in _pluginRenderTargets.Values)
+        {
+            Retire(sizes.Recent);
+            Retire(sizes.Older);
+        }
         _pluginRenderTargets.Clear();
         foreach (var entry in _pluginUploadedTextures.Values)
             Retire(entry.Texture);
@@ -743,7 +755,11 @@ public sealed partial class LotRenderer : IDisposable
         foreach (GPUTexture tex in _cachedTextures.Values) all.Add(tex);
         foreach (var entry in _lotTextureLru.Values) all.Add(entry.Texture);
         foreach (GPUTexture tex in _dynamicTextureCache.Values) all.Add(tex);
-        foreach (GPUTexture tex in _pluginRenderTargets.Values) all.Add(tex);
+        foreach (PluginTargetSizes sizes in _pluginRenderTargets.Values)
+        {
+            if (sizes.Recent is { } recent) all.Add(recent);
+            if (sizes.Older is { } older) all.Add(older);
+        }
         foreach (var entry in _pluginUploadedTextures.Values) all.Add(entry.Texture);
         foreach (GPUTexture tex in _ghostTextures) all.Add(tex);
         foreach (GPUTexture tex in _buildCursorTextures) all.Add(tex);
