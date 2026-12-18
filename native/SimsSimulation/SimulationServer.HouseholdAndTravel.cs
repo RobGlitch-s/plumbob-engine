@@ -47,6 +47,7 @@ internal sealed partial class SimulationServer
         editingView = false;
         doorWindowBuildToolActive = false;
         wallpaperBuildToolActive = false;
+        SyncLightingPreview();
         tileCursor = null;
         if (viewerScale != 0) world[SimulationGlobal.ZoomLevelSML] = viewerScale;
         world[SimulationGlobal.Mode] = viewerMode;
@@ -928,6 +929,7 @@ internal sealed partial class SimulationServer
         editingView = false;
         doorWindowBuildToolActive = false;
         wallpaperBuildToolActive = false;
+        SyncLightingPreview();
         if (viewerMode is 1 or 2)
             viewerMode = 0;
         if (world is not null)

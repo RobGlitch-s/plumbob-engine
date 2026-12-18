@@ -32,7 +32,8 @@ internal static class ProfileBootstrap
     {
         var game = Path.GetFullPath(gameDirectory);
         var profile = Path.GetFullPath(profileDirectory);
-        var allSources = FindUserDataDirectories(game);
+        // Na Legacy Collection os saves do jogador ficam em "Jogos Salvos", não na pasta do jogo.
+        var allSources = FindUserDataDirectories(OriginalSaves.Root(game));
         if (allSources.Length == 0) throw new DirectoryNotFoundException("The selected Sims installation has no UserData directories.");
 
         if (onlySource is not null)

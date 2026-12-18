@@ -1066,6 +1066,7 @@ public sealed class SimsBitmapFont
     public bool CanRenderText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        text = UiText.T(text);
         foreach (char ch in text)
         {
             if (ch == ' ')
@@ -1159,6 +1160,7 @@ public sealed class SimsBitmapFont
     public int TextWidth(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        text = UiText.T(text);
         if (text.Length == 0)
             return 0;
 
@@ -1176,6 +1178,7 @@ public sealed class SimsBitmapFont
     public List<string> WrappedLines(string text, int width)
     {
         ArgumentNullException.ThrowIfNull(text);
+        text = UiText.T(text);
         if (width <= 0 || text.Length > 8192)
             throw new ContentError("Invalid bitmap font paragraph");
 
@@ -1224,7 +1227,7 @@ public sealed class SimsBitmapFont
     }
 
     public (int Width, int Height, byte[] Rgba) Rasterize(string text, (byte R, byte G, byte B) color) =>
-        RasterizeBitmap1x(text, color, margin: 3);
+        RasterizeBitmap1x(UiText.T(text ?? throw new ArgumentNullException(nameof(text))), color, margin: 3);
 
     private (int Width, int Height, byte[] Rgba) RasterizeBitmap1x(string text, (byte R, byte G, byte B) color, int margin)
     {
@@ -1278,6 +1281,7 @@ public sealed class SimsBitmapFont
     public HiDpiRaster RasterizeHiDpi(string text, (byte R, byte G, byte B) color, int logicalMargin = 3)
     {
         ArgumentNullException.ThrowIfNull(text);
+        text = UiText.T(text);
         if (text.Length > 512 || text.Contains('\n') || text.Contains('\r'))
             throw new ContentError("Invalid bitmap font label");
         ArgumentOutOfRangeException.ThrowIfNegative(logicalMargin);

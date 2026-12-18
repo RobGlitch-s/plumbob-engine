@@ -39,11 +39,34 @@ public sealed class OriginalCursors
             return cached;
 
         byte[]? data = ReadCursorBytes(name);
-        nint cursor = data is not null ? MakeCursor(data) : nint.Zero;
+        nint cursor = data is not null ? MakeCursor(data)
+            : BuiltIn(name) is { } builtIn ? MakeCursor(builtIn)
+            : nint.Zero;
         if (cursor == nint.Zero)
             Console.Error.WriteLine($"SimsSDL: cursor {name}.cur could not be loaded");
         _cache[name] = cursor;
         return cursor;
+    }
+
+    // Cursores que não existem no jogo original (ex.: o conta-gotas), desenhados pelo próprio motor.
+    private static CursorSprite? BuiltIn(string name) =>
+        string.Equals(name, EditorToolIcons.EyedropperCursorName, StringComparison.Ordinal)
+            ? EditorToolIcons.EyedropperCursor()
+            : null;
+
+    private static unsafe nint MakeCursor(CursorSprite sprite)
+    {
+        SDL_Surface* surface = SurfaceFromRgba(sprite.Rgba, sprite.Width, sprite.Height);
+        if (surface == null)
+            return nint.Zero;
+        try
+        {
+            return SDL_CreateColorCursor(surface, sprite.HotX, sprite.HotY);
+        }
+        finally
+        {
+            SDL_DestroySurface(surface);
+        }
     }
 
     private byte[]? ReadCursorBytes(string name)
@@ -99,7 +122,7 @@ public sealed class OriginalCursors
             byte[]? data = ReadCursorBytes(name);
             cached = data is not null && DecodeRgba(data, out int w, out int h, out int hx, out int hy) is { } rgba
                 ? new CursorSprite(w, h, hx, hy, rgba)
-                : null;
+                : BuiltIn(name);
             _spriteCache[name] = cached;
         }
 
@@ -252,7 +275,11 @@ public sealed class OriginalCursors
         byte[]? rgba = DecodeRgba(bytes, out int width, out int height, out hotX, out hotY);
         if (rgba is null)
             return null;
+        return SurfaceFromRgba(rgba, width, height);
+    }
 
+    private static unsafe SDL_Surface* SurfaceFromRgba(byte[] rgba, int width, int height)
+    {
         SDL_Surface* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
         if (surface == null)
             return null;

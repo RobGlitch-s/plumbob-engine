@@ -27,6 +27,7 @@ internal sealed class Options
     public string? Workspace { get; set; }
     public string? DataRoot { get; set; }
     public string Profile { get; set; } = "player";
+    public string? Language { get; set; }
     public bool ExplicitProfile { get; set; }
     public int Neighborhood { get; set; } = 1;
     public bool ExplicitNeighborhood { get; set; }
@@ -124,6 +125,13 @@ internal sealed class Options
                     break;
                 case "--no-audio":
                     Audio = false;
+                    break;
+                case "--language":
+                    Language = ReadValue(argument);
+                    if (SimsSDL.Core.InstalledGameLanguage.FromSetting(Language) is null)
+                    {
+                        throw new ContentError($"--language precisa ser um código de 1 a 20 ou um nome como pt-BR (recebido: {Language})");
+                    }
                     break;
                 case "--house":
                     House = int.TryParse(ReadValue(argument), NumberStyles.Integer, CultureInfo.InvariantCulture, out int house)
@@ -401,13 +409,14 @@ internal static unsafe partial class Program
             SimsSDL [--house <1-100>] [--game <game dir> | --choose-game] [--workspace <repo>] [--data-root <dir>] [--profile player]
                     [--neighborhood 1] [--speed 0|1|3|10] [--answer-dialogs] [--no-audio] [--packs <dir>] [--script <file>]
                     [--log <file>] [--gpu-driver <direct3d12|vulkan|metal>] [--hot-reload-shaders | --no-hot-reload-shaders]
+                    [--language <1-20|pt-BR|en>]
             SimsSDL [--packs <dir>] --pack-report | --validate-packs | --list-plugins | --trust-plugin <pack> | --revoke-plugin <pack>
                     | --allocate-object-guid <name> --pack-id <pack> | --reserve-object-guid <name> --pack-id <pack> | --mount <dir>
 
         With --png it renders one frame offscreen and writes it out; otherwise it opens a window where the mouse wheel
         zooms, the arrow keys or a right drag pan, and a left click prints the object and wall under the cursor. A live lot
         plays with the original control panel, pie menus, dialogs and buy and build tools and the macOS client's keys
-        (P pause, space next Sim, 1-3 speeds, W walls, B buy, F build, R rotate, [ ] camera, S save, E pack panels);
+        (P pause, space next Sim, 1-3 speeds, W walls, B buy, F build, R rotate, [ ] camera, S save, Q load, E eyedropper, L view lighting);
         --answer-dialogs answers each game dialog with its first choice. --script drives the window from a file of clicks, keys
         and screenshots (`InputScript`) and exits with status 2 when a step fails.
         """;
@@ -460,6 +469,11 @@ internal static unsafe partial class Program
             string dataRoot = options.DataRoot ?? InstallLocator.DefaultDataRoot(workspace);
             options.Workspace = workspace;
             options.DataRoot = dataRoot;
+
+            // Idioma: --language tem prioridade; senão, o arquivo language.txt na pasta de dados do Plumbob Engine.
+            SimsSDL.Core.InstalledGameLanguage.Override =
+                SimsSDL.Core.InstalledGameLanguage.FromSetting(options.Language)
+                ?? SimsSDL.Core.InstalledGameLanguage.FromSettingFile(Path.Combine(dataRoot, "language.txt"));
 
             if (options.PackCommand is { } command)
             {
@@ -2579,6 +2593,7 @@ internal static unsafe partial class Program
                 case "--pack-id":
                 case "--zoom":
                 case "--gpu-driver":
+                case "--language":
                 case "--video":
                 case "--fps":
                     i++;

@@ -496,6 +496,10 @@ internal sealed partial class LiveController
 
         switch (key)
         {
+            case Key.Escape when _eyedropperActive:
+                CancelEyedropper();
+                break;
+
             case Key.Escape when RoofPieceSelected:
                 ClearRoofSelection(withSound: true);
                 break;
@@ -788,8 +792,16 @@ internal sealed partial class LiveController
                 SaveGame();
                 break;
 
-            case Key.Character { Value: "l" }:
+            case Key.Character { Value: "q" }:
                 LoadGame();
+                break;
+
+            case Key.Character { Value: "e" }:
+                ToggleEyedropper();
+                break;
+
+            case Key.Character { Value: "l" } when Ui.BuyMode || Ui.BuildMode:
+                CycleTimePreview();
                 break;
 
             case Key.Delete or Key.Backspace:

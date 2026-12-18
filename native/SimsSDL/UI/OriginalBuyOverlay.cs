@@ -96,6 +96,15 @@ public sealed class OriginalBuyOverlay
     public uint? Selected =>
         Selection.Target is { IsCatalog: true } target ? target.CatalogGuid : null;
 
+    // Item pego pelo conta-gotas: pode não estar na página aberta do catálogo, então guarda o preço aqui.
+    public (uint Guid, int Price)? PinnedCatalog { get; private set; }
+
+    public void PinCatalogSelection(uint guid, int price)
+    {
+        Selection.ChooseCatalog(guid);
+        PinnedCatalog = guid == 0 ? null : (guid, price);
+    }
+
     public int Direction => Selection.Direction;
 
     public BuyCatalogPage.Item? SelectedItem =>
@@ -244,6 +253,7 @@ public sealed class OriginalBuyOverlay
             return false;
 
         Selection.ChooseCatalog(guid);
+        PinnedCatalog = null;
         return true;
     }
 
@@ -441,7 +451,7 @@ public sealed class OriginalBuyOverlay
         _icons = icons;
         _previews = previews;
 
-        if (Selected is { } selGuid && !page.Items.Any(item => item.Guid == selGuid))
+        if (Selected is { } selGuid && PinnedCatalog?.Guid != selGuid && !page.Items.Any(item => item.Guid == selGuid))
             Selection.Cancel();
     }
 

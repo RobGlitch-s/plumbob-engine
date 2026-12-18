@@ -868,7 +868,7 @@ internal static partial class SceneExporter
             mapRooms += map.RoomIds.Count;
 
         return (xor, sum, world.PersonRoomMotiveEntries.Count, mapRooms,
-            world.Clock.Hour * 60 + world.Clock.Minute, world.Clock.TimeOfDay);
+            SceneLighting.EffectiveMinutes(world), SceneLighting.EffectivePhase(world));
     }
 
     private static bool IsPersonHiddenBehindClosedRoof(SimulationWorld world, XPerson person)

@@ -119,7 +119,7 @@ public static class SaveManager
             !(seedNumber == 1 && Directory.Exists(Path.Combine(profileDir, "UserData1"))) &&
             !deleted.Contains(seedNumber) &&
             !string.IsNullOrWhiteSpace(gameRoot) &&
-            Directory.Exists(Path.Combine(gameRoot, seedFolder)))
+            Directory.Exists(Path.Combine(SimsSimulation.OriginalSaves.Root(gameRoot), seedFolder)))
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, seedNumber);
         }
@@ -137,7 +137,7 @@ public static class SaveManager
         {
             string? profileUserDir = ResolveExistingUserDataDirectory(profileDir, number);
             bool isImported = profileUserDir is not null;
-            string? userDir = profileUserDir ?? ResolveExistingUserDataDirectory(gameRoot, number);
+            string? userDir = profileUserDir ?? ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), number);
             if (userDir is null)
                 continue;
 
@@ -207,7 +207,7 @@ public static class SaveManager
 
         var profileDir = ProfileDirectory(dataRoot, profileId);
         string? sourceDir = ResolveExistingUserDataDirectory(profileDir, sourceNeighborhood);
-        if (sourceDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(gameRoot, sourceNeighborhood) is not null)
+        if (sourceDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), sourceNeighborhood) is not null)
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, sourceNeighborhood);
             sourceDir = ResolveExistingUserDataDirectory(profileDir, sourceNeighborhood);
@@ -255,7 +255,7 @@ public static class SaveManager
 
         var profileDir = ProfileDirectory(dataRoot, profileId);
         string? userDir = ResolveExistingUserDataDirectory(profileDir, neighborhood);
-        if (userDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(gameRoot, neighborhood) is not null)
+        if (userDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), neighborhood) is not null)
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, neighborhood);
             userDir = ResolveExistingUserDataDirectory(profileDir, neighborhood);
@@ -335,7 +335,7 @@ public static class SaveManager
                 SimsSimulation.ProfileBootstrap.DeleteProfileDirectory(alt);
         }
 
-        if (!string.IsNullOrWhiteSpace(gameRoot) && SimsSimulation.Neighborhoods.Installed(gameRoot).Contains(neighborhood))
+        if (!string.IsNullOrWhiteSpace(gameRoot) && SimsSimulation.Neighborhoods.Installed(SimsSimulation.OriginalSaves.Root(gameRoot)).Contains(neighborhood))
         {
             MarkDeletedNeighborhood(profileDir, neighborhood);
         }
@@ -720,6 +720,10 @@ public static class SaveManager
         throw new InvalidOperationException($"Maximum of {SimsSimulation.Neighborhoods.Maximum} neighborhoods reached.");
     }
 
+    // Pasta com os saves originais do jogador (na Legacy Collection, a pasta "Jogos Salvos").
+    private static string? OriginalSavesRoot(string? gameRoot) =>
+        string.IsNullOrWhiteSpace(gameRoot) ? gameRoot : SimsSimulation.OriginalSaves.Root(gameRoot);
+
     private static string? ResolveExistingUserDataDirectory(string? root, int neighborhood)
     {
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
@@ -981,6 +985,10 @@ public static class SaveManager
             if (File.Exists(communityHouse))
                 return communityHouse;
         }
+
+        string savedFallback = Path.Combine(SimsSimulation.OriginalSaves.Root(gameRoot), "UserData", relativePath);
+        if (File.Exists(savedFallback))
+            return savedFallback;
 
         string fallback = Path.Combine(gameRoot, "UserData", relativePath);
         return File.Exists(fallback) ? fallback : null;

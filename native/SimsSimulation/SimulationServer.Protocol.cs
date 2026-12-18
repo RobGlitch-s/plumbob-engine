@@ -292,6 +292,7 @@ internal sealed partial class SimulationServer
                     editingView = requestedEditingView;
                     doorWindowBuildToolActive = requestedDoorWindowView;
                     wallpaperBuildToolActive = requestedWallpaperView;
+                    SyncLightingPreview();
                     if (!LevelExists(viewLevel, Stories))
                     {
                         viewLevel = FallbackViewLevel(Stories);
@@ -760,6 +761,12 @@ internal sealed partial class SimulationServer
             }
             case "previewObject":
                 result = PreviewObject(request);
+                break;
+            case "eyedropper":
+                result = Eyedropper(request);
+                break;
+            case "lightingPreview":
+                result = LightingPreview(request);
                 break;
             case "buildCursor":
                 result = PreviewObject(request, cursor: true);

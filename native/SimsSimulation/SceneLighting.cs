@@ -145,6 +145,27 @@ internal static class SceneLighting
     [ThreadStatic]
     private static Room[]? s_roomScratch;
 
+    // Hora (em minutos) usada só para a luz nos modos Comprar/Construir; null = hora real do jogo.
+    private static int s_previewMinutes = -1;
+
+    internal static int? PreviewMinutes
+    {
+        get => Volatile.Read(ref s_previewMinutes) is var minutes && minutes >= 0 ? minutes : null;
+        set => Volatile.Write(ref s_previewMinutes, value is int minutes ? Math.Clamp(minutes, 0, 24 * 60 - 1) : -1);
+    }
+
+    internal static int EffectiveMinutes(SimulationWorld world) =>
+        PreviewMinutes ?? world.Clock.Hour * 60 + world.Clock.Minute;
+
+    // Mesma regra de SimulationClock.TimeOfDay.
+    internal static int EffectivePhase(SimulationWorld world)
+    {
+        if (PreviewMinutes is not int minutes)
+            return world.Clock.TimeOfDay;
+        var hour = minutes / 60;
+        return hour < 6 ? 2 : hour == 6 ? 3 : hour < 18 ? 0 : hour == 18 ? 1 : 2;
+    }
+
     public static State? Build(SimulationWorld world, RoomMap? roomMap, short house, State? previous = null)
     {
         var allRoomIds = new SortedSet<ushort>();
@@ -157,7 +178,7 @@ internal static class SceneLighting
             foreach (var id in map.RoomIds) allRoomIds.Add(id);
         }
         if (allRoomIds.Count == 0) return null;
-        var phase = world.Clock.TimeOfDay;
+        var phase = EffectivePhase(world);
         var outside = Level(ClampSpriteLight(OutsideLight(phase), phase));
         var maxRoomId = Math.Max((int)allRoomIds.Max, RoomMap.NoRoom);
         var count = maxRoomId + 1;
@@ -184,7 +205,7 @@ internal static class SceneLighting
             ? previousRooms
             : rooms.AsSpan(0, count).ToArray();
         return new State(new RGB(outside, outside, outside), built, Backdrop(phase, house),
-            world.Clock.Hour * 60 + world.Clock.Minute, phase);
+            EffectiveMinutes(world), phase);
     }
 
     private static float OutsideLight(int phase) => phase switch { 0 => 1f, 1 or 3 => 0.5f, _ => 0f };

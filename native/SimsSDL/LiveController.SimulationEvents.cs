@@ -571,6 +571,12 @@ internal sealed partial class LiveController
                 RequestPlacement();
             }
 
+            if (type == "response" && id is not null && id == _pendingEyedropRequest)
+            {
+                _pendingEyedropRequest = null;
+                HandleEyedropResponse(ok, evt);
+            }
+
             if (type == "response" && id is not null && id == _pendingBuildCatalog)
             {
                 _pendingBuildCatalog = null;
@@ -608,6 +614,7 @@ internal sealed partial class LiveController
                         var page = JsonSerializer.Deserialize<BuildCatalogPage>(rawJson, PackContentPaths.JsonReadOptions)
                             ?? throw new ContentError("Build catalog page decoded to null");
                         Ui.Build.Update(page, buildRoot);
+                        ContinueEyedropBuildFocus(page);
                         if (page.Kind == BuildCatalogPage.CatalogKind.Roof)
                         {
                             Ui.Build.Choose(Ui.RoofStyle);

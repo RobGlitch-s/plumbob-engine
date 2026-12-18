@@ -793,6 +793,7 @@ public sealed partial class GameContent
         var baseRoot = PackContentPaths.ResolveSymlinksInPath(root);
         Root = baseRoot;
         Language = InstalledGameLanguage.Detect(baseRoot);
+        UiText.Activate(Language.Code);
         UI = new FARArchive(Path.Combine(baseRoot, "UIGraphics", "UIGraphics.far"));
         DisabledDownloadFolders = (disabledDownloadFolders ?? [])
             .Where(static s => !string.IsNullOrWhiteSpace(s))

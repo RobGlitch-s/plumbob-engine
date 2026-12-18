@@ -4,6 +4,66 @@ public sealed record class InstalledGameLanguage(int Code, string Name, ushort? 
 {
     public static InstalledGameLanguage EnglishUS { get; } = new(1, "English (US)", null);
 
+    // Idioma escolhido pelo jogador (opção --language, variável SIMS_LANGUAGE ou arquivo language.txt).
+    // Quando definido, vale mais que o idioma detectado no Sims.exe.
+    public static InstalledGameLanguage? Override { get; set; }
+
+    // Aceita um código de 1 a 20 ou um nome como "pt-BR", "pt", "portugues", "en".
+    public static InstalledGameLanguage? FromSetting(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        string text = value.Trim().ToLowerInvariant().Replace('_', '-');
+        int? code = text switch
+        {
+            "pt" or "pt-br" or "pt-pt" or "portuguese" or "portugues" or "português" or "portugues-br" => 14,
+            "en" or "en-us" or "english" or "ingles" or "inglês" => 1,
+            "en-gb" => 2,
+            "fr" or "french" or "frances" or "francês" => 3,
+            "de" or "german" or "alemao" or "alemão" => 4,
+            "it" or "italian" or "italiano" => 5,
+            "es" or "spanish" or "espanhol" => 6,
+            _ => int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsed)
+                ? parsed
+                : null,
+        };
+
+        if (code is not (>= 1 and <= 20))
+            return null;
+
+        foreach (var (windowsID, languageCode, name) in SupportedLanguages)
+        {
+            if (languageCode == code)
+                return new InstalledGameLanguage(languageCode, name, windowsID);
+        }
+
+        return null;
+    }
+
+    // Lê a primeira linha útil do arquivo (linhas vazias ou começando com # são ignoradas).
+    public static InstalledGameLanguage? FromSettingFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            foreach (string line in File.ReadLines(path))
+            {
+                string trimmed = line.Trim().TrimStart('\uFEFF');
+                if (trimmed.Length == 0 || trimmed.StartsWith('#'))
+                    continue;
+                return FromSetting(trimmed);
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
     private static readonly (ushort WindowsID, int Code, string Name)[] SupportedLanguages =
     [
         (0x0409, 1, "English (US)"),
@@ -42,6 +102,13 @@ public sealed record class InstalledGameLanguage(int Code, string Name, ushort? 
     public static InstalledGameLanguage Detect(string gameRoot)
     {
         ArgumentNullException.ThrowIfNull(gameRoot);
+        if (Override is not null)
+            return Override;
+        if (FromSetting(Environment.GetEnvironmentVariable("SIMS_LANGUAGE")) is { } fromEnvironment)
+            return fromEnvironment;
+        if (DetectSteamLegacy(gameRoot) is { } fromSteam)
+            return fromSteam;
+
         try
         {
             string exePath = Path.Combine(gameRoot, "Sims.exe");
@@ -55,6 +122,61 @@ public sealed record class InstalledGameLanguage(int Code, string Name, ushort? 
         {
             return EnglishUS;
         }
+    }
+
+    // The Sims Legacy Collection (Steam, app 3314060): o idioma é escolhido na Steam e fica gravado em
+    // steamapps/appmanifest_3314060.acf, não no Sims.exe. Procura esse arquivo subindo a partir da pasta do jogo.
+    private const string SteamLegacyManifest = "appmanifest_3314060.acf";
+
+    private static readonly (string SteamName, int Code)[] SteamLanguages =
+    [
+        ("english", 1), ("french", 3), ("german", 4), ("italian", 5), ("spanish", 6), ("latam", 6),
+        ("dutch", 7), ("danish", 8), ("swedish", 9), ("norwegian", 10), ("finnish", 11), ("russian", 13),
+        ("brazilian", 14), ("portuguese", 14), ("japanese", 15), ("polish", 16), ("schinese", 17),
+        ("tchinese", 18), ("thai", 19), ("koreana", 20), ("korean", 20),
+    ];
+
+    public static InstalledGameLanguage? DetectSteamLegacy(string gameRoot)
+    {
+        try
+        {
+            DirectoryInfo? directory = new DirectoryInfo(gameRoot);
+            for (int depth = 0; directory is not null && depth < 5; depth++, directory = directory.Parent)
+            {
+                string manifest = Path.Combine(directory.FullName, SteamLegacyManifest);
+                if (File.Exists(manifest))
+                    return ParseSteamManifest(File.ReadAllText(manifest));
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    public static InstalledGameLanguage? ParseSteamManifest(string text)
+    {
+        // Procura linhas como:  "language"   "brazilian"
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (!line.StartsWith("\"language\"", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string[] parts = line.Split('"', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length < 2)
+                continue;
+
+            string steamName = parts[^1].ToLowerInvariant();
+            foreach (var (name, code) in SteamLanguages)
+            {
+                if (name == steamName)
+                    return FromSetting(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return null;
     }
 
     public static InstalledGameLanguage? Parse(byte[] data)

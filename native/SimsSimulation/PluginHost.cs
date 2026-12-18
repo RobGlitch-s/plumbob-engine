@@ -415,6 +415,19 @@ internal sealed class PluginHost : IDisposable
     public IReadOnlyList<PanelDescriptor> Panels { get; }
     public IReadOnlyList<PackDescriptor> MigratedPacks { get; }
 
+    // Faz um pacote republicar o estado (usado pela hora de visualização dos modos Comprar/Construir).
+    public void RefreshPack(string packId)
+    {
+        foreach (var plugin in loaded)
+        {
+            if (string.Equals(plugin.Descriptor.PackId, packId, StringComparison.OrdinalIgnoreCase))
+                Guard(plugin, "OnTick", () => plugin.Instance.OnTick(0));
+        }
+
+        FlushPanels();
+        FlushClientStates();
+    }
+
     public void Tick(long update)
     {
         foreach (var plugin in loaded) Guard(plugin, "OnTick", () => plugin.Instance.OnTick(update));

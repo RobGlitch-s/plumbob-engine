@@ -580,6 +580,8 @@ public sealed class LiveUI
     {
         get
         {
+            if (Buy.PinnedCatalog is { } pinned && Buy.Selected == pinned.Guid)
+                return pinned.Price;
             if (BuildMode && (Build.SelectedObjectGUID ?? Buy.Selected) is uint guid)
             {
                 if (Build.Page?.Items is { } pageItems)

@@ -29,8 +29,9 @@ internal sealed class PluginWorld(
     private SimulationWorld World => world() ?? throw new InvalidOperationException("No native lot is loaded");
 
     public short House => house();
-    public int Hours => World.Clock.Hour;
-    public int Minutes => World.Clock.Minute;
+    // Nos modos Comprar/Construir, a hora de visualização escolhida pelo jogador (só afeta a luz; o jogo fica pausado).
+    public int Hours => SceneLighting.EffectiveMinutes(World) / 60;
+    public int Minutes => SceneLighting.EffectiveMinutes(World) % 60;
     public int Month => World.CurrentDate?.Month ?? 0;
     public int DayOfMonth => World.CurrentDate?.Day ?? 0;
     public bool Paused => paused();

@@ -167,9 +167,10 @@ public static class Neighborhoods
         if (!string.IsNullOrWhiteSpace(gameRoot) && Directory.Exists(gameRoot))
         {
             var deleted = ReadDeleted(profile);
-            foreach (int n in Installed(gameRoot))
+            var savesRoot = OriginalSaves.Root(gameRoot);
+            foreach (int n in Installed(savesRoot))
             {
-                if (!deleted.Contains(n) && HasNeighborhoodIff(gameRoot, n))
+                if (!deleted.Contains(n) && HasNeighborhoodIff(savesRoot, n))
                     visible.Add(n);
             }
         }

@@ -847,6 +847,18 @@ internal sealed partial class LiveController
                 return;
             }
 
+            if (!HasBlockingDialog && TryEditorToolWidgetClick(point))
+            {
+                PrimaryGesture = false;
+                return;
+            }
+
+            if (!HasBlockingDialog && TryEyedrop(point))
+            {
+                PrimaryGesture = false;
+                return;
+            }
+
             if (deleting && DeleteBuildObject(point))
             {
                 PrimaryGesture = false;
@@ -1491,68 +1503,23 @@ internal sealed partial class LiveController
 
                 if ((!Ui.ShowsDisposePanel || local.X < 220) && Ui.Build.ActionAt(local, LogicalCanvas) is { } buildAction)
                 {
+                    if (buildAction is not (OriginalBuildOverlay.Action.Eyedropper or OriginalBuildOverlay.Action.Page))
+                    {
+                        // Escolher outra ferramenta do painel desliga o conta-gotas.
+                        _eyedropperActive = false;
+                    }
+
                     switch (buildAction)
                     {
+                        case OriginalBuildOverlay.Action.Eyedropper:
+                            ToggleEyedropper();
+                            break;
                         case OriginalBuildOverlay.Action.Page pageAction:
                             PlayUISound("ui_click");
                             RequestBuildCatalog(offset: pageAction.Offset);
                             break;
                         case OriginalBuildOverlay.Action.Kind kindAction:
-                            BuildCatalogPage.CatalogKind kind = kindAction.Value;
-                            PlayUISound("ui_click");
-                            CancelRoofStroke();
-                            ClearRoofSelection(withSound: false);
-                            DismissMenu();
-                            ClearBuildCursor();
-                            Ui.Buy.CancelSelection();
-                            _desiredPlacement = null;
-                            _checkedPlacement = null;
-                            Renderer.UpdatePlacement(null);
-                            bool leavingRoof = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Roof && kind != BuildCatalogPage.CatalogKind.Roof;
-                            int groundedLevel = kind is BuildCatalogPage.CatalogKind.Water or BuildCatalogPage.CatalogKind.Foundation
-                                ? 1
-                                : leavingRoof ? _levelBeforeRoofTool ?? EffectiveViewLevel : EffectiveViewLevel;
-                            if (kind == BuildCatalogPage.CatalogKind.Roof)
-                            {
-                                if (Ui.Build.Kind != BuildCatalogPage.CatalogKind.Roof)
-                                {
-                                    _levelBeforeRoofTool = EffectiveViewLevel;
-                                }
-
-                                _pendingRoofsVisible = true;
-                                _pendingWallMode = "up";
-                                var roofPayload = new Dictionary<string, object?>
-                                {
-                                    ["visible"] = true,
-                                    ["doorWindowTool"] = false,
-                                };
-                                if (Renderer.StoryCount > 1)
-                                {
-                                    _pendingViewLevel = Renderer.StoryCount;
-                                    roofPayload["level"] = Renderer.StoryCount;
-                                }
-
-                                _pendingViewSceneRevision = null;
-                                _pendingViewRequestID = Send("roofs", roofPayload);
-                            }
-                            else if (groundedLevel != EffectiveViewLevel)
-                            {
-                                Ui.Build.ChangeKind(kind);
-                                SelectStory(groundedLevel, doorWindowTool: false);
-                            }
-                            else if (EffectiveRoofsVisible)
-                            {
-                                _pendingRoofsVisible = false;
-                                _pendingViewSceneRevision = null;
-                                _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
-                                {
-                                    ["visible"] = false,
-                                    ["doorWindowTool"] = false,
-                                });
-                            }
-
-                            Ui.Build.ChangeKind(kind);
-                            RequestBuildCatalog(offset: 0);
+                            SwitchBuildKind(kindAction.Value);
                             break;
                         case OriginalBuildOverlay.Action.Select selectPattern:
                             Ui.Buy.CancelSelection();
@@ -2636,6 +2603,7 @@ internal sealed partial class LiveController
                 widgets[^1] = FanSeasonsPanelIcon.Widget(fanPack.PackId, fanSeason, Ui.Device);
             }
         }
+        UpdateEditorToolWidgets();
         EnsureSimlessEditingMode();
         if (Ui.Loading && Ui.TravelLoadScreen is null && _splashProgressQueue.Count > 0)
         {
@@ -2859,6 +2827,65 @@ internal sealed partial class LiveController
         _simulatorViewScrolling = scrolling;
     }
 
+    // Troca a ferramenta do modo Construir (piso, papel de parede, paredes...). Usado pelo painel e pelo conta-gotas.
+    private void SwitchBuildKind(BuildCatalogPage.CatalogKind kind)
+    {
+        PlayUISound("ui_click");
+        CancelRoofStroke();
+        ClearRoofSelection(withSound: false);
+        DismissMenu();
+        ClearBuildCursor();
+        Ui.Buy.CancelSelection();
+        _desiredPlacement = null;
+        _checkedPlacement = null;
+        Renderer.UpdatePlacement(null);
+        bool leavingRoof = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Roof && kind != BuildCatalogPage.CatalogKind.Roof;
+        int groundedLevel = kind is BuildCatalogPage.CatalogKind.Water or BuildCatalogPage.CatalogKind.Foundation
+            ? 1
+            : leavingRoof ? _levelBeforeRoofTool ?? EffectiveViewLevel : EffectiveViewLevel;
+        if (kind == BuildCatalogPage.CatalogKind.Roof)
+        {
+            if (Ui.Build.Kind != BuildCatalogPage.CatalogKind.Roof)
+            {
+                _levelBeforeRoofTool = EffectiveViewLevel;
+            }
+
+            _pendingRoofsVisible = true;
+            _pendingWallMode = "up";
+            var roofPayload = new Dictionary<string, object?>
+            {
+                ["visible"] = true,
+                ["doorWindowTool"] = false,
+            };
+            if (Renderer.StoryCount > 1)
+            {
+                _pendingViewLevel = Renderer.StoryCount;
+                roofPayload["level"] = Renderer.StoryCount;
+            }
+
+            _pendingViewSceneRevision = null;
+            _pendingViewRequestID = Send("roofs", roofPayload);
+        }
+        else if (groundedLevel != EffectiveViewLevel)
+        {
+            Ui.Build.ChangeKind(kind);
+            SelectStory(groundedLevel, doorWindowTool: false);
+        }
+        else if (EffectiveRoofsVisible)
+        {
+            _pendingRoofsVisible = false;
+            _pendingViewSceneRevision = null;
+            _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
+            {
+                ["visible"] = false,
+                ["doorWindowTool"] = false,
+            });
+        }
+
+        Ui.Build.ChangeKind(kind);
+        RequestBuildCatalog(offset: 0);
+    }
+
     private string CursorStem(CGPoint point)
     {
         if (!Ui.ShowsLot || Ui.OptionsMode || Ui.HelpVisible || Ui.Album.Visible || Ui.Camera.Visible
@@ -2867,6 +2894,11 @@ internal sealed partial class LiveController
             || OverPanelControls(point))
         {
             return "Arrow";
+        }
+
+        if (_eyedropperActive && (Ui.BuyMode || Ui.BuildMode))
+        {
+            return EditorToolIcons.EyedropperCursorName;
         }
 
         if (Ui.BuildMode)
