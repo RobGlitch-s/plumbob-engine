@@ -586,7 +586,10 @@
     "The trip could not be started.": "Não foi possível começar a viagem.",
     "This Sim is not visiting a neighbor.": "Este Sim não está visitando um vizinho.",
     "Only household Sims can travel.": "Só os Sims da família podem viajar.",
-    "Travel entries are only on the Sim itself.": "As opções de viagem ficam no próprio Sim."
+    "Travel entries are only on the Sim itself.": "As opções de viagem ficam no próprio Sim.",
+    "Call Bus to Old Town": "Chamar Ônibus para a Cidade Velha",
+    "The bus only leaves from home.": "O ônibus só sai de casa.",
+    "That travel option is not available here.": "Essa opção de viagem não está disponível aqui."
   },
   "patterns": [
     {

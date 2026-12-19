@@ -9,12 +9,17 @@ namespace SimsSimulation;
 //  - Clicking your own Sim on your home lot shows "Visit.../<family>": the Sim leaves, the home lot is
 //    saved exactly as it is now, and the neighbor's lot is loaded with the Sim arriving there.
 //  - The visited lot is never written back to disk: when the Sim goes home it stays as it was before.
-//  - While visiting, clicking your own Sim shows "Go Home".
+//  - The phone on the home lot offers "Call Bus to Old Town": the whole household rides along and the
+//    player picks the house to visit on the neighborhood map ("busTravelMap" event, "busTravel" command).
+//  - While visiting, clicking your own Sim shows "Go Home" and the whole visiting group goes back.
 // Both entries travel through the same lot-switch path the game's own travel uses.
 internal sealed partial class SimulationServer
 {
     internal const string VisitMenuPack = "plumbob.visit";
     private const string VisitGoHomeEntry = "goHome";
+    private const string VisitBusEntry = "bus";
+    private const int BusTravelMapMode = 1;
+    private int busResumeSpeed;
     private const string VisitEntryPrefix = "visit:";
     private const int MaxVisitMenuEntries = 24;
 
@@ -46,17 +51,34 @@ internal sealed partial class SimulationServer
             return entries;
         }
 
-        // Visits only start from the household's own residential home lot.
-        if (suspendedHomeLot is not null || ActiveFamily() is not { } family || family.HouseNumber != house ||
-            !IsResidentialHouseNumber(house))
-            return entries;
-        var userData = Neighborhoods.UserData(profile);
-        if (Neighborhoods.IsCommunityLot(userData, house))
+        if (!CanStartVisitFromHome(out var userData))
             return entries;
 
         foreach (var (targetHouse, name) in VisitableHomes(userData).Take(MaxVisitMenuEntries))
             entries.Add(VisitMenuEntry($"Visit.../{name}", $"{VisitEntryPrefix}{targetHouse}"));
         return entries;
+    }
+
+    // Visits only start from the household's own residential home lot.
+    private bool CanStartVisitFromHome(out string userData)
+    {
+        userData = Neighborhoods.UserData(profile);
+        return world is not null && lot is not null && !editingView && suspendedHomeLot is null &&
+               ActiveFamily() is { } family && family.HouseNumber == house &&
+               IsResidentialHouseNumber(house) && !Neighborhoods.IsCommunityLot(userData, house);
+    }
+
+    private static bool IsPhoneObject(XObject target) =>
+        target is not XPerson &&
+        (target.TypeRecord?.Name ?? "").Contains("Phone", StringComparison.OrdinalIgnoreCase);
+
+    // "Call Bus to Old Town" on any phone of the home lot.
+    private IEnumerable<object> PhoneMenuEntries(XPerson actor, XObject target)
+    {
+        if (!IsPhoneObject(target) || !IsHouseholdPerson(actor) || !CanStartVisitFromHome(out var userData) ||
+            VisitableHomes(userData).Count == 0)
+            return [];
+        return [VisitMenuEntry("Call Bus to Old Town", VisitBusEntry)];
     }
 
     private static object VisitMenuEntry(string name, string entry) => new
@@ -111,7 +133,18 @@ internal sealed partial class SimulationServer
         if (entry == VisitGoHomeEntry)
         {
             if (!IsVisitingNeighborHome) throw new InvalidOperationException("This Sim is not visiting a neighbor.");
-            StartHouseholdTravel(actor, -1);
+            // Everyone who came on the visit goes home together.
+            StartHouseholdTravel(actor, -1, wholeGroup: true);
+            return State();
+        }
+
+        if (entry == VisitBusEntry)
+        {
+            if (!CanStartVisitFromHome(out _)) throw new InvalidOperationException("The bus only leaves from home.");
+            // Pause while the player chooses a house on the map; the client opens it on this event.
+            busResumeSpeed = speed > 0 ? speed : lastRunningSpeed;
+            SetSimulationSpeed(0);
+            Write(new { type = "busTravelMap", mode = BusTravelMapMode });
             return State();
         }
 
@@ -128,17 +161,52 @@ internal sealed partial class SimulationServer
         return State();
     }
 
-    private void StartHouseholdTravel(XPerson traveller, short targetHouse)
+    // Answer to the bus map: -1 cancels, a house number sends the whole household there.
+    private object BusTravel(JsonElement request)
+    {
+        var targetHouse = request.TryGetProperty("house", out var houseValue) && houseValue.TryGetInt16(out var parsedHouse)
+            ? parsedHouse : throw new ArgumentException("house must be a lot number or -1.");
+        if (targetHouse == -1)
+        {
+            if (busResumeSpeed > 0) SetSimulationSpeed(busResumeSpeed);
+            busResumeSpeed = 0;
+            return State();
+        }
+
+        if (!CanStartVisitFromHome(out var userData)) throw new InvalidOperationException("The bus only leaves from home.");
+        if (!VisitableHomes(userData).Any(home => home.House == targetHouse))
+            throw new InvalidOperationException("That lot cannot be visited right now.");
+        var traveller = SelectedPerson();
+        if (!IsHouseholdPerson(traveller)) throw new InvalidOperationException("Only household Sims can travel.");
+        if (busResumeSpeed > 0) lastRunningSpeed = busResumeSpeed;
+        busResumeSpeed = 0;
+        StartHouseholdTravel(traveller, targetHouse, wholeGroup: true);
+        PlaceArrivingHousehold();
+        return State();
+    }
+
+    private void StartHouseholdTravel(XPerson traveller, short targetHouse, bool wholeGroup = false)
     {
         var source = world ?? throw new InvalidOperationException("There is no lot open.");
-        // Same native call the game's travel objects use: it stores the Sim's motives for the trip and
-        // queues the lot switch. We apply the switch right away instead of waiting for the next tick.
-        source.RunGenericSimsCall11Native(traveller, targetHouse, 0, 0, 0);
+        // Same native call the game's travel objects use: it stores the Sims' motives for the trip and
+        // queues the lot switch (mode 1 = every active Sim of the household, mode 0 = this Sim and a companion).
+        // We apply the switch right away instead of waiting for the next tick.
+        source.RunGenericSimsCall11Native(traveller, targetHouse, 0, 0, wholeGroup ? (short)1 : (short)0);
         if (source.PendingLotSwitch is not { } request)
             throw new InvalidOperationException("The trip could not be started.");
         source.PendingLotSwitch = null;
         if (!TryApplyPendingLotSwitch(source, request))
             throw new InvalidOperationException("The trip could not be started.");
+    }
+
+    private void PlaceArrivingHousehold()
+    {
+        if (world is not { } current) return;
+        foreach (var person in current.WalkOrder.OfType<XPerson>().ToArray())
+        {
+            if (person.Position.X < 0 && person.Position.Y < 0 && IsHouseholdPerson(person))
+                PlaceArrivingVisitor(person.TypeRecord?.Key ?? 0);
+        }
     }
 
     // On a residential lot nothing walks the arriving Sim in, so put them near the street side of the lot.

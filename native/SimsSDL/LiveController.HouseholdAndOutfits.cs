@@ -935,14 +935,16 @@ internal sealed partial class LiveController
                 _ = Send("travelFilter", new Dictionary<string, object?> { ["filter"] = filter });
             }
 
-            _pendingNeighborhoodResponse = bridge.Send(
-                "dialogResponse",
-                new Dictionary<string, object?>
-                {
-                    ["token"] = dialog.Token,
-                    ["code"] = (int)response.Code,
-                    ["text"] = response.Text,
-                });
+            _pendingNeighborhoodResponse = IsBusTravelDialog(dialog)
+                ? bridge.Send("busTravel", new Dictionary<string, object?> { ["house"] = house })
+                : bridge.Send(
+                    "dialogResponse",
+                    new Dictionary<string, object?>
+                    {
+                        ["token"] = dialog.Token,
+                        ["code"] = (int)response.Code,
+                        ["text"] = response.Text,
+                    });
             _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = "bkground_fade" });
             _neighborhoodHouseSelected = null;
         }
