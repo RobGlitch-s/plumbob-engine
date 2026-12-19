@@ -579,7 +579,14 @@
     "View Lighting (L): Real Time": "Luz da Visualização (L): Hora Real",
     "View Lighting (L): Day": "Luz da Visualização (L): Dia",
     "View Lighting (L): Sunset": "Luz da Visualização (L): Pôr do Sol",
-    "View Lighting (L): Night": "Luz da Visualização (L): Noite"
+    "View Lighting (L): Night": "Luz da Visualização (L): Noite",
+    "Visit...": "Visitar...",
+    "Go Home": "Ir para Casa",
+    "That lot cannot be visited right now.": "Não é possível visitar esse lote agora.",
+    "The trip could not be started.": "Não foi possível começar a viagem.",
+    "This Sim is not visiting a neighbor.": "Este Sim não está visitando um vizinho.",
+    "Only household Sims can travel.": "Só os Sims da família podem viajar.",
+    "Travel entries are only on the Sim itself.": "As opções de viagem ficam no próprio Sim."
   },
   "patterns": [
     {
@@ -853,6 +860,10 @@
     {
       "match": "^(.+) volume (\\d+) of 10$",
       "replace": "{{$1}}: volume $2 de 10"
+    },
+    {
+      "match": "^House (\\d+)$",
+      "replace": "Casa $1"
     }
   ]
 }

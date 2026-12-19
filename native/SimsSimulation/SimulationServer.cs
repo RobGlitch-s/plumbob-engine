@@ -1215,11 +1215,12 @@ internal sealed partial class SimulationServer
         var neighborhoodUserData = Neighborhoods.UserData(profile);
         var housePath = Path.Combine(neighborhoodUserData, "Houses", $"House{house:D2}.iff");
         var ordinarySimulationMode = world[SimulationGlobal.SimlessBuildMode] == 0;
-        var skipCanonicalLotWrite = ordinarySimulationMode &&
+        // A neighbor's home that the household is only visiting goes back to how it was: never write it.
+        var skipCanonicalLotWrite = IsVisitingNeighborHome || (ordinarySimulationMode &&
             (house is >= 20 and <= 30 or >= 81 and <= 89 or >= 93 and <= 98 ||
              (house is >= 40 and <= 49
                  ? activeFamilyChunkId is null or 0
-                 : Neighborhoods.IsCommunityLot(neighborhoodUserData, house)));
+                 : Neighborhoods.IsCommunityLot(neighborhoodUserData, house))));
         var lotWritten = saveLot && !skipCanonicalLotWrite;
         string? lotSkipped = saveLot && skipCanonicalLotWrite ? "away" : null;
 

@@ -508,7 +508,7 @@ internal sealed partial class SimulationServer
                         plugin = entry.PackId,
                         entry = entry.Entry,
                     });
-                result = nativeEntries.Concat(pluginEntries).ToArray();
+                result = nativeEntries.Concat(pluginEntries).Concat(VisitMenuEntries(actor, clicked)).ToArray();
                 break;
             }
             case "groundMenu":
@@ -599,6 +599,13 @@ internal sealed partial class SimulationServer
                     world.OffLotTransit.IsEntityOutsideLotBounds(world, target.Id))
                 {
                     throw new ArgumentException("Target is outside playable lot boundaries.");
+                }
+                if (request.TryGetProperty("plugin", out var visitPack) &&
+                    visitPack.ValueKind == JsonValueKind.String && visitPack.GetString() == VisitMenuPack)
+                {
+                    if (!ReferenceEquals(actor, clicked)) throw new ArgumentException("Travel entries are only on the Sim itself.");
+                    result = ChooseVisitMenuEntry(actor, request.GetProperty("entry").GetString() ?? "");
+                    break;
                 }
                 if (request.TryGetProperty("plugin", out var menuPack))
                 {
