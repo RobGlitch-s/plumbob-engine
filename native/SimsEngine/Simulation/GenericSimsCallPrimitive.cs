@@ -7,6 +7,8 @@ public static class GenericSimsCallPrimitive
 {
     private const short LastCall = 0x2b;
     private const uint InvalidCallAddress = 0x45145f;
+    private const short LegacyProcessVisitorsGate = 0x2c;
+    private const short LegacyVisitGoHome = 0x2d;
 
     public static readonly IReadOnlyList<uint> CaseAddresses =
     [
@@ -22,6 +24,11 @@ public static class GenericSimsCallPrimitive
     {
         var me = context.Me;
         var call = (short)(operand[0] | operand[1] << 8);
+        // 0x2c/0x2d were added by The Sims Legacy Collection's updated PersonGlobals
+        // ("process visitors" gate and "Visit - Go Home"); they are not in the original
+        // executable's jump table. Without them every Sim's main loop raised
+        // InvalidGlobalSimCall and had its SimAntics thread reset.
+        if (call is LegacyProcessVisitorsGate or LegacyVisitGoHome) return PrimitiveResult.True;
         var address = call is >= 0 and <= LastCall ? CaseAddresses[call] : InvalidCallAddress;
         if (address == InvalidCallAddress) throw new SimulationException(SimulationError.InvalidGlobalSimCall);
         switch (call)
