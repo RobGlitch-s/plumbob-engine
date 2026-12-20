@@ -607,7 +607,9 @@ internal sealed partial class SimulationServer
                     visitPack.ValueKind == JsonValueKind.String && visitPack.GetString() == VisitMenuPack)
                 {
                     var visitEntry = request.GetProperty("entry").GetString() ?? "";
-                    if (visitEntry == VisitBusEntry ? !IsPhoneObject(target) : !ReferenceEquals(actor, clicked))
+                    if (visitEntry == VisitBusEntry ? !IsPhoneObject(target)
+                        : visitEntry == VisitGoHomeEntry ? !ReferenceEquals(actor, clicked) && !IsPhoneObject(target)
+                        : !ReferenceEquals(actor, clicked))
                         throw new ArgumentException("That travel option is not available here.");
                     result = ChooseVisitMenuEntry(actor, visitEntry);
                     break;

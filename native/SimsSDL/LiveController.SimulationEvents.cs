@@ -382,6 +382,13 @@ internal sealed partial class LiveController
                 Log($"tutorial flash {flashTarget} {flashValue} {flashOn}: {highlightText}");
             }
 
+            if (type == "visitNotice"
+                && evt.JsonString("title") is { } visitTitle
+                && evt.JsonString("message") is { } visitMessage)
+            {
+                PresentLocalFeedback(visitTitle, visitMessage);
+            }
+
             if (type == "busTravelMap")
             {
                 OpenBusTravelMap(evt.JsonInt("mode") ?? 1);

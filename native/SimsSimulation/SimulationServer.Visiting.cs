@@ -72,9 +72,11 @@ internal sealed partial class SimulationServer
         target is not XPerson &&
         (target.TypeRecord?.Name ?? "").Contains("Phone", StringComparison.OrdinalIgnoreCase);
 
-    // "Call Bus to Old Town" on any phone of the home lot.
+    // "Call Bus to Old Town" on any phone of the home lot; "Go Home" on the hosts' phone during a visit.
     private IEnumerable<object> PhoneMenuEntries(XPerson actor, XObject target)
     {
+        if (IsPhoneObject(target) && IsHouseholdPerson(actor) && IsVisitingNeighborHome && !editingView)
+            return [VisitMenuEntry("Go Home", VisitGoHomeEntry)];
         if (!IsPhoneObject(target) || !IsHouseholdPerson(actor) || !CanStartVisitFromHome(out var userData) ||
             VisitableHomes(userData).Count == 0)
             return [];
@@ -111,6 +113,7 @@ internal sealed partial class SimulationServer
             var shortHouse = checked((short)targetHouse);
             if (Neighborhoods.IsCommunityLot(userData, shortHouse)) continue;
             if (!File.Exists(Path.Combine(userData, "Houses", $"House{targetHouse:D2}.iff"))) continue;
+            if (HostFamily(shortHouse) is null) continue;   // somebody has to open the door
 
             var name = family.Name;
             if (string.IsNullOrWhiteSpace(name) && neighborhood.Find(famsType, chunk.Id) is { } namesChunk)
@@ -247,7 +250,7 @@ internal sealed partial class SimulationServer
             if (item is XPerson || item.Position.X < 0 || item.Position.Y < 0) continue;
             var guid = unchecked((uint)(item.TypeRecord?.Key ?? 0));
             var name = item.TypeRecord?.Name ?? "";
-            var rank = name.Contains("mailbox", StringComparison.OrdinalIgnoreCase) ? 0
+            var rank = guid == MailboxGuid || name.Contains("mailbox", StringComparison.OrdinalIgnoreCase) ? 0
                 : guid == CarPortalGuid ? 1
                 : guid == PedestrianPortalGuid ? 2
                 : int.MaxValue;

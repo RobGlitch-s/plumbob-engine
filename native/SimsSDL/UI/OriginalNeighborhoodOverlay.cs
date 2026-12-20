@@ -581,13 +581,25 @@ public sealed class OriginalNeighborhoodOverlay
         public int AvailableMask { get; }
         public int SelectedMask { get; private set; }
 
-        public ModeTravelFilter(IReadOnlyList<int> masks, IReadOnlyList<int> positions, IReadOnlyList<int> communityFlags, int savedMask)
+        // Mask of the house button that marks residential lots the household can visit (Old Town only), or 0.
+        public int ResidentialMask { get; }
+
+        public ModeTravelFilter(
+            IReadOnlyList<int> masks,
+            IReadOnlyList<int> positions,
+            IReadOnlyList<int> communityFlags,
+            int savedMask,
+            int residentialMask = 0,
+            bool hasVisitableHomes = false)
         {
             Masks = masks;
             Positions = positions;
+            ResidentialMask = residentialMask;
             int available = 0;
             for (int i = 0; i < communityFlags.Count; i++)
                 available |= communityFlags[i];
+            if (residentialMask != 0 && hasVisitableHomes)
+                available |= residentialMask;
             AvailableMask = available;
             if (masks.Contains(savedMask) && (available == 0 || (available & savedMask) != 0))
             {
@@ -617,7 +629,10 @@ public sealed class OriginalNeighborhoodOverlay
                 SelectedMask = Masks[index];
         }
 
-        public bool Marks(bool community, int flags) => community && (flags & SelectedMask) != 0;
+        public bool Marks(bool community, int flags, bool visitableHome = false) =>
+            ResidentialMask != 0 && SelectedMask == ResidentialMask
+                ? visitableHome
+                : community && (flags & SelectedMask) != 0;
     }
 
     private sealed record FilterButtonSpec(int Mask, string ButtonName, string MarkerName);
@@ -1467,12 +1482,33 @@ public sealed class OriginalNeighborhoodOverlay
             return;
         }
 
+        int residentialMask = Mode == 4 ? OldTownResidentialMask : 0;
         int[] communityFlags = _entries
             .Where(IsCommunityLot)
             .Select(static e => e.FilterFlags ?? 0)
+            .Select(flags => flags & ~residentialMask)
             .ToArray();
-        _travelFilter = new ModeTravelFilter(_filterMasks, _filterPositions, communityFlags, _savedTravelFilter);
+        _travelFilter = new ModeTravelFilter(
+            _filterMasks,
+            _filterPositions,
+            communityFlags,
+            _savedTravelFilter,
+            residentialMask,
+            _entries.Any(IsVisitableHome));
     }
+
+    // In the Old Town map the house button (last one) shows the residential lots with a family that the
+    // travelling household can visit, instead of staying disabled.
+    private const int OldTownResidentialMask = 0x01;
+
+    // The household's own home, so it isn't offered as a lot to visit.
+    public int? TravelHomeHouse { get; set; }
+
+    private bool IsVisitableHome(Manifest.Entry entry) =>
+        Mode == 4 && entry.Residential && entry.Occupied && !IsCommunityLot(entry) &&
+        entry.House is (> 0 and < 20) or (>= 90 and <= 92) && entry.House != TravelHomeHouse;
+
+    public bool IsVisitableHomeLot(int house) => FindEntry(house) is { } entry && IsVisitableHome(entry);
 
     public int? TravelFilterMode => _travelFilter?.SelectedMask;
     public int AvailableTravelFilterMask => _travelFilter?.AvailableMask ?? 0;
@@ -1726,7 +1762,7 @@ public sealed class OriginalNeighborhoodOverlay
                 ? LotPopupIndex.Zoning.Residential
                 : LotPopupIndex.Zoning.Unlisted;
 
-        LotPopupIndex.Mode popupMode = _travelFilter is not null
+        LotPopupIndex.Mode popupMode = _travelFilter is not null && !IsVisitableHome(entry)
             ? LotPopupIndex.Mode.Visit
             : EvictMode
                 ? LotPopupIndex.Mode.Evict
@@ -2478,7 +2514,7 @@ public sealed class OriginalNeighborhoodOverlay
             foreach (var house in _houses)
             {
                 var entry = house.Entry;
-                if (!activeFilter.Marks(IsCommunityLot(entry), entry.FilterFlags ?? 0))
+                if (!activeFilter.Marks(IsCommunityLot(entry), entry.FilterFlags ?? 0, IsVisitableHome(entry)))
                     continue;
                 double yOffset = entry.House == 23 ? 10 : 70;
                 items.Add(new DrawItem(

@@ -892,6 +892,14 @@ internal sealed partial class LiveController
 
     private void RespondToNeighborhood(int house)
     {
+        // Old Town map: a residential lot is only a destination when it is a family's home that can be visited.
+        if (house != -1 && Ui.Neighborhood is { Mode: 4 } oldTown && oldTown.StateClass(house) == 1
+            && !oldTown.IsVisitableHomeLot(house))
+        {
+            PlayUISound("ui_nhood_error");
+            return;
+        }
+
         if (house != -1 && Ui.Neighborhood?.Mode == 7 && house is >= 90 and <= 92)
         {
             PlayUISound("ui_nhood_click");
@@ -1160,6 +1168,7 @@ internal sealed partial class LiveController
             throw new ContentError("Neighborhood export returned the wrong mode");
         }
 
+        neighborhood.TravelHomeHouse = _currentHouse;
         neighborhood.EnableTravelFilter();
         if (_localDialogToken is null)
         {

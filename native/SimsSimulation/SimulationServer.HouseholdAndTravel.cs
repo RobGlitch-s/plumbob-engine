@@ -1769,6 +1769,12 @@ internal sealed partial class SimulationServer
         SetSimulationSpeed(resumeSpeed);
         audio?.PlayLotAmbience(house);
 
+        // A neighbor's home has no taxi or bus stop to walk the household in: the guests arrive at the mailbox.
+        if (!isReturnHome && IsVisitingNeighborHome)
+            BeginNeighborVisit(arriving: true);
+        else
+            neighborVisit = null;
+
         Write(new { type = "lotChanged", house, away, simless = world is not null && world[SimulationGlobal.SimlessBuildMode] != 0 });
         Export();
         Write(new { type = "state", state = State() });

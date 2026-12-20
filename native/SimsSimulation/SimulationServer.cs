@@ -572,6 +572,7 @@ internal sealed partial class SimulationServer
 
         RefreshPendingPersonPortraits();
         world.SaveAllPersistentPersonData();
+        RestoreVisitHostRecords(world);
         var updated = world.WriteSavedNeighborRelationshipsTo(neighborhood);
         var famiType = ResourceType.Parse("FAMI");
 
@@ -842,7 +843,8 @@ internal sealed partial class SimulationServer
             ScoreAutonomyChoice, DirectsAutonomyForPerson, SelectAutonomyChoice);
 
     private float ScoreAutonomyChoice(XPerson person, XObject target, short actionIndex, string actionName, float score) =>
-        plugins is null
+        VisitBlocksAutonomy(person, target) ? 0f
+        : plugins is null
             ? score
             : plugins.ScoreAutonomy(new SimsNative.Plugins.PluginAutonomyChoice(person.Id, IsHouseholdPerson(person), target.Id,
                 unchecked((uint)(target.TypeRecord?.Key ?? 0)), actionIndex, actionName), score);
@@ -1578,6 +1580,7 @@ internal sealed partial class SimulationServer
                 Write(new { type = "state", state = State() });
             }
             ReconcileSelectedSim(world);
+            if (NeighborVisitTick()) return true;
             if (selectedSim != previousSelectedSim || familyMembershipChangedDuringTick)
             {
                 familyMembershipChangedDuringTick = false;
