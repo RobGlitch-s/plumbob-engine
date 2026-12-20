@@ -611,7 +611,10 @@
     "Party's Over": "A Festa Acabou",
     "Your Sims spent a whole day here. They thank the hosts and go home.": "Os seus Sims passaram um dia inteiro aqui. Eles agradecem aos anfitriões e voltam para casa.",
     "With the hosts away, your Sims head back home.": "Com os anfitriões fora, os seus Sims voltam para casa.",
-    "\"Sorry, we're exhausted - it's bedtime! Thanks for coming over!\" Your Sims take the hint and head home.": "\"Desculpa, estamos exaustos - hora de dormir! Obrigado pela visita!\" Os seus Sims entendem a indireta e voltam para casa."
+    "\"Sorry, we're exhausted - it's bedtime! Thanks for coming over!\" Your Sims take the hint and head home.": "\"Desculpa, estamos exaustos - hora de dormir! Obrigado pela visita!\" Os seus Sims entendem a indireta e voltam para casa.",
+    "Come On In": "Pode Entrar",
+    "Nobody came to the door, but it was open. Your Sims let themselves in.": "Ninguém veio atender, mas a porta estava aberta. Os seus Sims entraram sozinhos.",
+    "Your Sims should wait for the hosts to answer the door.": "Os seus Sims devem esperar os anfitriões atenderem a porta."
   },
   "patterns": [
     {

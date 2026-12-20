@@ -8,7 +8,9 @@ namespace SimsSimulation;
 // (github.com/SimReMods/SimsModLoader, mods/visit_lots) for the original game:
 //  - the owners stay the lot's family: they keep living there autonomously and are never selectable; the
 //    travelling Sims are the guests and the only selectable Sims;
-//  - the guests arrive next to the mailbox;
+//  - the guests arrive next to the mailbox and wait in the yard until a host answers the door ("Greet.../Wave");
+//    after 90 minutes of waiting with a host awake the door is opened anyway;
+//  - the hosts arrive rested and fed (so they have time for the guests), pay the pizza guy and serve the pizza;
 //  - Build/Buy and saving the lot are off and the lot file is never written (see IsVisitingNeighborHome);
 //  - only the guests' neighborhood data persists: the hosts' records are put back as they were at arrival;
 //  - the visit ends by itself (after a hint) when the hosts are all asleep or exhausted, all away at work or
@@ -23,6 +25,16 @@ internal sealed partial class SimulationServer
     private const int VisitWarnDayMinutes = 22 * 60;
     private const int VisitDayMinutes = 24 * 60;
     private const int VisitTickInterval = 30;
+    private const int VisitDoorWaitMinutes = 90;
+    private const uint SocialGreetGuid = 0x9F4B8924u;       // SOCIAL_GREET_1_4 (the "Greet..." socials)
+    private const uint SocialInteractionsGuid = 0x3317A9CFu; // SOCIAL_INTERACTIONS (the classic "Greet")
+    private const uint PizzaDudeGuid = 0xFC72C0C0u;          // NPC_PIZZA_DUDE
+    private const uint PizzaBoxGuid = 0x543BE3FEu;           // FOOD_PIZZA_BOX
+    private const short FoodStateServed = 6;
+    private const ushort TreeGreetWave = 8455;               // PersonGlobals "Interaction - Greet Wave"
+    private const ushort TreePizzaDudeGreet = 4101;          // PizzaDude "do npc greeting" (pays the pizza)
+    private const ushort TreeServePizza = 4222;              // Food "Serve Pizza"
+    private const int VisitActionPriority = 50;
 
     private enum VisitReason { None, Tired, Day, Work }
 
@@ -44,6 +56,11 @@ internal sealed partial class SimulationServer
         public int HungryWarnedAt;
         public bool SleepyWarned;
         public int SleepyWarnedAt;
+        public int WaitingSince = -1;
+        public int LastGreetPush = -1000;
+        public int LastPizzaPush = -1000;
+        public int LastServePush = -1000;
+        public short MailboxRoom;
     }
 
     private NeighborVisit? neighborVisit;
@@ -101,8 +118,48 @@ internal sealed partial class SimulationServer
         }
 
         neighborVisit = visit;
-        if (arriving) PlaceArrivingHousehold();
+        if (!arriving) return;
+
+        PlaceArrivingHousehold();
+        if (current.WalkOrder.FirstOrDefault(o => unchecked((uint)(o.TypeRecord?.Key ?? 0)) == MailboxGuid) is { } mailbox)
+            visit.MailboxRoom = mailbox[ObjectData.Room];
+        // Vanilla visitor arrival: knock and wait to be greeted. A pet needs no greeting.
+        foreach (var guest in current.WalkOrder.OfType<XPerson>().Where(p => visit.GuestKeys.Contains(p.TypeRecord?.Key ?? 0)))
+            guest[PersonData.GreetStatus] = IsHumanSim(guest) ? (short)0 : (short)1;
+        // Rested and fed, fun and social low: with full motives the hosts want nothing and would never greet.
+        foreach (var host in current.WalkOrder.OfType<XPerson>().Where(p => p[PersonData.FamilyNumber] == visit.OwnersFamily && IsHumanSim(p)))
+            PresetHostMotives(host);
     }
+
+    private static void PresetHostMotives(XPerson host)
+    {
+        foreach (var motive in new[] { Motive.Energy, Motive.Comfort, Motive.Hunger, Motive.Hygiene, Motive.Bladder })
+            host[motive] = 100f;
+        host[Motive.Fun] = 10f;
+        host[Motive.Social] = -30f;
+    }
+
+    private bool IsWaitingGuest(XPerson person) =>
+        neighborVisit is { } visit && visit.GuestKeys.Contains(person.TypeRecord?.Key ?? 0) &&
+        IsHumanSim(person) && person[PersonData.GreetStatus] == 0;
+
+    // An ungreeted guest stays in the yard: nothing in another room than the mailbox's (people are fine).
+    private bool VisitBlocksTarget(XPerson person, XObject target) =>
+        IsWaitingGuest(person) && target is not XPerson && neighborVisit is { } visit &&
+        target[ObjectData.Room] != visit.MailboxRoom;
+
+    // Queues an interaction for a host Sim, skipping its availability check (as the game does for pushed actions).
+    private static bool PushVisitAction(SimulationWorld current, XPerson actor, XObject owner, ushort actionTree)
+    {
+        if (current.EffectiveInteractions(owner)?.Interactions.FirstOrDefault(i => i.ActionTree == actionTree) is not { } interaction)
+            return false;
+        return current.EnqueueInteractionAction(actor, owner, interaction, unchecked((byte)interaction.TtaIndex),
+            VisitActionPriority, null, false, 0);
+    }
+
+    private static bool IsTargetingGreet(XPerson person) =>
+        person.ActionQueue.Any(slot => slot.Owner?.TypeRecord?.Key is { } key &&
+                                       unchecked((uint)key) is SocialGreetGuid or SocialInteractionsGuid);
 
     // Before the neighborhood is written during a visit: the hosts' records go back to how they were at arrival.
     private void RestoreVisitHostRecords(SimulationWorld target)
@@ -121,6 +178,7 @@ internal sealed partial class SimulationServer
     private bool VisitBlocksAutonomy(XPerson person, XObject target)
     {
         if (neighborVisit is null || !IsHouseholdPerson(person)) return false;
+        if (VisitBlocksTarget(person, target)) return true;
         var guid = unchecked((uint)(target.TypeRecord?.Key ?? 0));
         return guid is PedestrianPortalGuid or CarPortalGuid;
     }
@@ -138,6 +196,51 @@ internal sealed partial class SimulationServer
         if (title is not null && message is not null) ShowVisitNotice(title, message);
         StartHouseholdTravel(leader, -1, wholeGroup: true);
         return true;
+    }
+
+    private void VisitDoorAndPizza(SimulationWorld current, NeighborVisit visit, XPerson[] people, XPerson[] guests, XPerson? doorman)
+    {
+        // The pizza guy is waiting: nobody controls the hosts, so one goes to pay ("Greet" on him is the payment).
+        if (doorman is not null && visit.ElapsedMinutes - visit.LastPizzaPush >= 20 &&
+            people.FirstOrDefault(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == PizzaDudeGuid && p.Position.X >= 0) is { } pizzaGuy)
+        {
+            PushVisitAction(current, doorman, pizzaGuy, TreePizzaDudeGreet);
+            visit.LastPizzaPush = visit.ElapsedMinutes;
+        }
+
+        // A guest can only grab a slice once a resident has served the pizza, which a well-fed host never does.
+        if (doorman is not null && visit.ElapsedMinutes - visit.LastServePush >= 10)
+        {
+            var box = current.WalkOrder.FirstOrDefault(o =>
+                unchecked((uint)(o.TypeRecord?.Key ?? 0)) == PizzaBoxGuid && o.Attributes.Length > 1 &&
+                o.Attributes[1] != FoodStateServed && o[ObjectData.ContainerId] == 0);
+            if (box is not null)
+            {
+                PushVisitAction(current, doorman, box, TreeServePizza);
+                visit.LastServePush = visit.ElapsedMinutes;
+            }
+        }
+
+        // Guests waiting at the door: a host answers ("Greet.../Wave"); after 90 minutes the door is opened anyway.
+        var waiting = guests.Where(g => g.Position.X >= 0 && IsWaitingGuest(g)).ToArray();
+        if (waiting.Length == 0)
+        {
+            visit.WaitingSince = -1;
+            return;
+        }
+        if (visit.WaitingSince < 0) visit.WaitingSince = visit.ElapsedMinutes;
+        var greetInProgress = people.Any(p => p[PersonData.FamilyNumber] == visit.OwnersFamily && IsTargetingGreet(p));
+        if (doorman is not null && !greetInProgress && visit.ElapsedMinutes - visit.WaitingSince >= VisitDoorWaitMinutes)
+        {
+            ShowVisitNotice("Come On In", "Nobody came to the door, but it was open. Your Sims let themselves in.");
+            foreach (var guest in waiting) guest[PersonData.GreetStatus] = 1;
+            visit.WaitingSince = -1;
+            return;
+        }
+        if (doorman is null || visit.ElapsedMinutes < 10 || visit.ElapsedMinutes - visit.LastGreetPush < 15) return;
+        foreach (var guest in waiting)
+            PushVisitAction(current, doorman, guest, TreeGreetWave);
+        visit.LastGreetPush = visit.ElapsedMinutes;
     }
 
     // Every simulation tick while visiting; true when the guests were sent home (the lot changed).
@@ -187,6 +290,14 @@ internal sealed partial class SimulationServer
         }
         if (owners == 0)
             return SendGuestsHome("Nobody Home", "There is nobody left here to visit, so your Sims head home.");
+
+        // The host who answers the door, pays the pizza guy and serves it: an awake adult at home.
+        var doorman = visit.OwnerGuids
+            .Select(guid => people.FirstOrDefault(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == guid))
+            .FirstOrDefault(p => p is not null && IsHumanSim(p) && p.Position.X >= 0 &&
+                                 p[Motive.SleepState] <= 0 && p[Motive.Energy] >= -60f &&
+                                 p[PersonData.PersonAge] is 0 or >= 18);
+        VisitDoorAndPizza(current, visit, people, guests, doorman);
 
         var grace = visit.ElapsedMinutes < VisitGraceMinutes;
 

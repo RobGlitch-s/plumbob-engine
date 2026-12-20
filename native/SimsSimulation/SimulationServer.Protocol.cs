@@ -622,6 +622,8 @@ internal sealed partial class SimulationServer
                         request.GetProperty("entry").GetString() ?? "");
                     break;
                 }
+                if (VisitBlocksTarget(actor, target))
+                    throw new InvalidOperationException("Your Sims should wait for the hosts to answer the door.");
                 var interactionId = request.TryGetProperty("interaction", out var interactionValue) && interactionValue.TryGetByte(out var parsedInteraction)
                     ? parsedInteraction : throw new ArgumentException("Interaction must be an unsigned 8-bit index.");
                 var param0 = request.TryGetProperty("param0", out var parameterValue) && parameterValue.TryGetInt16(out var parsedParameter) ? parsedParameter : (short)0;
