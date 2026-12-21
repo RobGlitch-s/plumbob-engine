@@ -3,6 +3,9 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.dotnet:$PATH"
 export TMPDIR=/tmp
 task_root="${0:A:h:h}"
+if [[ -z "${PLUMBOB_JOB:-}" ]]; then
+  exec python3 "$task_root/tools/workflow/guard.py" "${0:A}" "$@"
+fi
 export DOTNET_CLI_HOME="${DOTNET_CLI_HOME:-$task_root/runtime/dotnet}"
 export NUGET_PACKAGES="${NUGET_PACKAGES:-$task_root/runtime/nuget}"
 mkdir -p "$DOTNET_CLI_HOME" "$NUGET_PACKAGES"
@@ -53,7 +56,6 @@ sdl_real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$
 task_build_app() {
   local app_path="$1"
   local info_plist="$2"
-  rm -rf "$app_path/Contents/MacOS" "$app_path/Contents/Frameworks" "$app_path/Contents/Resources/Shaders" "$app_path/Contents/Resources/Packs"
   mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Frameworks" "$app_path/Contents/Resources"
 
   find "$publish_dir" -maxdepth 1 -type f -exec cp {} "$app_path/Contents/MacOS/" \;
@@ -77,6 +79,9 @@ task_build_app() {
   fi
   cp "$info_plist" "$app_path/Contents/Info.plist"
   codesign --force --deep --sign - "$app_path"
+  codesign --verify --deep --strict "$app_path"
+  python3 "$task_root/tools/workflow/install.py" "$app_path" "$task_root/Plumbob Engine.app"
+  app_path="$task_root/Plumbob Engine.app"
   touch "$app_path"
   lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
   if [[ -x "$lsregister" ]]; then
@@ -85,4 +90,7 @@ task_build_app() {
   print "Built $app_path"
 }
 
-task_build_app "$task_root/Plumbob Engine.app" "$task_root/native/SimsSDL/PreviewInfo.plist"
+mkdir -p "$task_root/runtime/workflow"
+stage=$(mktemp -d "$task_root/runtime/workflow/bundle.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+task_build_app "$stage/Plumbob Engine.app" "$task_root/native/SimsSDL/PreviewInfo.plist"

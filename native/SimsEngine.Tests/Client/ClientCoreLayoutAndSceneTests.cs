@@ -6,6 +6,7 @@ using SimsSDL.Core;
 
 namespace SimsEngine.Tests.Client;
 
+[Collection("UI rendering")]
 public sealed class ClientCoreLayoutAndSceneTests
 {
     [Fact]
@@ -204,12 +205,10 @@ public sealed class ClientCoreLayoutAndSceneTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void LiveUI_LiveModeLocked_DisablesLiveControlWhileKeepingBuyAndBuildEnabled()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var ui = new LiveUI(new GameContent(gameDir));
         Assert.True(ui.IsControlEnabled(OriginalUniversalControl.Action.Live));
@@ -228,12 +227,10 @@ public sealed class ClientCoreLayoutAndSceneTests
         Assert.True(ui.IsSelected(OriginalUniversalControl.Action.Live));
     }
 
-    [Fact]
+    [InstalledFact]
     public void LiveUI_EmergencyBuyBuildLocked_DisablesBuyAndBuildIndependentlyOfAwayLock()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var ui = new LiveUI(new GameContent(gameDir));
         Assert.True(ui.IsControlEnabled(OriginalUniversalControl.Action.Buy));
@@ -374,12 +371,10 @@ public sealed class ClientCoreLayoutAndSceneTests
         Assert.Equal(6, bareShift.TexturedGeometry(stairwell).Count);
     }
 
-    [Fact]
+    [InstalledFact]
     public void LiveUI_PausedBanner_MatchesOriginalVisibilityTimingAndFontMetrics()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         bool priorSharp = SimsBitmapFont.SharpTextEnabled;
         try

@@ -856,6 +856,7 @@ internal sealed partial class LiveController
 
     private void StartSimulation(int house)
     {
+        Ui.CatalogSearch.Reset();
         _currentHouse = house;
         HomeLotHouse = _pendingHouseholdCreation is null ? house : null;
         AwayBuyBuildLocked = false;
@@ -1358,6 +1359,8 @@ internal sealed partial class LiveController
 
     public void DismissMenu()
     {
+        Ui.CatalogSearch.Blur();
+        CancelEyedropper();
         bool hadPlacementAnchor = _placementAnchor is not null;
         DismissTransientMenu();
         if (hadPlacementAnchor)
@@ -1381,7 +1384,7 @@ internal sealed partial class LiveController
         }
     }
 
-    private void ActivateBuyMode(bool allowDuringDialog = false)
+    private void ActivateBuyMode(bool allowDuringDialog = false, bool requestPage = true)
     {
         if ((!allowDuringDialog && HasBlockingDialog) || BuyBuildLocked)
         {
@@ -1403,10 +1406,10 @@ internal sealed partial class LiveController
         Ui.Buy.ExitPluginView();
         Ui.Buy.ClearCategory(0);
         RequestBuyCatalogViews();
-        RequestCatalog(category: 0, offset: 0);
+        if (requestPage) RequestCatalog(category: 0, offset: 0);
     }
 
-    private void ActivateBuildMode(bool allowDuringDialog = false)
+    private void ActivateBuildMode(bool allowDuringDialog = false, bool requestPage = true)
     {
         if ((!allowDuringDialog && HasBlockingDialog) || BuyBuildLocked)
         {
@@ -1425,7 +1428,7 @@ internal sealed partial class LiveController
         PlayModeMusic("build");
         PauseForNonLiveMode();
         Ui.Build.ChangeKind(BuildCatalogPage.CatalogKind.Floor);
-        RequestBuildCatalog(offset: 0);
+        if (requestPage) RequestBuildCatalog(offset: 0);
     }
 
     private void EnsureSimlessEditingMode()
@@ -1544,8 +1547,9 @@ internal sealed partial class LiveController
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
-    private void RequestBuildCatalog(int offset)
+    private void RequestBuildCatalog(int offset, CatalogSample? focus = null)
     {
+        CancelEyedropper();
         int count = Ui.Build.ObjectTool is null && Ui.Build.Kind == BuildCatalogPage.CatalogKind.Roof
             ? OriginalBuildOverlay.RoofCapacity(LogicalCanvas)
             : OriginalBuildLayout.Capacity(LogicalCanvas);
@@ -1557,6 +1561,7 @@ internal sealed partial class LiveController
             _pendingBuildCatalog = Send("catalogPage", new Dictionary<string, object?>
             {
                 ["category"] = category,
+                ["focusGuid"] = focus?.Guid,
                 ["offset"] = offset,
                 ["count"] = count,
             });
@@ -1566,16 +1571,20 @@ internal sealed partial class LiveController
             _pendingBuildCatalog = Send("buildCatalogPage", new Dictionary<string, object?>
             {
                 ["kind"] = BuildCatalogKindRawValue(Ui.Build.Kind),
+                ["focusGuid"] = focus?.Guid,
+                ["focusPattern"] = focus?.Pattern,
                 ["offset"] = offset,
                 ["count"] = count,
             });
         }
     }
 
-    private void RequestCatalog(int category, int? room = null, int? subsort = null, int offset = 0)
+    private void RequestCatalog(int category, int? room = null, int? subsort = null, int offset = 0, CatalogSample? focus = null)
     {
+        CancelEyedropper();
         var request = new Dictionary<string, object?>
         {
+            ["focusGuid"] = focus?.Guid,
             ["category"] = category,
             ["offset"] = offset,
             ["count"] = OriginalBuyLayout.Capacity(LogicalCanvas, Ui.Buy.PluginViews.Count),
@@ -1600,6 +1609,7 @@ internal sealed partial class LiveController
 
     private void RequestPluginCatalog(string packId, string tabId, string collectionId, int offset = 0)
     {
+        CancelEyedropper();
         _pendingCatalog = Send("catalogPage", new Dictionary<string, object?>
         {
             ["pluginPackId"] = packId,
@@ -1942,12 +1952,13 @@ internal sealed partial class LiveController
         }
 
         _windowActive = active;
+        if (!active && _sampling) DismissMenu();
         SyncSimulatorBlock();
     }
 
     private void SyncSimulatorBlock()
     {
-        bool blocked = Ui.HelpVisible || (!_windowActive && !Ui.OptionsPanel.PlayOptions.SimInBackground);
+        bool blocked = Ui.GameDialog?.Editor != null || Ui.HelpVisible || (!_windowActive && !Ui.OptionsPanel.PlayOptions.SimInBackground);
         _ = Send("blockSimulator", new Dictionary<string, object?> { ["blocked"] = blocked });
     }
 
@@ -2454,46 +2465,11 @@ internal sealed partial class LiveController
         _fanSeasons = FanSeasonsSettings.For(Content, Options.DataRoot ?? Workspace);
         if (_fanSeasons is not null)
             Ui.OptionsPanel.UpdatePluginPageValues(_fanSeasons.PackId, FanSeasonsSettings.PanelId, _fanSeasons.Values);
-        var loadedOptions = Ui.OptionsPanel.PlayOptions;
-        try
+        var loadedOptions = OriginalOptionsPanelOverlay.PlayOptionsState.ReadFile(PlayOptionsURL, Ui.OptionsPanel.PlayOptions, out bool migrated);
+        if (migrated)
         {
-            if (File.Exists(PlayOptionsURL))
-            {
-                byte[] data = File.ReadAllBytes(PlayOptionsURL);
-                bool hadSchemaVersion = false;
-                bool migrated = false;
-                using (var doc = JsonDocument.Parse(data))
-                {
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                        doc.RootElement.TryGetProperty("schemaVersion", out var sv) &&
-                        sv.TryGetInt32(out int svNum))
-                    {
-                        hadSchemaVersion = true;
-                        migrated = svNum < OriginalOptionsPanelOverlay.PlayOptionsState.CurrentSchemaVersion;
-                    }
-                    else
-                    {
-                        migrated = true;
-                    }
-                }
-                if (JsonSerializer.Deserialize<OriginalOptionsPanelOverlay.PlayOptionsState?>(data) is { } parsed)
-                {
-                    loadedOptions = OriginalOptionsPanelOverlay.PlayOptionsState.NormalizeLoaded(parsed, hadSchemaVersion);
-                    if (migrated)
-                    {
-                        try
-                        {
-                            File.WriteAllBytes(PlayOptionsURL, JsonSerializer.SerializeToUtf8Bytes(loadedOptions));
-                        }
-                        catch
-                        {
-                        }
-                    }
-                }
-            }
-        }
-        catch
-        {
+            try { File.WriteAllBytes(PlayOptionsURL, JsonSerializer.SerializeToUtf8Bytes(loadedOptions)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log($"Play options: {error.Message}"); }
         }
 
         if (Options.EdgeScroll is bool cliEdgeScroll)
@@ -2511,6 +2487,8 @@ internal sealed partial class LiveController
             loadedOptions.UIScale = Math.Clamp(cliScale, 0.75f, 3.5f);
         }
 
+        loadedOptions.Use24HourTime ??= Ui.Strings.Use24HourTime;
+        Ui.ApplyClock(loadedOptions.Use24HourTime.Value);
         Ui.OptionsPanel.PlayOptions = loadedOptions;
         Ui.OptionsPanel.EffectiveUIScale = Renderer.UIScale;
         Ui.ApplySharpText(loadedOptions.SharpText);
@@ -2519,7 +2497,6 @@ internal sealed partial class LiveController
         Renderer.LightingEnabled = loadedOptions.Lighting && Options.Lighting;
         Renderer.AntiAliasedSprites = loadedOptions.AntiAlias;
         Renderer.SmoothSpriteEdges = loadedOptions.SmoothEdges;
-        Renderer.FsrFrameUpscaling = loadedOptions.FsrUpscaling;
         Renderer.ShadowsEnabled = loadedOptions.Shadows;
         Renderer.TerrainDetail = loadedOptions.Detail(OriginalOptionsPanelOverlay.DetailSetting.Terrain);
         Renderer.CharacterDetail = loadedOptions.Detail(OriginalOptionsPanelOverlay.DetailSetting.Character);
@@ -2608,6 +2585,7 @@ internal sealed partial class LiveController
     {
         Ui.OptionsPanel.PlayOptions = updated;
         Ui.OptionsPanel.EffectiveUIScale = Renderer.UIScale;
+        Ui.ApplyClock(updated.Use24HourTime ?? Ui.Strings.Use24HourTime);
         Ui.ApplySharpText(updated.SharpText);
         _neighborhoodBeforeHouseholdCreation?.ClearTextCaches();
         Ui.SoundOptions.InterfaceEffectsEnabled = updated.InterfaceEffects;
@@ -2644,7 +2622,6 @@ internal sealed partial class LiveController
         Renderer.LightingEnabled = updated.Lighting && Options.Lighting;
         Renderer.AntiAliasedSprites = updated.AntiAlias;
         Renderer.SmoothSpriteEdges = updated.SmoothEdges;
-        Renderer.FsrFrameUpscaling = updated.FsrUpscaling;
         Renderer.ShadowsEnabled = updated.Shadows;
         Renderer.TerrainDetail = updated.Detail(OriginalOptionsPanelOverlay.DetailSetting.Terrain);
         Renderer.CharacterDetail = updated.Detail(OriginalOptionsPanelOverlay.DetailSetting.Character);
@@ -2655,6 +2632,7 @@ internal sealed partial class LiveController
     {
         _ = Send("freeWill", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.FreeWill });
         _ = Send("pictureInPicture", new Dictionary<string, object?> { ["live"] = Ui.OptionsPanel.PlayOptions.LivePIP });
+        _ = Send("sharpPortraits", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.SharpText });
         _ = Send("voxelMap", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.Lighting && Options.Lighting });
         if (_fanSeasons is not null)
             _ = Send("fanSeasonsOptions", _fanSeasons.Request);
@@ -2765,7 +2743,7 @@ internal sealed partial class LiveController
             });
     }
 
-    private void PresentLocalFeedback(string title, string message)
+    private void PresentLocalFeedback(string title, string message, Action<byte>? response = null, SimsBitmap? image = null)
     {
         if (Ui.GameDialog is not null)
         {
@@ -2777,11 +2755,9 @@ internal sealed partial class LiveController
         {
             Ui.GameDialog = new OriginalDialogOverlay(
                 GameDialog.LocalFeedback(token, title, message, Strings.OkButton()),
-                Ui.Font,
-                Ui.Device,
-                Ui.Content);
+                Ui.Font, Ui.Device, Ui.Content, illustration: image);
             _localDialogToken = token;
-            _localDialogResponse = null;
+            _localDialogResponse = response;
         }
         catch (Exception error)
         {
@@ -2829,7 +2805,10 @@ internal sealed partial class LiveController
         string title,
         string message,
         string initialText,
-        Action<string>? onSubmitted)
+        Action<string>? onSubmitted,
+        Action? onCancelled = null,
+        bool includeCancel = true,
+        SimsBitmap? image = null)
     {
         if (Ui.GameDialog is not null)
         {
@@ -2845,9 +2824,9 @@ internal sealed partial class LiveController
                 message,
                 kind: 3,
                 yes: Strings.OkButton(),
-                no: Strings.CancelButton(),
+                no: includeCancel ? Strings.CancelButton() : null,
                 cancel: null);
-            var overlay = new OriginalDialogOverlay(dialog, Ui.Font, Ui.Device, Ui.Content);
+            var overlay = new OriginalDialogOverlay(dialog, Ui.Font, Ui.Device, Ui.Content, illustration: image);
             overlay.UpdateText(initialText);
             Ui.GameDialog = overlay;
             _localDialogToken = token;
@@ -2855,6 +2834,8 @@ internal sealed partial class LiveController
             {
                 if (code == 0)
                     onSubmitted?.Invoke(overlay.Text);
+                else
+                    onCancelled?.Invoke();
             };
         }
         catch (Exception error)

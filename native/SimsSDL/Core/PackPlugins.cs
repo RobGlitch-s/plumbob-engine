@@ -7,7 +7,7 @@ namespace SimsSDL.Core;
 public sealed record PluginDeclaration
 {
     public const int MinSupportedAPIVersion = 1;
-    public const int MaxSupportedAPIVersion = 6;
+    public const int MaxSupportedAPIVersion = 7;
 
     [JsonRequired]
     [JsonPropertyName("assembly")]
@@ -205,8 +205,7 @@ public sealed partial class ContentPack
             PanelDescription description;
             try
             {
-                description = JsonSerializer.Deserialize<PanelDescription>(data, PackContentPaths.CamelCaseJsonReadOptions)
-                    ?? throw new JsonException("Null panel JSON");
+                description = PanelDescription.FromJson(Encoding.UTF8.GetString(data));
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException)
             {
@@ -278,7 +277,11 @@ public sealed record PackPanelReport(
     [property: JsonPropertyName("packID")] string PackID,
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("sha256")] string Sha256);
+    [property: JsonPropertyName("sha256")] string Sha256)
+{
+    [JsonPropertyName("biography"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Biography { get; init; }
+}
 
 public sealed record PackDetailReport(
     [property: JsonPropertyName("id")] string Id,
@@ -365,7 +368,8 @@ public sealed partial class PackStack
                     PackID: pack.Manifest.Id,
                     Id: panel.Description.Id,
                     Path: panel.Path,
-                    Sha256: PackContentPaths.Sha256Hex(File.ReadAllBytes(panel.Url))));
+                    Sha256: PackContentPaths.Sha256Hex(File.ReadAllBytes(panel.Url)))
+                    { Biography = panel.Description.NativeDialog?.Biography != null });
             }
         }
 

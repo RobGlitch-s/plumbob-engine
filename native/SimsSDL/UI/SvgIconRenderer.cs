@@ -20,6 +20,7 @@ public static class SvgIconRenderer
         ModeMedallion,
         SubpanelTab,
         OptionsButton,
+        CloseBox,
     }
 
     public enum ArchitecturalSliceKind
@@ -1160,7 +1161,7 @@ public static class SvgIconRenderer
         if (StripCache.TryGetValue(key, out var cached))
             return cached;
 
-        var img = RasterizeStateStrip(LoadSvg(resourceStem), theme, w1x, h1x, rows, scale, fitInset1x);
+        var img = RasterizeStateStrip(LoadSvg(resourceStem), theme, w1x, h1x, rows, scale, fitInset1x, resourceStem);
         StripCache[key] = img;
         return img;
     }
@@ -1200,7 +1201,8 @@ public static class SvgIconRenderer
         int h1x,
         int rows,
         int scale,
-        float? fitInset1x)
+        float? fitInset1x,
+        string? resourceStem = null)
     {
         int fw = w1x * scale;
         int fh = h1x * scale;
@@ -1289,7 +1291,7 @@ public static class SvgIconRenderer
                 if (theme == IconTheme.ModeMedallion)
                     DrawModeMedallionBase(cell, fw, fh, w1x, h1x, scale, state);
                 else if (theme == IconTheme.SubpanelTab)
-                    DrawSubpanelTabBase(cell, fw, fh, w1x, h1x, scale, state);
+                    DrawSubpanelTab(cell, fw, fh, w1x, h1x, scale, state, resourceStem, border: false);
 
                 if (sharedShadowMask is not null)
                 {
@@ -1320,9 +1322,9 @@ public static class SvgIconRenderer
                         var (shR, shG, shB, shOp) = ResolveCastShadowColor(theme, state);
                         if (sharedShadowMask is not null)
                             shOp = 0f;
-                        CompositePhotoshopLayerStyle(cell, layer.Mask, fw, fh, scale, r, g, b, aMul, shR, shG, shB, shOp, flatFill: state == 3);
+                        CompositePhotoshopLayerStyle(cell, layer.Mask, fw, fh, scale, r, g, b, aMul, shR, shG, shB, shOp, flatFill: state == 3 || theme == IconTheme.SubpanelTab);
                     }
-                    else if (layer.Role is "fg" or "ring" && theme != IconTheme.SpeedControl && state != 3)
+                    else if (layer.Role is "fg" or "ring" && theme is not (IconTheme.SpeedControl or IconTheme.CloseBox) && state != 3)
                     {
                         CompositeBeveledForeground(cell, layer.Mask, fw, fh, scale, r, g, b, aMul);
                     }
@@ -1335,7 +1337,7 @@ public static class SvgIconRenderer
                 if (theme == IconTheme.ModeMedallion)
                     DrawModeMedallionRingOver(cell, fw, fh, w1x, h1x, scale, state);
                 else if (theme == IconTheme.SubpanelTab)
-                    DrawSubpanelTabBorderOver(cell, fw, fh, w1x, h1x, scale, state);
+                    DrawSubpanelTab(cell, fw, fh, w1x, h1x, scale, state, resourceStem, border: true);
 
                 for (int py = 0; py < fh; py++)
                 {
@@ -1443,6 +1445,15 @@ public static class SvgIconRenderer
                     },
                 };
 
+            case IconTheme.CloseBox:
+                return state switch
+                {
+                    1 => (0, 255, 255, 1f),
+                    2 => (255, 255, 255, 1f),
+                    3 => (90, 90, 140, 1f),
+                    _ => (189, 189, 214, 1f),
+                };
+
             case IconTheme.WindowBox:
                 return role switch
                 {
@@ -1470,10 +1481,10 @@ public static class SvgIconRenderer
             case IconTheme.SubpanelTab:
                 return state switch
                 {
-                    1 => (0, 252, 255, 1f),
-                    2 => (252, 254, 255, 1f),
-                    3 => (108, 110, 156, 1f),
-                    _ => (204, 210, 218, 1f),
+                    1 => (0, 255, 255, 1f),
+                    2 => (255, 255, 255, 1f),
+                    3 => (129, 129, 169, 1f),
+                    _ => (204, 211, 216, 1f),
                 };
 
             case IconTheme.OptionsButton:
@@ -1510,7 +1521,7 @@ public static class SvgIconRenderer
             IconTheme.OptionsDisc => (0, 8, 56, 0.80f),
             IconTheme.HelpTile => (0, 24, 62, 0.88f),
             IconTheme.ModeMedallion => (0, 10, 62, 0.80f),
-            IconTheme.SubpanelTab => (0, 4, 34, 0.82f),
+            IconTheme.SubpanelTab => (0, 0, 0, 1f),
             IconTheme.OptionsButton => (0, 8, 52, 0.85f),
             _ => (0, 18, 52, 0.82f),
         };
@@ -1608,78 +1619,48 @@ public static class SvgIconRenderer
         }
     }
 
-    private static float SdSubpanelTabRoundRect(float x, float y, int w1x, int h1x, float r = 1.95f)
+    private static void DrawSubpanelTab(byte[] dst, int fw, int fh, int w1x, int h1x, int scale, int state,
+        string? resource, bool border)
     {
-        float hx = w1x * 0.5f - 0.52f - r;
-        float hy = h1x * 0.5f - 0.52f - r;
-        float qx = MathF.Abs(x - w1x * 0.5f) - hx;
-        float qy = MathF.Abs(y - h1x * 0.5f) - hy;
-        float outD = MathF.Sqrt(MathF.Max(qx, 0f) * MathF.Max(qx, 0f) + MathF.Max(qy, 0f) * MathF.Max(qy, 0f));
-        return outD + MathF.Min(MathF.Max(qx, qy), 0f) - r;
-    }
-
-    private static void DrawSubpanelTabBase(byte[] dst, int fw, int fh, int w1x, int h1x, int scale, int state)
-    {
-        float inv = 1f / scale;
-        (byte wR, byte wG, byte wB) = state == 3 ? ((byte)22, (byte)24, (byte)76) : ((byte)6, (byte)8, (byte)64);
-        for (int py = 0; py < fh; py++)
+        bool mood = resource == "CPanel.mood";
+        float left = mood ? .75f : .25f;
+        float top = mood ? 1f : resource == "CPanel.relationship" ? .25f : 0f;
+        float right = mood ? w1x - 1.25f : w1x;
+        float bottom = h1x - (mood ? 1.75f : resource == "CPanel.job" ? .5f : .25f);
+        float radius = mood ? 2.5f : 2.2f;
+        var ink = ResolveRoleColor(IconTheme.SubpanelTab, "fg", default, state, 0);
+        float Distance(float x, float y)
         {
-            float y = (py + 0.5f) * inv;
-            int rowOff = py * fw;
-            for (int px = 0; px < fw; px++)
-            {
-                float x = (px + 0.5f) * inv;
-                float d = SdSubpanelTabRoundRect(x, y, w1x, h1x);
-                float a = Math.Clamp(0.5f - d * scale, 0f, 1f);
-                if (a <= 0.001f)
-                    continue;
-                int idx = (rowOff + px) * 4;
-                dst[idx] = wR;
-                dst[idx + 1] = wG;
-                dst[idx + 2] = wB;
-                dst[idx + 3] = ClampByte(a * 255f);
-            }
+            float qx = MathF.Max(left - x, x - right) + radius;
+            float qy = MathF.Max(top - y, y - bottom) + radius;
+            float dx = MathF.Max(qx, 0), dy = MathF.Max(qy, 0);
+            return MathF.Sqrt(dx * dx + dy * dy) + MathF.Min(MathF.Max(qx, qy), 0) - radius;
         }
-    }
-
-    private static void DrawSubpanelTabBorderOver(byte[] dst, int fw, int fh, int w1x, int h1x, int scale, int state)
-    {
-        float inv = 1f / scale;
-        (float bR, float bG, float bB) = state switch
-        {
-            1 => (0f, 248f, 255f),
-            2 => (248f, 250f, 255f),
-            3 => (124f, 126f, 168f),
-            _ => (188f, 194f, 208f),
-        };
-
+        float Coverage(float d) => Math.Clamp(.5f - d * scale, 0, 1);
         for (int py = 0; py < fh; py++)
+        for (int px = 0; px < fw; px++)
         {
-            float y = (py + 0.5f) * inv;
-            int rowOff = py * fw;
-            for (int px = 0; px < fw; px++)
+            float x = (px + .5f) / scale, y = (py + .5f) / scale;
+            int i = (py * fw + px) * 4;
+            if (!border)
             {
-                float x = (px + 0.5f) * inv;
-                float d = SdSubpanelTabRoundRect(x, y, w1x, h1x);
-                float outerA = Math.Clamp(0.5f - d * scale, 0f, 1f);
-                if (outerA <= 0.001f)
-                    continue;
-                float dIn = -d;
-                float ringCov = Math.Clamp((1.05f - dIn) * scale, 0f, 1f);
-                if (ringCov <= 0.001f)
-                    continue;
-
-                float outerBlend = Math.Clamp((0.40f - dIn) * scale, 0f, 1f) * 0.38f;
-                float rr = bR * (1f - outerBlend) + 108f * outerBlend;
-                float rg = bG * (1f - outerBlend) + 108f * outerBlend;
-                float rb = bB * (1f - outerBlend) + 152f * outerBlend;
-
-                int idx = (rowOff + px) * 4;
-                dst[idx] = ClampByte(dst[idx] * (1f - ringCov) + rr * ringCov);
-                dst[idx + 1] = ClampByte(dst[idx + 1] * (1f - ringCov) + rg * ringCov);
-                dst[idx + 2] = ClampByte(dst[idx + 2] * (1f - ringCov) + rb * ringCov);
-                dst[idx + 3] = ClampByte(outerA * 255f);
+                float shade = Math.Clamp((x + y) / (w1x + h1x), 0, 1);
+                byte level = ClampByte((mood ? 40 : 10) * (1 - shade));
+                dst[i] = dst[i + 1] = level;
+                dst[i + 2] = (byte)(80 + level);
+                dst[i + 3] = 255;
+                continue;
             }
+
+            float distance = Distance(x, y);
+            float rim = Coverage(distance) - Coverage(distance + 1);
+            float shadow = Distance(x - 1, y - 1);
+            float below = state == 3 ? 0 : Coverage(shadow) - Coverage(shadow + 1);
+            float baseWeight = (1 - below) * (1 - rim);
+            dst[i] = ClampByte(dst[i] * baseWeight + ink.R * rim);
+            dst[i + 1] = ClampByte(dst[i + 1] * baseWeight + ink.G * rim);
+            dst[i + 2] = ClampByte(dst[i + 2] * baseWeight + ink.B * rim);
+            dst[i + 3] = ClampByte(255 * Math.Max(Coverage(distance), below));
         }
     }
 
@@ -1944,14 +1925,18 @@ public static class SvgIconRenderer
         var doc = XDocument.Load(stream);
         var root = doc.Root ?? throw new ContentError($"Empty SVG document '{resourceStem}.svg'");
 
-        float vw = 100f, vh = 100f;
+        float originX = 0, originY = 0, vw = 100f, vh = 100f;
         if (root.Attribute("viewBox")?.Value is { } vb)
         {
             string[] parts = vb.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 4
+                && float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedX)
+                && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedY)
                 && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedW)
                 && float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedH))
             {
+                originX = parsedX;
+                originY = parsedY;
                 vw = parsedW;
                 vh = parsedH;
             }
@@ -1974,7 +1959,8 @@ public static class SvgIconRenderer
                     continue;
                 if (packed.Count > 0)
                     packed.Add((float.NaN, float.NaN));
-                packed.AddRange(contour);
+                foreach (var point in contour)
+                    packed.Add((point.X - originX, point.Y - originY));
             }
             if (packed.Count > 0)
                 layers.Add(new SvgLayer(role, fill, packed, ParseBlurSigma(root, pathEl)));

@@ -65,7 +65,7 @@ struct Ambient
     float4 drift;
     float4 weather;
     float4 tone;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 skyExtra;
     float4 shadowView;
     float4 dynShadowBounds;
@@ -73,6 +73,7 @@ struct Ambient
     float4 roofShadowBounds;
     float4 casterZBounds;
     float4 sceneryShadowView;
+    float4 previousView;
 };
 
 constant spvUnsafeArray<float, 5> _11244 = spvUnsafeArray<float, 5>({ 0.0625, 0.25, 0.375, 0.25, 0.0625 });
@@ -1247,44 +1248,44 @@ float floorWallAO(thread const float3& here, constant Ambient& ambient, texture2
     int rHere = effectiveRoomAt(param_10, param_11, param_12, ambient, indoorMap, indoorMapSmplr);
     float2 gridSize = float2(int2(heightMap.get_width(), heightMap.get_height()));
     float occ = 0.0;
-    float _8652;
-    float _8660;
-    float _8669;
-    int2 _8767;
-    int2 _8773;
-    float2 _8786;
-    float2 _8795;
-    float2 _8804;
-    float2 _8845;
-    float2 _8854;
-    float2 _8863;
+    float _8651;
+    float _8659;
+    float _8668;
+    int2 _8766;
+    int2 _8772;
+    float2 _8785;
+    float2 _8794;
+    float2 _8803;
+    float2 _8844;
+    float2 _8853;
+    float2 _8862;
     for (int d = 0; d < 4; d++)
     {
         if (d == 0)
         {
-            _8652 = u.x;
+            _8651 = u.x;
         }
         else
         {
             if (d == 1)
             {
-                _8660 = 1.0 - u.x;
+                _8659 = 1.0 - u.x;
             }
             else
             {
                 if (d == 2)
                 {
-                    _8669 = u.y;
+                    _8668 = u.y;
                 }
                 else
                 {
-                    _8669 = 1.0 - u.y;
+                    _8668 = 1.0 - u.y;
                 }
-                _8660 = _8669;
+                _8659 = _8668;
             }
-            _8652 = _8660;
+            _8651 = _8659;
         }
-        float dist = _8652;
+        float dist = _8651;
         if (dist >= 0.560000002384185791015625)
         {
             continue;
@@ -1313,89 +1314,89 @@ float floorWallAO(thread const float3& here, constant Ambient& ambient, texture2
         {
             if (d == 0)
             {
-                _8767 = int2(-1, 0);
+                _8766 = int2(-1, 0);
             }
             else
             {
                 if (d == 1)
                 {
-                    _8773 = int2(1, 0);
+                    _8772 = int2(1, 0);
                 }
                 else
                 {
-                    _8773 = select(int2(0, 1), int2(0, -1), bool2(d == 2));
+                    _8772 = select(int2(0, 1), int2(0, -1), bool2(d == 2));
                 }
-                _8767 = _8773;
+                _8766 = _8772;
             }
-            int2 _step = _8767;
+            int2 _step = _8766;
             if (d == 0)
             {
-                _8786 = float2(0.9900000095367431640625, u.y);
+                _8785 = float2(0.9900000095367431640625, u.y);
             }
             else
             {
                 if (d == 1)
                 {
-                    _8795 = float2(0.00999999977648258209228515625, u.y);
+                    _8794 = float2(0.00999999977648258209228515625, u.y);
                 }
                 else
                 {
                     if (d == 2)
                     {
-                        _8804 = float2(u.x, 0.9900000095367431640625);
+                        _8803 = float2(u.x, 0.9900000095367431640625);
                     }
                     else
                     {
-                        _8804 = float2(u.x, 0.00999999977648258209228515625);
+                        _8803 = float2(u.x, 0.00999999977648258209228515625);
                     }
-                    _8795 = _8804;
+                    _8794 = _8803;
                 }
-                _8786 = _8795;
+                _8785 = _8794;
             }
-            float2 nbrU = _8786;
+            float2 nbrU = _8785;
             int2 param_13 = cell + _step;
             int param_14 = row;
             float2 param_15 = nbrU;
             int rNbr = effectiveRoomAt(param_13, param_14, param_15, ambient, indoorMap, indoorMapSmplr);
-            bool _8829 = rHere == rNbr;
-            bool _8838;
-            if (!_8829)
+            bool _8828 = rHere == rNbr;
+            bool _8837;
+            if (!_8828)
             {
-                _8838 = (rHere == 0) && (rNbr == 0);
+                _8837 = (rHere == 0) && (rNbr == 0);
             }
             else
             {
-                _8838 = _8829;
+                _8837 = _8828;
             }
-            if (_8838)
+            if (_8837)
             {
                 continue;
             }
             if (d == 0)
             {
-                _8845 = float2(0.0, u.y);
+                _8844 = float2(0.0, u.y);
             }
             else
             {
                 if (d == 1)
                 {
-                    _8854 = float2(1.0, u.y);
+                    _8853 = float2(1.0, u.y);
                 }
                 else
                 {
                     if (d == 2)
                     {
-                        _8863 = float2(u.x, 0.0);
+                        _8862 = float2(u.x, 0.0);
                     }
                     else
                     {
-                        _8863 = float2(u.x, 1.0);
+                        _8862 = float2(u.x, 1.0);
                     }
-                    _8854 = _8863;
+                    _8853 = _8862;
                 }
-                _8845 = _8854;
+                _8844 = _8853;
             }
-            float2 edgeLocal = _8845;
+            float2 edgeLocal = _8844;
             float2 edgePos = float2(cell) + edgeLocal;
             float2 dirF = float2(_step);
             float hA = ((0.5 - heightMap.sample(heightMapSmplr, (((edgePos + (dirF * 0.0500000007450580596923828125)) * ambient.frame.z) / gridSize)).x) * 128.0) - here.z;
@@ -3741,16 +3742,16 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
     float2 lotSz = fast::max(ambient.drift.zw, float2(1.0));
     float2 rayProj = float2(32.0 * (outDir.x - outDir.y), (16.0 * (outDir.x + outDir.y)) - (40.0 * outDir.z));
     float projLen = length(rayProj);
-    float2 _6708;
+    float2 _6707;
     if (projLen > 0.001000000047497451305389404296875)
     {
-        _6708 = rayProj / float2(projLen);
+        _6707 = rayProj / float2(projLen);
     }
     else
     {
-        _6708 = float2(1.0, 0.0);
+        _6707 = float2(1.0, 0.0);
     }
-    float2 rayDirPx = _6708;
+    float2 rayDirPx = _6707;
     float2 rayPerp = float2(-rayDirPx.y, rayDirPx.x);
     float wScale = fast::max(ambient.shadowView.z, 0.5);
     float drBase = fast::clamp(1.5 / fast::max(projLen, 20.0), 0.05200000107288360595703125, 0.0719999969005584716796875);
@@ -3760,26 +3761,26 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
     float keyRate = abs(signedKeyRate);
     float keyPerPx = signedKeyRate / fast::max(projLen * wScale, 1.0);
     float horizLen = length(outDir.xy);
-    float2 _6774;
+    float2 _6773;
     if (horizLen > 9.9999997473787516355514526367188e-05)
     {
-        _6774 = outDir.xy / float2(horizLen);
+        _6773 = outDir.xy / float2(horizLen);
     }
     else
     {
-        _6774 = float2(1.0, 0.0);
+        _6773 = float2(1.0, 0.0);
     }
-    float2 lampAzimuth = _6774;
-    float2 _6787;
+    float2 lampAzimuth = _6773;
+    float2 _6786;
     if (horizLen > 9.9999997473787516355514526367188e-05)
     {
-        _6787 = (float2(-outDir.y, outDir.x) / float2(horizLen)) * 1.4500000476837158203125;
+        _6786 = (float2(-outDir.y, outDir.x) / float2(horizLen)) * 1.4500000476837158203125;
     }
     else
     {
-        _6787 = float2(1.4500000476837158203125, 0.0);
+        _6786 = float2(1.4500000476837158203125, 0.0);
     }
-    float2 perpTexel = _6787;
+    float2 perpTexel = _6786;
     float lightRadiusScenePx = isFire ? 11.0 : 7.0;
     float2 diskJitter = float2(0.0);
     float3 refAxis = select(float3(1.0, 0.0, 0.0), float3(0.0, 0.0, 1.0), bool3(abs(outDir.z) < 0.920000016689300537109375));
@@ -3788,17 +3789,17 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
     float4 laneLit = float4(1.0);
     float2 simLaneLit = float2(1.0);
     bool hasSimInLampRay = false;
-    bool _6834 = ambient.shadowView.w > 0.5;
-    bool _6842;
-    if (_6834)
+    bool _6833 = ambient.shadowView.w > 0.5;
+    bool _6841;
+    if (_6833)
     {
-        _6842 = ambient.dynShadowBounds.x <= ambient.dynShadowBounds.z;
+        _6841 = ambient.dynShadowBounds.x <= ambient.dynShadowBounds.z;
     }
     else
     {
-        _6842 = _6834;
+        _6841 = _6833;
     }
-    if (_6842)
+    if (_6841)
     {
         float3 param_1 = lampLot;
         float2 wpA = ambient.shadowView.xy + (sceneOf(param_1, ambient) * ambient.shadowView.z);
@@ -3807,43 +3808,43 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
         float padS = (2.599999904632568359375 * wScale) + 4.0;
         float2 segMin = fast::min(wpA, wpB) - float2(padS);
         float2 segMax = fast::max(wpA, wpB) + float2(padS);
-        bool _6889 = segMax.x >= ambient.dynShadowBounds.x;
-        bool _6897;
-        if (_6889)
+        bool _6888 = segMax.x >= ambient.dynShadowBounds.x;
+        bool _6896;
+        if (_6888)
         {
-            _6897 = segMin.x <= ambient.dynShadowBounds.z;
+            _6896 = segMin.x <= ambient.dynShadowBounds.z;
         }
         else
         {
-            _6897 = _6889;
+            _6896 = _6888;
         }
-        bool _6905;
-        if (_6897)
+        bool _6904;
+        if (_6896)
         {
-            _6905 = segMax.y >= ambient.dynShadowBounds.y;
+            _6904 = segMax.y >= ambient.dynShadowBounds.y;
         }
         else
         {
-            _6905 = _6897;
+            _6904 = _6896;
         }
-        bool _6913;
-        if (_6905)
+        bool _6912;
+        if (_6904)
         {
-            _6913 = segMin.y <= ambient.dynShadowBounds.w;
+            _6912 = segMin.y <= ambient.dynShadowBounds.w;
         }
         else
         {
-            _6913 = _6905;
+            _6912 = _6904;
         }
-        hasSimInLampRay = _6913;
+        hasSimInLampRay = _6912;
     }
     float lampChebRate = fast::max(fast::max(abs(outDir.x), abs(outDir.y)), 9.9999997473787516355514526367188e-05);
     float r = rStart;
     float solidRun = 0.0;
     float lit = 1.0;
-    float _7063;
-    float _7416;
-    float _7604;
+    float _7062;
+    float _7415;
+    float _7603;
     for (int i = 0; i < 32; i++)
     {
         if (r >= rEnd)
@@ -3863,44 +3864,44 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
             float3 param_3 = qStart;
             float3 param_4 = lampLot;
             bool param_5 = isFire;
-            bool _6985 = lampSampleMode(param_3, param_4, param_5) == 1;
-            bool _6991;
-            if (_6985)
+            bool _6984 = lampSampleMode(param_3, param_4, param_5) == 1;
+            bool _6990;
+            if (_6984)
             {
-                _6991 = qStart.x >= 0.0;
+                _6990 = qStart.x >= 0.0;
             }
             else
             {
-                _6991 = _6985;
+                _6990 = _6984;
             }
-            bool _6997;
-            if (_6991)
+            bool _6996;
+            if (_6990)
             {
-                _6997 = qStart.y >= 0.0;
+                _6996 = qStart.y >= 0.0;
             }
             else
             {
-                _6997 = _6991;
+                _6996 = _6990;
             }
-            bool _7005;
-            if (_6997)
+            bool _7004;
+            if (_6996)
             {
-                _7005 = qStart.x < lotSz.x;
+                _7004 = qStart.x < lotSz.x;
             }
             else
             {
-                _7005 = _6997;
+                _7004 = _6996;
             }
-            bool _7013;
-            if (_7005)
+            bool _7012;
+            if (_7004)
             {
-                _7013 = qStart.y < lotSz.y;
+                _7012 = qStart.y < lotSz.y;
             }
             else
             {
-                _7013 = _7005;
+                _7012 = _7004;
             }
-            if (_7013)
+            if (_7012)
             {
                 int2 cg0 = clamp(int2(floor(qStart.xy * 8.0)), int2(0), int2(vAoSize - 1));
                 int y0 = vAoYBase + cg0.y;
@@ -3910,13 +3911,13 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                     int dCheb = int((voxelMap.read(uint2(int2(vAoSize + cg0.x, y0)), 0).w * 255.0) + 0.5);
                     if (dCheb >= 2)
                     {
-                        _7063 = fast::min(r + fast::max(dr, (float(dCheb - 1) * 0.125) / lampChebRate), rEnd);
+                        _7062 = fast::min(r + fast::max(dr, (float(dCheb - 1) * 0.125) / lampChebRate), rEnd);
                     }
                     else
                     {
-                        _7063 = rNext;
+                        _7062 = rNext;
                     }
-                    r = _7063;
+                    r = _7062;
                     continue;
                 }
             }
@@ -3930,17 +3931,17 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
         if (sampleMode != 0)
         {
             float2 texel = (q.xy + float2(ambient.frame.w)) * ambient.frame.z;
-            bool _7117 = all(texel >= float2(1.0));
-            bool _7126;
-            if (_7117)
+            bool _7116 = all(texel >= float2(1.0));
+            bool _7125;
+            if (_7116)
             {
-                _7126 = all(texel <= (gridSize - float2(1.0)));
+                _7125 = all(texel <= (gridSize - float2(1.0)));
             }
             else
             {
-                _7126 = _7117;
+                _7125 = _7116;
             }
-            if (_7126)
+            if (_7125)
             {
                 float dToReceiver = fast::max(rEnd - rMid, 0.0);
                 float coneFrac = fast::clamp(dToReceiver / fast::max(dist3D, 0.3499999940395355224609375), 0.0, 1.0);
@@ -3957,9 +3958,9 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                     float kTop = 0.0599999986588954925537109375 + (0.37999999523162841796875 * rTiles);
                     if (sampleMode == 1)
                     {
-                        bool _7203 = !hasColBounds;
-                        bool _7227;
-                        if (!_7203)
+                        bool _7202 = !hasColBounds;
+                        bool _7226;
+                        if (!_7202)
                         {
                             float2 param_9 = q.xy;
                             float param_10 = q.z - halfDz;
@@ -3967,13 +3968,13 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                             int param_12 = vAoSize;
                             int param_13 = vAoYBase;
                             float2 param_14 = lotSz;
-                            _7227 = voxelColumnOverlap(param_9, param_10, param_11, param_12, param_13, param_14, voxelMap, voxelMapSmplr);
+                            _7226 = voxelColumnOverlap(param_9, param_10, param_11, param_12, param_13, param_14, voxelMap, voxelMapSmplr);
                         }
                         else
                         {
-                            _7227 = _7203;
+                            _7226 = _7202;
                         }
-                        if (_7227)
+                        if (_7226)
                         {
                             float3 param_15 = q;
                             float3 param_16 = dQ;
@@ -3998,9 +3999,9 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                     {
                         float3 qA = float3(lampLot.xy + (lampAzimuth * 0.4199999868869781494140625), q.z);
                         float3 qB = float3(lampLot.xy - (lampAzimuth * 0.4199999868869781494140625), q.z);
-                        bool _7286 = !hasColBounds;
-                        bool _7333;
-                        if (!_7286)
+                        bool _7285 = !hasColBounds;
+                        bool _7332;
+                        if (!_7285)
                         {
                             float2 param_30 = qA.xy;
                             float param_31 = q.z - halfDz;
@@ -4008,9 +4009,9 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                             int param_33 = vAoSize;
                             int param_34 = vAoYBase;
                             float2 param_35 = lotSz;
-                            bool _7309 = voxelColumnOverlap(param_30, param_31, param_32, param_33, param_34, param_35, voxelMap, voxelMapSmplr);
-                            bool _7332;
-                            if (_7309)
+                            bool _7308 = voxelColumnOverlap(param_30, param_31, param_32, param_33, param_34, param_35, voxelMap, voxelMapSmplr);
+                            bool _7331;
+                            if (_7308)
                             {
                                 float2 param_36 = qB.xy;
                                 float param_37 = q.z - halfDz;
@@ -4018,19 +4019,19 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                                 int param_39 = vAoSize;
                                 int param_40 = vAoYBase;
                                 float2 param_41 = lotSz;
-                                _7332 = voxelColumnOverlap(param_36, param_37, param_38, param_39, param_40, param_41, voxelMap, voxelMapSmplr);
+                                _7331 = voxelColumnOverlap(param_36, param_37, param_38, param_39, param_40, param_41, voxelMap, voxelMapSmplr);
                             }
                             else
                             {
-                                _7332 = _7309;
+                                _7331 = _7308;
                             }
-                            _7333 = _7332;
+                            _7332 = _7331;
                         }
                         else
                         {
-                            _7333 = _7286;
+                            _7332 = _7285;
                         }
-                        if (_7333)
+                        if (_7332)
                         {
                             float4 litA = laneLit;
                             float4 litB = laneLit;
@@ -4075,13 +4076,13 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                     {
                         if (onSim > 0.5)
                         {
-                            _7416 = smoothstep(0.4000000059604644775390625, 0.64999997615814208984375, dToReceiver);
+                            _7415 = smoothstep(0.4000000059604644775390625, 0.64999997615814208984375, dToReceiver);
                         }
                         else
                         {
-                            _7416 = 1.0;
+                            _7415 = 1.0;
                         }
-                        float simLampGuard = _7416;
+                        float simLampGuard = _7415;
                         if (simLampGuard > 0.00999999977648258209228515625)
                         {
                             float rSimPx = fast::clamp(0.3499999940395355224609375 + ((isFire ? 2.400000095367431640625 : 1.75) * coneFrac), 0.3499999940395355224609375, 2.400000095367431640625) * wScale;
@@ -4106,17 +4107,17 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                 }
                 else
                 {
-                    bool _7485 = sampleMode == 1;
-                    bool _7493;
-                    if (_7485)
+                    bool _7484 = sampleMode == 1;
+                    bool _7492;
+                    if (_7484)
                     {
-                        _7493 = (onSim < 0.5) || (dToReceiver > 0.449999988079071044921875);
+                        _7492 = (onSim < 0.5) || (dToReceiver > 0.449999988079071044921875);
                     }
                     else
                     {
-                        _7493 = _7485;
+                        _7492 = _7484;
                     }
-                    if (_7493)
+                    if (_7492)
                     {
                         float penZ = 0.07999999821186065673828125 + (0.10999999940395355224609375 * dToReceiver);
                         float4 tops = (float4(0.5) - heightMap.gather(heightMapSmplr, (texel / gridSize), int2(0), component::x)) * 128.0;
@@ -4132,13 +4133,13 @@ float lampMarch(thread const float3& here, thread const float3& lampLot, thread 
                             float eroded = fast::min(rawColumn, sideBlocked);
                             if (eroded > 0.64999997615814208984375)
                             {
-                                _7604 = solidRun + stepLen;
+                                _7603 = solidRun + stepLen;
                             }
                             else
                             {
-                                _7604 = fast::max(0.0, solidRun - (2.0 * stepLen));
+                                _7603 = fast::max(0.0, solidRun - (2.0 * stepLen));
                             }
-                            solidRun = _7604;
+                            solidRun = _7603;
                             coreColumn = smoothstep(0.579999983310699462890625, 0.920000016689300537109375, eroded) * smoothstep(0.14000000059604644775390625, 0.2800000011920928955078125, solidRun);
                         }
                         else
@@ -4496,7 +4497,7 @@ float2 lampNearInfo(thread const float3& q, constant Ambient& ambient)
     float best = 0.0;
     float bestFire = 0.0;
     int lampCount = int(ambient.lamp.x);
-    for (int index = 0; index < 16; index++)
+    for (int index = 0; index < 64; index++)
     {
         if (index >= lampCount)
         {
@@ -4819,17 +4820,17 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
         float2 pT = fast::clamp(pixel + (dir * rP), float2(0.5), maxPx);
         float2 pL = fast::clamp((pixel + (dir * rP)) + (perp * wP), float2(0.5), maxPx);
         float2 pR = fast::clamp((pixel + (dir * rP)) - (perp * wP), float2(0.5), maxPx);
-        bool _7898 = length(pT - pixel) < (0.699999988079071044921875 * rP);
-        bool _7909;
-        if (!_7898)
+        bool _7897 = length(pT - pixel) < (0.699999988079071044921875 * rP);
+        bool _7908;
+        if (!_7897)
         {
-            _7909 = length(pL - pR) < (0.75 * wP);
+            _7908 = length(pL - pR) < (0.75 * wP);
         }
         else
         {
-            _7909 = _7898;
+            _7908 = _7897;
         }
-        if (_7909)
+        if (_7908)
         {
             continue;
         }
@@ -4843,98 +4844,98 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
         float4 qL = positionAt(param_6, ambient, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
         float2 param_7 = pR;
         float4 qR = positionAt(param_7, ambient, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
-        bool _7935 = qML.w < 0.25;
-        bool _7946;
-        if (_7935)
+        bool _7934 = qML.w < 0.25;
+        bool _7945;
+        if (_7934)
         {
-            _7946 = abs(qML.z - p0.z) < 14.0;
+            _7945 = abs(qML.z - p0.z) < 14.0;
         }
         else
         {
-            _7946 = _7935;
+            _7945 = _7934;
         }
-        bool _7952;
-        if (_7946)
+        bool _7951;
+        if (_7945)
         {
-            _7952 = qMR.w < 0.25;
+            _7951 = qMR.w < 0.25;
         }
         else
         {
-            _7952 = _7946;
+            _7951 = _7945;
         }
-        bool _7962;
-        if (_7952)
+        bool _7961;
+        if (_7951)
         {
-            _7962 = abs(qMR.z - p0.z) < 14.0;
+            _7961 = abs(qMR.z - p0.z) < 14.0;
         }
         else
         {
-            _7962 = _7952;
+            _7961 = _7951;
         }
-        bool _7968;
-        if (_7962)
+        bool _7967;
+        if (_7961)
         {
-            _7968 = qT.w < 0.25;
+            _7967 = qT.w < 0.25;
         }
         else
         {
-            _7968 = _7962;
+            _7967 = _7961;
         }
-        bool _7979;
-        if (_7968)
+        bool _7978;
+        if (_7967)
         {
-            _7979 = abs(qT.z - p0.z) < 22.0;
+            _7978 = abs(qT.z - p0.z) < 22.0;
         }
         else
         {
-            _7979 = _7968;
+            _7978 = _7967;
         }
-        bool _7985;
-        if (_7979)
+        bool _7984;
+        if (_7978)
         {
-            _7985 = qL.w < 0.25;
+            _7984 = qL.w < 0.25;
         }
         else
         {
-            _7985 = _7979;
+            _7984 = _7978;
         }
-        bool _7995;
-        if (_7985)
+        bool _7994;
+        if (_7984)
         {
-            _7995 = abs(qL.z - p0.z) < 22.0;
+            _7994 = abs(qL.z - p0.z) < 22.0;
         }
         else
         {
-            _7995 = _7985;
+            _7994 = _7984;
         }
-        bool _8001;
-        if (_7995)
+        bool _8000;
+        if (_7994)
         {
-            _8001 = qR.w < 0.25;
+            _8000 = qR.w < 0.25;
         }
         else
         {
-            _8001 = _7995;
+            _8000 = _7994;
         }
-        bool _8011;
-        if (_8001)
+        bool _8010;
+        if (_8000)
         {
-            _8011 = abs(qR.z - p0.z) < 22.0;
+            _8010 = abs(qR.z - p0.z) < 22.0;
         }
         else
         {
-            _8011 = _8001;
+            _8010 = _8000;
         }
-        bool _8022;
-        if (_8011)
+        bool _8021;
+        if (_8010)
         {
-            _8022 = abs(qL.z - qR.z) < 7.5;
+            _8021 = abs(qL.z - qR.z) < 7.5;
         }
         else
         {
-            _8022 = _8011;
+            _8021 = _8010;
         }
-        if (_8022)
+        if (_8021)
         {
             float3 cr = cross(qL.xyz - p0, qR.xyz - p0);
             float crLen = length(cr);
@@ -4946,26 +4947,26 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
                     nW = -nW;
                 }
                 float wFacing = dot(nW, float3(0.0, -0.866025388240814208984375, 0.5));
-                bool _8061 = (wFacing > 0.319999992847442626953125) && (wFacing < 0.89999997615814208984375);
-                bool _8067;
-                if (_8061)
+                bool _8060 = (wFacing > 0.319999992847442626953125) && (wFacing < 0.89999997615814208984375);
+                bool _8066;
+                if (_8060)
                 {
-                    _8067 = nW.z > 0.3499999940395355224609375;
+                    _8066 = nW.z > 0.3499999940395355224609375;
                 }
                 else
                 {
-                    _8067 = _8061;
+                    _8066 = _8060;
                 }
-                bool _8075;
-                if (_8067)
+                bool _8074;
+                if (_8066)
                 {
-                    _8075 = abs(nW.x) > 0.1500000059604644775390625;
+                    _8074 = abs(nW.x) > 0.1500000059604644775390625;
                 }
                 else
                 {
-                    _8075 = _8067;
+                    _8074 = _8066;
                 }
-                if (_8075)
+                if (_8074)
                 {
                     float errML = abs(dot(qML.xyz - p0, nW)) / nW.z;
                     float errMR = abs(dot(qMR.xyz - p0, nW)) / nW.z;
@@ -4992,89 +4993,89 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
             float2 pT_1 = pixel + (dir_1 * rF);
             float2 pL_1 = (pixel + (dir_1 * rF)) + (perp_1 * wF);
             float2 pR_1 = (pixel + (dir_1 * rF)) - (perp_1 * wF);
-            bool _8216 = any(pML_1 < float2(0.5));
-            bool _8224;
-            if (!_8216)
+            bool _8215 = any(pML_1 < float2(0.5));
+            bool _8223;
+            if (!_8215)
             {
-                _8224 = any(pML_1 > maxPx);
+                _8223 = any(pML_1 > maxPx);
             }
             else
             {
-                _8224 = _8216;
+                _8223 = _8215;
             }
-            bool _8231;
-            if (!_8224)
+            bool _8230;
+            if (!_8223)
             {
-                _8231 = any(pMR_1 < float2(0.5));
+                _8230 = any(pMR_1 < float2(0.5));
             }
             else
             {
-                _8231 = _8224;
+                _8230 = _8223;
             }
-            bool _8239;
-            if (!_8231)
+            bool _8238;
+            if (!_8230)
             {
-                _8239 = any(pMR_1 > maxPx);
+                _8238 = any(pMR_1 > maxPx);
             }
             else
             {
-                _8239 = _8231;
+                _8238 = _8230;
             }
-            bool _8246;
-            if (!_8239)
+            bool _8245;
+            if (!_8238)
             {
-                _8246 = any(pT_1 < float2(0.5));
+                _8245 = any(pT_1 < float2(0.5));
             }
             else
             {
-                _8246 = _8239;
+                _8245 = _8238;
             }
-            bool _8254;
-            if (!_8246)
+            bool _8253;
+            if (!_8245)
             {
-                _8254 = any(pT_1 > maxPx);
+                _8253 = any(pT_1 > maxPx);
             }
             else
             {
-                _8254 = _8246;
+                _8253 = _8245;
             }
-            bool _8261;
-            if (!_8254)
+            bool _8260;
+            if (!_8253)
             {
-                _8261 = any(pL_1 < float2(0.5));
+                _8260 = any(pL_1 < float2(0.5));
             }
             else
             {
-                _8261 = _8254;
+                _8260 = _8253;
             }
-            bool _8269;
-            if (!_8261)
+            bool _8268;
+            if (!_8260)
             {
-                _8269 = any(pL_1 > maxPx);
+                _8268 = any(pL_1 > maxPx);
             }
             else
             {
-                _8269 = _8261;
+                _8268 = _8260;
             }
-            bool _8276;
-            if (!_8269)
+            bool _8275;
+            if (!_8268)
             {
-                _8276 = any(pR_1 < float2(0.5));
+                _8275 = any(pR_1 < float2(0.5));
             }
             else
             {
-                _8276 = _8269;
+                _8275 = _8268;
             }
-            bool _8284;
-            if (!_8276)
+            bool _8283;
+            if (!_8275)
             {
-                _8284 = any(pR_1 > maxPx);
+                _8283 = any(pR_1 > maxPx);
             }
             else
             {
-                _8284 = _8276;
+                _8283 = _8275;
             }
-            if (_8284)
+            if (_8283)
             {
                 continue;
             }
@@ -5088,98 +5089,98 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
             float4 qL_1 = positionAt(param_11, ambient, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
             float2 param_12 = pR_1;
             float4 qR_1 = positionAt(param_12, ambient, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
-            bool _8310 = qML_1.w < 0.25;
-            bool _8321;
-            if (_8310)
+            bool _8309 = qML_1.w < 0.25;
+            bool _8320;
+            if (_8309)
             {
-                _8321 = abs(qML_1.z - p0.z) < 28.0;
+                _8320 = abs(qML_1.z - p0.z) < 28.0;
             }
             else
             {
-                _8321 = _8310;
+                _8320 = _8309;
             }
-            bool _8327;
-            if (_8321)
+            bool _8326;
+            if (_8320)
             {
-                _8327 = qMR_1.w < 0.25;
+                _8326 = qMR_1.w < 0.25;
             }
             else
             {
-                _8327 = _8321;
+                _8326 = _8320;
             }
-            bool _8337;
-            if (_8327)
+            bool _8336;
+            if (_8326)
             {
-                _8337 = abs(qMR_1.z - p0.z) < 28.0;
+                _8336 = abs(qMR_1.z - p0.z) < 28.0;
             }
             else
             {
-                _8337 = _8327;
+                _8336 = _8326;
             }
-            bool _8343;
-            if (_8337)
+            bool _8342;
+            if (_8336)
             {
-                _8343 = qT_1.w < 0.25;
+                _8342 = qT_1.w < 0.25;
             }
             else
             {
-                _8343 = _8337;
+                _8342 = _8336;
             }
-            bool _8354;
-            if (_8343)
+            bool _8353;
+            if (_8342)
             {
-                _8354 = abs(qT_1.z - p0.z) < 48.0;
+                _8353 = abs(qT_1.z - p0.z) < 48.0;
             }
             else
             {
-                _8354 = _8343;
+                _8353 = _8342;
             }
-            bool _8360;
-            if (_8354)
+            bool _8359;
+            if (_8353)
             {
-                _8360 = qL_1.w < 0.25;
+                _8359 = qL_1.w < 0.25;
             }
             else
             {
-                _8360 = _8354;
+                _8359 = _8353;
             }
-            bool _8370;
-            if (_8360)
+            bool _8369;
+            if (_8359)
             {
-                _8370 = abs(qL_1.z - p0.z) < 48.0;
+                _8369 = abs(qL_1.z - p0.z) < 48.0;
             }
             else
             {
-                _8370 = _8360;
+                _8369 = _8359;
             }
-            bool _8376;
-            if (_8370)
+            bool _8375;
+            if (_8369)
             {
-                _8376 = qR_1.w < 0.25;
+                _8375 = qR_1.w < 0.25;
             }
             else
             {
-                _8376 = _8370;
+                _8375 = _8369;
             }
-            bool _8386;
-            if (_8376)
+            bool _8385;
+            if (_8375)
             {
-                _8386 = abs(qR_1.z - p0.z) < 48.0;
+                _8385 = abs(qR_1.z - p0.z) < 48.0;
             }
             else
             {
-                _8386 = _8376;
+                _8385 = _8375;
             }
-            bool _8396;
-            if (_8386)
+            bool _8395;
+            if (_8385)
             {
-                _8396 = abs(qL_1.z - qR_1.z) < 20.0;
+                _8395 = abs(qL_1.z - qR_1.z) < 20.0;
             }
             else
             {
-                _8396 = _8386;
+                _8395 = _8385;
             }
-            if (_8396)
+            if (_8395)
             {
                 float3 cr_1 = cross(qL_1.xyz - p0, qR_1.xyz - p0);
                 float crLen_1 = length(cr_1);
@@ -5191,17 +5192,17 @@ bool isRainRoofPixel(thread const float2& pixel, thread const float3& p0, thread
                         nW_1 = -nW_1;
                     }
                     float wFacing_1 = dot(nW_1, float3(0.0, -0.866025388240814208984375, 0.5));
-                    bool _8432 = wFacing_1 >= 0.920000016689300537109375;
-                    bool _8438;
-                    if (_8432)
+                    bool _8431 = wFacing_1 >= 0.920000016689300537109375;
+                    bool _8437;
+                    if (_8431)
                     {
-                        _8438 = nW_1.z > 0.3499999940395355224609375;
+                        _8437 = nW_1.z > 0.3499999940395355224609375;
                     }
                     else
                     {
-                        _8438 = _8432;
+                        _8437 = _8431;
                     }
-                    if (_8438)
+                    if (_8437)
                     {
                         float errML_1 = abs(dot(qML_1.xyz - p0, nW_1)) / nW_1.z;
                         float errMR_1 = abs(dot(qMR_1.xyz - p0, nW_1)) / nW_1.z;
@@ -7473,7 +7474,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         float _16652;
         float _16708;
         float _16749;
-        for (int index = 0; index < 16; index++)
+        for (int index = 0; index < 64; index++)
         {
             if (index >= lampCount)
             {

@@ -5,7 +5,7 @@ using SimsSDL;
 
 namespace SimsSDL.UI;
 
-public sealed class OriginalOptionsPanelOverlay
+public sealed partial class OriginalOptionsPanelOverlay
 {
     public enum Button
     {
@@ -75,9 +75,6 @@ public sealed class OriginalOptionsPanelOverlay
         [JsonPropertyName("smoothEdges")]
         public bool SmoothEdges { get; set; } = true;
 
-        [JsonPropertyName("fsrUpscaling")]
-        public bool FsrUpscaling { get; set; } = false;
-
         [JsonPropertyName("fullscreen")]
         public bool Fullscreen { get; set; } = false;
 
@@ -90,7 +87,35 @@ public sealed class OriginalOptionsPanelOverlay
         [JsonPropertyName("characterDetail")]
         public int CharacterDetail { get; set; } = 2;
 
+        [JsonPropertyName("language")]
+        public int Language { get; set; }
+
+        [JsonPropertyName("use24HourTime")]
+        public bool? Use24HourTime { get; set; }
+
         public PlayOptionsState() { }
+
+        internal static PlayOptionsState Read(string dataRoot) =>
+            ReadFile(Path.Combine(dataRoot, "Settings", "options.json"), new(), out _);
+
+        internal static PlayOptionsState ReadFile(string path, PlayOptionsState fallback, out bool migrated)
+        {
+            migrated = false;
+            if (!File.Exists(path)) return fallback;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return fallback;
+                var state = doc.RootElement.Deserialize<PlayOptionsState>();
+                bool versioned = doc.RootElement.TryGetProperty("schemaVersion", out _);
+                migrated = !versioned || state.SchemaVersion < CurrentSchemaVersion;
+                return NormalizeLoaded(state, versioned);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return fallback;
+            }
+        }
 
         public readonly int Detail(DetailSetting setting) =>
             Math.Clamp(setting == DetailSetting.Terrain ? TerrainDetail : CharacterDetail, 0, 2);
@@ -102,6 +127,7 @@ public sealed class OriginalOptionsPanelOverlay
                 parsed.ExportHTML = false;
                 parsed.SchemaVersion = CurrentSchemaVersion;
             }
+            if (parsed.Language is < 0 or > 20) parsed.Language = 0;
             return parsed;
         }
     }
@@ -128,8 +154,7 @@ public sealed class OriginalOptionsPanelOverlay
         InterfaceEffects,
         SharpText,
         Fullscreen,
-        SmoothEdges,
-        FsrUpscaling
+        SmoothEdges
     }
 
     private abstract record PopupTopic
@@ -170,7 +195,7 @@ public sealed class OriginalOptionsPanelOverlay
     public static readonly CGPoint SubpanelOrigin = new(220, 50);
 
     private const int BuiltinGraphicsSubpageCount = 3;
-    private const int BuiltinPlaySubpageCount = 1;
+    private const int BuiltinPlaySubpageCount = 2;
 
     private static readonly Button[] AllButtons = Enum.GetValues<Button>();
     private static readonly DetailSetting[] AllDetailSettings = Enum.GetValues<DetailSetting>();
@@ -191,7 +216,6 @@ public sealed class OriginalOptionsPanelOverlay
     private OriginalGameplayOverlay.Image _arrowLeft16;
     private OriginalGameplayOverlay.Image _arrowRight16;
     private readonly Dictionary<(int W, int H), OriginalGameplayOverlay.Image> _recessedWells = new();
-    private readonly Dictionary<(int W, int H), OriginalGameplayOverlay.Image> _vectorPopupFrames = new();
 
     private readonly GameContent _content;
     private readonly OriginalUIStrings _strings;
@@ -222,15 +246,9 @@ public sealed class OriginalOptionsPanelOverlay
     private readonly Dictionary<PlayOption, OriginalGameplayOverlay.Image> _playHoverLabels = new();
     private readonly Dictionary<PlayOption, string> _playAbout = new();
     private readonly string _resetTutorialAbout;
-    private readonly OriginalGameplayOverlay.Image _universal;
-    private readonly OriginalGameplayOverlay.Image _vectorUniversal;
-    private OriginalGameplayOverlay.Image ActiveUniversal => SimsBitmapFont.SharpTextEnabled ? _vectorUniversal : _universal;
-    private readonly OriginalGameplayOverlay.Image _patch;
-    private readonly OriginalGameplayOverlay.Image _vectorPatch;
-    private OriginalGameplayOverlay.Image ActivePatch => SimsBitmapFont.SharpTextEnabled ? _vectorPatch : _patch;
     private readonly Dictionary<Button, OriginalGameplayOverlay.Image> _buttons = new();
     private readonly Dictionary<Button, OriginalGameplayOverlay.Image> _vectorButtons = new();
-    private readonly Dictionary<Button, CGPoint> _positions = new();
+    private readonly Dictionary<Button, PanelIcon> _icons = new();
 
     private readonly List<PluginOptionsSubpage> _graphicsPluginPages = [];
     private readonly List<PluginOptionsSubpage> _playPluginPages = [];
@@ -300,6 +318,7 @@ public sealed class OriginalOptionsPanelOverlay
         Page.Play => PlaySubpage switch
         {
             0 => "Gameplay",
+            1 => "Language & Time",
             _ when ActivePluginSubpage is { } pp => pp.Title,
             _ => "Gameplay",
         },
@@ -356,8 +375,11 @@ public sealed class OriginalOptionsPanelOverlay
         (OriginalUIStrings.Point(strings.OptionString(42, "(305;13)")) ?? new CGPoint(305, 13),
          OriginalUIStrings.Point(strings.OptionString(43, "(200;28)")) is { } s ? new CGSize(s.X, s.Y) : new CGSize(200, 28));
 
+    private readonly ClassicControlPanel _panel;
+
     public OriginalOptionsPanelOverlay(GameContent content, UIDevice device, OriginalUIStrings strings, SimsBitmapFont font)
     {
+        _panel = new(content, device, SimsVectorUiKit.ModePatchKind.Options);
         _content = content;
         _strings = strings;
         _device = device;
@@ -376,11 +398,7 @@ public sealed class OriginalOptionsPanelOverlay
             return OriginalGameplayOverlay.CreateImage(device, image.Width, image.Height, image.Rgba, magenta: true);
         }
 
-        var baseTga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
-        _universal = OriginalGameplayOverlay.CreateImage(device, baseTga.Width, baseTga.Height, baseTga.Rgba);
-        _patch = Bitmap("UIGraphics/cpanel/Backgrounds/OptionsPatch.bmp");
-        try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Options, scale: 8)); } catch { _vectorPatch = _patch; }
-        _popupTiles = Bitmap("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp");
+        _popupTiles = Bitmap(ClassicUi.PopupResource);
         _toothpickHoriz = Bitmap("UIGraphics/CPanel/Backgrounds/OptionsToothpkHoriz.bmp");
         _toothpickVert = Bitmap("UIGraphics/CPanel/Backgrounds/OptionsToothpkVert.bmp");
 
@@ -391,14 +409,15 @@ public sealed class OriginalOptionsPanelOverlay
             _buttons[button] = image;
             int bw = Math.Max(1, (int)Math.Round(image.Size.Width / 4.0));
             int bh = Math.Max(1, (int)Math.Round(image.Size.Height));
-            if (SimsVectorUiKit.TryRenderOptionsButtonStrip(button, bw, bh, scale: 4) is { } vecOpt)
+            if (ClassicControlPanel.SharpStrip(button.Asset(), bw, bh) is { } vecOpt)
                 _vectorButtons[button] = SimsVectorUiKit.ToOverlayImage(vecOpt);
             var pos = button == Button.ResetTutorial
                 ? null
                 : OriginalUIStrings.Point(strings.OptionString(button.StringIndex(), string.Empty));
-            _positions[button] = pos ?? (button == Button.ResetTutorial
+            var position = pos ?? (button == Button.ResetTutorial
                 ? new CGPoint(580 - image.Size.Width / 4.0 - 3, 7)
                 : button.FallbackPosition());
+            _icons[button] = PanelIcon.Strip(new(SubpanelOrigin.X + position.X, SubpanelOrigin.Y + position.Y), image.Size, 33);
             labels[button] = strings.OptionString(button.StringIndex() + 1, button.FallbackLabel());
         }
         Labels = labels;
@@ -419,7 +438,6 @@ public sealed class OriginalOptionsPanelOverlay
 
         _resetTutorialAbout = strings.OptionString(71, string.Empty);
         RefreshText();
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private void RebuildVectorChrome()
@@ -433,7 +451,6 @@ public sealed class OriginalOptionsPanelOverlay
         _arrowLeft16 = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderSmallArrowButtonStrip(right: false, w1x: 16, h1x: 18, scale: s));
         _arrowRight16 = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderSmallArrowButtonStrip(right: true, w1x: 16, h1x: 18, scale: s));
         _recessedWells.Clear();
-        _vectorPopupFrames.Clear();
     }
 
     private OriginalGameplayOverlay.Image GetRecessedWell(int w, int h)
@@ -444,18 +461,6 @@ public sealed class OriginalOptionsPanelOverlay
             img = SimsVectorUiKit.ToOverlayImage(
                 SimsVectorUiKit.RenderRecessedWell(key.Item1, key.Item2, cornerR: 3.5f, scale: SimsVectorUiKit.CurrentScale()));
             _recessedWells[key] = img;
-        }
-        return img;
-    }
-
-    private OriginalGameplayOverlay.Image GetVectorPopupFrame(int w, int h)
-    {
-        var key = (Math.Max(32, w), Math.Max(32, h));
-        if (!_vectorPopupFrames.TryGetValue(key, out var img))
-        {
-            img = SimsVectorUiKit.ToOverlayImage(
-                SimsVectorUiKit.RenderPopupInfoFrame(key.Item1, key.Item2, scale: 4));
-            _vectorPopupFrames[key] = img;
         }
         return img;
     }
@@ -563,14 +568,26 @@ public sealed class OriginalOptionsPanelOverlay
             _levelLabels.Add(MakeText(_strings.OptionString(39 + i, levelFallbacks[i]), _levelFont, (195, 205, 205)));
         }
 
+        string Caption(PlayOption option) => option.StringIndex() >= 0
+            ? _strings.OptionString(option.StringIndex(), option.FallbackLabel())
+            : option.FallbackLabel();
+        static double PlayWidth(PlayOption option) =>
+            (option.IsColumnA() ? ResetTutorialX - SecondPlayColumnX : SecondPlayColumnX - FirstPlayColumnX) - PlayLabelInset - 2;
+        var playFont = AllPlayOptions.Any(o => o.Page() == Page.Play && _labelFont.TextWidth(Caption(o)) + 6 > PlayWidth(o))
+            ? _levelFont : _labelFont;
         foreach (var option in AllPlayOptions)
         {
             var stringIndex = option.StringIndex();
-            var labelStr = stringIndex >= 0
-                ? _strings.OptionString(stringIndex, option.FallbackLabel())
-                : option.FallbackLabel();
-            _playLabels[option] = MakeText(labelStr, _labelFont, (195, 205, 205));
-            _playHoverLabels[option] = MakeText(labelStr, _labelFont, (255, 255, 255));
+            var labelStr = Caption(option);
+            var font = option.Page() == Page.Play ? playFont : _labelFont;
+            OriginalGameplayOverlay.Image Label((byte R, byte G, byte B) color)
+            {
+                var image = MakeText(labelStr, font, color);
+                if (option.Page() != Page.Play || image.Size.Width <= PlayWidth(option)) return image;
+                return image with { Size = new CGSize(PlayWidth(option), image.Size.Height) };
+            }
+            _playLabels[option] = Label((195, 205, 205));
+            _playHoverLabels[option] = Label((255, 255, 255));
 
             var topic = new PopupTopic.OptionTopic(option);
             if (option == PlayOption.SharpText)
@@ -584,13 +601,6 @@ public sealed class OriginalOptionsPanelOverlay
                 const string smoothEdgesBody = "Redraws the outlines of objects as clean, smooth lines when you zoom in, instead of stair-stepped pixels. Needs Anti-alias.";
                 _playAbout[option] = smoothEdgesBody;
                 _slidePopups[topic] = MakePopupText(topic, smoothEdgesTitle, smoothEdgesBody, option.PopupAsset());
-            }
-            else if (option == PlayOption.FsrUpscaling)
-            {
-                const string fsrTitle = "About FSR Upscaling";
-                const string fsrBody = "When you zoom in, draws the lot at the original art size and upscales it with AMD FidelityFX Super Resolution 1.0, for clean lines on floors, walls and objects instead of pixel stair-steps. Needs Anti-alias.";
-                _playAbout[option] = fsrBody;
-                _slidePopups[topic] = MakePopupText(topic, fsrTitle, fsrBody, option.PopupAsset());
             }
             else if (option == PlayOption.Fullscreen)
             {
@@ -836,7 +846,7 @@ public sealed class OriginalOptionsPanelOverlay
         {
             return false;
         }
-        if (option is PlayOption.SmoothEdges or PlayOption.FsrUpscaling && !_playOptions.AntiAlias)
+        if (option == PlayOption.SmoothEdges && !_playOptions.AntiAlias)
         {
             return false;
         }
@@ -856,6 +866,7 @@ public sealed class OriginalOptionsPanelOverlay
         _transitionFromParts = _playOptions.InterfaceEffects ? _lastPageContent : null;
         _pageFadeInDelay = _playOptions.InterfaceEffects && hadActivePage ? 0.333 : 0.0;
         _pageTransitionDuration = 0.333;
+        LanguageMenuOpen = false;
         CurrentPage = page;
         GraphicsSubpage = 0;
         PlaySubpage = 0;
@@ -898,6 +909,7 @@ public sealed class OriginalOptionsPanelOverlay
 
     private void ClearSubpageItemHover()
     {
+        LanguageMenuOpen = false;
         HoveredOption = null;
         HoveredRadio = null;
         HoveredDetail = null;
@@ -1222,26 +1234,30 @@ public sealed class OriginalOptionsPanelOverlay
 
     private CGRect Rect(Button button, double top)
     {
-        if (!_buttons.TryGetValue(button, out var image) || !_positions.TryGetValue(button, out var position))
-        {
-            return CGRect.Zero;
-        }
-        double w = image.Size.Width / 4.0;
-        double h = image.Size.Height;
+        if (!_icons.TryGetValue(button, out var icon)) return CGRect.Zero;
         if (button == Button.ResetTutorial && ShowsSubpageHeader)
-        {
-            return new CGRect(
-                SubpanelOrigin.X + 548,
-                top + SubpanelOrigin.Y + 44,
-                w,
-                h);
-        }
-        return new CGRect(
-            SubpanelOrigin.X + position.X,
-            top + SubpanelOrigin.Y + position.Y,
-            w,
-            h);
+            return new(new CGPoint(SubpanelOrigin.X + ResetTutorialX, top + SubpanelOrigin.Y + 44), icon.Bounds.Size);
+        return icon.Rect(top + 150);
     }
+
+    private CGRect Divider(bool vertical, double top) => vertical
+        ? new(SubpanelOrigin.X + 222, top + SubpanelOrigin.Y + 6, _toothpickVert.Size.Width, _toothpickVert.Size.Height)
+        : new(SubpanelOrigin.X + 16, top + SubpanelOrigin.Y + 51, _toothpickHoriz.Size.Width, _toothpickHoriz.Size.Height);
+
+    internal SimsNative.Plugins.PluginWindow Definition(OriginalSoundOptionsOverlay sound) => _panel.Definition(layout =>
+    {
+        foreach (bool vertical in new[] { false, true })
+        {
+            var bounds = Divider(vertical, 33);
+            string axis = vertical ? "Vert" : "Horiz";
+            layout.Place(SimsNative.Plugins.PlumbobUI.Image("rule." + axis.ToLowerInvariant(),
+                $"UIGraphics/CPanel/Backgrounds/OptionsToothpk{axis}.bmp", (int)bounds.Width, (int)bounds.Height), bounds);
+        }
+        foreach (var button in AllButtons)
+            if (button != Button.ResetTutorial)
+                _icons[button].Place(layout, "option." + button.ToString().ToLowerInvariant(), Labels[button], button.Asset());
+        sound.PlaceEmbedded(layout, SoundRows(_strings));
+    });
 
     public Button? ButtonAt(CGPoint point, CGSize canvas)
     {
@@ -1259,6 +1275,10 @@ public sealed class OriginalOptionsPanelOverlay
     public void Hover(CGPoint point, CGSize canvas, int? hoveredSoundIndex = null)
     {
         var top = canvas.Height - 150;
+        _languagePointer = point;
+        if (LanguageMenuOpen)
+            for (int i = 0; i <= InstalledGameLanguage.Choices.Count; i++)
+                if (LanguageRow(i, canvas).Contains(point)) _languageCursor = i;
         var hitButton = ButtonAt(point, canvas);
         Button? nextHovered = hitButton is { } b && IsEnabled(b) ? b : null;
         if (nextHovered != _suppressedTooltipButton)
@@ -1394,6 +1414,10 @@ public sealed class OriginalOptionsPanelOverlay
         }
     }
 
+    private const double FirstPlayColumnX = 245;
+    private const double SecondPlayColumnX = 392;
+    private const double ResetTutorialX = 548;
+    private const double PlayLabelInset = 23;
     private const double GraphicsDetailStartY = 39.0;
     private const double GraphicsDetailPitchY = 25.0;
     private const double GraphicsLeftStartY = 25.0;
@@ -1422,11 +1446,10 @@ public sealed class OriginalOptionsPanelOverlay
 
         if (ShowsSubpageHeader)
         {
-            bool colB = option.IsColumnA();
-            double boxX = colB ? 392.0 : 245.0;
-            double labelX = boxX + 23.0;
+            double boxX = option.IsColumnA() ? SecondPlayColumnX : FirstPlayColumnX;
+            double labelX = boxX + PlayLabelInset;
             double boxY = 21.0 + option.Row() * 18.0;
-            double labelY = boxY + Math.Max(0.0, Math.Floor((18.0 - _labelFont.LineHeight) / 2.0));
+            double labelY = boxY + Math.Floor((18.0 - _playLabels[option].Size.Height) / 2.0);
             return (boxX, labelX, boxY, labelY, 18.0);
         }
 
@@ -1547,36 +1570,7 @@ public sealed class OriginalOptionsPanelOverlay
         var y = panelBottom - visibleHeight;
         var parts = new List<OriginalGameplayOverlay.Part>();
 
-        if (SimsBitmapFont.SharpTextEnabled)
-        {
-            var vecPopup = GetVectorPopupFrame((int)width, (int)Math.Round(height));
-            parts.Add(new OriginalGameplayOverlay.Part(
-                vecPopup,
-                new CGRect(x, y, width, visibleHeight),
-                new Vector4(0f, 0f, 1f, (float)(visibleHeight / height))));
-        }
-        else
-        {
-            var tileW = _popupTiles.Size.Width / 3.0;
-            var tileH = _popupTiles.Size.Height / 3.0;
-            double[] xs = [x, x + tileW, x + width - tileW, x + width];
-            double[] ys = [y, y + tileH, y + height - tileH, y + height];
-
-            for (var row = 0; row < 3; row++)
-            {
-                for (var col = 0; col < 3; col++)
-                {
-                    var cell = new CGRect(xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row]);
-                    if (cell.MinY >= panelBottom) continue;
-                    var clippedH = Math.Min(cell.MaxY, panelBottom) - cell.MinY;
-                    var vScale = (float)(clippedH / Math.Max(1.0, cell.Height)) / 3.0f;
-                    parts.Add(new OriginalGameplayOverlay.Part(
-                        _popupTiles,
-                        new CGRect(cell.MinX, cell.MinY, cell.Width, clippedH),
-                        new Vector4(col / 3.0f, row / 3.0f, 1.0f / 3.0f, vScale)));
-                }
-            }
-        }
+        ClassicUi.DrawPopupFrame(_popupTiles, new(x, y, width, height), parts.Add, panelBottom);
 
         var detail = entry.Detail;
         if (detail.Size.Width > 0 && detail.Size.Height > 0)
@@ -1682,6 +1676,8 @@ public sealed class OriginalOptionsPanelOverlay
             result.Add(($"Next {cat} Page", right));
         }
 
+        if (LanguagePage) AddLanguageControls(result, canvas);
+
         if (ActivePluginSubpage is { } activePage)
         {
             int checkboxCount = 0;
@@ -1763,25 +1759,16 @@ public sealed class OriginalOptionsPanelOverlay
         var strip = rect.Width <= 14.5
             ? (right ? _arrowRight14 : _arrowLeft14)
             : (right ? _arrowRight16 : _arrowLeft16);
-        float state = !enabled ? 2f : hovered ? 1f : 0f;
-        target.Add(new OriginalGameplayOverlay.Part(
-            strip,
-            rect,
-            new Vector4(state / 3.0f, 0f, 1.0f / 3.0f, 1f)));
+        target.Add(ClassicUi.Frame(strip, rect, !enabled ? 2 : hovered ? 1 : 0, 3));
     }
 
     public List<OriginalGameplayOverlay.Part> Parts(CGSize canvas)
     {
         var top = canvas.Height - 150;
         var parts = SlidePopupParts(canvas);
-        parts.Add(new OriginalGameplayOverlay.Part(ActiveUniversal, new CGRect(0, top - 33, _universal.Size.Width, _universal.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(ActivePatch, new CGRect(183, top - 33 + 83, _patch.Size.Width, _patch.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(
-            _toothpickHoriz,
-            new CGRect(SubpanelOrigin.X + 16, top + SubpanelOrigin.Y + 51, _toothpickHoriz.Size.Width, _toothpickHoriz.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(
-            _toothpickVert,
-            new CGRect(SubpanelOrigin.X + 222, top + SubpanelOrigin.Y + 6, _toothpickVert.Size.Width, _toothpickVert.Size.Height)));
+        _panel.AddBase(parts, canvas.Height);
+        parts.Add(new(_toothpickHoriz, Divider(false, top)));
+        parts.Add(new(_toothpickVert, Divider(true, top)));
 
         foreach (var button in AllButtons)
         {
@@ -1793,8 +1780,7 @@ public sealed class OriginalOptionsPanelOverlay
             var selected = (button == Button.Sound && CurrentPage == Page.Sound) ||
                 (button == Button.Graphics && CurrentPage == Page.Graphics) ||
                 (button == Button.Play && CurrentPage == Page.Play);
-            var frame = !IsEnabled(button) ? 3.0f : selected ? 1.0f : Hovered == button ? 2.0f : 0.0f;
-            parts.Add(new OriginalGameplayOverlay.Part(image, Rect(button, top), new Vector4(frame / 4.0f, 0f, 0.25f, 1f)));
+            parts.Add(_icons[button].Draw(image, canvas.Height, Hovered == button, selected, !IsEnabled(button)));
         }
 
         float effectOpacity;
@@ -1886,12 +1872,11 @@ public sealed class OriginalOptionsPanelOverlay
         {
             if (SimsBitmapFont.SharpTextEnabled && _vectorButtons.TryGetValue(Button.ResetTutorial, out var vectorResetImg))
                 resetImg = vectorResetImg;
-            var frame = !IsEnabled(Button.ResetTutorial) ? 3.0f : Hovered == Button.ResetTutorial ? 2.0f : 0.0f;
-            pageContent.Add(new OriginalGameplayOverlay.Part(
-                resetImg,
-                Rect(Button.ResetTutorial, top),
-                new Vector4(frame / 4.0f, 0f, 0.25f, 1f)));
+            pageContent.Add(ClassicUi.Icon(resetImg, Rect(Button.ResetTutorial, top),
+                Hovered == Button.ResetTutorial, disabled: !IsEnabled(Button.ResetTutorial)));
         }
+
+        if (LanguagePage) DrawLanguage(pageContent, canvas, checkboxImg20);
 
         if (ActivePluginSubpage is { } pluginPage)
         {
@@ -1971,17 +1956,13 @@ public sealed class OriginalOptionsPanelOverlay
                 else
                 {
                     bool isOn = PluginFlag(pluginPage, item.Key, item.DefaultValue);
-                    var pair = !enabled ? 2.0f : hovered ? 1.0f : 0.0f;
-                    var frame = pair * 2.0f + (isOn ? 1.0f : 0.0f);
                     var (boxX, labelX, boxY, labelY, rowH) = PluginCheckboxPlacement(chkOrd++, checkboxCount, hasSteppers);
                     var chkSprite = rowH < 19.0 ? checkboxImg18 : checkboxImg20;
                     double drawBoxW = rowH < 19.0 ? 18.0 : 20.0;
                     double drawBoxH = rowH < 19.0 ? 18.0 : (sharp ? 20.0 : _checkbox.Size.Height);
 
-                    pageContent.Add(new OriginalGameplayOverlay.Part(
-                        chkSprite,
-                        new CGRect(SubpanelOrigin.X + boxX, top + SubpanelOrigin.Y + boxY, drawBoxW, drawBoxH),
-                        new Vector4(frame / 6.0f, 0f, 1.0f / 6.0f, 1f)));
+                    pageContent.Add(ClassicUi.Toggle(chkSprite, new CGRect(SubpanelOrigin.X + boxX, top + SubpanelOrigin.Y + boxY, drawBoxW, drawBoxH),
+                        isOn, hovered, !enabled));
 
                     var labelImg = hovered
                         ? (_pluginItemHoverLabels.TryGetValue(item.Label, out var hImg) ? hImg : _pluginItemLabels.GetValueOrDefault(item.Label))
@@ -2002,8 +1983,6 @@ public sealed class OriginalOptionsPanelOverlay
             foreach (var option in AllPlayOptions)
             {
                 if (!IsBuiltinOptionVisibleOnCurrentSubpage(option)) continue;
-                var pair = !IsEnabled(option) ? 2.0f : HoveredOption == option ? 1.0f : 0.0f;
-                var frame = pair * 2.0f + (option.Value(_playOptions) ? 1.0f : 0.0f);
                 var label = HoveredOption == option
                     ? (_playHoverLabels.TryGetValue(option, out var hImg) ? hImg : _playLabels.GetValueOrDefault(option))
                     : _playLabels.GetValueOrDefault(option);
@@ -2011,10 +1990,8 @@ public sealed class OriginalOptionsPanelOverlay
                 var chkImg = boxSize < 19.0 ? checkboxImg18 : checkboxImg20;
                 double drawH = boxSize < 19.0 ? 18.0 : (sharp ? 20.0 : _checkbox.Size.Height);
 
-                pageContent.Add(new OriginalGameplayOverlay.Part(
-                    chkImg,
-                    new CGRect(SubpanelOrigin.X + boxX, top + SubpanelOrigin.Y + boxY, boxSize, drawH),
-                    new Vector4(frame / 6.0f, 0f, 1.0f / 6.0f, 1f)));
+                pageContent.Add(ClassicUi.Toggle(chkImg, new CGRect(SubpanelOrigin.X + boxX, top + SubpanelOrigin.Y + boxY, boxSize, drawH),
+                    option.Value(_playOptions), HoveredOption == option, !IsEnabled(option)));
 
                 if (label.Size.Width > 0 && label.Size.Height > 0)
                 {
@@ -2054,12 +2031,8 @@ public sealed class OriginalOptionsPanelOverlay
                 for (var level = 0; level < 3; level++)
                 {
                     var isHovered = HoveredRadio is { } hr && hr.Setting == setting && hr.Level == level;
-                    var pair = !setting.IsImplemented() ? 2.0f : isHovered ? 1.0f : 0.0f;
-                    var frame = pair * 2.0f + (_playOptions.Detail(setting) == level ? 1.0f : 0.0f);
-                    pageContent.Add(new OriginalGameplayOverlay.Part(
-                        radioImg,
-                        RadioRect(setting, level, top),
-                        new Vector4(frame / 6.0f, 0f, 1.0f / 6.0f, 1f)));
+                    pageContent.Add(ClassicUi.Toggle(radioImg, RadioRect(setting, level, top),
+                        _playOptions.Detail(setting) == level, isHovered, !setting.IsImplemented()));
                 }
             }
 
@@ -2225,7 +2198,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => 1,
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 1,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 2,
-        OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => 2,
         _ => 0,
     };
 
@@ -2238,7 +2210,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => 1,
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 2,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 0,
-        OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => 1,
         _ => (int)option % 4,
     };
 
@@ -2262,7 +2233,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => -1,
         13 => -1,
         14 => -1,
-        15 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2283,7 +2253,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => "Sharp Text",
         13 => "Fullscreen",
         14 => "Smooth Edges",
-        15 => "FSR Upscaling",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2304,7 +2273,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
-        OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2329,7 +2297,6 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => options.SharpText,
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => options.Fullscreen,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => options.SmoothEdges,
-        OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => options.FsrUpscaling,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2384,9 +2351,6 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.SmoothEdges:
                 copy.SmoothEdges = !copy.SmoothEdges;
-                break;
-            case OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling:
-                copy.FsrUpscaling = !copy.FsrUpscaling;
                 break;
         }
         return copy;

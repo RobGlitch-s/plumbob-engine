@@ -11,6 +11,7 @@ public sealed class LiveUI
     public GameContent Content { get; }
     public SimsBitmapFont Font { get; }
 
+    private SimsBitmapFont CatalogFont { get; }
     public SimsBitmapFont MediumFont { get; }
 
     public SimsBitmapFont SplashFont { get; }
@@ -31,6 +32,8 @@ public sealed class LiveUI
     public OriginalSoundOptionsOverlay SoundOptions { get; }
 
     public OriginalCatalogPopup CatalogPopup { get; }
+    internal CatalogSearchOverlay CatalogSearch { get; }
+    internal EyedropperOverlay Eyedropper { get; } = new();
     public OriginalCheatConsoleOverlay CheatConsole { get; }
     public IReadOnlyList<SceneAnimation.OverheadFeedbackDescriptor>? ActiveOverheadFeedback { get; set; }
     public Action<Vector2, float, SceneViewport?, List<UIDraw>>? WeatherLayer { get; set; }
@@ -40,8 +43,7 @@ public sealed class LiveUI
     private readonly List<OriginalGameplayOverlay.Part> _drawPartsScratch = [];
     private List<UIDraw>? _previousDraws;
 
-    private readonly UITexture _panel;
-    private readonly UITexture _backPatch;
+    private readonly ClassicPanelBack _panelBack;
 
     private readonly UITexture? _setup;
     private (UITexture Texture, CGSize Size)? _splashCopyright;
@@ -157,6 +159,7 @@ public sealed class LiveUI
         public string CatalogName { get; set; } = string.Empty;
         public int ResaleValue { get; set; }
         public bool Sellable { get; set; }
+        public bool ResetSim { get; init; }
         public int BuildModeType { get; set; }
         public OriginalGameplayOverlay.Image? Preview { get; set; }
 
@@ -555,6 +558,57 @@ public sealed class LiveUI
     public GenericSimsCallChooserOverlay? GenericSimsCallPicker { get; set; }
 
     public OriginalPluginPanelOverlay? PluginPanel { get; set; }
+    internal readonly List<OriginalPluginPanelOverlay> HudStrips = [];
+    private readonly List<OriginalPluginPanelOverlay> _visibleStrips = [];
+
+    internal List<OriginalPluginPanelOverlay> VisibleHud(CGSize canvas)
+    {
+        _visibleStrips.Clear();
+        if (HudStrips.Count == 0 || !ShowsLot || BuyMode || BuildMode || OptionsMode || Camera.Visible || Album.Visible
+            || PanelMinimized || HelpVisible || BudgetReportVisible || GameDialog is not null || PluginPanel is not null
+            || SoundOptions.IsVisible || OutfitPicker is not null || GenericSimsCallPicker is not null || CheatConsole.Visible)
+            return _visibleStrips;
+
+        bool dock = Gameplay.CurrentSubpanel == OriginalGameplayOverlay.Subpanel.Needs && TutorialIcon is null;
+        int dockOffset = 0;
+        int floatingOffset = TutorialIcon is not null || Content.Language.Code is 15 or 17 or 18 or 19 or 20 ? 50 : 0;
+        if (PictureInPictureRect(canvas, 1) is { } pip) floatingOffset += (int)pip.Height + 5;
+
+        bool Occupied(CGRect rect)
+        {
+            foreach (var widget in Gameplay.PluginHudWidgets)
+                if (OriginalGameplayOverlay.ResolvePluginWidgetRect(widget, canvas, canvas.Height - 150).Intersects(rect))
+                    return true;
+            return false;
+        }
+
+        foreach (var strip in HudStrips)
+        {
+            strip.Docked = dock;
+            strip.HudOffset = dockOffset;
+            var bounds = strip.PanelRect(canvas);
+            if (dock && bounds.MinX >= 800 && bounds.MinY >= Math.Floor(canvas.Height) - 95 && !Occupied(bounds))
+                dockOffset += (int)bounds.Height + 5;
+            else
+            {
+                strip.Docked = false;
+                strip.HudOffset = floatingOffset;
+                bounds = strip.PanelRect(canvas);
+                if (bounds.MinY < 64 || bounds.MinX < 5 || Occupied(bounds)) continue;
+                floatingOffset += (int)bounds.Height + 5;
+            }
+            _visibleStrips.Add(strip);
+        }
+        return _visibleStrips;
+    }
+
+    internal OriginalPluginPanelOverlay? HudAt(CGPoint local, CGSize canvas)
+    {
+        if (HudStrips.Count == 0 || PieMenu is not null) return null;
+        foreach (var strip in VisibleHud(canvas))
+            if (strip.PanelRect(canvas).Contains(local)) return strip;
+        return null;
+    }
 
     public (int Index, IReadOnlyDictionary<int, Vector4> Rects)? PreviewPlacement { get; private set; }
 
@@ -690,11 +744,12 @@ public sealed class LiveUI
             }
         }
 
-        _panel = LoadTexture("UIGraphics/cpanel/Backgrounds/PanelBack.bmp");
-        _backPatch = LoadTexture("UIGraphics/cpanel/Backgrounds/BackPatch.bmp");
+        _panelBack = new(content);
         string localizedSetup = SetupBitmapPath(content.Language.Code);
         _setup = TryLoadTexture(localizedSetup) ?? TryLoadTexture("UIGraphics/Other/setup.bmp");
         Font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
+        CatalogFont = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_08.ffn"));
+        CatalogSearch = new CatalogSearchOverlay(Device, CatalogFont);
         MediumFont = TryRead("UIGraphics/Fonts/variablesans_12.ffn") is { } medData
             ? TryFont(medData) ?? Font
             : Font;
@@ -706,7 +761,7 @@ public sealed class LiveUI
 
         byte[]? uiTextData = TryRead("GameData/UIText.iff") ?? TryRead("UIText.iff");
         _disposeStrings = uiTextData is not null
-            ? ReadIffStringChunk(uiTextData, content.Language.Code, 136) ?? []
+            ? OriginalStringResource.TryParse(uiTextData, content.Language.Code, new HashSet<ushort> { 136 })?.Tables.GetValueOrDefault((ushort)136)?.ToArray() ?? []
             : [];
 
         var strings = new OriginalUIStrings(content);
@@ -730,14 +785,7 @@ public sealed class LiveUI
         SimsBitmapFont? candidatePauseFont = null;
         if (content.Language.Code != 11)
         {
-            string? localized48 = content.Language.Code switch
-            {
-                13 => "UIGraphics/Fonts/Russian/variablesans_48.ffn",
-                16 => "UIGraphics/Fonts/Polish/variablesans_48.ffn",
-                _ => null,
-            };
-            byte[]? pauseFontData = (localized48 is not null ? TryRead(localized48) : null)
-                ?? TryRead("UIGraphics/Fonts/variablesans_48.ffn");
+            byte[]? pauseFontData = TryRead("UIGraphics/Fonts/variablesans_48.ffn");
             if (pauseFontData is not null && TryFont(pauseFontData) is { } loaded48 && loaded48.CanRenderText(strings.PausedText()))
             {
                 candidatePauseFont = loaded48;
@@ -845,6 +893,14 @@ public sealed class LiveUI
             entry = null;
         }
         _pausedBanner = entry;
+    }
+
+    public void ApplyClock(bool enabled)
+    {
+        if (Strings.Use24HourTime == enabled) return;
+        Strings.Use24HourTime = enabled;
+        Gameplay.RefreshText();
+        if (Gameplay.State is { } state) Buy.UpdateStatus(state);
     }
 
     public void ApplySharpText(bool enabled)
@@ -1403,12 +1459,12 @@ public sealed class LiveUI
 
             if (HouseholdCreation is not null)
             {
-                var hcItems = HouseholdCreation.DrawItems(size, scale);
+                var hcItems = HouseholdCreation.DrawItems(size, scale, out int previewAfter);
                 for (int i = 0; i < hcItems.Count; i++)
                 {
                     var item = hcItems[i];
                     draws.Add(new UIDraw(item.Image.Texture, PixelRect(item.Rect), item.UV));
-                    if (i == 0)
+                    if (i == previewAfter)
                     {
                         var rects = HouseholdCreation.PreviewRects(size, scale);
                         if (rects.Count > 0)
@@ -1480,69 +1536,15 @@ public sealed class LiveUI
 
         if (!minimizedLive)
         {
-            var panelSlices = OriginalUIScalingLayout.GetPanelBackLayout(
-                logical.Width,
-                expandsToCanvas: true,
-                bitmapWidth: _panel.Width);
-            float panelOriginX = (float)OriginalUIScalingLayout.PanelBackLayout.PanelOriginX * scale;
-            float panelTopY = top + 50f * scale;
-            float panelHeight = 100f * scale;
-
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                double totalCols = panelSlices.LeftBodyWidth + panelSlices.StretchBodyWidth + panelSlices.RightCapWidth;
-                int vecPanelW = Math.Max(64, (int)Math.Round(totalCols));
-                float buyGradientSpan = BuyMode ? 248f + (float)OriginalBuyLayout.ExtraLeftWidth(Buy.PluginViews.Count) : 248f;
-                var vecPanelTex = SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderLivePanelBack(vecPanelW, 100, scale: 3, gradientSpan: buyGradientSpan));
-                draws.Add(new UIDraw(
-                    vecPanelTex,
-                    new Vector4(
-                        panelOriginX - SimsVectorUiKit.LivePanelShoulderWidth * scale,
-                        panelTopY,
-                        ((float)totalCols + SimsVectorUiKit.LivePanelShoulderWidth) * scale,
-                        panelHeight)));
-            }
-            else
-            {
-                draws.Add(new UIDraw(_backPatch, new Vector4(168f * scale, panelTopY, _backPatch.Width * scale, _backPatch.Height * scale)));
-
-                float invPanelW = 1f / Math.Max(1, _panel.Width);
-
-                if (panelSlices.LeftBodyWidth > 0)
-                {
-                    float leftCols = (float)panelSlices.LeftBodyWidth;
-                    draws.Add(new UIDraw(
-                        _panel,
-                        new Vector4(panelOriginX, panelTopY, leftCols * scale, panelHeight),
-                        new Vector4(0f, 0f, leftCols * invPanelW, 1f)));
-                }
-
-                if (panelSlices.StretchBodyWidth > 0)
-                {
-                    float stretchX = ((float)OriginalUIScalingLayout.PanelBackLayout.PanelOriginX + (float)panelSlices.LeftBodyWidth) * scale;
-                    float stretchW = (float)panelSlices.StretchBodyWidth * scale;
-                    float sampleCol = panelSlices.StretchSampleColumn;
-                    draws.Add(new UIDraw(
-                        _panel,
-                        new Vector4(stretchX, panelTopY, stretchW, panelHeight),
-                        new Vector4(sampleCol * invPanelW, 0f, invPanelW, 1f)));
-                }
-
-                float capCols = (float)panelSlices.RightCapWidth;
-                float capStartCol = panelSlices.RightCapStartColumn;
-                draws.Add(new UIDraw(
-                    _panel,
-                    new Vector4((float)panelSlices.RightCapX * scale, panelTopY, capCols * scale, panelHeight),
-                    new Vector4(capStartCol * invPanelW, 0f, capCols * invPanelW, 1f)));
-            }
+            _panelBack.Draw(logical.Width, top, scale, BuyMode && !CatalogSearch.ShowingResults ? Buy.PluginViews.Count : 0, draws.Add);
         }
 
         IReadOnlyList<OriginalGameplayOverlay.Part> rawModeParts = Camera.Visible
             ? Camera.PanelParts(logical)
             : BuildMode
-                ? Build.Parts(logical, Gameplay.State?.Budget, Buy.Selected, Gameplay.State?.CanUndo, Gameplay.State?.CanRedo)
+                ? Build.Parts(logical, Gameplay.State?.Budget, Buy.Selected, Gameplay.State?.CanUndo, Gameplay.State?.CanRedo, CatalogSearch.ShowingResults)
                 : BuyMode
-                    ? Buy.Parts(logical, Gameplay.State?.Budget)
+                    ? Buy.Parts(logical, Gameplay.State?.Budget, CatalogSearch.ShowingResults)
                     : OptionsMode
                         ? OptionsPanel.Parts(logical)
                         : [];
@@ -1555,6 +1557,11 @@ public sealed class LiveUI
             {
                 if (!disposeActive || part.Rect.MinX < 220)
                     parts.Add(part);
+            }
+            if ((BuyMode || BuildMode) && !Camera.Visible && !disposeActive)
+            {
+                CatalogSearch.Draw(parts, CatalogSearchOverlay.Grid(logical), Buy, Build, BuildMode, Gameplay.State?.Budget);
+                parts.Add(Eyedropper.Control(CatalogSearchOverlay.Dropper(logical)));
             }
             parts.AddRange(Gameplay.UniversalStatusParts(logical));
         }
@@ -1621,16 +1628,14 @@ public sealed class LiveUI
                 continue;
 
             bool enabled = control.Enabled && IsControlEnabled(control.Kind);
-            float buttonFrame = !enabled ? 3f
-                : IsSelected(control.Kind) ? 1f
-                : HoveredUniversalControl == control.Kind ? 2f : 0f;
+            int buttonFrame = ClassicUi.ButtonState(HoveredUniversalControl == control.Kind, IsSelected(control.Kind), !enabled);
             var univTex = SimsBitmapFont.SharpTextEnabled && index < _vectorUniversalTextures.Count && _vectorUniversalTextures[index] is { } vTex
                 ? vTex
                 : _universalTextures[index];
             draws.Add(new UIDraw(
                 univTex,
                 ScaledRect(control.Rect(logical, HelpButtonSize)),
-                new Vector4(buttonFrame / 4f, 0f, 0.25f, 1f)));
+                ClassicUi.FrameUV(buttonFrame)));
         }
 
         var storySlices = StoryStackSlices(logical);
@@ -1704,30 +1709,18 @@ public sealed class LiveUI
         for (int index = 0; index < OriginalSpeedControl.All.Count; index++)
         {
             var control = OriginalSpeedControl.All[index];
-            float ctrlState = nonLiveMode ? 3f
-                : control.Speed == effectiveSpeed ? 1f
-                : (!modalPaused && HoveredSpeedControl == control.Speed) ? 2f : 0f;
+            int ctrlState = ClassicUi.ButtonState(!modalPaused && HoveredSpeedControl == control.Speed,
+                control.Speed == effectiveSpeed, nonLiveMode);
 
-            float row;
+            int row = 0;
             if (!nonLiveMode && control.Speed == 0 && control.Rows > 1)
             {
-                if (modalPaused && speed > 0)
-                {
-                    row = 1f;
-                }
+                if (modalPaused && speed > 0) row = 1;
                 else if (speed == 0 && OptionsPanel.PlayOptions.InterfaceEffects && _livePauseStartedAt is { } started)
                 {
                     int halfSeconds = (int)(Math.Max(0.0, CurrentUptime() - started) * 2.0);
                     row = halfSeconds % control.Rows;
                 }
-                else
-                {
-                    row = 0f;
-                }
-            }
-            else
-            {
-                row = 0f;
             }
 
             var bounds = new Vector4(
@@ -1741,7 +1734,7 @@ public sealed class LiveUI
             draws.Add(new UIDraw(
                 spdTex,
                 bounds,
-                new Vector4(ctrlState / control.Columns, row / control.Rows, 1f / control.Columns, 1f / control.Rows)));
+                ClassicUi.FrameUV(ctrlState, control.Columns, row, control.Rows)));
         }
 
         foreach (var part in catalogCard)
@@ -1758,6 +1751,10 @@ public sealed class LiveUI
 
         Gameplay.QuickTips = quickTips;
         Gameplay.InterfaceEffects = OptionsPanel.PlayOptions.InterfaceEffects;
+
+        foreach (var strip in VisibleHud(logical))
+            foreach (var item in strip.DrawItems(logical))
+                draws.Add(new UIDraw(item.Image.Texture, ScaledRect(item.Rect), item.UV));
 
         if (PieMenu is not null)
         {
@@ -1893,6 +1890,9 @@ public sealed class LiveUI
                     draws.Add(new UIDraw(part.Image.Texture, ScaledRect(part.Rect), part.UV));
             }
 
+            if ((BuyMode || BuildMode) && Eyedropper.Tooltip(logical, Device, CatalogFont) is { } sample)
+                draws.Add(new UIDraw(sample.Image.Texture, ScaledRect(sample.Rect), sample.UV));
+
             foreach (var part in Gameplay.TooltipParts(logical))
                 draws.Add(new UIDraw(part.Image.Texture, ScaledRect(part.Rect), part.UV));
 
@@ -1927,6 +1927,14 @@ public sealed class LiveUI
         return draws;
     }
 
+    public OriginalGameplayOverlay.Image? LoadSessionImage(string file, string root)
+    {
+        if (!IsSingleFilename(file) || ResolveRootFile(root, file) is not { } safePath
+            || TryLoadBitmapFromFile(safePath, maxWidth: 512, maxHeight: 512) is not { } bitmap)
+            return null;
+        return CreateOverlayImage(bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
+    }
+
     public OriginalGameplayOverlay.Image? LoadDisposePreview(IReadOnlyDictionary<string, JsonElement> reference, string root)
     {
         ArgumentNullException.ThrowIfNull(reference);
@@ -1947,6 +1955,17 @@ public sealed class LiveUI
         if (TryLoadBitmapFromFile(safePath, maxWidth: 512, maxHeight: 512) is not { } bitmap)
             return null;
 
+        if (DisposePanel?.ResetSim == true)
+        {
+            var columns = Math.Clamp(reference.JsonInt("columns") ?? 1, 1, bitmap.Width);
+            var rows = Math.Clamp(reference.JsonInt("rows") ?? 1, 1, bitmap.Height);
+            var width = bitmap.Width / columns;
+            var height = bitmap.Height / rows;
+            var face = new byte[width * height * 4];
+            for (var y = 0; y < height; y++)
+                Array.Copy(bitmap.Rgba, y * bitmap.Width * 4, face, y * width * 4, width * 4);
+            return CreateOverlayImage(width, height, face, magenta: true);
+        }
         return CreateOverlayImage(bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
     }
 
@@ -2020,6 +2039,21 @@ public sealed class LiveUI
         string template = entryIndex < _disposeStrings.Length && !string.IsNullOrEmpty(_disposeStrings[entryIndex])
             ? _disposeStrings[entryIndex]
             : fallbacks[entryIndex];
+        if (state.ResetSim)
+            template = Content.Language.Code switch
+            {
+                3 => "Appuyez sur Suppr ou cliquez ici\npour rétablir les besoins de %.",
+                4 => "Entf drücken oder hier klicken, um\nBedürfnisse von % aufzufüllen.",
+                5 => "Premi Canc o clicca qui per\nsoddisfare i bisogni di %.",
+                6 => "Pulsa Supr o haz clic aquí para\nsatisfacer las necesidades de %.",
+                7 => "Druk op Delete of klik hier om de\nbehoeften van % te vervullen.",
+                8 => "Tryk på Delete eller klik her for\nat opfylde behovene hos %.",
+                9 => "Tryck på Delete eller klicka här\nför att fylla behoven för %.",
+                10 => "Trykk på Delete eller klikk her for\nå dekke behovene til %.",
+                11 => "Paina Delete tai napsauta tästä.\n% saa tarpeensa täytettyä.",
+                14 => "Pressione Delete ou clique aqui para\nsatisfazer as necessidades de %.",
+                _ => "Press Delete or click here to reset\n% and refill all needs."
+            };
         string itemName = string.IsNullOrEmpty(state.CatalogName) ? "<Unknown>" : state.CatalogName;
         string prompt = ReplaceFirst(template, "%", itemName);
         prompt = ReplaceFirst(prompt, "$", OriginalUIStrings.Simoleons(state.ResaleValue));
@@ -2046,7 +2080,7 @@ public sealed class LiveUI
         }
     }
 
-    private void DrawDialog(OriginalDialogOverlay dialog, Vector2 canvas, float scale, List<UIDraw> draws)
+    internal static void DrawDialog(OriginalDialogOverlay dialog, Vector2 canvas, float scale, List<UIDraw> draws)
     {
         dialog.Prepare(new CGSize(canvas.X, canvas.Y), scale);
 
@@ -2062,66 +2096,9 @@ public sealed class LiveUI
         void AddCentred(OriginalDialogOverlay.Image image, double x, double y) =>
             AddPart(image.Texture, new CGRect(Math.Floor(x - image.Size.Width / 2.0), y, image.Size.Width, image.Size.Height));
 
-        void DrawNineSliceFrame(UITexture texture, double edge, CGRect rect)
-        {
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                int fw = Math.Max(32, (int)Math.Round(rect.Width));
-                int fh = Math.Max(32, (int)Math.Round(rect.Height));
-                var vecFrame = SimsVectorUiKit.ToTexture(
-                    SimsVectorUiKit.RenderPopupInfoFrame(fw, fh, scale: 4));
-                AddPart(vecFrame, rect);
-                return;
-            }
-
-            double[] xs = [rect.MinX, rect.MinX + edge, rect.MaxX - edge, rect.MaxX];
-            double[] ys = [rect.MinY, rect.MinY + edge, rect.MaxY - edge, rect.MaxY];
-            for (int row = 0; row < 3; row++)
-            {
-                for (int column = 0; column < 3; column++)
-                {
-                    AddPart(
-                        texture,
-                        new CGRect(xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row]),
-                        new Vector4(column / 3f, row / 3f, 1f / 3f, 1f / 3f));
-                }
-            }
-        }
-
-        void DrawTileButton(CGRect bounds, int state)
-        {
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                int bw = Math.Max(24, (int)Math.Round(bounds.Width));
-                int bh = Math.Max(20, (int)Math.Round(bounds.Height));
-                var vecBtn = SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderSlantedButtonStrip(bw, bh, scale: 4));
-                AddPart(vecBtn, bounds, new Vector4(state * 0.25f, 0f, 0.25f, 1f));
-                return;
-            }
-
-            float sheetW = dialog.ButtonSheetWidth;
-            float framePx = sheetW / 4f;
-            float basePx = state * framePx;
-            float capPx = (float)dialog.ButtonCapWidth;
-            double capW = Math.Min(dialog.ButtonCapWidth, Math.Floor(bounds.Width / 2.0));
-            double midW = Math.Max(0.0, bounds.Width - capW * 2.0);
-
-            AddPart(
-                dialog.ButtonTexture,
-                new CGRect(bounds.MinX, bounds.MinY, capW, bounds.Height),
-                new Vector4(basePx / sheetW, 0f, capPx / sheetW, 1f));
-            if (midW > 0)
-            {
-                AddPart(
-                    dialog.ButtonTexture,
-                    new CGRect(bounds.MinX + capW, bounds.MinY, midW, bounds.Height),
-                    new Vector4((basePx + capPx) / sheetW, 0f, MathF.Max(1f, framePx - capPx * 2f) / sheetW, 1f));
-            }
-            AddPart(
-                dialog.ButtonTexture,
-                new CGRect(bounds.MaxX - capW, bounds.MinY, capW, bounds.Height),
-                new Vector4((basePx + framePx - capPx) / sheetW, 0f, capPx / sheetW, 1f));
-        }
+        void AddChrome(OriginalGameplayOverlay.Part part) => AddPart(part.Image.Texture, part.Rect, part.UV);
+        void DrawTileButton(CGRect bounds, int state) =>
+            ClassicUi.DrawDialogButton(bounds, state, ClassicUi.Sheet(dialog.ButtonTexture), AddChrome);
 
         void DrawPeopleFramedPortrait(OriginalDialogOverlay.Image portrait, CGRect targetRect, Vector4 uv)
         {
@@ -2144,10 +2121,16 @@ public sealed class LiveUI
         }
 
         var frame = dialog.Rect;
-        if (dialog.PhoneBookBackground is { } background)
+        if (dialog.Editor is { } editor)
         {
             var art = dialog.LotFrame;
-            DrawNineSliceFrame(art.Texture, art.Edge, frame);
+            ClassicUi.DrawPopupFrame(ClassicUi.Sheet(art.Texture), frame, AddChrome, edge: art.Edge);
+            editor.Draw(dialog.EditorPointer, AddPart);
+        }
+        else if (dialog.PhoneBookBackground is { } background)
+        {
+            var art = dialog.LotFrame;
+            ClassicUi.DrawPopupFrame(ClassicUi.Sheet(art.Texture), frame, AddChrome, edge: art.Edge);
             AddPart(background.Texture, new CGRect(frame.MinX + 17, frame.MinY + 8, background.Size.Width, background.Size.Height));
             if (dialog.PhoneIcon is { } phoneIcon)
                 AddPart(phoneIcon.Texture, dialog.PhoneIconRect);
@@ -2179,7 +2162,7 @@ public sealed class LiveUI
         else if (dialog.Dialog.IsBookScreen)
         {
             var art = dialog.LotFrame;
-            DrawNineSliceFrame(art.Texture, art.Edge, frame);
+            ClassicUi.DrawPopupFrame(ClassicUi.Sheet(art.Texture), frame, AddChrome, edge: art.Edge);
 
             for (int lineIdx = 0; lineIdx < dialog.BookTitleLines.Count; lineIdx++)
             {
@@ -2203,7 +2186,7 @@ public sealed class LiveUI
                 foreach (var slot in row.Ingredients)
                 {
                     if (dialog.BookCatalogButton is { } catBtn)
-                        AddPart(catBtn.Texture, slot.Rect, new Vector4(0f, 0f, 0.25f, 1f));
+                        AddPart(catBtn.Texture, slot.Rect, catBtn.TopLeftUV);
 
                     if (slot.Icon is { } icon)
                     {
@@ -2226,9 +2209,10 @@ public sealed class LiveUI
                     AddPart(emptyRowBg.Texture, emptyRect, new Vector4(0f, 0f, 1f, 1f / 3f));
             }
 
-            for (int index = 0; index < dialog.BookDetail.Count; index++)
+            int visibleLines = Math.Min(dialog.BookDetailLines, dialog.BookDetail.Count - dialog.BookDetailFirst);
+            for (int index = 0; index < visibleLines; index++)
             {
-                var line = dialog.BookDetail[index];
+                var line = dialog.BookDetail[dialog.BookDetailFirst + index];
                 AddPart(
                     line.Texture,
                     new CGRect(dialog.BookDetailRect.MinX, dialog.BookDetailRect.MinY + index * dialog.Font.LineHeight, line.Size.Width, line.Size.Height));
@@ -2244,7 +2228,7 @@ public sealed class LiveUI
                     : dialog.BookBackHovered ? 2 : 0;
                 DrawTileButton(dialog.BookBackRect, backState);
                 var backLabel = backLabels.Image(backState);
-                AddCentred(backLabel, dialog.BookBackRect.MidX, Math.Floor(dialog.BookBackRect.MidY - backLabel.Size.Height / 2.0));
+                AddCentred(backLabel, dialog.BookBackRect.MidX, Math.Floor(dialog.BookBackRect.MidY - dialog.ButtonFont.CapMidYPx));
             }
 
             if (dialog.BookPageLabel is { } pageLabel)
@@ -2257,13 +2241,13 @@ public sealed class LiveUI
                     : dialog.BookNextHovered ? 2 : 0;
                 DrawTileButton(dialog.BookNextRect, nextState);
                 var nextLabel = nextLabels.Image(nextState);
-                AddCentred(nextLabel, dialog.BookNextRect.MidX, Math.Floor(dialog.BookNextRect.MidY - nextLabel.Size.Height / 2.0));
+                AddCentred(nextLabel, dialog.BookNextRect.MidX, Math.Floor(dialog.BookNextRect.MidY - dialog.ButtonFont.CapMidYPx));
             }
         }
         else
         {
             var art = dialog.LotFrame;
-            DrawNineSliceFrame(art.Texture, art.Edge, frame);
+            ClassicUi.DrawPopupFrame(ClassicUi.Sheet(art.Texture), frame, AddChrome, edge: art.Edge);
 
             if (!string.IsNullOrEmpty(dialog.Dialog.Title))
                 AddPart(dialog.Title.Texture, new CGRect(dialog.TitleOrigin.X, dialog.TitleOrigin.Y, dialog.Title.Size.Width, dialog.Title.Size.Height));
@@ -2287,7 +2271,8 @@ public sealed class LiveUI
                         AddPart(
                             image.Texture,
                             new CGRect(portraitRect.MinX + 3.0, portraitRect.MinY + 2.0, 39.0, 41.0),
-                            new Vector4(3f / 45f, 2f / 45f, 39f / 45f, 41f / 45f));
+                            new Vector4(3f / (float)image.Size.Width, 2f / (float)image.Size.Height,
+                                39f / (float)image.Size.Width, 41f / (float)image.Size.Height));
                     }
                     else
                     {
@@ -2544,215 +2529,6 @@ public sealed class LiveUI
         {
             return null;
         }
-    }
-
-    private static string[]? ReadIffStringChunk(byte[] data, int languageCode, ushort targetChunkId)
-    {
-        if (data.Length < 64)
-            return null;
-
-        int headerLen = Math.Min(60, data.Length);
-        int nul = Array.IndexOf(data, (byte)0, 0, headerLen);
-        int asciiLen = nul >= 0 ? nul : headerLen;
-        string header = Encoding.ASCII.GetString(data, 0, asciiLen);
-        if (!header.StartsWith("IFF FILE 2.", StringComparison.Ordinal))
-            return null;
-
-        int position = 64;
-        while (position + 76 <= data.Length)
-        {
-            uint chunkSizeU32 = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(position + 4, 4));
-            if (chunkSizeU32 < 76 || chunkSizeU32 > int.MaxValue)
-                return null;
-
-            int chunkSize = (int)chunkSizeU32;
-            if (position > data.Length - chunkSize)
-                return null;
-
-            bool isStr = data[position] == (byte)'S'
-                && data[position + 1] == (byte)'T'
-                && data[position + 2] == (byte)'R'
-                && data[position + 3] == (byte)'#';
-            ushort chunkId = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(position + 8, 2));
-
-            if (isStr && chunkId == targetChunkId)
-                return ReadStringSetForLanguage(data.AsSpan(position + 76, chunkSize - 76), languageCode);
-
-            position += chunkSize;
-        }
-
-        return null;
-    }
-
-    private static string[]? ReadStringSetForLanguage(ReadOnlySpan<byte> chunkBody, int languageCode)
-    {
-        if (chunkBody.Length < 2)
-            return null;
-
-        short format = BinaryPrimitives.ReadInt16LittleEndian(chunkBody[..2]);
-        int pos = 2;
-        if (pos == chunkBody.Length)
-            return [];
-        if (pos + 2 > chunkBody.Length)
-            return null;
-
-        int count = BinaryPrimitives.ReadUInt16LittleEndian(chunkBody.Slice(pos, 2));
-        pos += 2;
-
-        var languages = new List<string>[20];
-        for (int i = 0; i < 20; i++)
-            languages[i] = [];
-
-        switch (format)
-        {
-            case 0:
-                for (int i = 0; i < count; i++)
-                {
-                    if (!TryReadPascalString(chunkBody, ref pos, utf8: false, out string s))
-                        return null;
-                    languages[0].Add(s);
-                }
-                break;
-
-            case -1:
-                for (int i = 0; i < count; i++)
-                {
-                    if (!TryReadCString(chunkBody, ref pos, utf8: true, out string s))
-                        return null;
-                    languages[0].Add(s);
-                }
-                break;
-
-            case -2:
-                for (int i = 0; i < count; i++)
-                {
-                    if (!TryReadCString(chunkBody, ref pos, utf8: false, out string s)
-                        || !TryReadCString(chunkBody, ref pos, utf8: false, out _))
-                    {
-                        return null;
-                    }
-                    languages[0].Add(s);
-                }
-                break;
-
-            case -3:
-            {
-                int selectedLang = Math.Clamp(languageCode, 1, 20);
-                int previousLang = -1;
-                int selectedIndex = 0;
-                int englishIndex = 0;
-                for (int i = 0; i < count; i++)
-                {
-                    if (pos >= chunkBody.Length)
-                        return null;
-                    int lang = chunkBody[pos++];
-                    if (!TryReadCString(chunkBody, ref pos, utf8: false, out string s)
-                        || !TryReadCString(chunkBody, ref pos, utf8: false, out _))
-                    {
-                        return null;
-                    }
-                    if (lang == 0)
-                        lang = selectedLang;
-                    if (lang != previousLang)
-                    {
-                        selectedIndex = 0;
-                        englishIndex = 0;
-                        previousLang = lang;
-                    }
-                    if (lang == selectedLang)
-                    {
-                        var bucket = languages[selectedLang - 1];
-                        if (selectedIndex < bucket.Count)
-                            bucket[selectedIndex] = s;
-                        else
-                            bucket.Add(s);
-                        selectedIndex++;
-                    }
-                    if (lang == 1)
-                    {
-                        var bucket = languages[0];
-                        if (englishIndex < bucket.Count)
-                            bucket[englishIndex] = s;
-                        else
-                            bucket.Add(s);
-                        englishIndex++;
-                    }
-                }
-                break;
-            }
-
-            default:
-                return null;
-        }
-
-        int languageIndex = languageCode is >= 1 and <= 20 ? languageCode - 1 : 0;
-        var chosen = languages[languageIndex].Count > 0 ? languages[languageIndex] : languages[0];
-        return [.. chosen];
-    }
-
-    private static bool TryReadPascalString(ReadOnlySpan<byte> body, ref int pos, bool utf8, out string value)
-    {
-        value = string.Empty;
-        if (pos >= body.Length)
-            return false;
-        int len = body[pos++];
-        if (len > body.Length - pos)
-            return false;
-        value = DecodeString(body.Slice(pos, len), utf8);
-        pos += len;
-        return true;
-    }
-
-    private static bool TryReadCString(ReadOnlySpan<byte> body, ref int pos, bool utf8, out string value)
-    {
-        value = string.Empty;
-        int start = pos;
-        int relEnd = body[start..].IndexOf((byte)0);
-        if (relEnd < 0)
-            return false;
-        value = DecodeString(body.Slice(start, relEnd), utf8);
-        pos = start + relEnd + 1;
-        return true;
-    }
-
-    private static string DecodeString(ReadOnlySpan<byte> bytes, bool utf8)
-    {
-        if (utf8)
-        {
-            try
-            {
-                return StrictUtf8.GetString(bytes);
-            }
-            catch (DecoderFallbackException)
-            {
-                // Fall back to Windows-1252 when a -1 string contains legacy bytes.
-            }
-        }
-        return DecodeWindows1252(bytes);
-    }
-
-    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
-    private static readonly char[] Cp1252High =
-    [
-        '\u20AC', '\u0081', '\u201A', '\u0192', '\u201E', '\u2026', '\u2020', '\u2021',
-        '\u02C6', '\u2030', '\u0160', '\u2039', '\u0152', '\u008D', '\u017D', '\u008F',
-        '\u0090', '\u2018', '\u2019', '\u201C', '\u201D', '\u2022', '\u2013', '\u2014',
-        '\u02DC', '\u2122', '\u0161', '\u203A', '\u0153', '\u009D', '\u017E', '\u0178'
-    ];
-
-    private static string DecodeWindows1252(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.IsEmpty)
-            return string.Empty;
-        return string.Create(bytes.Length, bytes.ToArray(), static (chars, src) =>
-        {
-            for (int i = 0; i < src.Length; i++)
-            {
-                byte b = src[i];
-                chars[i] = b is >= 0x80 and <= 0x9F ? Cp1252High[b - 0x80] : (char)b;
-            }
-        });
     }
 
     private void AppendCheatConsole(float drawScale, List<UIDraw> draws)

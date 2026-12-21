@@ -8,11 +8,10 @@ namespace SimsEngine.Tests;
 
 public sealed class M3GraphicsRenderingTests
 {
-    [Fact]
+    [InstalledFact]
     public void PondWaterTextures_ExcludeTransparentIndexMagentaAndPreserveCurvedShoreTransparency()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-m3-water-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -22,8 +21,7 @@ public sealed class M3GraphicsRenderingTests
             var boot = WorldBootstrap.Load(gameDir, housePath);
             var lot = boot.Lot;
             var waterChunk = lot.Find(SimsEngine.Formats.ResourceType.Parse("Arry"), 10);
-            if (waterChunk is null)
-                return;
+            Assert.NotNull(waterChunk);
 
             var arr = SimsEngine.Formats.LotArray.Read(lot, waterChunk);
             var data = arr.Data.ToArray();
@@ -156,11 +154,10 @@ public sealed class M3GraphicsRenderingTests
         Assert.Equal(803, anim.SkillMeters![0].SpriteId);
     }
 
-    [Fact]
+    [InstalledFact]
     public void BookcaseStudy_DismissingStartupDialogs_ExportsSkillGainProgressMeter()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);

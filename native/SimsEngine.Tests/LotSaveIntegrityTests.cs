@@ -11,23 +11,6 @@ namespace SimsEngine.Tests;
 
 public sealed class LotSaveIntegrityTests
 {
-    private static string? LocateGameDirectory()
-    {
-        var env = Environment.GetEnvironmentVariable("SIMS_GAME_DIR");
-        if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(Path.Combine(env, "UserData")))
-            return env;
-
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var candidate = Path.Combine(dir.FullName, "runtime", "game");
-            if (Directory.Exists(Path.Combine(candidate, "UserData")))
-                return candidate;
-            dir = dir.Parent;
-        }
-        return null;
-    }
-
     private static (string TempRoot, string Profile, string UserData, string Session) CreateIsolatedProfile(
         string gameDir,
         params int[] houses)
@@ -117,12 +100,10 @@ public sealed class LotSaveIntegrityTests
             e.TryGetProperty("type", out var t) && t.GetString() == "response" &&
             e.TryGetProperty("id", out var respId) && respId.GetString() == id);
 
-    [Fact]
+    [InstalledFact]
     public void HomeLot_ExitWithoutSaving_RevertsAllMidLotNeighborhoodCharacterAndHouseMutations_WithoutWarmDaemonBleed()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, 1, 5);
@@ -203,20 +184,17 @@ public sealed class LotSaveIntegrityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void AwayTrip_LeaveWithoutSavingDiscardsVisitChanges_WhileReturnHomeAndSaveCommitsAtomically()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, 5, 21, 22);
         try
         {
             Neighborhoods.Current = 1;
-            if (!File.Exists(Path.Combine(userData, "Houses", "House21.iff")))
-                return;
+            TestGameLocator.RequireFile(Path.Combine(userData, "Houses", "House21.iff"));
             if (!File.Exists(Path.Combine(userData, "Houses", "House22.iff")))
                 File.Copy(Path.Combine(userData, "Houses", "House21.iff"), Path.Combine(userData, "Houses", "House22.iff"));
 

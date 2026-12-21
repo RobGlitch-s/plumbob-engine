@@ -1,57 +1,32 @@
 using System.Numerics;
+using static SimsNative.Plugins.PlumbobUI;
 using SimsSDL;
+using static SimsSDL.UI.ClassicScrollbar;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
 public sealed class OriginalHelpOverlay
 {
-    public struct DrawItem
-    {
-        public OriginalGameplayOverlay.Image Image { get; init; }
-        public CGRect Rect { get; init; }
-        public Vector4 UV { get; set; }
-
-        public DrawItem(OriginalGameplayOverlay.Image image, CGRect rect)
-        {
-            Image = image;
-            Rect = rect;
-            UV = new Vector4(0f, 0f, 1f, 1f);
-        }
-
-        public DrawItem(OriginalGameplayOverlay.Image image, CGRect rect, Vector4 uv)
-        {
-            Image = image;
-            Rect = rect;
-            UV = uv;
-        }
-    }
-
     private const double DetailWidth = 340;
     private const int VisibleRows = 12;
     private const int PageStep = 12;
-    private const double ScrollbarWidth = 17;
-    private const double ScrollbarButtonHeight = 20;
-    private const double ScrollbarReservedWidth = 20;
 
-    private static readonly (byte R, byte G, byte B) NormalColor = (195, 205, 205);
-    private static readonly (byte R, byte G, byte B) HoveredColor = (255, 255, 255);
-    private static readonly (byte R, byte G, byte B) SelectedColor = (0, 255, 255);
+    private static readonly (byte R, byte G, byte B) NormalColor = SimsVectorUiKit.TextNormal;
+    private static readonly (byte R, byte G, byte B) HoveredColor = SimsVectorUiKit.TextHover;
+    private static readonly (byte R, byte G, byte B) SelectedColor = SimsVectorUiKit.TextSelected;
 
     private readonly IReadOnlyList<(string Title, string Text)> _topics;
     private readonly List<OriginalGameplayOverlay.Image> _topicLabels;
     private readonly List<OriginalGameplayOverlay.Image> _topicSelectedLabels;
     private readonly List<OriginalGameplayOverlay.Image> _topicHoveredLabels;
     private readonly OriginalGameplayOverlay.Image _frame;
-    private readonly double _frameEdge;
     private readonly OriginalGameplayOverlay.Image _button;
-    private readonly double _buttonCapWidth;
-    private readonly float _buttonSheetWidth;
-    private readonly OriginalGameplayOverlay.Image _scrollbar;
+    private readonly ClassicScrollbar _scrollbar;
     private readonly OriginalGameplayOverlay.Image _closeLabel;
     private readonly OriginalGameplayOverlay.Image _closeHoveredLabel;
-    private readonly CGSize _closeSize;
+    internal ClassicMenuLayout Layout { get; }
     private readonly string _closeCaption;
-    private readonly double _listWidth;
     private readonly UIDevice _device;
 
     private List<OriginalGameplayOverlay.Image> _detailLines = [];
@@ -71,10 +46,6 @@ public sealed class OriginalHelpOverlay
     private bool HasDetailScrollbar => _detailLines.Count > VisibleDetailRows;
     private int MaxTopicScroll => Math.Max(0, _topics.Count - VisibleRows);
     private int MaxDetailScroll => Math.Max(0, _detailLines.Count - VisibleDetailRows);
-
-    private CGSize PanelSize => new(
-        20 + _listWidth + 20 + DetailWidth + 20,
-        20 + ListHeight + _closeSize.Height * 2);
 
     public OriginalHelpOverlay(GameContent content, SimsBitmapFont font, UIDevice device, OriginalUIStrings strings)
     {
@@ -106,42 +77,35 @@ public sealed class OriginalHelpOverlay
         {
             if (label.Size.Width > maxLabelWidth) maxLabelWidth = label.Size.Width;
         }
-        _listWidth = Math.Max(200, maxLabelWidth + 25);
+        double listWidth = Math.Max(200, maxLabelWidth + 25);
 
-        var popup = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+        var popup = new SimsBitmap(content.Read(ClassicUi.PopupResource));
         _frame = OriginalGameplayOverlay.CreateImage(device, popup.Width, popup.Height, popup.Rgba, magenta: false);
-        _frameEdge = popup.Width / 3;
 
-        var buttonBitmap = new SimsBitmap(content.Read("UIGraphics/Shared/Sys/WinBtn.bmp"));
+        var buttonBitmap = new SimsBitmap(content.Read(ClassicUi.DialogButtonResource));
         _button = OriginalGameplayOverlay.CreateImage(device, buttonBitmap.Width, buttonBitmap.Height, buttonBitmap.Rgba, magenta: true);
-        _buttonSheetWidth = Math.Max(1, buttonBitmap.Width);
-        _buttonCapWidth = (buttonBitmap.Width / 4 - 1) / 2;
 
-        var scrollBitmap = new SimsBitmap(content.Read("UIGraphics/Shared/Sys/WinScrol.bmp"));
-        _scrollbar = OriginalGameplayOverlay.CreateImage(device, scrollBitmap.Width, scrollBitmap.Height, scrollBitmap.Rgba, magenta: false);
+        _scrollbar = new(new SimsBitmap(content.Read(ClassicScrollbar.Resource)));
 
         _closeCaption = strings.OkButton();
         _closeLabel = OriginalGameplayOverlay.Text(_closeCaption, loadedHelpFont, device, NormalColor);
         _closeHoveredLabel = OriginalGameplayOverlay.Text(_closeCaption, loadedHelpFont, device, HoveredColor);
-        _closeSize = new CGSize(Math.Max(100, Math.Ceiling(_closeLabel.Size.Width) + 20), buttonBitmap.Height);
-
+        var close = ClassicUi.DialogButtonSize(_closeLabel.Size.Width, buttonBitmap.Height);
+        double width = listWidth + DetailWidth + 60;
+        Layout = new("help", "Help", width, 20 + ListHeight + close.Height * 2);
+        var topics = _topics.Take(256).Select((t, i) => Option("topic" + i, t.Title)).ToArray();
+        Layout.Place(topics.Length > 0 ? SelectList("topics", (int)ListHeight, topics) : List("topics", (int)ListHeight),
+            new(20, 20, listWidth, ListHeight));
+        Layout.Place(Label("detail", "", "detail"), new(40 + listWidth, 20, DetailWidth, ListHeight));
+        Layout.Action("ok", _closeCaption, Math.Floor((width - close.Width) / 2),
+            20 + ListHeight + Math.Floor(close.Height / 2), close);
         Select(0);
     }
 
-    private CGRect PanelRect(CGSize canvas)
-    {
-        var size = PanelSize;
-        var origin = canvas.Width > 0 && canvas.Height > 0
-            ? new CGPoint(Math.Floor((canvas.Width - size.Width) / 2), Math.Floor((canvas.Height - size.Height) / 2))
-            : new CGPoint(50, 50);
-        return new CGRect(origin.X, origin.Y, size.Width, size.Height);
-    }
-
-    private CGRect ListRect(CGSize canvas)
-    {
-        var panel = PanelRect(canvas);
-        return new CGRect(panel.MinX + 20, panel.MinY + 20, _listWidth, ListHeight);
-    }
+    private CGRect PanelRect(CGSize canvas) => Layout.Frame(canvas, new(50, 50));
+    private CGRect ListRect(CGSize canvas) => Layout.At("topics", PanelRect(canvas));
+    private CGRect DetailRect(CGSize canvas) => Layout.At("detail", PanelRect(canvas));
+    private CGRect CloseRect(CGSize canvas) => Layout.At("ok", PanelRect(canvas));
 
     private double TopicRowWidth(CGRect list) =>
         HasTopicScrollbar ? Math.Max(1, list.Width - ScrollbarReservedWidth) : list.Width;
@@ -152,113 +116,14 @@ public sealed class OriginalHelpOverlay
         return new CGRect(list.MaxX - ScrollbarWidth, list.MinY, ScrollbarWidth, list.Height);
     }
 
-    private CGRect DetailRect(CGSize canvas)
-    {
-        var list = ListRect(canvas);
-        return new CGRect(list.MaxX + 20, list.MinY, DetailWidth, ListHeight);
-    }
-
     private CGRect DetailScrollbarRect(CGSize canvas)
     {
         var detail = DetailRect(canvas);
         return new CGRect(detail.MaxX - ScrollbarWidth, detail.MinY, ScrollbarWidth, detail.Height);
     }
 
-    private CGRect CloseRect(CGSize canvas)
-    {
-        var panel = PanelRect(canvas);
-        return new CGRect(
-            panel.MinX + Math.Floor((panel.Width - _closeSize.Width) / 2),
-            panel.MinY + 20 + ListHeight + Math.Floor(_closeSize.Height / 2),
-            _closeSize.Width,
-            _closeSize.Height);
-    }
-
-    private static CGRect ScrollbarThumbRect(CGRect bar, int scroll, int maxScroll)
-    {
-        var btnH = ScrollbarButtonHeight;
-        var minY = bar.MinY + btnH;
-        var maxY = Math.Max(minY, bar.MaxY - btnH * 2);
-        var fraction = maxScroll > 0 ? Math.Clamp(scroll, 0, maxScroll) / (double)maxScroll : 0.0;
-        var thumbY = minY + Math.Round(fraction * (maxY - minY));
-        return new CGRect(bar.MinX, thumbY, bar.Width, btnH);
-    }
-
-    private static bool ApplyScrollbarClick(CGPoint point, CGRect bar, ref int scroll, int maxScroll, int pageStep)
-    {
-        if (maxScroll <= 0 || !Contains(bar, point)) return false;
-        var btnH = ScrollbarButtonHeight;
-        if (point.Y < bar.MinY + btnH)
-        {
-            scroll = Math.Max(0, scroll - 1);
-            return true;
-        }
-        if (point.Y >= bar.MaxY - btnH)
-        {
-            scroll = Math.Min(maxScroll, scroll + 1);
-            return true;
-        }
-        var thumb = ScrollbarThumbRect(bar, scroll, maxScroll);
-        if (point.Y < thumb.MinY)
-        {
-            scroll = Math.Max(0, scroll - pageStep);
-        }
-        else if (point.Y >= thumb.MaxY)
-        {
-            scroll = Math.Min(maxScroll, scroll + pageStep);
-        }
-        return true;
-    }
-
-    private void AppendVerticalScrollbar(CGRect bar, int scroll, int maxScroll, List<DrawItem> result)
-    {
-        const float cellW = 1.0f / 12.0f;
-        var btnH = ScrollbarButtonHeight;
-        var upRect = new CGRect(bar.MinX, bar.MinY, bar.Width, btnH);
-        var downRect = new CGRect(bar.MinX, bar.MaxY - btnH, bar.Width, btnH);
-        var trackRect = new CGRect(bar.MinX, bar.MinY + btnH, bar.Width, Math.Max(0, bar.Height - btnH * 2));
-        var upActive = scroll > 0 && _hoveredPoint is { } hpUp && Contains(upRect, hpUp);
-        var downActive = scroll < maxScroll && _hoveredPoint is { } hpDown && Contains(downRect, hpDown);
-
-        result.Add(new DrawItem(_scrollbar, upRect, new Vector4((upActive ? 1f : 0f) * cellW, 0f, cellW, 1f)));
-        if (trackRect.Height > 0)
-        {
-            result.Add(new DrawItem(_scrollbar, trackRect, new Vector4(3f * cellW, 0f, cellW, 1f)));
-        }
-        result.Add(new DrawItem(_scrollbar, downRect, new Vector4((downActive ? 5f : 4f) * cellW, 0f, cellW, 1f)));
-        if (maxScroll > 0 && trackRect.Height >= btnH)
-        {
-            var thumbRect = ScrollbarThumbRect(bar, scroll, maxScroll);
-            result.Add(new DrawItem(_scrollbar, thumbRect, new Vector4(2f * cellW, 0f, cellW, 1f)));
-        }
-    }
-
-    private void AppendTileButton(CGRect bounds, int frameIndex, List<DrawItem> result)
-    {
-        var framePx = _buttonSheetWidth / 4.0f;
-        var basePx = frameIndex * framePx;
-        var capPx = (float)_buttonCapWidth;
-        var capW = Math.Min(_buttonCapWidth, Math.Floor(bounds.Width / 2));
-        var midW = Math.Max(0, bounds.Width - capW * 2);
-
-        result.Add(new DrawItem(
-            _button,
-            new CGRect(bounds.MinX, bounds.MinY, capW, bounds.Height),
-            new Vector4(basePx / _buttonSheetWidth, 0f, capPx / _buttonSheetWidth, 1f)));
-
-        if (midW > 0)
-        {
-            result.Add(new DrawItem(
-                _button,
-                new CGRect(bounds.MinX + capW, bounds.MinY, midW, bounds.Height),
-                new Vector4((basePx + capPx) / _buttonSheetWidth, 0f, Math.Max(1f, framePx - capPx * 2f) / _buttonSheetWidth, 1f)));
-        }
-
-        result.Add(new DrawItem(
-            _button,
-            new CGRect(bounds.MaxX - capW, bounds.MinY, capW, bounds.Height),
-            new Vector4((basePx + framePx - capPx) / _buttonSheetWidth, 0f, capPx / _buttonSheetWidth, 1f)));
-    }
+    private void AppendVerticalScrollbar(CGRect bar, int scroll, int maxScroll, List<DrawItem> items) =>
+        _scrollbar?.Draw(bar, scroll, maxScroll, _hoveredPoint, (image, rect) => items.Add(new(image, rect)));
 
     private void Select(int index)
     {
@@ -378,18 +243,7 @@ public sealed class OriginalHelpOverlay
         var detail = DetailRect(canvas);
         var close = CloseRect(canvas);
 
-        double[] xs = [panel.MinX, panel.MinX + _frameEdge, panel.MaxX - _frameEdge, panel.MaxX];
-        double[] ys = [panel.MinY, panel.MinY + _frameEdge, panel.MaxY - _frameEdge, panel.MaxY];
-        for (var row = 0; row < 3; row++)
-        {
-            for (var column = 0; column < 3; column++)
-            {
-                result.Add(new DrawItem(
-                    _frame,
-                    new CGRect(xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row]),
-                    new Vector4(column / 3.0f, row / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f)));
-            }
-        }
+        ClassicUi.DrawPopupFrame(_frame, panel, result.Add);
 
         result.Add(new DrawItem(_frame, list, new Vector4(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f)));
 
@@ -444,16 +298,9 @@ public sealed class OriginalHelpOverlay
 
         var isCloseHovered = _hoveredPoint is { } chp && Contains(close, chp);
         CloseHovered = isCloseHovered;
-        AppendTileButton(close, isCloseHovered ? 2 : 0, result);
+        ClassicUi.DrawDialogButton(close, isCloseHovered ? 2 : 0, _button, result.Add);
         var activeCloseLabel = isCloseHovered ? _closeHoveredLabel : _closeLabel;
-        result.Add(new DrawItem(
-            activeCloseLabel,
-            new CGRect(
-                Math.Floor(close.MidX - activeCloseLabel.Size.Width / 2),
-                Math.Floor(close.MidY - activeCloseLabel.Size.Height / 2),
-                activeCloseLabel.Size.Width,
-                activeCloseLabel.Size.Height)));
-
+        result.Add(ClassicUi.Centered(activeCloseLabel, close));
         return result;
     }
 

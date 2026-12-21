@@ -419,7 +419,7 @@ internal sealed partial class LiveController
         ("rosebud", "Adds 1000 Simoleons to household funds"),
         ("klapaucius", "Adds 1000 Simoleons to household funds"),
         ("motherlode", "Adds 100000 Simoleons to household funds"),
-        ("move_objects on|off", "Allows moving/deleting normally locked objects"),
+        ("move_objects on|off", "Move locked objects or delete a household Sim to reset their needs"),
         ("autonomy <0-100>", "Sets Sim autonomy level"),
         ("set_hour <0-23>", "Sets current hour of day"),
         ("water_tool", "Activates pond water terrain tool"),

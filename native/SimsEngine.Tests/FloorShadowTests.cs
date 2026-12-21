@@ -541,13 +541,13 @@ public sealed class FloorShadowTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void Export_StandingSimAvatars_UseSoftEllipticalShadow0NotDiamondShadow16()
     {
         var gameDir = TestGameLocator.Locate();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-avatar-shadow-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -613,12 +613,10 @@ public sealed class FloorShadowTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void Export_And_Animation_VehiclesUseDynamicShadowAndNeverLeaveStaleVoxelHull()
     {
-        if (!SimsEngine.Tests.E2E.E2EHarness.TryLocateGameDir(out var gameDir) ||
-            !SimsEngine.Tests.E2E.E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);
 
         var sessionDir = Path.Combine(Path.GetTempPath(), $"sims-voxel-vehicle-{Guid.NewGuid():N}");
         InMemorySessionAssets.EnableRoot(sessionDir);
@@ -773,12 +771,10 @@ public sealed class FloorShadowTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void House05_ExcludesMultiTileDoorsFromVoxelHull_AndSealsStackedFirstFloorWallTops()
     {
-        if (!SimsEngine.Tests.E2E.E2EHarness.TryLocateGameDir(out var gameDir) ||
-            !SimsEngine.Tests.E2E.E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);
 
         var sessionDir = Path.Combine(Path.GetTempPath(), $"sims-multistory-door-seal-{Guid.NewGuid():N}");
         InMemorySessionAssets.EnableRoot(sessionDir);

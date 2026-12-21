@@ -289,7 +289,7 @@ public sealed class InteractionAuditTests
         Assert.NotEqual(PrimitiveResult.False, result);
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData(21, false, "Downtown")]
     [InlineData(40, true, "Vacation")]
     [InlineData(50, true, "Community")]
@@ -298,12 +298,13 @@ public sealed class InteractionAuditTests
     [InlineData(99, false, "GiantsCloud")]
     public void SimulationServer_RoundTripTravel_AllSubhoodsAndGiantsCloud(short destinationHouse, bool wholeFamily, string label)
     {
-        var gameDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../runtime/game"));
+        var gameDir = E2E.E2EHarness.RequireGameDir();
         var homePath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var destPath = Path.Combine(gameDir, "UserData", "Houses", $"House{destinationHouse:D2}.iff");
         var nghPath = Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (!Directory.Exists(gameDir) || !File.Exists(homePath) || !File.Exists(destPath) || !File.Exists(nghPath))
-            return;
+        TestGameLocator.RequireFile(homePath);
+        TestGameLocator.RequireFile(destPath);
+        TestGameLocator.RequireFile(nghPath);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), $"sims-travel-rt-{destinationHouse}-{Guid.NewGuid():N}");
         try
@@ -397,16 +398,15 @@ public sealed class InteractionAuditTests
         }
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData("b603maskn_gunther.apr", "BODY=b603masknlgt_gunther;b803maskn_gunther,BODY=b803masknlgt_gunther", "c803ma_gunter.apr", "HEAD-HEAD=c803malgt_gunter2")]
     [InlineData("b601mafit_elden.apr", "BODY=b601mafitlgt_elden;b801mafit_elden,BODY=b801mafitlgt_elden", "c801ma_elden.apr", "HEAD-HEAD=c801malgt_elden2")]
     public void AvatarSceneGeometry_SemicolonAlternateBodyString_RendersPortraitWithoutError(
         string bodyMesh, string bodyTexWithAlternate, string headMesh, string headTex)
     {
-        var gameDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../runtime/game"));
+        var gameDir = E2E.E2EHarness.RequireGameDir();
         var ep5 = Path.Combine(gameDir, "ExpansionPack5", "ExpansionPack5.far");
-        if (!File.Exists(ep5))
-            return;
+        TestGameLocator.RequireFile(ep5);
 
         var registry = SimsEngine.Content.ObjectRegistry.Scan(gameDir);
         var parts = new (string, string)[]
@@ -430,14 +430,14 @@ public sealed class InteractionAuditTests
         Assert.NotEmpty(headMeshes);
     }
 
-    [Fact]
+    [InstalledFact]
     public void Level2BedSleeping_SimRemainsOccludedUnderBlanketDepthBuffer()
     {
-        var gameDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../runtime/game"));
+        var gameDir = E2E.E2EHarness.RequireGameDir();
         var homePath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var nghPath = Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (!File.Exists(homePath) || !File.Exists(nghPath))
-            return;
+        TestGameLocator.RequireFile(homePath);
+        TestGameLocator.RequireFile(nghPath);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), $"sims-bed-l2-{Guid.NewGuid():N}");
         try
@@ -547,14 +547,14 @@ public sealed class InteractionAuditTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void PoolSwimming_AdultUsesAdultSwimAnimations_SwimsMultipleLapsAndExitsLadder()
     {
-        var gameDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../runtime/game"));
+        var gameDir = E2E.E2EHarness.RequireGameDir();
         var homePath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var nghPath = Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (!File.Exists(homePath) || !File.Exists(nghPath))
-            return;
+        TestGameLocator.RequireFile(homePath);
+        TestGameLocator.RequireFile(nghPath);
 
         var previousNeighborhood = Neighborhoods.Current;
         var tempRoot = Path.Combine(Path.GetTempPath(), $"sims-pool-swim-{Guid.NewGuid():N}");

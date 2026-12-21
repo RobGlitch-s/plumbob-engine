@@ -2,32 +2,21 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json;
 using SimsSDL;
+using static SimsNative.Plugins.PlumbobUI;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
 public sealed class OriginalSoundOptionsOverlay
 {
-    public struct DrawItem
-    {
-        public OriginalGameplayOverlay.Image Image { get; init; }
-        public CGRect Rect { get; init; }
-        public Vector4 UV { get; init; }
-        public float Opacity { get; set; }
-
-        public DrawItem(OriginalGameplayOverlay.Image image, CGRect rect, Vector4 uv, float opacity = 1f)
-        {
-            Image = image;
-            Rect = rect;
-            UV = uv;
-            Opacity = opacity;
-        }
-    }
-
     public readonly record struct VolumeChange(string Group, float Volume, float PreviousVolume);
 
     private readonly struct Slider
     {
         public string Group { get; init; }
+        public string Id { get; init; }
+        public string LabelId { get; init; }
+        public string ValueId { get; init; }
         public string Label { get; init; }
         public OriginalGameplayOverlay.Image LabelImage { get; init; }
         public OriginalGameplayOverlay.Image EmbeddedLabelImage { get; init; }
@@ -39,8 +28,6 @@ public sealed class OriginalSoundOptionsOverlay
     private readonly OriginalGameplayOverlay.Image _frame;
     private readonly OriginalGameplayOverlay.Image _body;
     private readonly OriginalGameplayOverlay.Image _button;
-    private readonly float _buttonSheetWidth;
-    private readonly double _buttonCapWidth;
     private readonly UIDevice _device;
     private readonly OriginalUIStrings _strings;
     private readonly SimsBitmapFont _font;
@@ -52,12 +39,13 @@ public sealed class OriginalSoundOptionsOverlay
     private OriginalGameplayOverlay.Image _buttonLabel;
     private OriginalGameplayOverlay.Image _buttonPressedLabel;
     private OriginalGameplayOverlay.Image _buttonHoverLabel;
-    private CGSize _closeButtonSize;
+    internal ClassicMenuLayout Layout { get; private set; } = null!;
+    private ClassicMenuLayout? _embeddedLayout;
+    private ClassicMenuLayout ActiveLayout => IsEmbedded ? _embeddedLayout! : Layout;
     private OriginalGameplayOverlay.Image _title;
     private List<OriginalGameplayOverlay.Image> _valueLabels = [];
     private readonly string _closeLabel;
     private readonly double _embeddedSliderWidth;
-    private readonly int _embeddedFontLineHeight;
 
     private readonly Dictionary<string, float> _values = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -122,7 +110,6 @@ public sealed class OriginalSoundOptionsOverlay
         _font = font;
         _embeddedFont = TryLoadFont(content, "UIGraphics/Fonts/variablesans_09.ffn") ?? font;
         _titleFont = TryLoadFont(content, "UIGraphics/Fonts/variablesans_12.ffn") ?? font;
-        _embeddedFontLineHeight = _embeddedFont.LineHeight;
 
         OriginalGameplayOverlay.Image Upload(string path, bool transparent = false)
         {
@@ -130,11 +117,9 @@ public sealed class OriginalSoundOptionsOverlay
             return OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: transparent);
         }
 
-        _frame = Upload("UIGraphics/Shared/Dlg/GenDlg.bmp");
+        _frame = Upload(ClassicUi.DialogFrameResource);
         _body = Upload("UIGraphics/Shared/Dlg/LBoxTile.bmp");
-        _button = Upload("UIGraphics/Shared/Sys/WinBtn.bmp", transparent: true);
-        _buttonSheetWidth = Math.Max(1f, (float)_button.Size.Width);
-        _buttonCapWidth = Math.Max(1, ((int)_button.Size.Width / 4 - 1) / 2);
+        _button = Upload(ClassicUi.DialogButtonResource, transparent: true);
 
         _sliderOff = Upload("UIGraphics/cpanel/Buttons/optslideroff.bmp", transparent: true);
         _sliderOn = Upload("UIGraphics/cpanel/Buttons/optslideron.bmp", transparent: true);
@@ -163,23 +148,25 @@ public sealed class OriginalSoundOptionsOverlay
         _sliders = new List<Slider>(rows.Length);
         foreach (var row in rows)
         {
+            string id = row.Group.ToLowerInvariant();
             _sliders.Add(new Slider
             {
-                Group = row.Group,
+                Group = row.Group, Id = id, LabelId = id + "label", ValueId = id + "value",
                 Label = row.Label,
                 LabelImage = TextImg(row.Label),
-                EmbeddedLabelImage = TextImg(row.Label, _embeddedFont, (195, 205, 205)),
-                EmbeddedHoverLabelImage = TextImg(row.Label, _embeddedFont, (255, 255, 255)),
+                EmbeddedLabelImage = TextImg(row.Label, _embeddedFont, SimsVectorUiKit.TextNormal),
+                EmbeddedHoverLabelImage = TextImg(row.Label, _embeddedFont, SimsVectorUiKit.TextHover),
                 Off = _sliderOff,
                 On = _sliderOn
             });
         }
 
-        _title = TextImg(_strings.SoundOptionsTitle(), _titleFont, (195, 205, 205));
-        _buttonLabel = TextImg(_closeLabel, _titleFont, (195, 205, 205));
-        _buttonPressedLabel = TextImg(_closeLabel, _titleFont, (0, 255, 255));
-        _buttonHoverLabel = TextImg(_closeLabel, _titleFont, (255, 255, 255));
-        _closeButtonSize = new CGSize(Math.Max(100, Math.Ceiling(_buttonLabel.Size.Width) + 20), _button.Size.Height);
+        _title = TextImg(_strings.SoundOptionsTitle(), _titleFont, SimsVectorUiKit.TextNormal);
+        _buttonLabel = TextImg(_closeLabel, _titleFont, SimsVectorUiKit.TextNormal);
+        _buttonPressedLabel = TextImg(_closeLabel, _titleFont, SimsVectorUiKit.TextSelected);
+        _buttonHoverLabel = TextImg(_closeLabel, _titleFont, SimsVectorUiKit.TextHover);
+        Layout = ArrangeRows(null);
+        if (EmbeddedRows is { } rowsArea) _embeddedLayout = ArrangeRows(rowsArea.Size.Height);
 
         _valueLabels = new List<OriginalGameplayOverlay.Image>(11);
         for (var i = 0; i <= 10; i++)
@@ -205,13 +192,19 @@ public sealed class OriginalSoundOptionsOverlay
 
     public void Show() => IsVisible = true;
 
+    internal void PlaceEmbedded(ClassicMenuLayout parent, (CGPoint Origin, CGSize Size) rows)
+    {
+        var offset = EmbeddedOrigin(rows.Origin);
+        parent.Include(ArrangeRows(rows.Size.Height), new(offset.X, parent.Size.Height - 150 + offset.Y));
+    }
+
+    private static CGPoint EmbeddedOrigin(CGPoint origin) =>
+        new(OriginalOptionsPanelOverlay.SubpanelOrigin.X + origin.X, OriginalOptionsPanelOverlay.SubpanelOrigin.Y + origin.Y);
+
     public void ShowEmbedded((CGPoint Origin, CGSize Size) rows, bool afterFadeOut = false)
     {
-        EmbeddedRows = (
-            new CGPoint(
-                OriginalOptionsPanelOverlay.SubpanelOrigin.X + rows.Origin.X,
-                OriginalOptionsPanelOverlay.SubpanelOrigin.Y + rows.Origin.Y),
-            rows.Size);
+        EmbeddedRows = (EmbeddedOrigin(rows.Origin), rows.Size);
+        _embeddedLayout = ArrangeRows(rows.Size.Height);
         IsVisible = true;
         IsDismissingEmbedded = false;
         _embeddedFadeInDelay = InterfaceEffectsEnabled && afterFadeOut ? 0.333 : 0.0;
@@ -479,28 +472,15 @@ public sealed class OriginalSoundOptionsOverlay
         }
 
         var panel = PanelRect(canvas);
-        double[] xs = [panel.MinX, panel.MinX + 10, panel.MaxX - 10, panel.MaxX];
-        double[] ys = [panel.MinY, panel.MinY + 10, panel.MaxY - 10, panel.MaxY];
         var items = new List<DrawItem>();
-
         if (!IsEmbedded)
         {
-            for (var row = 0; row < 3; row++)
-            {
-                for (var column = 0; column < 3; column++)
-                {
-                    items.Add(new DrawItem(
-                        _frame,
-                        new CGRect(xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row]),
-                        new Vector4(column / 3.0f, row / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f)));
-                }
-            }
-
+            ClassicUi.DrawTiles(_frame, panel, new(10, 10), items.Add);
             var contentRect = Inset(panel, 12, 12);
             items.Add(new DrawItem(_body, contentRect, new Vector4(0f, 0f, 1f, 1f)));
             items.Add(new DrawItem(
                 _title,
-                new CGRect(panel.MidX - _title.Size.Width / 2.0, panel.MinY + 22, _title.Size.Width, _title.Size.Height),
+                Layout.At("heading", panel),
                 new Vector4(0f, 0f, 1f, 1f)));
         }
 
@@ -516,26 +496,15 @@ public sealed class OriginalSoundOptionsOverlay
             var value = _values.TryGetValue(slider.Group, out var v) ? v : 1f;
             var texture = value > 0.0001f ? slider.On : slider.Off;
             var segment = texture.Size.Width / 4.0;
-            items.Add(new DrawItem(texture, new CGRect(track.MinX, track.MinY, segment, track.Height), new Vector4(0f, 0f, 0.25f, 1f)));
-            items.Add(new DrawItem(texture, new CGRect(track.MinX + segment, track.MinY, track.Width - segment * 2.0, track.Height), new Vector4(0.25f, 0f, 0.25f, 1f)));
-            items.Add(new DrawItem(texture, new CGRect(track.MaxX - segment, track.MinY, segment, track.Height), new Vector4(0.5f, 0f, 0.25f, 1f)));
-            items.Add(new DrawItem(
-                texture,
-                new CGRect(
-                    track.MinX + Math.Round((track.Width - segment) * value, MidpointRounding.AwayFromZero),
-                    track.MinY,
-                    segment,
-                    track.Height),
-                new Vector4(0.75f, 0f, 0.25f, 1f)));
+            ClassicUi.DrawSlider(texture, track, segment, value, items.Add, MidpointRounding.AwayFromZero);
 
             if (!IsEmbedded)
             {
                 var valueIdx = Math.Clamp((int)Math.Round(value * 10.0, MidpointRounding.AwayFromZero), 0, 10);
                 var valueImage = _valueLabels[valueIdx];
-                items.Add(new DrawItem(
-                    valueImage,
-                    new CGRect(track.MaxX + 10, track.MidY - valueImage.Size.Height / 2.0, valueImage.Size.Width, valueImage.Size.Height),
-                    new Vector4(0f, 0f, 1f, 1f)));
+                var area = Layout.At(slider.ValueId, panel);
+                items.Add(new DrawItem(valueImage, new CGRect(area.X, area.MidY - valueImage.Size.Height / 2,
+                    valueImage.Size.Width, valueImage.Size.Height)));
             }
         }
 
@@ -550,42 +519,11 @@ public sealed class OriginalSoundOptionsOverlay
         }
 
         var close = CloseRect(canvas);
-        var closeState = (PressedClose && HoveredClose) ? 1 : HoveredClose ? 2 : 0;
-        AppendTileButton(close, closeState, items);
+        var closeState = ClassicUi.ButtonState(HoveredClose, PressedClose && HoveredClose);
+        ClassicUi.DrawDialogButton(close, closeState, _button, items.Add);
         var closeText = closeState == 1 ? _buttonPressedLabel : closeState == 2 ? _buttonHoverLabel : _buttonLabel;
-        items.Add(new DrawItem(
-            closeText,
-            new CGRect(
-                Math.Floor(close.MidX - closeText.Size.Width / 2.0),
-                Math.Floor(close.MidY - closeText.Size.Height / 2.0),
-                closeText.Size.Width,
-                closeText.Size.Height),
-            new Vector4(0f, 0f, 1f, 1f)));
+        items.Add(ClassicUi.Centered(closeText, close));
         return items;
-    }
-
-    private void AppendTileButton(CGRect bounds, int frameIndex, List<DrawItem> items)
-    {
-        var framePx = _buttonSheetWidth / 4.0f;
-        var basePx = frameIndex * framePx;
-        var capPx = (float)_buttonCapWidth;
-        var capW = Math.Min(_buttonCapWidth, Math.Floor(bounds.Width / 2.0));
-        var midW = Math.Max(0, bounds.Width - capW * 2.0);
-        items.Add(new DrawItem(
-            _button,
-            new CGRect(bounds.MinX, bounds.MinY, capW, bounds.Height),
-            new Vector4(basePx / _buttonSheetWidth, 0f, capPx / _buttonSheetWidth, 1f)));
-        if (midW > 0)
-        {
-            items.Add(new DrawItem(
-                _button,
-                new CGRect(bounds.MinX + capW, bounds.MinY, midW, bounds.Height),
-                new Vector4((basePx + capPx) / _buttonSheetWidth, 0f, Math.Max(1f, framePx - capPx * 2f) / _buttonSheetWidth, 1f)));
-        }
-        items.Add(new DrawItem(
-            _button,
-            new CGRect(bounds.MaxX - capW, bounds.MinY, capW, bounds.Height),
-            new Vector4((basePx + framePx - capPx) / _buttonSheetWidth, 0f, capPx / _buttonSheetWidth, 1f)));
     }
 
     private VolumeChange? UpdatePointer(CGPoint point, CGSize canvas, double scale)
@@ -620,65 +558,51 @@ public sealed class OriginalSoundOptionsOverlay
         return null;
     }
 
+    private ClassicMenuLayout ArrangeRows(double? embeddedHeight)
+    {
+        bool embedded = embeddedHeight.HasValue;
+        double pitch = embeddedHeight ?? 47;
+        double left = embedded ? _sliders.Max(s => s.EmbeddedLabelImage.Size.Width) + 15 : 138;
+        double width = embedded ? _embeddedSliderWidth : 220;
+        string title = _strings.SoundOptionsTitle();
+        var layout = new ClassicMenuLayout("sound", title, embedded ? left + width : 440, embedded ? pitch * _sliders.Count : 330);
+        if (!embedded)
+        {
+            layout.Place(Label("heading", title, 12, "center", "top"),
+                new((layout.Size.Width - _title.Size.Width) / 2, 22, _title.Size.Width, _title.Size.Height));
+            var close = ClassicUi.DialogButtonSize(_buttonLabel.Size.Width, _button.Size.Height);
+            layout.Action("ok", _closeLabel, (layout.Size.Width - close.Width) / 2, layout.Size.Height - 49, close);
+        }
+        for (int i = 0; i < _sliders.Count; i++)
+        {
+            var slider = _sliders[i];
+            var label = (embedded ? slider.EmbeddedLabelImage : slider.LabelImage).Size;
+            double y = i * pitch;
+            double middle = y + (embedded ? (_embeddedFont.LineHeight - 14) / 2 + 7 : 92);
+            layout.Place(Label(slider.LabelId, slider.Label, embedded ? 9 : 10),
+                new(embedded ? 0 : 28, embedded ? y : middle - label.Height / 2, label.Width, label.Height));
+            layout.Place(SimsNative.Plugins.PlumbobUI.Slider(slider.Id, 0, 10), new(left, middle - 9, width, 18));
+            if (!embedded)
+                layout.Place(Label(slider.ValueId, "", 10, binding: slider.ValueId),
+                    new(left + width + 10, middle - 10, 60, 20));
+        }
+        return layout;
+    }
+
     private CGRect PanelRect(CGSize canvas)
     {
-        if (EmbeddedRows is { } embeddedRows)
-        {
-            var top = canvas.Height - 150;
-            double widest = 0;
-            foreach (var slider in _sliders)
-            {
-                if (slider.EmbeddedLabelImage.Size.Width > widest) widest = slider.EmbeddedLabelImage.Size.Width;
-            }
-            return new CGRect(
-                embeddedRows.Origin.X,
-                top + embeddedRows.Origin.Y,
-                widest + 15 + _embeddedSliderWidth,
-                embeddedRows.Size.Height * _sliders.Count);
-        }
-        return new CGRect((canvas.Width - 440) / 2.0, (canvas.Height - 330) / 2.0, 440, 330);
+        var size = ActiveLayout.Size;
+        return EmbeddedRows is { } rows
+            ? new CGRect(new CGPoint(rows.Origin.X, canvas.Height - 150 + rows.Origin.Y), size)
+            : new CGRect((canvas.Width - size.Width) / 2, (canvas.Height - size.Height) / 2, size.Width, size.Height);
     }
 
-    private CGRect LabelRect(int index, CGRect panel)
-    {
-        var slider = _sliders[index];
-        if (EmbeddedRows is { } embeddedRows)
-        {
-            var img = slider.EmbeddedLabelImage;
-            return new CGRect(panel.MinX, panel.MinY + index * embeddedRows.Size.Height, img.Size.Width, img.Size.Height);
-        }
-        var track = TrackRect(index, panel);
-        return new CGRect(
-            panel.MinX + 28,
-            track.MidY - slider.LabelImage.Size.Height / 2.0,
-            slider.LabelImage.Size.Width,
-            slider.LabelImage.Size.Height);
-    }
-
-    private CGRect TrackRect(int index, CGRect panel)
-    {
-        if (EmbeddedRows is { } embeddedRows)
-        {
-            var row = embeddedRows.Size.Height;
-            double widest = 0;
-            foreach (var slider in _sliders)
-            {
-                if (slider.EmbeddedLabelImage.Size.Width > widest) widest = slider.EmbeddedLabelImage.Size.Width;
-            }
-            double yOffset = (_embeddedFontLineHeight - 14) / 2;
-            return new CGRect(panel.MinX + widest + 15, panel.MinY + index * row + yOffset, _embeddedSliderWidth, 14);
-        }
-        return new CGRect(panel.MinX + 138, panel.MinY + 92 + index * 47 - 7, 220, 14);
-    }
-
+    private CGRect LabelRect(int index, CGRect panel) => ActiveLayout.At(_sliders[index].LabelId, panel);
+    private CGRect TrackRect(int index, CGRect panel) => ActiveLayout.At(_sliders[index].Id, panel).InsetBy(0, 2);
     private CGRect CloseRect(CGSize canvas)
     {
-        var panel = PanelRect(canvas);
-        return new CGRect(
-            Math.Floor(panel.MidX - _closeButtonSize.Width / 2.0),
-            panel.MaxY - 49,
-            _closeButtonSize.Width,
-            _closeButtonSize.Height);
+        var rect = Layout.At("ok", PanelRect(canvas));
+        return rect with { X = Math.Floor(rect.X) };
     }
 
     private static CGRect Union(CGRect a, CGRect b)

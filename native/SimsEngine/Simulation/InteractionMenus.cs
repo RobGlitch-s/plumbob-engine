@@ -213,55 +213,35 @@ public sealed partial class InteractionMenuContext
         return NeighborDisplayName(neighbor) ?? "Unknown";
     }
 
-    private static bool IsInternalUserLabel(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return true;
-        if (value.Length < 5 || !value.StartsWith("user", StringComparison.OrdinalIgnoreCase)) return false;
-        for (var i = 4; i < value.Length; i++)
-            if (!char.IsAsciiDigit(value[i])) return false;
-        return true;
-    }
-
     private string? NeighborDisplayName(NeighborState neighbor)
     {
         XObject? liveObject = null;
         if (neighbor.TypeRecordKey != 0)
         {
             liveObject = world.ObjectByTypeRecordKey(neighbor.TypeRecordKey);
-            if (!IsInternalUserLabel(liveObject?.Name)) return liveObject!.Name;
-            if (!string.IsNullOrEmpty(liveObject?.TypeRecord?.CatalogName)) return liveObject.TypeRecord.CatalogName;
+            if (!SimulationWorld.IsInternalUserLabel(liveObject?.Name)) return liveObject!.Name;
+            if (!SimulationWorld.IsInternalUserLabel(neighbor.Name)) return neighbor.Name;
+            if (!SimulationWorld.IsInternalUserLabel(liveObject?.TypeRecord?.CatalogName)) return liveObject!.TypeRecord!.CatalogName;
             if (world.ObjectRegistry?.Find(unchecked((uint)neighbor.TypeRecordKey)) is { } entry)
             {
                 try
                 {
-                    if (entry.CatalogString(0, world.Language) is { Length: > 0 } catalogName)
+                    if (entry.CatalogString(0, world.Language) is { Length: > 0 } catalogName && !SimulationWorld.IsInternalUserLabel(catalogName))
                         return catalogName;
                 }
                 catch (InvalidDataException) { }
             }
         }
-        if (!IsInternalUserLabel(neighbor.Name)) return neighbor.Name;
-        return ObjectName(liveObject) ?? (string.IsNullOrEmpty(neighbor.Name) ? null : neighbor.Name);
+        if (!SimulationWorld.IsInternalUserLabel(neighbor.Name)) return neighbor.Name;
+        return ObjectName(liveObject);
     }
 
     private string? ObjectName(XObject? item)
     {
         if (item is null) return null;
-        if (!IsInternalUserLabel(item.Name)) return item.Name;
+        if (!SimulationWorld.IsInternalUserLabel(item.Name)) return item.Name;
+        if (item is XPerson sim) return world.SimDisplayName(sim);
         if (!string.IsNullOrEmpty(item.TypeRecord?.CatalogName)) return item.TypeRecord.CatalogName;
-        if (item is XPerson p && world.Neighbors.TryGetValue(p[PersonData.NeighborId], out var nb))
-        {
-            if (!IsInternalUserLabel(nb.Name)) return nb.Name;
-            if (nb.TypeRecordKey != 0 && world.ObjectRegistry?.Find(unchecked((uint)nb.TypeRecordKey)) is { } entry)
-            {
-                try
-                {
-                    if (entry.CatalogString(0, world.Language) is { Length: > 0 } catalogName)
-                        return catalogName;
-                }
-                catch (InvalidDataException) { }
-            }
-        }
         if (!string.IsNullOrEmpty(item.Name)) return item.Name;
         if (!string.IsNullOrEmpty(item.TypeRecord?.Name)) return item.TypeRecord.Name;
         return item.TypeRecord?.Key.ToString("X8");

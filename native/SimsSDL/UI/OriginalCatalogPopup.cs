@@ -110,7 +110,7 @@ public sealed class OriginalCatalogPopup
         _placementFont = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_07.ffn"));
         _titleFont = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
         _bodyFont = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_08.ffn"));
-        var bitmap = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+        var bitmap = new SimsBitmap(content.Read(ClassicUi.PopupResource));
         _popupTiles = OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
         _redPixel = OriginalGameplayOverlay.CreateImage(device, 1, 1, [255, 0, 0, 255]);
     }
@@ -264,28 +264,7 @@ public sealed class OriginalCatalogPopup
         double y = panelBottom - visibleHeight;
         var result = new List<OriginalGameplayOverlay.Part>();
 
-        double tileW = _popupTiles.Size.Width / 3.0;
-        double tileH = _popupTiles.Size.Height / 3.0;
-        double[] xs = [x, x + tileW, x + width - tileW, x + width];
-        double[] ys = [y, y + tileH, y + height - tileH, y + height];
-        for (int row = 0; row < 3; row++)
-        {
-            for (int col = 0; col < 3; col++)
-            {
-                var cell = new CGRect(xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row]);
-                if (cell.MinY >= panelBottom)
-                {
-                    continue;
-                }
-
-                double clippedH = Math.Min(cell.MaxY, panelBottom) - cell.MinY;
-                float vScale = (float)(clippedH / Math.Max(1.0, cell.Height)) / 3.0f;
-                result.Add(new OriginalGameplayOverlay.Part(
-                    _popupTiles,
-                    new CGRect(cell.MinX, cell.MinY, cell.Width, clippedH),
-                    new Vector4(col / 3.0f, row / 3.0f, 1.0f / 3.0f, vScale)));
-            }
-        }
+        ClassicUi.DrawPopupFrame(_popupTiles, new(x, y, width, height), result.Add, panelBottom);
 
         double boxY = y + Math.Floor((height - 127.0) / 2.0);
         if (_thumbnail is { } thumbnail && thumbnail.Rect.Width > 0.0 && thumbnail.Rect.Height > 0.0)

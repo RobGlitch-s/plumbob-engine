@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "adopt-json",
+  "title": "",
+  "choice": {
+    "message": "",
+    "buttons": [
+      {
+        "action": "male",
+        "stringIndex": 10
+      },
+      {
+        "action": "female",
+        "stringIndex": 11
+      },
+      {
+        "action": "cancel"
+      }
+    ]
+  },
+  "resource": {
+    "expansion": 5,
+    "file": "DisplayFloorPetPen.iff",
+    "message": 9
+  }
+}

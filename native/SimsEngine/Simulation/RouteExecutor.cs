@@ -26,6 +26,7 @@ public sealed record RouteState(short AnchorObjectId, ObjectPosition Destination
     internal float? LookTowardsHeading { get; init; }
     internal bool BeginFollowPendingTick { get; init; }
     internal bool AwaitingBeginFollow { get; init; }
+    internal bool DoorMoved { get; init; }
     internal bool EndFollowOnArrival { get; init; }
     internal bool PoolSwimExitPending { get; init; }
     internal float? PoolSwimExitRootX { get; init; }
@@ -257,6 +258,26 @@ internal static partial class RouteExecutor
         return Continue(world, person, frame, stack);
     }
 
+    internal static RouteState? ApproachToDoor(XPerson person, XObject door) =>
+        person.NativeRouteParents.Count == 0 &&
+        person.NativeRoute is { DirectPositionRequest: false, OwnerFrame.Waiting: true,
+            PendingPortalId: 0, OpenedPortalId: 0, PendingFailureFeedbackDepth: -1,
+            EndFollowPending: false, AnimatorFollowState: 1 } route &&
+        route.AnchorObjectId == door.Id ? route : null;
+
+    internal static void InvalidateDoorApproaches(SimulationWorld world, XObject door)
+    {
+        foreach (var actor in world.WalkOrder)
+        {
+            if (actor is not XPerson person || ApproachToDoor(person, door) is not { } route) continue;
+            person.NativeRoute = route with
+            {
+                DoorMoved = true, MotionPath = null, MotionTargetPathIndex = -1,
+                MotionTargetX = int.MinValue, MotionTargetY = int.MinValue
+            };
+        }
+    }
+
     public static PrimitiveResult Continue(SimulationWorld world, XObject me, StackFrame frame, TreeStack? stack)
     {
         if (me is not XPerson person)
@@ -386,6 +407,12 @@ internal static partial class RouteExecutor
         {
             return EndFollowAndClearRoute(world, person, route, frame, stack, failureReason: 1);
         }
+        if (route.DoorMoved)
+        {
+            person.NativeRoute = null;
+            frame.Waiting = false;
+            return Start(world, person, frame, anchor, route.Slot, stack);
+        }
 
         if (route.PendingStandDepth >= 0)
         {
@@ -427,6 +454,9 @@ internal static partial class RouteExecutor
         var destinationRoom = route.LookTowardsFollow ? currentRoom : route.DirectPositionRequest
             ? RoomKeyAt(world, route.Destination)
             : PortalRoomKey(anchor);
+
+        if (world.RestrictStray(person) && world.IsInteriorRoom(unchecked((short)destinationRoom)))
+            return FinishRouteFailure(world, person, route, frame, stack, failureReason: 1);
 
         if (portalCallbackCompleted && currentRoom != destinationRoom)
         {

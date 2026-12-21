@@ -19,7 +19,7 @@ struct Ambient
     float4 drift;
     float4 weather;
     float4 tone;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 skyExtra;
     float4 shadowView;
     float4 dynShadowBounds;
@@ -27,6 +27,7 @@ struct Ambient
     float4 roofShadowBounds;
     float4 casterZBounds;
     float4 sceneryShadowView;
+    float4 previousView;
 };
 
 struct main0_out

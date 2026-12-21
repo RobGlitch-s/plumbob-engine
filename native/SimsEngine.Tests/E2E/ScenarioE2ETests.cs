@@ -417,8 +417,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_01_NewFamilyLifeCycle_CasMoveInFurnishSkillCareerDowntownDateSaveReload()
     {
-        if (!E2EHarness.TryLocateGameDir(out var baseGameDir) || !E2EHarness.HasHouses(baseGameDir, 9, 21))
-            return;
+        var baseGameDir = E2EHarness.RequireGameDir(9, 21);
 
         string? tempGameRoot = null;
         try
@@ -638,8 +637,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_02_VacationIslandHotelStayAndUnsavedExitRecovery()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 42))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 42);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 42);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -735,8 +733,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_03_StudioTownRiseToStardom_TabloidMakeoverFameLimoAndAward()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 82, 84, 86))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 82, 84, 86);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 82, 84, 86);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -853,8 +850,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_04_MagicTownSpellcraftMagiCoinsAndLot90To92MoveIn()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 90, 91, 92, 93))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 90, 91, 92, 93);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 90, 91, 92, 93);
 
@@ -951,8 +947,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_05_EmergencyGauntlet_FireBurglarAndRepoMan()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1015,8 +1010,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public async Task T4_06_AudiovisualImmersion_HitVmPlaylistsTvAndSpatialMixing()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
 
@@ -1138,8 +1132,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_07_CheatConsolePowerUserSessionAndWorldSpaceDiagnostics()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -1220,8 +1213,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_08_PartialHouseholdSoloTravelAndStayAtHomeIntegrity()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 9, 21))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(9, 21);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 9, 21);
         using var server = E2EHarness.StartServer(profile, house: 0);
@@ -1326,8 +1318,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_09_AnimationFidelity_BlendingLastXevtsCarryAndHeadTracking()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1416,8 +1407,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_10_OldTownPetOwnershipPetShowsAndNeighborhoodLife()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 70))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 70);
 
         var straysPath = Directory.EnumerateFiles(gameDir, "Strays_4000.FAM", SearchOption.AllDirectories).FirstOrDefault();
         Assert.True(straysPath is not null, $"Expected Strays_4000.FAM under '{gameDir}'.");
@@ -1507,8 +1497,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_11_ArchitecturalMansionBuildRoomScoreAndClassicSaveImport()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 4, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(4, 5);
 
         var famSrc = Path.Combine(gameDir, "TemplateFamilyUnleashed", "Kat_6.FAM");
         Assert.True(File.Exists(famSrc), $"Expected family file at '{famSrc}'.");
@@ -1604,8 +1593,7 @@ public sealed class ScenarioE2ETests
     [Fact]
     public void T4_12_NeighborhoodEasterEggsMultiPanelClassicUiAndOptionsPersistence()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         var manifestPath = Path.Combine(profile.Session, "neighborhood.json");

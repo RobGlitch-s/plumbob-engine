@@ -312,7 +312,8 @@ internal sealed class HitAudioRuntime : IDisposable
         }
     }
 
-    public bool PlayForSimulationObject(string name, short ownerID, bool pan, bool zoom, char? voiceTypeOverride = null, int? pianoSkillLevel = null)
+    public bool PlayForSimulationObject(string name, short ownerID, bool pan, bool zoom, char? voiceTypeOverride = null,
+        int? pianoSkillLevel = null, string[]? resources = null, bool loopResource = false)
     {
         if (!Enabled || ownerID < 0 || string.IsNullOrWhiteSpace(name)) return false;
         lock (sync)
@@ -340,7 +341,7 @@ internal sealed class HitAudioRuntime : IDisposable
                 }
             }
 
-            var isVox = soundBank.IsDemographicVoxEvent(name);
+            var isVox = resources is not { Length: > 0 } && soundBank.IsDemographicVoxEvent(name);
             if (isVox && ownerID <= 0) return false;
 
             if (SuppressActiveDuplicates)
@@ -438,7 +439,9 @@ internal sealed class HitAudioRuntime : IDisposable
             }
             else
             {
-                res = soundBank.Resolve(name, pianoSkillLevel);
+                res = resources is { Length: > 0 }
+                    ? soundBank.ResolveResource(name, resources, loopResource)
+                    : soundBank.Resolve(name, pianoSkillLevel);
             }
 
             if (res == null) return false;
@@ -508,7 +511,7 @@ internal sealed class HitAudioRuntime : IDisposable
     public void PlayResource(string path, int ownerID, string cue, bool loop)
     {
         if (!Enabled || ownerID <= 0) return;
-        PlayForSimulationObject(cue, (short)ownerID, true, true);
+        PlayForSimulationObject(cue, (short)ownerID, true, true, resources: [path], loopResource: loop);
     }
 
     public void StopResource(int ownerID, string cue)
@@ -827,6 +830,7 @@ internal sealed class HitAudioRuntime : IDisposable
         lock (sync)
         {
             ambience = null;
+            lastWorld = null;
             musicModeActive = false;
             globalPausedAt = null;
             lastVmTick = DateTime.UtcNow;

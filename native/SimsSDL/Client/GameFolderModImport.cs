@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.IO.Compression;
+using Entry = SimsSDL.DroppedContent.Entry;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SimsSDL.Core;
@@ -8,8 +8,6 @@ namespace SimsSDL;
 
 internal static partial class GameFolderModImport
 {
-    private sealed record Entry(string Path, Func<Stream> Open);
-
     private static readonly HashSet<string> GameRoots = new(StringComparer.Ordinal)
     {
         "gamedata", "uigraphics", "downloads", "sounddata", "music", "expansionshared"
@@ -22,8 +20,8 @@ internal static partial class GameFolderModImport
     {
         try
         {
-            using var source = Load(droppedPath);
-            return source is not null && FindRoot(source.Entries) is { Root: not null, Error: null };
+            using var source = DroppedContent.Open(droppedPath);
+            return source is not null && Recognizes(source, droppedPath);
         }
         catch
         {
@@ -31,24 +29,28 @@ internal static partial class GameFolderModImport
         }
     }
 
+    internal static bool Recognizes(DroppedContent source, string droppedPath) =>
+        FindRoot(Entries(source, droppedPath)) is { Root: not null, Error: null };
+
     public static ModManager.DroppedImportResult Import(string dataRoot, string droppedPath)
     {
         string packsDir = ModManager.UserPacksDirectory(dataRoot);
         string? staging = null;
         try
         {
-            using var source = Load(droppedPath) ?? throw new InvalidDataException("This is not a mod for The Sims.");
-            var (root, expansion, error) = FindRoot(source.Entries);
+            using var source = DroppedContent.Open(droppedPath) ?? throw new InvalidDataException("This is not a mod for The Sims.");
+            var entries = Entries(source, droppedPath);
+            var (root, expansion, error) = FindRoot(entries);
             if (error is not null) return new ModManager.DroppedImportResult(false, error);
 
-            var (name, version) = Identity(source.Entries, root!, expansion!, droppedPath);
+            var (name, version) = Identity(entries, root!, expansion!, droppedPath);
             string id = "fan." + expansion!.ToLowerInvariant();
 
             Directory.CreateDirectory(packsDir);
             staging = Path.Combine(packsDir, ".staging-" + Guid.NewGuid().ToString("N"));
             string files = Path.Combine(staging, "files");
             var installed = new List<string>();
-            foreach (var entry in source.Entries)
+            foreach (var entry in entries)
             {
                 if (!entry.Path.StartsWith(root!, StringComparison.Ordinal)) continue;
                 string relative = entry.Path[root!.Length..];
@@ -173,39 +175,11 @@ internal static partial class GameFolderModImport
         return (string.IsNullOrWhiteSpace(stem) ? expansion : stem, "1.0");
     }
 
-    private sealed class Source(IReadOnlyList<Entry> entries, IDisposable? owner) : IDisposable
-    {
-        public IReadOnlyList<Entry> Entries { get; } = entries;
-        public void Dispose() => owner?.Dispose();
-    }
-
-    private static Source? Load(string droppedPath)
-    {
-        if (Directory.Exists(droppedPath))
-        {
-            string baseDir = Path.GetFullPath(droppedPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            var entries = Directory.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories)
-                .Select(path => new Entry(path[baseDir.Length..].Replace(Path.DirectorySeparatorChar, '/'), () => File.OpenRead(path)))
-                .ToList();
-            var nested = entries.Count == 0 ? null : WrapFolder(entries, droppedPath);
-            return new Source(nested ?? entries, null);
-        }
-
-        if (!File.Exists(droppedPath) || !droppedPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        var archive = ZipFile.OpenRead(droppedPath);
-        var zipEntries = archive.Entries
-            .Where(static e => e.FullName.Length > 0 && !e.FullName.EndsWith('/'))
-            .Select(e => new Entry(e.FullName.Replace('\\', '/'), e.Open))
-            .ToList();
-        return new Source(zipEntries, archive);
-    }
-
-    private static List<Entry>? WrapFolder(List<Entry> entries, string droppedPath)
+    private static IReadOnlyList<Entry> Entries(DroppedContent source, string droppedPath)
     {
         string name = Path.GetFileName(droppedPath.TrimEnd('/', '\\'));
-        if (!IsFanExpansionFolder(name)) return null;
-        return entries.Select(e => e with { Path = name + "/" + e.Path }).ToList();
+        return Directory.Exists(droppedPath) && IsFanExpansionFolder(name)
+            ? source.Entries.Select(e => e with { Path = name + "/" + e.Path }).ToList()
+            : source.Entries;
     }
 }

@@ -1,0 +1,147 @@
+using SimsEngine.Content;
+using SimsEngine.Formats;
+using SimsEngine.Simulation;
+using SimsSimulation;
+
+namespace SimsEngine.Tests;
+
+public class NeighborhoodPopulationTests : IDisposable
+{
+    private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory();
+    public void Dispose() => temp.Delete(true);
+
+    [Fact]
+    public void LegacySaveTakesPrecedenceOnlyOnFirstImport()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var steam = temp.CreateSubdirectory("steamapps");
+        var game = steam.CreateSubdirectory("common/The Sims 1").FullName;
+        File.WriteAllText(Path.Combine(game, "The Sims 1 Launcher.exe"), "");
+        var legacy = steam.CreateSubdirectory("compatdata/3314060/pfx/drive_c/users/steamuser/Saved Games/Electronic Arts/The Sims 25");
+        var profile = temp.CreateSubdirectory("profile").FullName;
+        foreach (var source in new[] { game, legacy.FullName })
+        {
+            var town = Path.Combine(source, "UserData2");
+            Directory.CreateDirectory(Path.Combine(town, "Houses"));
+            File.WriteAllText(Path.Combine(town, "Neighborhood.iff"), source);
+        }
+        Assert.True(ProfileBootstrap.EnsureNeighborhoodImported(game, profile, 2));
+        var copy = Path.Combine(profile, "UserData2", "Neighborhood.iff");
+        Assert.Equal(legacy.FullName, File.ReadAllText(copy));
+        File.WriteAllText(copy, "Played");
+        Assert.False(ProfileBootstrap.EnsureNeighborhoodImported(game, profile, 2));
+        Assert.Equal("Played", File.ReadAllText(copy));
+        Assert.Equal(legacy.FullName, File.ReadAllText(Path.Combine(legacy.FullName, "UserData2", "Neighborhood.iff")));
+    }
+
+    [InstalledFact]
+    public void OldTownPatchesOnlyPopulateUnchangedVacantLots()
+    {
+        string game = TestGameLocator.Locate()!;
+        ProfileBootstrap.EnsureNeighborhoodImported(game, temp.FullName, 2);
+        var user = Path.Combine(temp.FullName, "UserData2");
+        string custom = Path.Combine(user, "Houses", "House69.iff");
+        File.AppendAllText(custom, "custom");
+        var expected = File.ReadAllBytes(custom);
+        NeighborhoodPopulation.Ensure(temp.FullName, user, game, 1);
+        var path = Path.Combine(user, "Neighborhood.iff");
+        var town = IffFile.Open(path);
+        var fami = ResourceType.Parse("FAMI");
+        var households = town.OfType(fami).Where(c => c.Id != 0).Select(c => Family.Read(town, c)).ToList();
+        Assert.Equal([9, 56, 63, 76, 77], households.Where(f => f.HouseNumber > 0).Select(f => f.HouseNumber).Order());
+        Assert.Equal(expected, File.ReadAllBytes(custom));
+        Assert.Equal(8, Family.Read(town, town.Find(fami, 4000)!).Members.Count);
+        Assert.NotNull(town.Find(fami, 2000));
+        NeighborhoodPopulation.Ensure(temp.FullName, user, game, 1);
+        Assert.Equal(town.Bytes.ToArray(), File.ReadAllBytes(path));
+    }
+
+    [InstalledFact]
+    public void MissingCharacterSlotsNeverTurnIntoTemplateNeighbors()
+    {
+        string game = TestGameLocator.Locate()!;
+        var registry = ObjectRegistry.Scan(game, Path.Combine(game, "UserData2", "Characters"));
+        var missing = new Neighbor(0, 10, "Missing", 0, null, 2, 0x12345678, new Dictionary<int, IReadOnlyList<int>>());
+        var world = SavedLotObjectLoader.Restore([], [], registry.Find, _ => null, typeRegistry: registry,
+            savedNeighbors: new Neighbors(73, 2, [missing]));
+        Assert.Null(world.NeighborWalkOrder[0]);
+        Assert.True(world.AllocateNeighborSlot() > 1);
+        Assert.DoesNotContain((short)2, world.Neighbors.Keys);
+        Assert.NotEmpty(world.Neighbors);
+        Assert.DoesNotContain(world.Neighbors.Values, n => LotObjects.IsPlaceholder(unchecked((uint)n.TypeRecordKey)));
+    }
+
+    [InstalledFact]
+    public void ImportedFamilyKeepsItsOwnIdentityAndLocalizedCatalog()
+    {
+        var game = TestGameLocator.Locate()!;
+        ProfileBootstrap.EnsureNeighborhoodImported(game, temp.FullName, 2);
+        var user = Path.Combine(temp.FullName, "UserData2");
+        var folder = Directory.CreateDirectory(Path.Combine(temp.FullName, "UserData", "Import"));
+        File.Copy(Path.Combine(game, "TemplateFamilyUnleashed", "Burb_11.FAM"), Path.Combine(folder.FullName, "Burb.FAM"));
+        var candidates = NeighborhoodEdits.EnumerateImportCandidates(user, temp.FullName, game, 14).Candidates;
+        Assert.Contains(candidates, c => c.FamilyName == "Campos");
+        NeighborhoodEdits.ImportCandidate(user, temp.FullName, game, Array.FindIndex(candidates, c => c.FamilyName == "Campos"), 14);
+        var setup = WorldBootstrap.Load(game, Path.Combine(user, "Houses", "House63.iff"), 14, lotKey: 63);
+        Assert.Equal(4, setup.ActiveFamily!.Members.Count);
+        foreach (var guid in setup.ActiveFamily.Members)
+        {
+            var entry = setup.Registry.Find(guid)!;
+            Assert.DoesNotContain("Filename:", entry.CatalogString(1, 1));
+            Assert.DoesNotContain("Template", entry.CatalogString(0, 14));
+            Assert.Single(setup.World.Neighbors.Values, n => n.TypeRecordKey == unchecked((int)guid));
+        }
+        Assert.DoesNotContain(setup.World.WalkOrder.OfType<XPerson>(), sim => setup.World.SimDisplayName(sim).Contains("Template"));
+    }
+
+    [InstalledFact]
+    public void ExpansionVisitorsHaveNamesPortraitsAndStableIdsInAnOlderTown()
+    {
+        string game = TestGameLocator.Locate()!;
+        ProfileBootstrap.EnsureNeighborhoodImported(game, temp.FullName, 2);
+        var user = Path.Combine(temp.FullName, "UserData2");
+        var path = Path.Combine(user, "Neighborhood.iff");
+        var before = IffFile.Open(path);
+        var fami = ResourceType.Parse("FAMI");
+        var old = before.OfType(fami).ToArray();
+        int added = NeighborhoodPopulation.Populate(user, game, 1);
+        Assert.InRange(added, 110, 130);
+        var town = IffFile.Open(path);
+        foreach (var chunk in old) Assert.Equal(chunk.Data.ToArray(), town.Find(fami, chunk.Id)!.Data.ToArray());
+        var registry = ObjectRegistry.ScanPeopleOnly(game, Path.Combine(user, "Characters"));
+        var roster = Neighbors.Read(town, town.OfType(ResourceType.Parse("NBRS")).Single());
+        var records = roster.Entries.ToDictionary(n => n.NeighborId);
+        var visitors = town.OfType(fami).Where(c => NeighborhoodPopulation.IsVisitorFamily(c.Id)).ToArray();
+        Assert.Equal(14, visitors.Length);
+        Assert.Equal(added, visitors.Sum(c => Family.Read(town, c).Members.Count));
+        foreach (var chunk in visitors)
+        {
+            var family = Family.Read(town, chunk);
+            Assert.Equal(chunk.Id, family.FamilyNumber);
+            foreach (var guid in family.Members)
+            {
+                var sim = Assert.Single(records.Values, n => n.Guid == guid);
+                Assert.Equal((short)chunk.Id, sim.PersonData![(int)PersonData.FamilyNumber]);
+                var entry = registry.Find(guid)!;
+                Assert.Equal(2, entry.Definition[ObjdField.Type]);
+                Assert.False(string.IsNullOrWhiteSpace(entry.CatalogString(0, 1)));
+                Assert.NotEqual("TemplatePerson", entry.CatalogString(0, 1));
+                Assert.NotNull(entry.File.Find(ResourceType.Parse("BMP_"), 2003));
+            }
+        }
+        var setup = WorldBootstrap.Load(game, Path.Combine(user, "Houses", "House09.iff"), lotKey: 9);
+        Assert.DoesNotContain(setup.World.Neighbors.Values, n => LotObjects.IsPlaceholder(unchecked((uint)n.TypeRecordKey)));
+        foreach (var group in visitors)
+        foreach (var guid in Family.Read(town, group).Members)
+        {
+            var id = roster.Entries.Single(n => n.Guid == guid).NeighborId;
+            Assert.Equal(guid, unchecked((uint)setup.World.Neighbors[id].TypeRecordKey));
+        }
+        var residents = setup.ActiveFamily!.Members.Select(guid => setup.Registry.Find(guid)!.CatalogString(0, 1));
+        Assert.Equal(["Frankie", "Sylvia Marie"], residents.Order());
+        Assert.DoesNotContain(setup.World.WalkOrder.OfType<XPerson>(), sim => setup.World.SimDisplayName(sim).Contains("Template"));
+        Assert.Equal(0, NeighborhoodPopulation.Populate(user, game, 1));
+        Assert.Equal(town.Bytes.ToArray(), File.ReadAllBytes(path));
+        Assert.DoesNotContain(NeighborhoodExport.UnhousedFamilies(user, game), f => NeighborhoodPopulation.IsVisitorFamily(f.Id));
+    }
+}

@@ -1,5 +1,5 @@
 // Shared uniforms for LotRenderer.encodeAmbient lighting and weather passes.
-const int MAX_LAMPS = 16;
+const int MAX_LAMPS = 64;
 const int MAX_PRINTS = 16;
 // The trail map (LotRenderer.trailTexels, trailMargin): texels per lot tile, and the tiles around the lot it covers.
 const float TRAIL_TEXELS = 32.0;

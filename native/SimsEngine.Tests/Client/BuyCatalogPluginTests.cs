@@ -71,7 +71,7 @@ public sealed class BuyCatalogPluginTests
     }
 
     [Fact]
-    public void OriginalBuyLayout_ShiftsRightSectionAndCentersCatalogStrip()
+    public void OriginalBuyLayout_PluginColumnsShiftTheLeftEdgeOfTheCatalog()
     {
         var canvas = new CGSize(1280, 720);
         var arrowSize = new CGSize(9, 49);
@@ -86,21 +86,18 @@ public sealed class BuyCatalogPluginTests
         var basePrev = OriginalBuyLayout.Arrow(false, arrowSize, canvas, 0);
         var baseNext = OriginalBuyLayout.Arrow(true, arrowSize, canvas, 0);
         int baseCols = OriginalBuyLayout.Columns(canvas, 0);
-        double baseLastThumbMaxX = OriginalBuyLayout.Thumbnail(baseCols - 1, canvas, 0).MaxX;
 
-        Assert.Equal(baseThumbX - basePrev.MaxX, baseNext.X - baseLastThumbMaxX, 6);
+        Assert.Equal(415.0, baseThumbX);
         Assert.InRange((basePrev.X - 395.0) - (canvas.Width - baseNext.MaxX), -1.0, 1.0);
 
         double shiftedThumbX = OriginalBuyLayout.Thumbnail(0, canvas, 1).X;
         var shiftedPrev = OriginalBuyLayout.Arrow(false, arrowSize, canvas, 1);
         var shiftedNext = OriginalBuyLayout.Arrow(true, arrowSize, canvas, 1);
         int shiftedCols = OriginalBuyLayout.Columns(canvas, 1);
-        double shiftedLastThumbMaxX = OriginalBuyLayout.Thumbnail(shiftedCols - 1, canvas, 1).MaxX;
 
-        Assert.True(shiftedThumbX >= baseThumbX + OriginalBuyLayout.PluginCategoryColumnWidth);
+        Assert.Equal(baseThumbX + OriginalBuyLayout.PluginCategoryColumnWidth, shiftedThumbX);
         Assert.True(shiftedPrev.X >= basePrev.X + OriginalBuyLayout.PluginCategoryColumnWidth);
         Assert.True(shiftedCols <= baseCols);
-        Assert.Equal(shiftedThumbX - shiftedPrev.MaxX, shiftedNext.X - shiftedLastThumbMaxX, 6);
         Assert.InRange(
             (shiftedPrev.X - (395.0 + OriginalBuyLayout.PluginCategoryColumnWidth)) - (canvas.Width - shiftedNext.MaxX),
             -1.0,
@@ -114,13 +111,34 @@ public sealed class BuyCatalogPluginTests
         Assert.Equal(pos0.X + OriginalBuyLayout.PluginCategoryColumnWidth, pos2.X);
         Assert.True(pos0.X + OriginalBuyLayout.PluginCategoryIconWidth <= shiftedPrev.X);
 
-        int buildCols = OriginalBuildLayout.Columns(canvas);
         var buildPrev = OriginalBuildLayout.Arrow(false, arrowSize, canvas);
         var buildNext = OriginalBuildLayout.Arrow(true, arrowSize, canvas);
-        double buildFirstX = OriginalBuildLayout.Thumbnail(0, canvas).X;
-        double buildLastMaxX = OriginalBuildLayout.Thumbnail(buildCols - 1, canvas).MaxX;
-        Assert.Equal(buildFirstX - buildPrev.MaxX, buildNext.X - buildLastMaxX, 6);
+        Assert.Equal(597.0, OriginalBuildLayout.Thumbnail(0, canvas).X);
         Assert.InRange((buildPrev.X - 577.0) - (canvas.Width - buildNext.MaxX), -1.0, 1.0);
+    }
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1113.25)]
+    [InlineData(1280)]
+    [InlineData(2560)]
+    public void CatalogRowsAlignLeftWithUnusedSpaceBeforeTheRightArrow(double width)
+    {
+        var canvas = new CGSize(width, 720);
+        foreach (var grid in new[] { OriginalBuyLayout.Grid(canvas), OriginalBuyLayout.Grid(canvas, 1),
+                     OriginalBuildLayout.Grid(canvas), SimsSDL.UI.CatalogSearchOverlay.Grid(canvas) })
+        {
+            var previous = grid.Arrow(false, new(9, 49));
+            var next = grid.Arrow(true, new(9, 49));
+            Assert.Equal(grid.Left - 10, previous.MidX);
+            Assert.Equal(width - 10, next.MidX);
+            Assert.Equal(previous.MidX, grid.ArrowTarget(false).MidX);
+            Assert.Equal(next.MidX, grid.ArrowTarget(true).MidX);
+            Assert.Equal(grid.ArrowTarget(false).MaxX, grid.Thumbnail(0).X);
+            Assert.Equal(grid.Thumbnail(0).X, grid.Thumbnail(grid.Columns).X);
+            double remaining = grid.ArrowTarget(true).X - grid.Thumbnail(grid.Columns - 1).MaxX;
+            Assert.True(remaining >= 0 && (remaining < 45 || grid.Columns == 32));
+        }
     }
 
     [Fact]

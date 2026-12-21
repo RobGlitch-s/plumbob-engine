@@ -8,19 +8,17 @@ namespace SimsEngine.Tests;
 
 public sealed class CheatConsoleOverlayTests
 {
-    private static SimsBitmapFont? TryLoadFont()
+    private static SimsBitmapFont LoadFont()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return null;
+        var gameDir = E2EHarness.RequireGameDir();
         var content = new GameContent(gameDir);
         return new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalCheatConsoleOverlay_OpenCloseAndGeometry_MatchesDecompilation()
     {
-        if (TryLoadFont() is not { } font)
-            return;
+        var font = LoadFont();
 
         Assert.Equal(new CGRect(20, 20, 200, 21), OriginalCheatConsoleOverlay.LogicalRect);
         Assert.Equal(255, OriginalCheatConsoleOverlay.MaxLength);
@@ -44,11 +42,10 @@ public sealed class CheatConsoleOverlayTests
         Assert.Equal(0, console.CursorIndex);
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalCheatConsoleOverlay_EditingNavigationAndHistory_Works()
     {
-        if (TryLoadFont() is not { } font)
-            return;
+        var font = LoadFont();
 
         var console = new OriginalCheatConsoleOverlay(font, new UIDevice());
         console.Open(nowSeconds: 1.0);
@@ -86,11 +83,10 @@ public sealed class CheatConsoleOverlayTests
         Assert.Equal("partial", console.Text);
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalCheatConsoleOverlay_SemicolonAndBangRepeat_MatchesDecompilation()
     {
-        if (TryLoadFont() is not { } font)
-            return;
+        var font = LoadFont();
 
         var console = new OriginalCheatConsoleOverlay(font, new UIDevice());
         console.Open(nowSeconds: 1.0);
@@ -116,11 +112,10 @@ public sealed class CheatConsoleOverlayTests
         Assert.Empty(emptySegments);
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalCheatConsoleOverlay_DrawItems_RendersBoxTextAndBlinkingCaret()
     {
-        if (TryLoadFont() is not { } font)
-            return;
+        var font = LoadFont();
 
         var console = new OriginalCheatConsoleOverlay(font, new UIDevice());
         console.Open(nowSeconds: 10.0);
@@ -134,11 +129,10 @@ public sealed class CheatConsoleOverlayTests
         Assert.Equal(2, offDraws.Count);
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalNeighborhoodOverlay_NessieAndCars_InvokePlaySoundAndActivate()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return;
+        var gameDir = E2EHarness.RequireGameDir();
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 0);
         using var server = E2EHarness.StartServer(profile, house: 0);

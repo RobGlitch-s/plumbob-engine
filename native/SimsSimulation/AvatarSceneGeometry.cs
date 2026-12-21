@@ -13,7 +13,7 @@ using Vertex = SimsSimulation.SceneExporter.Vertex;
 
 namespace SimsSimulation;
 
-internal sealed class AvatarSceneGeometry
+internal sealed partial class AvatarSceneGeometry
 {
     [ThreadStatic]
     private static Vertex[]? s_projectedScratch;
@@ -275,7 +275,7 @@ internal sealed class AvatarSceneGeometry
 
     internal sealed record PosedHeadMesh(Vector3[] Positions, Vector3[] Normals, Vector2[] UVs, bool[] OnHead,
         (int A, int B, int C)[] Faces, byte[] Texture, Vector3? HeadPivot = null, float HeadHeight = 0f,
-        Vector3? HeadOrigin = null, float HeadScale = 1f);
+        Vector3? HeadOrigin = null, float HeadScale = 1f, bool Pet = false);
 
     internal bool HasHandPropMesh(uint guid) => ReadHandPropBindings().ContainsKey(guid);
 
@@ -283,7 +283,8 @@ internal sealed class AvatarSceneGeometry
         Func<float, float, float> elevation, LotCamera camera, List<PosedHeadMesh>? headMeshes = null,
         Vector3? attachmentRoot = null, float? inheritedRootDirection = null, int headIndicatorKind = 0,
         float subTickAlpha = 0f, long updates = 0, ISimulationCareerHost? careerHost = null,
-        IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false, SceneExporter.VertexArena? vertexArena = null)
+        IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false, SceneExporter.VertexArena? vertexArena = null, bool portrait = false, bool worldSpace = false,
+        bool onSteps = false)
     {
         var character = person.PresentationCharacter ?? person.SavedCharacter;
         if (character is null)
@@ -301,6 +302,7 @@ internal sealed class AvatarSceneGeometry
         const int RoleBody = 0;
         const int RoleHand = 1;
         const int RoleHead = 2;
+        const string SkullSkin = "HEAD-HEAD";
         const int RoleExtra = 3;
         AddPair(bodyPair, RoleBody);
         AddPair(leftHandPair, RoleHand);
@@ -311,6 +313,7 @@ internal sealed class AvatarSceneGeometry
         foreach (var extraPart in character.ExtraParts.Concat(person.TransientExtraParts))
         {
             var normalizedExtra = NormalizeAppearance(extraPart.Item1.Trim());
+            if (portrait && normalizedExtra.StartsWith("birthdaycake-", StringComparison.OrdinalIgnoreCase)) continue;
             if (normalizedExtra.Length > 0 && !normalizedExtra.Equals("NONE", StringComparison.OrdinalIgnoreCase) &&
                 seenExtraParts.Add(normalizedExtra))
                 AddPair(extraPart, RoleExtra);
@@ -370,13 +373,16 @@ internal sealed class AvatarSceneGeometry
                 continue;
             }
             var bindingsList = new List<(Binding Binding, Mesh Mesh, TextureSource Texture)>(source.Appearance.Bindings.Count);
+            var hasSkullSkin = source.Appearance.Bindings.Any(binding => binding.Mesh.Contains(SkullSkin, StringComparison.OrdinalIgnoreCase));
             foreach (var binding in source.Appearance.Bindings)
             {
                 Mesh mesh;
                 try { mesh = ReadMesh(source.Path, binding.Mesh); }
                 catch (InvalidDataException) when (isExtraPart) { continue; }
                 var useOverride = item.Texture is not null &&
-                    (item.TextureFilter is null || binding.Mesh.Contains(item.TextureFilter, StringComparison.OrdinalIgnoreCase));
+                    (item.TextureFilter is null || binding.Mesh.Contains(item.TextureFilter, StringComparison.OrdinalIgnoreCase) ||
+                     (item.Role == RoleHead && item.TextureFilter.Equals("BODY", StringComparison.OrdinalIgnoreCase) &&
+                      (!hasSkullSkin || binding.Mesh.Contains(SkullSkin, StringComparison.OrdinalIgnoreCase))));
                 var requestedTexture = useOverride ? item.Texture! : mesh.Texture;
                 TextureSource texture;
                 try { texture = ReadTexture(requestedTexture); }
@@ -438,6 +444,8 @@ internal sealed class AvatarSceneGeometry
             ? Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, subTickAlpha), person.AnimatorHeadAdjustment,
                 PoseScratch(skeleton.Bones.Count))
             : Pose.BindPose(skeleton);
+        if (headMeshes is null && person.ReachAnimationActive && person.AnimationPlayback?.FloorPickup is { } floorItem && pose is BonePose[] reaching)
+            ReachFloorObject(person, skeleton, reaching, floorItem, subTickAlpha, elevation);
         var boneMatrices = s_boneMatrixScratch;
         if (boneMatrices is null || boneMatrices.Length < pose.Count)
             s_boneMatrixScratch = boneMatrices = new Matrix4x4[Math.Max(pose.Count, 64)];
@@ -575,7 +583,7 @@ internal sealed class AvatarSceneGeometry
         var censorMaxY = float.MinValue;
         var censorMinDepth = float.MaxValue;
 
-        foreach (var (_, _, bindings, isExtraPart) in resolved)
+        foreach (var (appearance, _, bindings, isExtraPart) in resolved)
         foreach (var (outfitBinding, mesh, texture) in bindings)
         {
             var censorThisBinding = rawCensorFlags != 0 &&
@@ -613,6 +621,15 @@ internal sealed class AvatarSceneGeometry
                 }
             }
             var skateScale = scale / 3f;
+            var paperBone = -1;
+            var originalHand = default(Matrix4x4);
+            if (isExtraPart && person.AnimationPlayback?.FloorPickup is { Guid: Newspaper } &&
+                appearance.StartsWith("suit-newsclosed", StringComparison.OrdinalIgnoreCase) && meshBoneToSkeleton.Length == 1)
+            {
+                paperBone = meshBoneToSkeleton[0];
+                originalHand = boneMatrices[paperBone];
+                boneMatrices[paperBone] = PaperAlignment(person, rootDirection, subTickAlpha) * originalHand;
+            }
             for (var vertexIndex = 0; vertexIndex < vertexCount; vertexIndex++)
             {
                 var matrix = boneMatrices[meshBoneToSkeleton[boneForVertex[vertexIndex]]];
@@ -646,13 +663,30 @@ internal sealed class AvatarSceneGeometry
                 if (posed is not null)
                     posed[vertexIndex] = (rootPosition, new Vector3(cameraNormal.X, cameraNormal.Y, cameraNormal.Z), uv);
 
+                if (worldSpace)
+                {
+                    projected[vertexIndex] = new Vertex(rootPosition.X, rootPosition.Y, rootPosition.Z,
+                        uv.X, uv.Y, normal.X, normal.Y, normal.Z);
+                    continue;
+                }
                 var lotPosition = AvatarCoordinates.ToLot(rootPosition);
                 var point = camera.Project(lotPosition.X, lotPosition.Y, rootPosition.Y * 40);
                 var vertexDepth = camera.Depth(lotPosition.X, lotPosition.Y, rootPosition.Y);
+                if (onSteps && rootPosition.Y < altitude + 0.6f)
+                {
+                    var tread = elevation(lotPosition.X, lotPosition.Y) / 40f;
+                    if (tread > rootPosition.Y)
+                    {
+                        var floorPoint = camera.CameraPoint(lotPosition.X, lotPosition.Y);
+                        var shift = (tread - rootPosition.Y) * 40f / 32f;
+                        vertexDepth = camera.DepthCamera(floorPoint.X + shift, floorPoint.Y + shift, tread);
+                    }
+                }
                 projected[vertexIndex] = new Vertex(point.X, point.Y, vertexDepth,
                     uv.X, uv.Y, cameraNormal.X, cameraNormal.Y, cameraNormal.Z);
             }
 
+            if (paperBone >= 0) boneMatrices[paperBone] = originalHand;
             if (posed is not null)
             {
                 var framesHead = skullMeshes is null || skullMeshes.Contains(mesh);
@@ -669,7 +703,10 @@ internal sealed class AvatarSceneGeometry
                 }
                 headMeshes!.Add(new PosedHeadMesh(headPositionsOut, headNormalsOut,
                     headUvsOut, onHeadOut,
-                    meshLayout.FacesTuples, texture.Bytes, pieHeadPivot, pieHeadHeight, headOrigin, scale));
+                    meshLayout.FacesTuples,
+                    texture.Encoding == "rgba" ? BitmapCodec.Write(texture.Width, texture.Height, texture.Bytes) : texture.Bytes,
+                    pieHeadPivot, pieHeadHeight, headOrigin, scale,
+                    person.AnimatorBodyStringMode >= 2 || (person[PersonData.Gender] & 6) != 0));
             }
             var flatFaces = meshLayout.FlatFaceIndices;
             var vertices = vertexArena?.Rent(flatFaces.Length) ?? new Vertex[flatFaces.Length];
@@ -1620,7 +1657,7 @@ internal sealed class AvatarSceneGeometry
     }
 
     internal List<PosedHeadMesh> BuildHeadMeshes(XPerson person, int level, int cameraOrientation,
-        Func<float, float, float> elevation, LotCamera camera)
+        Func<float, float, float> elevation, LotCamera camera, bool portrait = false)
     {
         var state = StateFor(person);
         var head = state.HeadPosition;
@@ -1636,7 +1673,7 @@ internal sealed class AvatarSceneGeometry
         try
         {
             var meshes = new List<PosedHeadMesh>();
-            Build(person, level, cameraOrientation, elevation, camera, meshes);
+            Build(person, level, cameraOrientation, elevation, camera, meshes, portrait: portrait);
             return meshes;
         }
         finally
@@ -1660,6 +1697,27 @@ internal sealed class AvatarSceneGeometry
         ? position
         : throw new InvalidOperationException($"Sim {person.Id} avatar root position was not prepared");
 
+    private static float SampleFrame(AvatarAnimationPlayback playback, float subTickAlpha)
+    {
+        var sampleFrame = playback.Frame;
+        if (subTickAlpha > 0f && !playback.EndReached && playback.InterpolatePose &&
+            playback.Clip.DurationMilliseconds > 0f && playback.Clip.FrameCount > 0)
+        {
+            var frameCount = (float)playback.Clip.FrameCount;
+            sampleFrame += (subTickAlpha * 42f * playback.PracticeScale / playback.Clip.DurationMilliseconds) * frameCount;
+            if (playback.Loop)
+            {
+                sampleFrame %= frameCount;
+                if (sampleFrame < 0f) sampleFrame += frameCount;
+            }
+            else
+            {
+                sampleFrame = Math.Clamp(sampleFrame, 0f, Math.Max(0f, frameCount - 1f));
+            }
+        }
+        return sampleFrame;
+    }
+
     private IReadOnlyList<BonePose> AnimationPose(XPerson person, Skeleton skeleton, float subTickAlpha = 0f)
     {
         var pose = Pose.BindPose(skeleton);
@@ -1671,22 +1729,7 @@ internal sealed class AvatarSceneGeometry
             if (ResolveAnimation(playback.Clip.Name) is not { } source)
                 throw new InvalidDataException($"Sim {person.Id} is playing {playback.Clip.Name}, but its original animation curves are not installed");
 
-            var sampleFrame = playback.Frame;
-            if (subTickAlpha > 0f && !playback.EndReached && playback.InterpolatePose &&
-                playback.Clip.DurationMilliseconds > 0f && playback.Clip.FrameCount > 0)
-            {
-                var frameCount = (float)playback.Clip.FrameCount;
-                sampleFrame += (subTickAlpha * 42f * playback.PracticeScale / playback.Clip.DurationMilliseconds) * frameCount;
-                if (playback.Loop)
-                {
-                    sampleFrame %= frameCount;
-                    if (sampleFrame < 0f) sampleFrame += frameCount;
-                }
-                else
-                {
-                    sampleFrame = Math.Clamp(sampleFrame, 0f, Math.Max(0f, frameCount - 1f));
-                }
-            }
+            var sampleFrame = SampleFrame(playback, subTickAlpha);
             var weight = playback.EvaluatePracticeWeight(person.AnimatorMilliseconds, subTickAlpha);
             return Pose.Sample(skeleton, source.Animation, source.Curves, sampleFrame, basis, weight,
                 playback.Loop, playback.InterpolatePose, playback.AllowUnblendedOverride, PoseScratch(skeleton.Bones.Count));
@@ -2007,6 +2050,19 @@ internal sealed class AvatarSceneGeometry
         var bytes = new byte[4 * 4 * 4];
         Array.Fill(bytes, (byte)255);
         return new TextureSource(bytes, Convert.ToHexString(SHA1.HashData(bytes), 0, 6), "rgba", 4, 4, "__white_fallback");
+    }
+
+    internal (int Width, int Height, byte[] Rgba)? TryReadBitmap(string name)
+    {
+        try
+        {
+            var texture = ReadTexture(name);
+            return texture.Encoding == "bmp" ? BitmapCodec.Read(texture.Bytes) : null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
     }
 
     private TextureSource ReadTexture(string? name)

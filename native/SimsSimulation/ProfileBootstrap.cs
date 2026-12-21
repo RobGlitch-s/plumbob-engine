@@ -32,7 +32,7 @@ internal static class ProfileBootstrap
     {
         var game = Path.GetFullPath(gameDirectory);
         var profile = Path.GetFullPath(profileDirectory);
-        var allSources = FindUserDataDirectories(game);
+        var allSources = NeighborhoodSources(game);
         if (allSources.Length == 0) throw new DirectoryNotFoundException("The selected Sims installation has no UserData directories.");
 
         if (onlySource is not null)
@@ -299,6 +299,45 @@ internal static class ProfileBootstrap
             throw new ArgumentException("The profile ID may contain only ASCII letters, digits, hyphens and underscores.", nameof(profileId));
     }
 
+    internal static string? LegacyRoot(string game)
+    {
+        if (!File.Exists(Path.Combine(game, "The Sims 1 Launcher.exe")) &&
+            !File.Exists(Path.Combine(game, "eadpsdk.json"))) return null;
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!OperatingSystem.IsWindows() && Directory.GetParent(game)?.Parent is { Name: "steamapps" } steam)
+        {
+            var proton = Path.Combine(steam.FullName, "compatdata", "3314060", "pfx", "drive_c", "users", "steamuser");
+            if (Directory.Exists(proton)) home = proton;
+        }
+        if (string.IsNullOrEmpty(home)) return null;
+        var legacy = Path.Combine(home, "Saved Games", "Electronic Arts", "The Sims 25");
+        return Directory.Exists(legacy) ? legacy : null;
+    }
+
+    internal static Dictionary<int, string> LegacyNeighborhoods(string? root)
+    {
+        if (root == null) return [];
+        var result = new Dictionary<int, string>();
+        foreach (var source in FindUserDataDirectories(root))
+        {
+            if (Neighborhoods.Number(source.Name) is not { } number ||
+                !File.Exists(Path.Combine(source.Path, "Neighborhood.iff")) ||
+                !Directory.Exists(Path.Combine(source.Path, "Houses")) ||
+                (File.GetAttributes(source.Path) & FileAttributes.ReparsePoint) != 0) continue;
+            result[number] = source.Path;
+        }
+        return result;
+    }
+
+    private static UserDataSource[] NeighborhoodSources(string game)
+    {
+        var installed = FindUserDataDirectories(game);
+        var legacy = LegacyNeighborhoods(LegacyRoot(game));
+        if (legacy.Count == 0) return installed;
+        return legacy.Select(pair => new UserDataSource(Neighborhoods.DirectoryName(pair.Key), pair.Value))
+            .Concat(installed).DistinctBy(source => source.Name).ToArray();
+    }
+
     private static UserDataSource[] FindUserDataDirectories(string root)
     {
         if (!Directory.Exists(root)) return [];
@@ -385,6 +424,7 @@ internal static class ProfileBootstrap
             {
                 var family = IffFile.Open(file).OfType(ResourceType.Parse("FAMI")).FirstOrDefault();
                 if (family == null || House(family) <= 0 || occupied.Contains(House(family))) continue;
+                if (File.Exists(Path.Combine(userData, "Patch", Path.GetFileName(file)))) continue;
                 Directory.CreateDirectory(import);
                 var target = Path.Combine(import, Path.GetFileName(file));
                 if (!File.Exists(target)) CopyProfileFile(file, target);
@@ -595,6 +635,39 @@ internal static class ProfileBootstrap
         }
     }
 
+    internal static void CompleteImportedNeighborhood(string game, string staging, bool mapOnly)
+    {
+        var template = Path.Combine(game, "TemplateUserData");
+        if (mapOnly)
+        {
+            var empty = Path.Combine(template, "Neighborhood.iff");
+            if (!File.Exists(empty))
+                throw new InvalidDataException("This map needs the empty neighborhood template from the game installation.");
+            CopyProfileFile(empty, Path.Combine(staging, "Neighborhood.iff"));
+        }
+
+        Directory.CreateDirectory(Path.Combine(staging, "Characters"));
+        var houses = Directory.CreateDirectory(Path.Combine(staging, "Houses")).FullName;
+        var defaults = Path.Combine(template, "Houses");
+        if (Directory.Exists(defaults))
+        {
+            foreach (var file in Directory.EnumerateFiles(defaults, "*.iff", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }))
+            {
+                var target = Path.Combine(houses, Path.GetFileName(file));
+                if (!File.Exists(target)) CopyProfileFile(file, target);
+            }
+        }
+        foreach (var name in NeighborhoodFiles)
+        {
+            var source = Path.Combine(template, name);
+            var target = Path.Combine(staging, name);
+            if (!File.Exists(source)) continue;
+            if (!File.Exists(target)) CopyProfileFile(source, target);
+            else if (name == "LotLocations.iff") MergeMissingStringChunks(target, source);
+        }
+        EnsureNeighborhoodRoutes(game, staging);
+    }
+
     private static void EnsureNeighborhoodRoutes(string gameDirectory, string userData)
     {
         var destination = Path.Combine(userData, "LotLocations.iff");
@@ -612,9 +685,12 @@ internal static class ProfileBootstrap
             if (!File.Exists(destination)) CopyProfileFile(source, destination);
             else MergeMissingStringChunks(destination, source);
         }
-        UseLongestStreetNames(gameDirectory, userData);
+        bool imported = Neighborhoods.ImportedLayout(userData) != null;
+        if (!imported || !File.Exists(Path.Combine(userData, "StreetNames.iff")))
+            UseLongestStreetNames(gameDirectory, userData);
         UseLongestLotZoning(gameDirectory, userData);
-        UpgradeBaseNeighborhoodLayout(gameDirectory, userData);
+        if (!imported)
+            UpgradeBaseNeighborhoodLayout(gameDirectory, userData);
     }
 
     private static void UseLongestStreetNames(string gameDirectory, string userData)
@@ -791,6 +867,10 @@ internal static class ProfileBootstrap
         }
     }
 
+    internal static bool HasProjectTemplate(string userData) =>
+        File.Exists(Path.Combine(userData, "Map", "Template", "LotLocations.iff")) &&
+        File.Exists(Path.Combine(userData, "Map", "Lots.json"));
+
     internal static void ResetNeighborhoodToFactory(
         string gameDirectory,
         string profileDirectory,
@@ -826,9 +906,17 @@ internal static class ProfileBootstrap
         var backupOld = Path.Combine(profile, targetName + ".old-" + Guid.NewGuid().ToString("N"));
         try
         {
-            StageNeighborhoodDirectory(game, sourcePath, staging, seedUnleashed);
+            bool project = HasProjectTemplate(destination);
+            if (project)
+            {
+                var map = Path.Combine(destination, "Map");
+                CloneDirectoryContents(Path.Combine(map, "Template"), staging);
+                CloneDirectoryContents(map, Path.Combine(staging, "Map"));
+            }
+            else StageNeighborhoodDirectory(game, sourcePath, staging, seedUnleashed, includeStartingFamilies == false);
             if (preservedTownJson is not null)
                 File.WriteAllBytes(Path.Combine(staging, "Town.json"), preservedTownJson);
+            if (project) CompleteImportedNeighborhood(game, staging, mapOnly: true);
             if (Directory.Exists(destination))
                 Directory.Move(destination, backupOld);
             try
@@ -1018,7 +1106,7 @@ internal static class ProfileBootstrap
         return HasNeighborhoodIff(fallbackBase) ? fallbackBase : null;
     }
 
-    private static void StageNeighborhoodDirectory(string game, string sourcePath, string staging, bool seedUnleashedFamilies)
+    private static void StageNeighborhoodDirectory(string game, string sourcePath, string staging, bool seedUnleashedFamilies, bool omitFamilies = false)
     {
         var sourceFiles = EnumerateNeighborhoodFiles(sourcePath).ToArray();
         if (sourceFiles.Length == 0)
@@ -1030,6 +1118,8 @@ internal static class ProfileBootstrap
         foreach (var file in sourceFiles)
         {
             var relative = Path.GetRelativePath(sourcePath, file);
+            if (omitFamilies && string.Equals(Path.GetDirectoryName(relative), "Patch", StringComparison.OrdinalIgnoreCase) &&
+                Path.GetExtension(relative).Equals(".fam", StringComparison.OrdinalIgnoreCase)) continue;
             var target = Path.GetFullPath(Path.Combine(staging, relative));
             if (!target.StartsWith(stagingPrefix, cmp))
                 throw new InvalidDataException("A factory neighborhood path escapes staging.");

@@ -1,12 +1,12 @@
 using System.Numerics;
+using static SimsNative.Plugins.PlumbobUI;
 using SimsSDL;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
 public sealed class OriginalOutfitPickerOverlay
 {
-    public readonly record struct DrawItem(OriginalGameplayOverlay.Image Image, CGRect Rect, Vector4 UV);
-
     public abstract record Action
     {
         private Action() { }
@@ -32,21 +32,20 @@ public sealed class OriginalOutfitPickerOverlay
         Control.Cancel
     ];
 
-    private static readonly (byte R, byte G, byte B) NormalTextColor = (195, 205, 205);
-    private static readonly (byte R, byte G, byte B) PressedTextColor = (0, 255, 255);
-    private static readonly (byte R, byte G, byte B) HoverTextColor = (255, 255, 255);
+    private static readonly (byte R, byte G, byte B) NormalTextColor = SimsVectorUiKit.TextNormal;
+    private static readonly (byte R, byte G, byte B) PressedTextColor = SimsVectorUiKit.TextSelected;
+    private static readonly (byte R, byte G, byte B) HoverTextColor = SimsVectorUiKit.TextHover;
 
     private readonly SimsBitmapFont _titleFont;
     private readonly SimsBitmapFont _buttonFont;
     private readonly OriginalGameplayOverlay.Image _frame;
     private readonly CGSize _frameEdge;
     private readonly OriginalGameplayOverlay.Image _button;
-    private readonly double _buttonCapWidth;
-    private readonly CGSize _buyButtonSize;
-    private readonly CGSize _cancelButtonSize;
+    internal ClassicMenuLayout Layout { get; }
     private readonly OriginalGameplayOverlay.Image _previousArrow;
     private readonly OriginalGameplayOverlay.Image _nextArrow;
-    private readonly CGSize _arrowSize;
+    private readonly OriginalGameplayOverlay.Image _sharpPreviousArrow;
+    private readonly OriginalGameplayOverlay.Image _sharpNextArrow;
     private readonly OriginalGameplayOverlay.Image _title;
     private readonly Dictionary<Control, OriginalGameplayOverlay.Image> _normalLabels;
     private readonly Dictionary<Control, OriginalGameplayOverlay.Image> _hoverLabels;
@@ -102,23 +101,17 @@ public sealed class OriginalOutfitPickerOverlay
             return OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: magenta);
         }
 
-        _frame = Upload("UIGraphics/Shared/Dlg/GenDlg.bmp", magenta: true);
+        _frame = Upload(ClassicUi.DialogFrameResource, magenta: true);
         _frameEdge = new CGSize(Math.Floor(_frame.Size.Width / 3.0), Math.Floor(_frame.Size.Height / 3.0));
-        _button = Upload("UIGraphics/Shared/Sys/WinBtn.bmp", magenta: true);
+        _button = Upload(ClassicUi.DialogButtonResource, magenta: true);
 
-        double rawButtonFrameWidth = Math.Max(4.0, Math.Floor(_button.Size.Width / 4.0));
-        double capWidth = Math.Max(1.0, Math.Floor((rawButtonFrameWidth - 1.0) / 2.0));
-        _buttonCapWidth = capWidth;
+        _previousArrow = SimsVectorUiKit.AppearanceArrow(content, device, "left", false);
+        _nextArrow = SimsVectorUiKit.AppearanceArrow(content, device, "right", false);
+        _sharpPreviousArrow = SimsVectorUiKit.AppearanceArrow(content, device, "left", true);
+        _sharpNextArrow = SimsVectorUiKit.AppearanceArrow(content, device, "right", true);
 
-        _previousArrow = Upload("UIGraphics/Nbhd/DesignCharSkinsLeftBtn.bmp", magenta: true);
-        _nextArrow = Upload("UIGraphics/Nbhd/DesignCharSkinsRightBtn.bmp", magenta: true);
-        _arrowSize = new CGSize(Math.Floor(_previousArrow.Size.Width / 4.0), _previousArrow.Size.Height);
-
-        _title = OriginalGameplayOverlay.Text(
-            strings.OutfitText(pet, 4, pet ? "Please Select Your Pet" : "Please Select Outfit"),
-            _titleFont,
-            device,
-            NormalTextColor);
+        string title = strings.OutfitText(pet, 4, pet ? "Please Select Your Pet" : "Please Select Outfit");
+        _title = OriginalGameplayOverlay.Text(title, _titleFont, device, NormalTextColor);
 
         _labelStrings = new Dictionary<Control, string>
         {
@@ -140,11 +133,29 @@ public sealed class OriginalOutfitPickerOverlay
             _pressedLabels[control] = OriginalGameplayOverlay.Text(value, _buttonFont, device, PressedTextColor);
         }
 
-        double minPadding = Math.Max(16.0, (capWidth - 10.0) * 2.0);
+        int inset = Math.Max(8, ClassicUi.ButtonCap(_button) - 10);
         double buyLabelWidth = _normalLabels.TryGetValue(Control.Buy, out var buyImg) ? buyImg.Size.Width : 0.0;
         double cancelLabelWidth = _normalLabels.TryGetValue(Control.Cancel, out var cancelImg) ? cancelImg.Size.Width : 0.0;
-        _buyButtonSize = new CGSize(Math.Max(100.0, Math.Ceiling(buyLabelWidth + minPadding)), _button.Size.Height);
-        _cancelButtonSize = new CGSize(Math.Max(100.0, Math.Ceiling(cancelLabelWidth + minPadding)), _button.Size.Height);
+        var buy = ClassicUi.DialogButtonSize(buyLabelWidth, _button.Size.Height, inset);
+        var cancel = ClassicUi.DialogButtonSize(cancelLabelWidth, _button.Size.Height, inset);
+        double required = Math.Max(_title.Size.Width + 5, buy.Width + cancel.Width + 15);
+        double width = required > 300 ? required + 10 : 300;
+        double height = pet ? 300 : 400;
+        double gap = Math.Floor((width - buy.Width - cancel.Width) / 3);
+        double top = _title.Size.Height + 18, bottom = height - buy.Height - (pet ? 36 : 18);
+        double arrowY = Math.Floor((top + bottom - ArrowHeight) / 2);
+        double left = pet ? 9 : Math.Floor(width / 2 - 109 - ArrowWidth);
+        double right = pet ? width - 9 - ArrowWidth : Math.Floor(width / 2 + 109);
+        Layout = new(pet ? "petpicker" : "outfit", title, width, height);
+        Layout.Place(Label("heading", title, 12, "center", "top"),
+            new(Math.Floor((width - _title.Size.Width) / 2), 9, _title.Size.Width, _title.Size.Height));
+        Layout.Place(PreviewWell("preview"), pet
+            ? new(left + ArrowWidth + 9, top, Math.Max(60, right - left - ArrowWidth - 18), Math.Max(60, bottom - top))
+            : new(Math.Floor(width / 2 - 100), Math.Floor((top + bottom - 300) / 2), 200, 300));
+        Layout.Place(Arrow("previous", _labelStrings[Control.Previous], "left"), new(left, arrowY, ArrowWidth, ArrowHeight));
+        Layout.Place(Arrow("next", _labelStrings[Control.Next], "right"), new(right, arrowY, ArrowWidth, ArrowHeight));
+        Layout.Action("buy", _labelStrings[Control.Buy], gap, height - buy.Height - 9, buy);
+        Layout.Action("cancel", _labelStrings[Control.Cancel], gap * 2 + buy.Width, height - buy.Height - 9, cancel);
     }
 
     public void Move(int delta)
@@ -152,62 +163,20 @@ public sealed class OriginalOutfitPickerOverlay
         Index = ((Index + delta) % Names.Count + Names.Count) % Names.Count;
     }
 
-    private CGRect Panel(CGSize canvas)
+    private CGRect Panel(CGSize canvas) => Layout.Frame(canvas);
+    public CGRect PreviewRect(CGSize canvas) => Layout.At("preview", Panel(canvas));
+    private CGRect ControlRect(Control control, CGSize canvas) => Layout.At(control switch
     {
-        double minButtonsWidth = _buyButtonSize.Width + _cancelButtonSize.Width + 15.0;
-        double minTitleWidth = _title.Size.Width + 5.0;
-        double requiredInner = Math.Max(minTitleWidth, minButtonsWidth);
-        double width = requiredInner > 300.0 ? requiredInner + 10.0 : 300.0;
-        double height = Pet ? 300.0 : 400.0;
-        return new CGRect(Math.Floor((canvas.Width - width) / 2.0), Math.Floor((canvas.Height - height) / 2.0), width, height);
-    }
-
-    public CGRect PreviewRect(CGSize canvas)
-    {
-        var area = Panel(canvas);
-        double innerTop = area.MinY + _title.Size.Height + 18.0;
-        double innerBottom = area.MaxY - _buyButtonSize.Height - (Pet ? 36.0 : 18.0);
-        if (Pet)
-        {
-            double left = ControlRect(Control.Previous, canvas).MaxX + 9.0;
-            double right = ControlRect(Control.Next, canvas).MinX - 9.0;
-            return new CGRect(left, innerTop, Math.Max(60.0, right - left), Math.Max(60.0, innerBottom - innerTop));
-        }
-
-        return new CGRect(Math.Floor(area.MidX - 100.0), Math.Floor((innerTop + innerBottom - 300.0) / 2.0), 200.0, 300.0);
-    }
-
-    private CGRect ControlRect(Control control, CGSize canvas)
-    {
-        var area = Panel(canvas);
-        double buttonY = area.MaxY - _buyButtonSize.Height - 9.0;
-        double gap = Math.Floor((area.Width - _buyButtonSize.Width - _cancelButtonSize.Width) / 3.0);
-        double innerTop = area.MinY + _title.Size.Height + 18.0;
-        double innerBottom = area.MaxY - _buyButtonSize.Height - (Pet ? 36.0 : 18.0);
-        double arrowY = Math.Floor((innerTop + innerBottom - _arrowSize.Height) / 2.0);
-        return control switch
-        {
-            Control.Previous => new CGRect(
-                Pet ? area.MinX + 9.0 : Math.Floor(area.MidX - 100.0 - 9.0 - _arrowSize.Width),
-                arrowY,
-                _arrowSize.Width,
-                _arrowSize.Height),
-            Control.Next => new CGRect(
-                Pet ? area.MaxX - 9.0 - _arrowSize.Width : Math.Floor(area.MidX + 100.0 + 9.0),
-                arrowY,
-                _arrowSize.Width,
-                _arrowSize.Height),
-            Control.Buy => new CGRect(area.MinX + gap, buttonY, _buyButtonSize.Width, _buyButtonSize.Height),
-            Control.Cancel => new CGRect(area.MinX + gap * 2.0 + _buyButtonSize.Width, buttonY, _cancelButtonSize.Width, _cancelButtonSize.Height),
-            _ => CGRect.Zero
-        };
-    }
+        Control.Previous => "previous", Control.Next => "next", Control.Buy => "buy", Control.Cancel => "cancel",
+        _ => throw new ArgumentOutOfRangeException(nameof(control))
+    }, Panel(canvas));
 
     public void Hover(CGPoint point, CGSize canvas)
     {
         Control? hit = null;
         foreach (var control in AllControls)
         {
+            if (Names.Count == 1 && control is Control.Previous or Control.Next) continue;
             if (ContainsRect(ControlRect(control, canvas), point))
             {
                 hit = control;
@@ -226,18 +195,25 @@ public sealed class OriginalOutfitPickerOverlay
 
     public bool BeginPress(CGPoint point, CGSize canvas)
     {
-        Control? hit = null;
-        foreach (var control in AllControls)
-        {
-            if (ContainsRect(ControlRect(control, canvas), point))
-            {
-                hit = control;
-                break;
-            }
-        }
-
-        Pressed = hit is { } c ? (int)c : null;
+        Hover(point, canvas);
+        Pressed = Hovered;
         return Pressed is not null;
+    }
+
+    internal bool BeginArrowPress(CGPoint point, CGSize canvas)
+    {
+        Hover(point, canvas);
+        if ((Control?)Hovered is not (Control.Previous or Control.Next)) return false;
+        Pressed = Hovered;
+        return true;
+    }
+
+    internal bool EndArrowPress(CGPoint point, CGSize canvas)
+    {
+        Hover(point, canvas);
+        bool accept = Pressed != null && Pressed == Hovered;
+        EndPress();
+        return accept;
     }
 
     public void EndPress()
@@ -247,8 +223,8 @@ public sealed class OriginalOutfitPickerOverlay
 
     public Action? Key(string key) => key switch
     {
-        "\uf702" => new Action.Previous(),
-        "\uf703" => new Action.Next(),
+        "\uf702" when Names.Count > 1 => new Action.Previous(),
+        "\uf703" when Names.Count > 1 => new Action.Next(),
         "\r" or "\n" => new Action.Buy(Index),
         "\u001b" => new Action.Cancel(),
         _ => null
@@ -278,17 +254,8 @@ public sealed class OriginalOutfitPickerOverlay
     public Action? Click(CGPoint point, CGSize canvas)
     {
         Pressed = null;
-        Control? hit = null;
-        foreach (var control in AllControls)
-        {
-            if (ContainsRect(ControlRect(control, canvas), point))
-            {
-                hit = control;
-                break;
-            }
-        }
-
-        return hit switch
+        Hover(point, canvas);
+        return (Control?)Hovered switch
         {
             Control.Previous => new Action.Previous(),
             Control.Next => new Action.Next(),
@@ -315,48 +282,26 @@ public sealed class OriginalOutfitPickerOverlay
     {
         var area = Panel(canvas);
         var whole = new Vector4(0f, 0f, 1f, 1f);
-        double ew = Math.Min(_frameEdge.Width, Math.Floor(area.Width / 3.0));
-        double eh = Math.Min(_frameEdge.Height, Math.Floor(area.Height / 3.0));
-        double[] xs = [area.MinX, area.MinX + ew, area.MaxX - ew, area.MaxX];
-        double[] ys = [area.MinY, area.MinY + eh, area.MaxY - eh, area.MaxY];
-
         var items = new List<DrawItem>();
-        for (int row = 0; row < 3; row++)
-        {
-            for (int column = 0; column < 3; column++)
-            {
-                double w = xs[column + 1] - xs[column];
-                double h = ys[row + 1] - ys[row];
-                if (w <= 0.0 || h <= 0.0)
-                {
-                    continue;
-                }
-
-                items.Add(new DrawItem(
-                    _frame,
-                    new CGRect(xs[column], ys[row], w, h),
-                    new Vector4(column / 3f, row / 3f, 1f / 3f, 1f / 3f)));
-            }
-        }
+        ClassicUi.DrawTiles(_frame, area, _frameEdge, items.Add);
 
         items.Add(new DrawItem(
             _title,
-            new CGRect(Math.Floor(area.MidX - _title.Size.Width / 2.0), area.MinY + 9.0, _title.Size.Width, _title.Size.Height),
+            Layout.At("heading", area),
             whole));
 
         ReadOnlySpan<Control> arrows = [Control.Previous, Control.Next];
         foreach (var control in arrows)
         {
             var box = ControlRect(control, canvas);
-            var sheet = control == Control.Previous ? _previousArrow : _nextArrow;
+            var sheet = SimsBitmapFont.SharpTextEnabled
+                ? control == Control.Previous ? _sharpPreviousArrow : _sharpNextArrow
+                : control == Control.Previous ? _previousArrow : _nextArrow;
             int raw = (int)control;
-            float uvX = Pressed == raw ? 0.25f : (Hovered == raw ? 0.50f : 0f);
+            float uvX = Names.Count == 1 ? .75f : Hovered != raw ? 0f : Pressed == raw ? .25f : .50f;
             items.Add(new DrawItem(sheet, box, new Vector4(uvX, 0f, 0.25f, 1f)));
         }
 
-        const float uFrame = 0.25f;
-        float uCap = (float)(_buttonCapWidth / _button.Size.Width);
-        float uMid = Math.Max(0f, uFrame - uCap * 2f);
         ReadOnlySpan<Control> buttons = [Control.Buy, Control.Cancel];
         foreach (var control in buttons)
         {
@@ -364,17 +309,7 @@ public sealed class OriginalOutfitPickerOverlay
             int raw = (int)control;
             bool isPressed = Pressed == raw;
             bool isHovered = Hovered == raw;
-            float uvBase = isPressed ? 0.25f : (isHovered ? 0.50f : 0f);
-            double cap = Math.Min(_buttonCapWidth, Math.Floor(box.Width / 2.0));
-            double midW = Math.Max(0.0, box.Width - cap * 2.0);
-
-            items.Add(new DrawItem(_button, new CGRect(box.MinX, box.MinY, cap, box.Height), new Vector4(uvBase, 0f, uCap, 1f)));
-            if (midW > 0.0)
-            {
-                items.Add(new DrawItem(_button, new CGRect(box.MinX + cap, box.MinY, midW, box.Height), new Vector4(uvBase + uCap, 0f, uMid, 1f)));
-            }
-
-            items.Add(new DrawItem(_button, new CGRect(box.MaxX - cap, box.MinY, cap, box.Height), new Vector4(uvBase + uFrame - uCap, 0f, uCap, 1f)));
+            ClassicUi.DrawDialogButton(box, ClassicUi.ButtonState(isHovered, isPressed), _button, items.Add);
 
             OriginalGameplayOverlay.Image? labelImage = null;
             if (isPressed && _pressedLabels.TryGetValue(control, out var pressedImg))
@@ -391,17 +326,7 @@ public sealed class OriginalOutfitPickerOverlay
             }
 
             if (labelImage is { } label)
-            {
-                double shift = isPressed ? 2.0 : 0.0;
-                items.Add(new DrawItem(
-                    label,
-                    new CGRect(
-                        Math.Floor(box.MidX - label.Size.Width / 2.0) + shift,
-                        Math.Floor(box.MidY - label.Size.Height / 2.0) + shift,
-                        label.Size.Width,
-                        label.Size.Height),
-                    whole));
-            }
+                items.Add(ClassicUi.Centered(label, box, isPressed ? 2 : 0));
         }
 
         return items;

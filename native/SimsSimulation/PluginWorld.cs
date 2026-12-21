@@ -18,8 +18,18 @@ internal sealed class PluginWorld(
     Func<XPerson, char, int, string?>? resolveSimSuit = null,
     Action<short, string?, bool>? setSimAppearanceOverride = null,
     Func<bool>? awayLot = null,
-    Func<int>? familyFriends = null) : IPluginSimulation, PluginHost.IPluginWorld
+    Func<int>? familyFriends = null,
+    Func<short>? selectedSim = null,
+    Func<byte>? language = null,
+    Func<uint, (string File, int Columns, int Rows)?>? portraitFile = null) : IPluginSimulation, PluginHost.IPluginWorld
 {
+    public (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => portraitFile?.Invoke(simGuid);
+
+    public short SelectedSimId => world() is null ? (short)0 : selectedSim?.Invoke() ?? 0;
+    public int LanguageCode => language?.Invoke() ?? 1;
+
+    internal ObjectRegistry? ObjectRegistry => registry();
+
     private const int AutonomousPriority = 2;
     private static readonly HashSet<int> ChangeableMotives = [5, 6, 7, 8, 9, 14, 15];
     private Func<short, PluginObject, PluginInteraction, bool> interactionAllowed = (_, _, _) => true;
@@ -63,11 +73,7 @@ internal sealed class PluginWorld(
 
     internal void SetInteractionFilter(Func<short, PluginObject, PluginInteraction, bool> filter) => interactionAllowed = filter;
 
-    private string Name(XPerson person) =>
-        !string.IsNullOrWhiteSpace(person.Name) ? person.Name
-        : person.TypeRecord?.CatalogName is { } catalogName && !string.IsNullOrWhiteSpace(catalogName) ? catalogName
-        : World.Neighbors.TryGetValue(person[PersonData.NeighborId], out var neighbor) && !string.IsNullOrWhiteSpace(neighbor.Name) ? neighbor.Name!
-        : person.TypeRecord?.Name ?? "";
+    private string Name(XPerson person) => World.SimDisplayName(person);
 
     public IReadOnlyList<PluginSim> HouseholdSims => Household()
         .Select(person => new PluginSim(person.Id, person[PersonData.NeighborId], Name(person), PersonAgeCategory.IsChild(person))
@@ -618,7 +624,8 @@ internal sealed class PluginWorld(
             var isHousehold = live is not null
                 ? familyChunk is { } chunk && (ushort)live[PersonData.FamilyNumber] == chunk
                 : familyChunk is { } fChunk && (ushort)target.PersonData.ElementAtOrDefault((int)PersonData.FamilyNumber) == fChunk;
-            var targetName = live is not null ? Name(live) : (target.Name ?? "");
+            var targetName = live is not null ? Name(live) : SimulationWorld.CharacterName(target.Name,
+                registry()?.Find(unchecked((uint)target.TypeRecordKey))?.CatalogString(0, (byte)LanguageCode));
             var mutual = daily >= currentWorld.FriendshipThreshold && reverseDaily >= currentWorld.FriendshipThreshold;
             list.Add(new PluginSimRelationship(
                 TargetNeighborId: targetId,

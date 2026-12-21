@@ -113,12 +113,16 @@ public sealed class ClientInstallPacksAndInProcessBridgeTests
             File.WriteAllText(Path.Combine(pluginPack, "plugin", "TestPlugin.dll"), "fake-dll");
             File.WriteAllText(Path.Combine(pluginPack, "plugin", "resources.json"),
                 """{"downloads/test.plugin/shaders/test.frag.msl":"deadbeef"}""");
+            Directory.CreateDirectory(Path.Combine(pluginPack, "panels"));
+            File.WriteAllText(Path.Combine(pluginPack, "panels", "story.json"), """{"id":"story","biography":{}}""");
             File.WriteAllText(Path.Combine(pluginPack, "pack.json"),
-                """{"schemaVersion":1,"id":"test.plugin","name":"Test Plugin","version":"1.0.0","baseGameVersion":"1.90","dependencies":[],"overrides":[],"plugin":{"assembly":"plugin/TestPlugin.dll","entryType":"Test.Plugin","apiVersion":4,"stateVersion":1}}""");
+                """{"schemaVersion":1,"id":"test.plugin","name":"Test Plugin","version":"1.0.0","baseGameVersion":"1.90","dependencies":[],"overrides":[],"panels":["panels/story.json"],"plugin":{"assembly":"plugin/TestPlugin.dll","entryType":"Test.Plugin","apiVersion":4,"stateVersion":1}}""");
 
             var pluginOnlyContent = new GameContent(gameRoot, [pluginPack]);
             Assert.False(pluginOnlyContent.RequiresFilesystemMount());
             var overlay = pluginOnlyContent.BuildDirectPackOverlay();
+            using var stack = JsonDocument.Parse(overlay.PackStackJson);
+            Assert.True(stack.RootElement.GetProperty("panels")[0].GetProperty("biography").GetBoolean());
             Assert.True(overlay.PluginFolders.ContainsKey("test.plugin"));
             Assert.Equal(
                 PackContentPaths.ResolveSymlinksInPath(shaderPath),
@@ -173,21 +177,17 @@ public sealed class ClientInstallPacksAndInProcessBridgeTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public async Task InProcessSimulationBridge_StartsDaemonExportsManifestAndClosesCleanlyWhenGamePresent()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-        {
-            return;
-        }
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var temp = Path.Combine(Path.GetTempPath(), "sims-bridge-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var content = new GameContent(gameDir);
+            var content = new GameContent(gameDir, languageCode: 14);
             var bridge = new SimulationBridge(temp, dataRoot: temp, profileId: "test", neighborhood: 1);
-            var helloTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var helloTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             var responseTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             string? pendingId = null;
             bridge.OnEvent = ev =>
@@ -198,7 +198,7 @@ public sealed class ClientInstallPacksAndInProcessBridgeTests
                 var typeName = kind.GetString();
                 if (typeName == "hello")
                 {
-                    helloTcs.TrySetResult(true);
+                    helloTcs.TrySetResult(ev.TryGetValue("languageCode", out var code) ? code.GetInt32() : -1);
                 }
                 else if (typeName == "response" &&
                          pendingId is not null &&
@@ -231,6 +231,7 @@ public sealed class ClientInstallPacksAndInProcessBridgeTests
             Assert.True(responseTcs.Task.IsCompleted && await responseTcs.Task, "In-process SimulationBridge did not acknowledge audio command.");
 
             await bridge.CloseAsync(save: false, timeout: TimeSpan.FromSeconds(5));
+            Assert.Equal(14, await helloTcs.Task);
         }
         finally
         {

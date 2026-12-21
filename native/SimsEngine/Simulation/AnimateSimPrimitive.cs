@@ -148,6 +148,12 @@ public static class AnimateSimPrimitive
                 {
                     Interruptible = (flags & HurryFlag) != 0,
                 };
+                if (clearCarryWhenPrimaryStarts && !backwards &&
+                    context.World.ReachAvatarAnimationTable.TryGetValue((PersonAgeCategory.IsChild(person), 1), out var floor) &&
+                    string.Equals(primaryClip.Name, floor.Name, StringComparison.OrdinalIgnoreCase) &&
+                    person.InteractingObjects.LastOrDefault() is { } item && item is not XPerson &&
+                    item[ObjectData.ParentId] == 0 && item.Position.Height == person.Position.Height)
+                    primaryPlayback.TargetFloorObject(item);
                 context.World.BeginPrimaryAnimation(person, primaryPlayback);
                 person.AnimatorPracticeScaleEnabled = (flags & 0x40) != 0;
                 person.AnimatorControlState = 0;

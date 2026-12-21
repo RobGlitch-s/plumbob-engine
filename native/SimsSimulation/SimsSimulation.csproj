@@ -10,6 +10,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SimsEngine.Tests" />
     <InternalsVisibleTo Include="SimsSDL" />
+    <InternalsVisibleTo Include="AnimationStudio" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SimsPluginApi/SimsPluginApi.csproj" />

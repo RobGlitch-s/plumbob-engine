@@ -1,19 +1,15 @@
 using System.Globalization;
-using System.Numerics;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 using SimsSDL;
+using SimsNative.Plugins;
+using static SimsSDL.UI.HouseholdCreationLayout;
+using CreationWells = SimsSDL.UI.SimsVectorUiKit.CreationWells;
+using PersonalityMeters = SimsSDL.UI.SimsVectorUiKit.PersonalityMeters;
 
 namespace SimsSDL.UI;
 
 public sealed class OriginalHouseholdCreationOverlay
 {
-    public readonly record struct DrawItem(OriginalGameplayOverlay.Image Image, CGRect Rect, Vector4 UV)
-    {
-        public DrawItem(OriginalGameplayOverlay.Image image, CGRect rect)
-            : this(image, rect, new Vector4(0f, 0f, 1f, 1f))
-        {
-        }
-    }
-
     private sealed class Draft
     {
         public string Name = "";
@@ -71,62 +67,52 @@ public sealed class OriginalHouseholdCreationOverlay
     private enum Page { Family, Sim }
     private enum Field { Family, Sim, Bio }
 
-    private readonly record struct ButtonSheet(OriginalGameplayOverlay.Image Image, int Columns);
-
     private static readonly (byte R, byte G, byte B) DefaultTextColor = (195, 205, 205);
     private static readonly (byte R, byte G, byte B) HoverTextColor = (255, 255, 255);
     private static readonly (byte R, byte G, byte B) SelectedTextColor = (0, 255, 255);
-    private static readonly (byte R, byte G, byte B) DisabledTextColor = (64, 93, 95);
     private static readonly (byte R, byte G, byte B) ErrorTextColor = (255, 150, 132);
 
-    private enum FontSlot { F8, F9, F10, F12, F14, F16 }
+    private static readonly PluginLabelStyle BioLine = new(10, Vertical: "top");
 
-    private readonly record struct SimButtonSpec(string Key, string Sheet, double X, double Y);
+    private HouseholdCreationLayout Layout => _page == Page.Family ? Family : Sim;
+    private static string[] TraitKeys => Traits;
 
-    private static readonly string[] TraitKeys = ["Neat", "Outgoing", "Active", "Playful", "Nice"];
+    private static string FamilyControl(string key) => key switch
+    {
+        "addPerson" => "addSim",
+        "deletePerson" => "deleteSim",
+        "editPerson" => "editSim",
+        _ => throw new ArgumentOutOfRangeException(nameof(key))
+    };
 
-    private static readonly SimButtonSpec[] SimButtons =
-    [
-        new("adult", "adult", 497, 101),
-        new("child", "child", 406, 111),
-        new("female", "female", 499, 274),
-        new("male", "male", 400, 274),
-        new("dark", "dark", 499, 202),
-        new("medium", "medium", 452, 202),
-        new("light", "light", 396, 202),
-        new("previousBody", "skinsLeft", 580, 291),
-        new("nextBody", "skinsRight", 729, 291),
-        new("previousHead", "skinsLeft", 597, 160),
-        new("nextHead", "skinsRight", 714, 160),
-    ];
-
-    private static readonly string[] SimButtonFallbacks =
-    [
-        "Adult", "Child", "Female", "Male", "Dark", "Medium", "Light",
-        "Previous Clothes", "Next Clothes", "Previous Head", "Next Head",
-    ];
-
-    private static readonly CGRect NameRect = new(275, 52, 255, 25);
-    private static readonly CGRect BioRect = new(22, 425, 761, 96);
-    private static readonly CGRect ZodiacRect = new(129, 290, 120, 20);
-    private static readonly CGRect FigureRect = new(618, 145, 100, 220);
+    private readonly SingleLineEditor _nameEditor;
+    private CGRect NameRect => Layout["name"];
+    private static CGRect BioRect => Sim["biography"];
+    private static CGRect ZodiacRect => Sim["zodiac"];
+    private static CGRect FigureRect
+    {
+        get
+        {
+            var stage = Sim["preview"];
+            return new(stage.X + 59, stage.Y + 45, stage.Width - 112, stage.Height - 75);
+        }
+    }
 
     private readonly UIDevice _device;
     private readonly SimsBitmapFont _font;
-    private readonly SimsBitmapFont _font8;
-    private readonly SimsBitmapFont _font9;
-    private readonly SimsBitmapFont _font12;
-    private readonly SimsBitmapFont _font14;
-    private readonly SimsBitmapFont _font16;
-    private readonly FontSlot _traitSlot;
+    private readonly ClassicUi.Captions _captions;
+    private readonly PluginLabelStyle? _localizedTrait;
     private readonly SimsBitmapFont _tooltipFont;
     private readonly OriginalGameplayOverlay.Image _outerFill;
     private readonly OriginalGameplayOverlay.Image _familyBackground;
+    private readonly List<DrawItem> _familyRecesses = [];
     private readonly OriginalGameplayOverlay.Image _simBackground;
+    private readonly List<DrawItem> _selectorRecesses = [];
     private readonly OriginalUIStrings _strings;
-    private readonly Dictionary<string, ButtonSheet> _buttonSheets = new(StringComparer.Ordinal);
-    private readonly OriginalGameplayOverlay.Image _tileButton;
-    private readonly Dictionary<string, OriginalGameplayOverlay.Image> _textImages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OriginalGameplayOverlay.Image> _sharpButtons = new(StringComparer.Ordinal);
+    private readonly PersonalityMeters _meters;
+    private readonly Dictionary<string, OriginalGameplayOverlay.Image> _buttonSheets = new(StringComparer.Ordinal);
+    private readonly SimsVectorUiKit.CreationButton _tileButton;
     private readonly List<Draft> _members = [];
     private readonly Dictionary<string, OriginalGameplayOverlay.Image> _rolloverTipCache = new(StringComparer.Ordinal);
 
@@ -167,19 +153,13 @@ public sealed class OriginalHouseholdCreationOverlay
         SimsBitmapFont loaded8 = TryLoadFont(content, "UIGraphics/Fonts/variablesans_08.ffn") ?? loaded10;
         SimsBitmapFont loaded9 = TryLoadFont(content, "UIGraphics/Fonts/variablesans_09.ffn") ?? loaded8;
         SimsBitmapFont loaded12 = TryLoadFont(content, "UIGraphics/Fonts/variablesans_12.ffn") ?? loaded10;
-        SimsBitmapFont loaded14 = TryLoadFont(content, "UIGraphics/Fonts/variablesans_14.ffn") ?? loaded12;
-        SimsBitmapFont loaded16 = TryLoadFont(content, "UIGraphics/Fonts/variablesans_16.ffn") ?? loaded14;
         SimsBitmapFont loadedTooltip = TryLoadFont(content, "UIGraphics/Fonts/variablesans_07.ffn") ?? loaded9;
         _font = loaded10;
-        _font8 = loaded8;
-        _font9 = loaded9;
-        _font12 = loaded12;
-        _font14 = loaded14;
-        _font16 = loaded16;
+        _nameEditor = new(_font, device);
+        FocusName();
         _tooltipFont = loadedTooltip;
-
-        // French (3) and German (4) trait labels use 12pt instead of 14pt to fit longer localized strings.
-        _traitSlot = (content.Language.Code == 3 || content.Language.Code == 4) ? FontSlot.F12 : FontSlot.F14;
+        _captions = new(content, device, _font);
+        if (content.Language.Code is 3 or 4) _localizedTrait = new(12, "right");
         _outerFill = Upload(device, 1, 1, [0, 50, 0, 255]);
 
         SimsBitmap family = new(content.Read("UIGraphics/Nbhd/DsgnFamBkg.bmp"));
@@ -189,67 +169,53 @@ public sealed class OriginalHouseholdCreationOverlay
             throw new ContentError("Original family creation backgrounds are not 800×600");
         }
 
+        _meters = PersonalityMeters.For(content, sim);
         _familyBackground = Upload(device, family);
         _simBackground = Upload(device, sim);
-        _tileButton = Upload(device, new SimsBitmap(content.Read("UIGraphics/Nbhd/NbhdTileBtn.bmp")), magenta: true);
+        _tileButton = new(content, device, loaded12, loaded10, loaded9, loaded8);
 
-        (string Name, string File, int Columns)[] assets =
-        [
-            ("add", "AddPersonBtn.bmp", 4),
-            ("delete", "DeletePersonBtn.bmp", 4),
-            ("edit", "EditPersonBtn.bmp", 4),
-            ("adult", "DesignCharAdultBtn.bmp", 4),
-            ("child", "DesignCharChildBtn.bmp", 4),
-            ("skinsLeft", "DesignCharSkinsLeftBtn.bmp", 4),
-            ("skinsRight", "DesignCharSkinsRightBtn.bmp", 4),
-            ("female", "DesignCharFemaleBtn.bmp", 4),
-            ("male", "DesignCharMaleBtn.bmp", 4),
-            ("dark", "DesignCharDarkBtn.bmp", 4),
-            ("medium", "DesignCharMediumBtn.bmp", 4),
-            ("light", "DesignCharLightBtn.bmp", 4),
-            ("led", "DesignCharPersLED.bmp", 1),
-        ];
+        PrepareControls(Family, _familyRecesses);
+        PrepareControls(Sim, _selectorRecesses);
 
-        foreach ((string name, string file, int columns) in assets)
+        void PrepareControls(HouseholdCreationLayout layout, List<DrawItem> recesses)
         {
-            SimsBitmap bitmap = new(content.Read("UIGraphics/Nbhd/" + file));
-            if (bitmap.Width % columns != 0)
+            foreach (var button in layout.Buttons)
             {
-                throw new ContentError($"Original household button sheet has invalid frame dimensions: {file}");
+                string key = button.Sheet;
+                if (_buttonSheets.ContainsKey(key)) continue;
+                bool selector = button.Key == key;
+                OriginalGameplayOverlay.Image Strip(bool sharp) => selector
+                    ? SimsVectorUiKit.SelectorStrip(content, device, key, null, sharp)
+                    : SimsVectorUiKit.AppearanceArrow(content, device, key, sharp);
+                _buttonSheets[key] = Strip(false);
+                _sharpButtons[key] = Strip(true);
+                if (!selector) continue;
+                var recess = SimsVectorUiKit.SelectorDeboss(key);
+                const int pad = SimsVectorUiKit.DebossPadding;
+                var bounds = new CGRect(button.Rect.X - pad, button.Rect.Y - pad, recess.Size.Width, recess.Size.Height);
+                recesses.Add(new(recess, bounds));
             }
-
-            _buttonSheets[name] = new ButtonSheet(Upload(device, bitmap, magenta: true), columns);
+            foreach (var area in layout.WellsToDraw)
+                recesses.Add(new(CreationWells.OriginalSize(area), area));
         }
 
-        // Punch out the 35x41 inner face area (keeping the 4 rounded corners) so 3D previews show through PeopleTemplate.bmp.
         SimsBitmap peopleBitmap = new(content.Read("UIGraphics/cpanel/People/PeopleTemplate.bmp"));
-        if (peopleBitmap.Width != 180 || peopleBitmap.Height != 45)
-        {
+        const int size = SimsNative.Plugins.PlumbobUI.PortraitSize;
+        const int width = SimsVectorUiKit.FaceWidth, height = SimsVectorUiKit.FaceHeight;
+        if (peopleBitmap.Width != size * 4 || peopleBitmap.Height != size)
             throw new ContentError("PeopleTemplate.bmp is not 180×45");
-        }
 
         byte[] peoplePixels = (byte[])peopleBitmap.Rgba.Clone();
         for (int col = 0; col < 4; col++)
+        for (int y = 0; y < height; y++)
         {
-            for (int fy = 0; fy < 41; fy++)
-            {
-                for (int fx = 0; fx < 35; fx++)
-                {
-                    if ((fx == 0 || fx == 34) && (fy == 0 || fy == 40))
-                    {
-                        continue;
-                    }
-
-                    int offset = ((2 + fy) * 180 + (col * 45 + 5 + fx)) * 4;
-                    peoplePixels[offset] = 0;
-                    peoplePixels[offset + 1] = 0;
-                    peoplePixels[offset + 2] = 0;
-                    peoplePixels[offset + 3] = 0;
-                }
-            }
+            int inset = y == 0 || y == height - 1 ? 1 : 0;
+            int start = (SimsVectorUiKit.FaceTop + y) * peopleBitmap.Width + col * size + SimsVectorUiKit.FaceLeft + inset;
+            peoplePixels.AsSpan(start * 4, (width - 2 * inset) * 4).Clear();
         }
 
-        _buttonSheets["memberFrame"] = new ButtonSheet(Upload(device, 180, 45, peoplePixels, magenta: true), 4);
+        _buttonSheets["memberFrame"] = Upload(device, peopleBitmap.Width, size, peoplePixels, magenta: true);
+        _sharpButtons["memberFrame"] = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderPeopleTemplateStrip(openFace: true));
     }
 
     private static SimsBitmapFont? TryLoadFont(GameContent content, string path)
@@ -263,17 +229,6 @@ public sealed class OriginalHouseholdCreationOverlay
             return null;
         }
     }
-
-    private SimsBitmapFont BitmapFont(FontSlot slot) => slot switch
-    {
-        FontSlot.F8 => _font8,
-        FontSlot.F9 => _font9,
-        FontSlot.F10 => _font,
-        FontSlot.F12 => _font12,
-        FontSlot.F14 => _font14,
-        FontSlot.F16 => _font16,
-        _ => _font,
-    };
 
     private static OriginalGameplayOverlay.Image Upload(UIDevice device, SimsBitmap bitmap, bool magenta = false) =>
         Upload(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta);
@@ -292,101 +247,11 @@ public sealed class OriginalHouseholdCreationOverlay
         return (left, top, factor);
     }
 
-    private DrawItem? Button(string name, int frame, double x, double y, double left, double top, double factor)
-    {
-        if (!_buttonSheets.TryGetValue(name, out ButtonSheet sheet) || frame < 0 || frame >= sheet.Columns)
-        {
-            return null;
-        }
+    private OriginalGameplayOverlay.Image StripFor(string key) =>
+        SimsBitmapFont.SharpTextEnabled ? _sharpButtons[key] : _buttonSheets[key];
 
-        double frameWidth = sheet.Image.Size.Width / sheet.Columns;
-        return new DrawItem(
-            sheet.Image,
-            new CGRect(left + x * factor, top + y * factor, frameWidth * factor, sheet.Image.Size.Height * factor),
-            new Vector4((float)frame / sheet.Columns, 0f, 1f / sheet.Columns, 1f));
-    }
-
-    private void AppendTileItems(
-        List<DrawItem> items,
-        string caption,
-        CGRect rect,
-        double left,
-        double top,
-        double factor,
-        bool enabled = true,
-        bool pressed = false,
-        bool hovered = false)
-    {
-        double frameWidth = Math.Max(4.0, Math.Floor(_tileButton.Size.Width / 4.0));
-        double cap = Math.Min(Math.Floor(rect.Width / 2.0), Math.Max(1.0, Math.Floor((frameWidth - 1.0) / 2.0)));
-        const float quarter = 0.25f;
-        float u = (float)(cap / _tileButton.Size.Width);
-        float start = !enabled ? quarter * 3f : (pressed ? quarter : (hovered ? quarter * 2f : 0f));
-        (double X, double Width, float U0, float DU)[] slices =
-        [
-            (rect.MinX, cap, start, u),
-            (rect.MinX + cap, Math.Max(0.0, rect.Width - cap * 2.0), start + u, Math.Max(0f, quarter - u * 2f)),
-            (rect.MaxX - cap, cap, start + quarter - u, u),
-        ];
-
-        foreach ((double sx, double sw, float u0, float du) in slices)
-        {
-            items.Add(new DrawItem(
-                _tileButton,
-                new CGRect(left + sx * factor, top + rect.MinY * factor, sw * factor, rect.Height * factor),
-                new Vector4(u0, 0f, du, 1f)));
-        }
-
-        int innerSpan = (int)Math.Max(40.0, rect.Width - (cap - 10.0) * 2.0);
-        FontSlot chosenSlot = FontSlot.F12;
-        FontSlot[] candidates = [FontSlot.F12, FontSlot.F10, FontSlot.F9, FontSlot.F8];
-        foreach (FontSlot candidate in candidates)
-        {
-            chosenSlot = candidate;
-            if (BitmapFont(candidate).TextWidth(caption) <= innerSpan)
-            {
-                break;
-            }
-        }
-
-        var captionColor = !enabled ? DisabledTextColor : (pressed ? SelectedTextColor : (hovered ? HoverTextColor : DefaultTextColor));
-        if (Label(caption, chosenSlot, captionColor) is { } textImage)
-        {
-            double shift = (enabled && pressed) ? 2.0 : 0.0;
-            items.Add(new DrawItem(
-                textImage,
-                new CGRect(
-                    left + (rect.MidX - textImage.Size.Width / 2.0 + shift) * factor,
-                    top + (rect.MidY - textImage.Size.Height / 2.0 + shift) * factor,
-                    textImage.Size.Width * factor,
-                    textImage.Size.Height * factor)));
-        }
-    }
-
-    private CGRect DoneRect => new(100, 529, 200, _tileButton.Size.Height);
-    private CGRect CancelRect => new(500, 529, 200, _tileButton.Size.Height);
-
-    private OriginalGameplayOverlay.Image? Label(string value, FontSlot slot = FontSlot.F10, (byte R, byte G, byte B)? color = null)
-    {
-        var resolved = color ?? DefaultTextColor;
-        string key = $"{slot}:{resolved.R}-{resolved.G}-{resolved.B}:{value}";
-        if (_textImages.TryGetValue(key, out OriginalGameplayOverlay.Image cached))
-        {
-            return cached;
-        }
-
-        SimsBitmapFont targetFont = BitmapFont(slot);
-        try
-        {
-            OriginalGameplayOverlay.Image image = OriginalGameplayOverlay.CreateImage(_device, targetFont.RasterizeHiDpi(value, resolved));
-            _textImages[key] = image;
-            return image;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    private CGRect DoneRect => Layout["done"];
+    private CGRect CancelRect => Layout["cancel"];
 
     private bool HasFamilyName => !string.IsNullOrWhiteSpace(_familyName);
     private bool HasSimName => !string.IsNullOrWhiteSpace(_draft.Name);
@@ -395,14 +260,15 @@ public sealed class OriginalHouseholdCreationOverlay
     private bool CanModifyMember => _selectedMember >= 0 && _selectedMember < _members.Count;
     private bool CanFinishFamily => _members.Any(static m => !m.Child) && HasFamilyName;
 
-    public IReadOnlyList<DrawItem> DrawItems(CGSize canvas, float uiScale = 1f)
+    public IReadOnlyList<DrawItem> DrawItems(CGSize canvas, float uiScale = 1f) => DrawItems(canvas, uiScale, out _);
+
+    internal IReadOnlyList<DrawItem> DrawItems(CGSize canvas, float uiScale, out int previewAfter)
     {
         (double left, double top, double factor) = Transform(canvas, uiScale);
         double panelWidth = 800.0 * factor;
         double panelHeight = 600.0 * factor;
-        OriginalGameplayOverlay.Image background = _page == Page.Family ? _familyBackground : _simBackground;
-
-        // Keep index 0 as the base panel background so LiveUI inserts 3D previews directly after it.
+        var background = SimsBitmapFont.SharpTextEnabled ? CreationWells.Background
+            : _page == Page.Family ? _familyBackground : _simBackground;
         List<DrawItem> items = [new DrawItem(background, new CGRect(left, top, panelWidth, panelHeight))];
 
         double topH = top > 0 ? Math.Ceiling(top) : 0;
@@ -433,90 +299,51 @@ public sealed class OriginalHouseholdCreationOverlay
             }
         }
 
-        void AddText(string value, double x, double y, FontSlot slot = FontSlot.F10, (byte R, byte G, byte B)? color = null)
+        void Caption(string id, string text, (byte, byte, byte)? color = null, PluginLabelStyle? style = null)
         {
-            if (Label(value, slot, color) is not { } image)
-            {
-                return;
-            }
-
-            items.Add(new DrawItem(
-                image,
-                new CGRect(left + x * factor, top + y * factor, image.Size.Width * factor, image.Size.Height * factor)));
+            if (text.Length != 0)
+                AddPart(_captions.Draw(text, Layout[id], style ?? Layout.Controls[id].LabelStyle!, color ?? DefaultTextColor));
         }
 
-        void Centred(string value, double midX, double y, FontSlot slot = FontSlot.F10, (byte R, byte G, byte B)? color = null)
+        if (SimsBitmapFont.SharpTextEnabled)
         {
-            if (Label(value, slot, color) is not { } image)
-            {
-                return;
-            }
-
-            AddText(value, midX - image.Size.Width / 2.0, y, slot, color);
+            foreach (var recess in _page == Page.Family ? _familyRecesses : _selectorRecesses)
+                AddPart(recess);
+        }
+        previewAfter = items.Count - 1;
+        void AddPart(OriginalGameplayOverlay.Part part)
+        {
+            var r = part.Rect;
+            items.Add(new(part.Image, new(left + r.X * factor, top + r.Y * factor, r.Width * factor, r.Height * factor), part.UV));
         }
 
-        void Trailing(string value, double maxX, double midY, FontSlot slot = FontSlot.F10, (byte R, byte G, byte B)? color = null)
+        void AddButton(string key, CGRect area, string caption, bool enabled)
         {
-            if (Label(value, slot, color) is not { } image)
-            {
-                return;
-            }
-
-            AddText(value, maxX - image.Size.Width, midY - image.Size.Height / 2.0, slot, color);
+            int state = ClassicUi.ButtonState(_hoveredControl == key, _hoveredControl == key && _pressedControl == key, !enabled);
+            var parts = _tileButton.Draw(area, caption, state);
+            AddPart(parts.Face);
+            AddPart(parts.Label);
         }
 
-        if (_page == Page.Family)
+        _nameEditor.Draw(CreationWells.NameText(NameRect), AddPart, _field != Field.Bio);
+        bool familyPage = _page == Page.Family;
+        AddButton("done", DoneRect, familyPage ? _strings.Family(3, "Done") : _strings.Sim(11, "Done"),
+            familyPage ? CanFinishFamily : CanFinishSim);
+        AddButton("cancel", CancelRect, familyPage ? _strings.Family(4, "Cancel") : _strings.Sim(12, "Cancel"), true);
+        foreach (var button in Layout.Buttons)
+            AddPart(ClassicUi.Frame(StripFor(button.Sheet), button.Rect, SimButtonFrame(button.Key)));
+
+        Caption("heading", familyPage ? _strings.Family(9, "CREATE A FAMILY") : _strings.Sim(15, "CREATE A SIM"));
+        Caption("prompt", familyPage ? _strings.Family(12, "Enter Last Name:") : _strings.Sim(26, "Enter First Name:"));
+        if (familyPage)
         {
-            int addFrame = CanAddMember ? (_pressedControl == "add" ? 1 : (_hoveredControl == "add" ? 2 : 0)) : 3;
-            int deleteFrame = CanModifyMember ? (_pressedControl == "delete" ? 1 : (_hoveredControl == "delete" ? 2 : 0)) : 3;
-            int editFrame = CanModifyMember ? (_pressedControl == "edit" ? 1 : (_hoveredControl == "edit" ? 2 : 0)) : 3;
-
-            if (Button("add", addFrame, 593, 103, left, top, factor) is { } addBtn) items.Add(addBtn);
-            if (Button("delete", deleteFrame, 594, 208, left, top, factor) is { } delBtn) items.Add(delBtn);
-            if (Button("edit", editFrame, 594, 311, left, top, factor) is { } editBtn) items.Add(editBtn);
-
-            AppendTileItems(
-                items,
-                _strings.Family(3, "Done"),
-                DoneRect,
-                left,
-                top,
-                factor,
-                enabled: CanFinishFamily,
-                pressed: CanFinishFamily && _pressedControl == "done",
-                hovered: CanFinishFamily && _hoveredControl == "done");
-            AppendTileItems(
-                items,
-                _strings.Family(4, "Cancel"),
-                CancelRect,
-                left,
-                top,
-                factor,
-                enabled: true,
-                pressed: _pressedControl == "cancel",
-                hovered: _hoveredControl == "cancel");
-
-            Centred(_strings.Family(9, "CREATE A FAMILY"), 400, 6, FontSlot.F16, DefaultTextColor);
-            Trailing(_strings.Family(12, "Enter Last Name:"), NameRect.MinX - 20, NameRect.MidY, FontSlot.F12, DefaultTextColor);
-            if (_field == Field.Family || _familyName.Length > 0)
-            {
-                string display = _field == Field.Family ? WithCaret(_familyName) : _familyName;
-                if (Label(display, FontSlot.F10, HoverTextColor) is { } image)
-                {
-                    AddText(display, NameRect.MinX + 4, NameRect.MidY - image.Size.Height / 2.0, FontSlot.F10, HoverTextColor);
-                }
-            }
-
             for (int index = 0; index < _members.Count; index++)
             {
-                CGRect slot = MemberSlot(index);
+                string id = $"caption{index}";
+                var slot = Family[id];
                 bool memberHovered = _hoveredControl == $"member:{index}";
-                int memberFrame = index == _selectedMember ? 1 : (memberHovered ? 2 : 0);
-                if (Button("memberFrame", memberFrame, slot.MinX + 20, slot.MinY + 14, left, top, factor) is { } frameItem)
-                {
-                    items.Add(frameItem);
-                }
-
+                int memberFrame = ClassicUi.PortraitState(index == _selectedMember, memberHovered);
+                AddPart(ClassicUi.Frame(StripFor("memberFrame"), Family.Portraits[index], memberFrame));
                 var textColor = index == _selectedMember ? SelectedTextColor : (memberHovered ? HoverTextColor : DefaultTextColor);
                 IReadOnlyList<string> lines = TryWrappedLines(_font, _members[index].Name, (int)slot.Width) ?? [_members[index].Name];
                 double textTop = slot.MaxY - (_font.LineHeight * 2 + 2);
@@ -526,92 +353,26 @@ public sealed class OriginalHouseholdCreationOverlay
                     string line = lines[lineIndex];
                     if (line.Length > 0)
                     {
-                        Centred(line, slot.MidX, textTop + lineIndex * _font.LineHeight, FontSlot.F10, textColor);
+                        var row = new CGRect(slot.X, textTop + lineIndex * _font.LineHeight, slot.Width, _font.LineHeight);
+                        AddPart(_captions.Draw(line, row, Family.Controls[id].LabelStyle!, textColor));
                     }
                 }
-            }
-
-            if (_error.Length > 0)
-            {
-                AddText(_error, 92, 462, FontSlot.F10, ErrorTextColor);
             }
         }
         else
         {
-            foreach (SimButtonSpec control in SimButtons)
-            {
-                if (Button(control.Sheet, SimButtonFrame(control.Key), control.X, control.Y, left, top, factor) is { } item)
-                {
-                    items.Add(item);
-                }
-            }
-
-            AppendTileItems(
-                items,
-                _strings.Sim(11, "Done"),
-                DoneRect,
-                left,
-                top,
-                factor,
-                enabled: CanFinishSim,
-                pressed: CanFinishSim && _pressedControl == "done",
-                hovered: CanFinishSim && _hoveredControl == "done");
-            AppendTileItems(
-                items,
-                _strings.Sim(12, "Cancel"),
-                CancelRect,
-                left,
-                top,
-                factor,
-                enabled: true,
-                pressed: _pressedControl == "cancel",
-                hovered: _hoveredControl == "cancel");
-
-            Centred(_strings.Sim(15, "CREATE A SIM"), 400, 6, FontSlot.F16, DefaultTextColor);
-            string personalityHeader = _strings.Sim(16, "PERSONALITY");
-            if (Label(personalityHeader, FontSlot.F12, DefaultTextColor) is { } header)
-            {
-                AddText(personalityHeader, 198 - header.Size.Width / 2.0, 114 - header.Size.Height, FontSlot.F12, DefaultTextColor);
-            }
-
-            Trailing(_strings.Sim(26, "Enter First Name:"), NameRect.MinX - 20, NameRect.MidY, FontSlot.F12, DefaultTextColor);
-            if (_field == Field.Sim || _draft.Name.Length > 0)
-            {
-                string display = _field == Field.Sim ? WithCaret(_draft.Name) : _draft.Name;
-                if (Label(display, FontSlot.F10, HoverTextColor) is { } image)
-                {
-                    AddText(display, NameRect.MinX + 4, NameRect.MidY - image.Size.Height / 2.0, FontSlot.F10, HoverTextColor);
-                }
-            }
-
-            _buttonSheets.TryGetValue("led", out ButtonSheet led);
+            Caption("personality", _strings.Sim(16, "PERSONALITY"));
             for (int index = 0; index < TraitKeys.Length; index++)
             {
                 CGRect row = PersonalityRow(index);
                 var traitColor = _hoveredControl == $"trait:{index}" ? HoverTextColor : DefaultTextColor;
-                Trailing(_strings.Sim(17 + index, TraitKeys[index]), row.MinX - 12, row.MidY, _traitSlot, traitColor);
-                double lit = (_draft.Personality[index] / 100) / 10.0;
-                if (led.Columns > 0 && lit > 0)
-                {
-                    items.Add(new DrawItem(
-                        led.Image,
-                        new CGRect(left + row.MinX * factor, top + row.MinY * factor, row.Width * lit * factor, row.Height * factor),
-                        new Vector4(0f, 0f, (float)lit, 1f)));
-                }
+                Caption($"trait{index}", _strings.Sim(17 + index, TraitKeys[index]), traitColor, _localizedTrait);
+                var meter = _meters.Frame(_draft.Personality[index] / 100, false, SimsBitmapFont.SharpTextEnabled);
+                AddPart(new(meter, row));
             }
 
-            if (led.Columns > 0)
-            {
-                double step = led.Image.Size.Width / 10.0;
-                int rem = RemainingPoints;
-                for (int point = 0; point < rem; point++)
-                {
-                    items.Add(new DrawItem(
-                        led.Image,
-                        new CGRect(left + (117 + point * 6) * factor, top + 342 * factor, step * factor, led.Image.Size.Height * factor),
-                        new Vector4(0f, 0f, (float)(step / led.Image.Size.Width), 1f)));
-                }
-            }
+            var pool = _meters.Frame(RemainingPoints, true, SimsBitmapFont.SharpTextEnabled);
+            AddPart(new(pool, Sim["points"]));
 
             if (RemainingPoints < 25 || _draft.Zodiac is not null)
             {
@@ -619,10 +380,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 int zodiac = OriginalGameplayLayout.Zodiac(personality, _draft.Zodiac ?? 0);
                 string signText = "(" + _strings.Sign(zodiac - 1, OriginalGameplayLayout.Signs[zodiac - 1]) + ")";
                 var signColor = _hoveredControl == "zodiac" ? HoverTextColor : DefaultTextColor;
-                if (Label(signText, FontSlot.F12, signColor) is { } signImg)
-                {
-                    AddText(signText, ZodiacRect.MidX - signImg.Size.Width / 2.0, ZodiacRect.MidY - signImg.Size.Height / 2.0, FontSlot.F12, signColor);
-                }
+                Caption("zodiac", signText, signColor);
             }
 
             string fullBioName = string.IsNullOrWhiteSpace(_familyName)
@@ -631,27 +389,24 @@ public sealed class OriginalHouseholdCreationOverlay
             string biographyLabel = _draft.Name.Length == 0
                 ? _strings.Sim(24, "BIO")
                 : _strings.Sim(25, "Bio for %s").Replace("%s", fullBioName, StringComparison.Ordinal);
-            if (Label(biographyLabel, FontSlot.F10, DefaultTextColor) is { } bioLabelImg)
-            {
-                AddText(biographyLabel, BioRect.MinX, BioRect.MinY - bioLabelImg.Size.Height - 3, FontSlot.F10, DefaultTextColor);
-            }
+            Caption("biotitle", biographyLabel);
 
             string biography = _field == Field.Bio ? WithCaret(_draft.Bio) : _draft.Bio;
-            if (TryWrappedLines(_font, biography, 736) is { } bioLines)
+            if (TryWrappedLines(_font, biography, (int)BioRect.Width - 25) is { } bioLines)
             {
                 int startIdx = (_field == Field.Bio && bioLines.Count > 4) ? bioLines.Count - 4 : 0;
                 int count = Math.Min(4, bioLines.Count - startIdx);
                 for (int i = 0; i < count; i++)
                 {
-                    AddText(bioLines[startIdx + i], BioRect.MinX + 2, BioRect.MinY + 2 + i * _font.LineHeight, FontSlot.F10, HoverTextColor);
+                    string line = bioLines[startIdx + i];
+                    if (line.Length == 0) continue;
+                    var row = new CGRect(BioRect.X + 2, BioRect.Y + 2 + i * _font.LineHeight, BioRect.Width - 2, _font.LineHeight);
+                    AddPart(_captions.Draw(line, row, BioLine, HoverTextColor));
                 }
             }
-
-            if (_error.Length > 0)
-            {
-                AddText(_error, 30, 398, FontSlot.F10, ErrorTextColor);
-            }
         }
+        if (_error.Length > 0)
+            Caption("error", _error, ErrorTextColor);
 
         if (RolloverTooltip(left, top, factor) is { } tip)
         {
@@ -693,36 +448,21 @@ public sealed class OriginalHouseholdCreationOverlay
         string? nextTipText = null;
         CGPoint nextTipAnchor = new(logical.X, logical.Y - 1);
 
-        if (DoneRect.Contains(logical))
+        if (_tileButton.Contains(DoneRect, logical))
         {
             _hoveredControl = (_page == Page.Family ? CanFinishFamily : CanFinishSim) ? "done" : null;
         }
-        else if (CancelRect.Contains(logical))
+        else if (_tileButton.Contains(CancelRect, logical))
         {
             _hoveredControl = "cancel";
         }
         else if (_page == Page.Family)
         {
-            CGRect addRect = new(593, 103, 139, 103);
-            CGRect deleteRect = new(594, 208, 149, 99);
-            CGRect editRect = new(594, 311, 137, 99);
-            if (addRect.Contains(logical))
+            if (FamilyButtonAt(logical) is { } hit)
             {
-                _hoveredControl = CanAddMember ? "add" : null;
-                nextTipText = _strings.Family(0, "Create a Sim");
-                nextTipAnchor = LogicalTopCenter(addRect);
-            }
-            else if (deleteRect.Contains(logical))
-            {
-                _hoveredControl = CanModifyMember ? "delete" : null;
-                nextTipText = _strings.Family(1, "Delete a Sim");
-                nextTipAnchor = LogicalTopCenter(deleteRect);
-            }
-            else if (editRect.Contains(logical))
-            {
-                _hoveredControl = CanModifyMember ? "edit" : null;
-                nextTipText = _strings.Family(2, "Edit a Sim");
-                nextTipAnchor = LogicalTopCenter(editRect);
+                _hoveredControl = SimButtonFrame(hit.Key) == 3 ? null : hit.Key;
+                nextTipText = _strings.Control(FamilyControl(hit.Key));
+                nextTipAnchor = LogicalTopCenter(hit.Rect);
             }
             else
             {
@@ -743,20 +483,20 @@ public sealed class OriginalHouseholdCreationOverlay
         {
             int matchedButtonIndex = -1;
             CGRect matchedRect = CGRect.Zero;
-            for (int i = 0; i < SimButtons.Length; i++)
+            for (int i = 0; i < Sim.Buttons.Length; i++)
             {
-                if (SimButtonRect(SimButtons[i]) is { } rect && rect.Contains(logical))
+                if (ButtonContains(Sim.Buttons[i], logical))
                 {
                     matchedButtonIndex = i;
-                    matchedRect = rect;
+                    matchedRect = Sim.Buttons[i].Rect;
                     break;
                 }
             }
 
             if (matchedButtonIndex >= 0)
             {
-                _hoveredControl = SimButtons[matchedButtonIndex].Key;
-                nextTipText = _strings.Sim(matchedButtonIndex, SimButtonFallbacks[matchedButtonIndex]);
+                _hoveredControl = Sim.Buttons[matchedButtonIndex].Key;
+                nextTipText = _strings.Sim(matchedButtonIndex, Sim.Buttons[matchedButtonIndex].Caption);
                 nextTipAnchor = LogicalTopCenter(matchedRect);
             }
             else if (ZodiacRect.Contains(logical))
@@ -785,8 +525,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 else
                 {
                     _hoveredControl = null;
-                    if (OriginalHouseholdCreationLayout.Frames.TryGetValue("personality", out CGRect personalityFrame) &&
-                        personalityFrame.Contains(logical))
+                    if (Sim.PersonalityArea.Contains(logical))
                     {
                         nextTipText = _strings.Sim(27, "");
                     }
@@ -823,6 +562,7 @@ public sealed class OriginalHouseholdCreationOverlay
     {
         _hoveredControl = null;
         _pressedControl = null;
+        _nameEditor.CancelDrag();
         _rolloverTipText = null;
         _rolloverTipStartedAt = null;
     }
@@ -872,10 +612,9 @@ public sealed class OriginalHouseholdCreationOverlay
         List<(string Label, CGRect Rect)> items = [];
         if (_page == Page.Family)
         {
-            items.Add((_strings.Control("familyName"), Scaled(new CGRect(260, 44, 282, 40))));
-            items.Add((_strings.Control("addSim"), Scaled(new CGRect(593, 103, 139, 103))));
-            items.Add((_strings.Control("deleteSim"), Scaled(new CGRect(594, 208, 149, 99))));
-            items.Add((_strings.Control("editSim"), Scaled(new CGRect(594, 311, 137, 99))));
+            items.Add((_strings.Control("familyName"), Scaled(NameRect)));
+            foreach (var button in Family.Buttons)
+                items.Add((_strings.Control(FamilyControl(button.Key)), Scaled(button.Rect)));
             items.Add((_strings.Control("familyDone"), Scaled(DoneRect)));
             items.Add((_strings.Control("familyCancel"), Scaled(CancelRect)));
             for (int index = 0; index < _members.Count; index++)
@@ -890,15 +629,10 @@ public sealed class OriginalHouseholdCreationOverlay
         }
 
         items.Add((_strings.Control("simName"), Scaled(NameRect)));
-        foreach (SimButtonSpec control in SimButtons)
-        {
-            if (SimButtonRect(control) is { } buttonRect)
-            {
-                items.Add((_strings.Control(control.Key), Scaled(buttonRect)));
-            }
-        }
+        foreach (var control in Sim.Buttons)
+            items.Add((_strings.Control(control.Key), Scaled(control.Rect)));
 
-        items.Add((_strings.Control("personality"), Scaled(new CGRect(80, 124, 220, 160))));
+        items.Add((_strings.Control("personality"), Scaled(Sim.PersonalityArea)));
         items.Add((_strings.Control("zodiac"), Scaled(ZodiacRect)));
         items.Add((ControlLabel("biography"), Scaled(BioRect)));
         items.Add((_strings.Control("simDone"), Scaled(DoneRect)));
@@ -918,11 +652,13 @@ public sealed class OriginalHouseholdCreationOverlay
         return _strings.Control(key);
     }
 
-    public static CGRect MemberSlot(int index) =>
-        new(111 + (index % 4) * 120, 121 + (index / 4) * 140, 85, 105);
+    public static CGRect MemberSlot(int index)
+    {
+        var portrait = Family.Portraits[index];
+        return new(portrait.X - 20, portrait.Y - 14, 85, 105);
+    }
 
-    private static CGRect PersonalityRow(int index) =>
-        new(228, 131 + index * 32, 59, 25);
+    private static CGRect PersonalityRow(int index) => Sim.Rows[index];
 
     private int RemainingPoints
     {
@@ -938,20 +674,81 @@ public sealed class OriginalHouseholdCreationOverlay
         }
     }
 
-    private CGRect? SimButtonRect(SimButtonSpec control)
-    {
-        if (!_buttonSheets.TryGetValue(control.Sheet, out ButtonSheet sheet))
-        {
-            return null;
-        }
+    private bool ButtonContains(Icon button, CGPoint logical) =>
+        button.Sheet == button.Key
+            ? SimsVectorUiKit.SelectorContains(StripFor(button.Sheet), button.Rect, logical)
+            : button.Rect.Contains(logical);
 
-        return new CGRect(control.X, control.Y, sheet.Image.Size.Width / sheet.Columns, sheet.Image.Size.Height);
+    private (string Key, CGRect Rect)? FamilyButtonAt(CGPoint logical)
+    {
+        foreach (var button in Family.Buttons)
+            if (ButtonContains(button, logical)) return (button.Key, button.Rect);
+        return null;
+    }
+
+    private void FocusName()
+    {
+        _field = _page == Page.Family ? Field.Family : Field.Sim;
+        _nameEditor.Reset(CurrentFieldText, _page == Page.Family
+            ? HouseholdCreationRequest.TextField.FamilyName : HouseholdCreationRequest.TextField.FirstName);
+    }
+
+    internal bool BeginNamePress(CGPoint point, CGSize canvas, bool extend)
+    {
+        if (Submitting) return false;
+        var (left, top, scale) = Transform(canvas);
+        CGPoint logical = new((point.X - left) / scale, (point.Y - top) / scale);
+        if (!NameRect.Contains(logical)) return false;
+        _error = "";
+        if (_field == Field.Bio) FocusName();
+        _nameEditor.Press(logical.X, CreationWells.NameText(NameRect), extend);
+        return true;
+    }
+
+    internal bool DragName(CGPoint point, CGSize canvas, bool release)
+    {
+        if (!_nameEditor.Dragging) return false;
+        var (left, _, scale) = Transform(canvas);
+        _nameEditor.Drag((point.X - left) / scale, CreationWells.NameText(NameRect), release);
+        return true;
+    }
+
+    internal bool NameKey(LiveController.Key key, bool extend, bool shortcut)
+    {
+        if (_field == Field.Bio || key is not (LiveController.Key.Left or LiveController.Key.Right or
+            LiveController.Key.Home or LiveController.Key.End or LiveController.Key.Backspace or LiveController.Key.Delete) &&
+            !(shortcut && key is LiveController.Key.Character)) return false;
+        _nameEditor.Handle(key, extend, shortcut);
+        SetCurrentFieldText(_nameEditor.Text);
+        return true;
+    }
+
+    internal bool BeginSelectorPress(CGPoint point, CGSize canvas, bool quickTips)
+    {
+        if (Submitting) return false;
+        Hover(point, canvas, quickTips);
+        var buttons = Layout.Buttons;
+        if (_hoveredControl == null || _hoveredControl is not ("done" or "cancel") &&
+            (!buttons.Any(b => b.Key == _hoveredControl) || SimButtonFrame(_hoveredControl) == 3))
+            return false;
+        _pressedControl = _hoveredControl;
+        return true;
+    }
+
+    internal bool EndSelectorPress(CGPoint point, CGSize canvas, bool quickTips)
+    {
+        Hover(point, canvas, quickTips);
+        bool accept = _pressedControl != null && _pressedControl == _hoveredControl;
+        _pressedControl = null;
+        return accept;
     }
 
     private int SimButtonFrame(string key)
     {
         int baseFrame = key switch
         {
+            "addPerson" => CanAddMember ? 0 : 3,
+            "deletePerson" or "editPerson" => CanModifyMember ? 0 : 3,
             "adult" => _draft.Child ? 0 : 1,
             "child" => _draft.Child ? 1 : 0,
             "female" => _draft.Female ? 1 : 0,
@@ -965,7 +762,7 @@ public sealed class OriginalHouseholdCreationOverlay
 
         if (baseFrame == 0)
         {
-            if (string.Equals(_pressedControl, key, StringComparison.Ordinal)) return 1;
+            if (_pressedControl == key && _hoveredControl == key) return 1;
             if (string.Equals(_hoveredControl, key, StringComparison.Ordinal)) return 2;
         }
 
@@ -988,12 +785,12 @@ public sealed class OriginalHouseholdCreationOverlay
 
         for (int index = 0; index < _members.Count; index++)
         {
-            CGRect slot = MemberSlot(index);
+            CGRect slot = Family.Portraits[index];
             rects[index + 1] = new CGRect(
-                left + (slot.MinX + 25) * factor,
-                top + (slot.MinY + 16) * factor,
-                35 * factor,
-                41 * factor);
+                left + (slot.MinX + SimsVectorUiKit.FaceLeft) * factor,
+                top + (slot.MinY + SimsVectorUiKit.FaceTop) * factor,
+                SimsVectorUiKit.FaceWidth * factor,
+                SimsVectorUiKit.FaceHeight * factor);
         }
 
         return rects;
@@ -1072,16 +869,14 @@ public sealed class OriginalHouseholdCreationOverlay
         (double left, double top, double factor) = Transform(canvas, uiScale);
         CGPoint logical = new((point.X - left) / factor, (point.Y - top) / factor);
         _error = "";
+        if (BeginNamePress(point, canvas, false))
+        {
+            _nameEditor.CancelDrag();
+            return;
+        }
 
         if (_page == Page.Family)
         {
-            if (new CGRect(260, 44, 282, 40).Contains(logical))
-            {
-                _field = Field.Family;
-                _caretOffset = TextElementCount(_familyName);
-                return;
-            }
-
             for (int index = 0; index < _members.Count; index++)
             {
                 if (MemberSlot(index).Contains(logical))
@@ -1092,34 +887,35 @@ public sealed class OriginalHouseholdCreationOverlay
                 }
             }
 
-            if (new CGRect(593, 103, 139, 103).Contains(logical))
+            string? familyButton = FamilyButtonAt(logical)?.Key;
+            if (familyButton == "addPerson")
             {
                 if (!CanAddMember) return;
                 PlaySound?.Invoke("ui_click");
+                ClearHover();
                 _page = Page.Sim;
                 _draft = new Draft();
                 _editingMember = null;
-                _field = Field.Sim;
-                _caretOffset = 0;
+                FocusName();
                 ResetAppearance(appearanceCatalog);
                 return;
             }
 
-            if (new CGRect(594, 311, 137, 99).Contains(logical))
+            if (familyButton == "editPerson")
             {
                 if (!CanModifyMember) return;
                 PlaySound?.Invoke("ui_click");
+                ClearHover();
                 _page = Page.Sim;
                 _draft = _members[_selectedMember].Clone();
                 _editingMember = _selectedMember;
-                _field = Field.Sim;
-                _caretOffset = TextElementCount(_draft.Name);
+                FocusName();
                 _appearanceCatalog = null;
                 RequestCurrentAppearance(appearanceCatalog);
                 return;
             }
 
-            if (new CGRect(594, 208, 149, 99).Contains(logical))
+            if (familyButton == "deletePerson")
             {
                 if (!CanModifyMember) return;
                 PlaySound?.Invoke("ui_click");
@@ -1127,14 +923,14 @@ public sealed class OriginalHouseholdCreationOverlay
                 return;
             }
 
-            if (CancelRect.Contains(logical))
+            if (_tileButton.Contains(CancelRect, logical))
             {
                 PlaySound?.Invoke("ui_click");
                 cancel?.Invoke();
                 return;
             }
 
-            if (DoneRect.Contains(logical))
+            if (_tileButton.Contains(DoneRect, logical))
             {
                 if (!CanFinishFamily) return;
                 PlaySound?.Invoke("ui_click");
@@ -1181,13 +977,6 @@ public sealed class OriginalHouseholdCreationOverlay
                 return;
             }
 
-            if (NameRect.InsetBy(-8, -6).Contains(logical))
-            {
-                _field = Field.Sim;
-                _caretOffset = TextElementCount(_draft.Name);
-                return;
-            }
-
             if (BioRect.Contains(logical))
             {
                 _field = Field.Bio;
@@ -1195,9 +984,9 @@ public sealed class OriginalHouseholdCreationOverlay
                 return;
             }
 
-            foreach (SimButtonSpec control in SimButtons)
+            foreach (Icon control in Sim.Buttons)
             {
-                if (SimButtonRect(control) is not { } rect || !rect.Contains(logical))
+                if (!ButtonContains(control, logical))
                 {
                     continue;
                 }
@@ -1275,8 +1064,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 }
 
                 int current = _draft.Personality[index] / 100;
-                double currentEnd = row.MinX + row.Width * current / 10.0;
-                bool raising = logical.X > currentEnd;
+                bool raising = HouseholdPersonalityEditor.Increasing(logical.X - row.MinX, current);
                 int[]? next = HouseholdPersonalityEditor.Step(_draft.Personality, index, raising);
                 if (next is null || next.AsSpan().SequenceEqual(_draft.Personality))
                 {
@@ -1289,17 +1077,16 @@ public sealed class OriginalHouseholdCreationOverlay
                 return;
             }
 
-            if (CancelRect.Contains(logical))
+            if (_tileButton.Contains(CancelRect, logical))
             {
                 PlaySound?.Invoke("ui_click");
                 ClearPreview?.Invoke();
                 _page = Page.Family;
-                _field = Field.Family;
-                _caretOffset = TextElementCount(_familyName);
+                FocusName();
                 return;
             }
 
-            if (DoneRect.Contains(logical))
+            if (_tileButton.Contains(DoneRect, logical))
             {
                 if (!CanFinishSim) return;
                 PlaySound?.Invoke("ui_click");
@@ -1322,8 +1109,7 @@ public sealed class OriginalHouseholdCreationOverlay
 
                         ClearPreview?.Invoke();
                         _page = Page.Family;
-                        _field = Field.Family;
-                        _caretOffset = TextElementCount(_familyName);
+                        FocusName();
                     }
                     catch (Exception ex)
                     {
@@ -1350,6 +1136,7 @@ public sealed class OriginalHouseholdCreationOverlay
             return;
         }
 
+        ClearHover();
         _members.RemoveAt(index);
         _selectedMember = -1;
     }
@@ -1374,8 +1161,7 @@ public sealed class OriginalHouseholdCreationOverlay
             {
                 ClearPreview?.Invoke();
                 _page = Page.Family;
-                _field = Field.Family;
-                _caretOffset = TextElementCount(_familyName);
+                FocusName();
             }
             else
             {
@@ -1391,8 +1177,7 @@ public sealed class OriginalHouseholdCreationOverlay
             {
                 if (_field == Field.Bio)
                 {
-                    _field = Field.Sim;
-                    _caretOffset = TextElementCount(_draft.Name);
+                    FocusName();
                 }
                 else
                 {
@@ -1417,6 +1202,25 @@ public sealed class OriginalHouseholdCreationOverlay
                 Click(new CGPoint(DoneRect.MidX, DoneRect.MidY), new CGSize(800, 600), 1f, _ => { });
             }
 
+            return true;
+        }
+
+        if (_field != Field.Bio)
+        {
+            LiveController.Key? command = key switch
+            {
+                "\uf702" => new LiveController.Key.Left(),
+                "\uf703" => new LiveController.Key.Right(),
+                "\uf729" => new LiveController.Key.Home(),
+                "\uf72b" => new LiveController.Key.End(),
+                "\u007f" or "\b" => new LiveController.Key.Backspace(),
+                "\uf728" => new LiveController.Key.Delete(),
+                "\uf700" or "\uf701" or "\uf72c" or "\uf72d" => new LiveController.Key.Up(),
+                _ => null
+            };
+            if (command != null) _nameEditor.Handle(command, false, false);
+            else _nameEditor.Insert(key);
+            SetCurrentFieldText(_nameEditor.Text);
             return true;
         }
 
@@ -1709,7 +1513,7 @@ public sealed class OriginalHouseholdCreationOverlay
     public void ShowSimPreview()
     {
         _page = Page.Sim;
-        _field = Field.Sim;
         _draft = new Draft();
+        FocusName();
     }
 }

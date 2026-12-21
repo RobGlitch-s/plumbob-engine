@@ -209,7 +209,8 @@ public sealed partial class SimulationWorld
     private bool PassesMultiTileMemberPlacementChecks(XObject item, ObjectPosition requested, TreeStack? checkStack,
         bool hasRelativeObject = false, short relativeObjectClockManagerIndex = 0)
     {
-        var itemOffset = MultiTileOffset(item);
+        var diagonal = DiagonalMount(item, requested) != 0;
+        var itemOffset = diagonal ? default : MultiTileOffset(item);
         var rootTarget = new ObjectPosition(requested.X - itemOffset.X, requested.Y - itemOffset.Y,
             LotGeometry.OffsetLevel(requested.Height, -itemOffset.Height));
         var lead = item.MultiTileMasterId == 0 ? item : ObjectById(item.MultiTileMasterId) ?? item;
@@ -219,9 +220,16 @@ public sealed partial class SimulationWorld
         for (var member = lead; member is not null && visited.Add(member.Id);
              member = member.MultiTileNextId == 0 ? null : ObjectById(member.MultiTileNextId))
         {
-            var offset = MultiTileOffset(member);
-            var memberTarget = new ObjectPosition(rootTarget.X + offset.X, rootTarget.Y + offset.Y,
+            var offset = diagonal ? default : MultiTileOffset(member);
+            var memberTarget = diagonal ? DiagonalMemberPosition(item, member, requested) : new ObjectPosition(rootTarget.X + offset.X, rootTarget.Y + offset.Y,
                 LotGeometry.OffsetLevel(rootTarget.Height, offset.Height));
+            if (diagonal && (DiagonalMount(member, memberTarget) != DiagonalMount(item, requested) ||
+                 item.RuntimeClass != Formats.ObjectClass.Portal && member.SavedMultiTileState?.Value0x198 != item.SavedMultiTileState?.Value0x198 ||
+                 member.SavedMultiTileState?.Value0x19C != item.SavedMultiTileState?.Value0x19C))
+            {
+                LastPlacementFailureCode = 0x16;
+                return false;
+            }
             if (memberTarget.Height == 1 && LotFoundation is { Any: true } foundation)
             {
                 var memberRaised = foundation.IsFoundation(memberTarget.X >> 4, memberTarget.Y >> 4);
@@ -256,7 +264,7 @@ public sealed partial class SimulationWorld
 
     private bool PassesPortalWallStyleCheck(XObject item, ObjectPosition requested)
     {
-        if (item.RuntimeClass != SimsEngine.Formats.ObjectClass.Portal) return true;
+        if (item.RuntimeClass != SimsEngine.Formats.ObjectClass.Portal || DiagonalMount(item, requested) != 0) return true;
         var lead = item.MultiTileMasterId == 0 ? item : ObjectById(item.MultiTileMasterId);
         if (lead is null) return true;
         var requestedOffset = MultiTileOffset(item);
@@ -524,7 +532,8 @@ public sealed partial class SimulationWorld
             !PassesWallPlacementCheck(item, tileX, tileY, at.Height)) return false;
 
         if (at.Height == 1 && item.Definition[(int)ObjdField.Type] != XPerson.PersonType &&
-            LotFoundation?.IsSteps(tileX, tileY) == true)
+            LotFoundation?.IsSteps(tileX, tileY) == true && DiagonalMount(item, at) == 0 &&
+            !DoorAtTopOfSteps(item, LotFoundation.StepsDirection(tileX, tileY)))
         {
             LastPlacementFailureCode = 0x1d;
             return false;
@@ -650,7 +659,10 @@ public sealed partial class SimulationWorld
         }
         }
         if ((unchecked((ushort)candidate[ObjectData.PlacementFlags]) & 0x0400) == 0 &&
-            FootprintIntersectsWall(bounds, at.Height))
+            FootprintIntersectsWall(bounds, at.Height, DiagonalMount(candidate, at) != 0 ? at :
+                candidatePerson?.NativeRoute is { OpenedPortalId: > 0 } crossing &&
+                ObjectById(crossing.OpenedPortalId) is { } door && IsDoorPart(door) && DiagonalMount(door, door.Position) != 0
+                    ? door.Position : null))
         {
             LastPlacementFailureCode = 7;
             return false;
@@ -855,7 +867,7 @@ public sealed partial class SimulationWorld
             at.Y - half + extents[rotation % 4]);
     }
 
-    internal bool FootprintIntersectsWall(FootprintBounds bounds, int level)
+    internal bool FootprintIntersectsWall(FootprintBounds bounds, int level, ObjectPosition? mount = null)
     {
         if (!LotRoomMaps.TryGetValue(level, out var roomMap)) return false;
         for (var tileY = Math.Max(0, bounds.MinY >> 4); tileY <= (bounds.MaxY - 1) >> 4; tileY++)
@@ -868,6 +880,7 @@ public sealed partial class SimulationWorld
             foreach (var segment in segments)
             {
                 if ((mask & segment) == 0) continue;
+                if (segment >= 0x10 && mount is { } host && tileX == host.X >> 4 && tileY == host.Y >> 4) continue;
                 var category = walls.Value.WallCategory(segment);
                 if (category is 3 or 5 or 6 or 15 or 23) continue;
                 var crosses = segment switch
@@ -899,12 +912,23 @@ public sealed partial class SimulationWorld
             first < value && value < second || second < value && value < first;
     }
 
+    private static bool DoorAtTopOfSteps(XObject item, int uphill)
+    {
+        if (uphill < 0 || !IsDoorPart(item)) return false;
+        var facing = (item[ObjectData.Direction] & 7) >> 1;
+        var side = (item[ObjectData.WallPlacementFlags] & 15) == 1 ? 1 : 3;
+        return ((facing + side) & 3) == uphill;
+    }
+
     private bool PassesWallPlacementCheck(XObject item, int tileX, int tileY, int level)
     {
         if (!LotRoomMaps.TryGetValue(level, out var roomMap)) return true;
         var walls = roomMap.ExpandedWallAt(tileX, tileY);
         if (walls is null) return true;
         var wallSegments = walls.Value.UInt32At(0);
+        if ((wallSegments & 0x30) != 0 &&
+            DiagonalMount(item, new ObjectPosition(tileX << 4, tileY << 4, level)) is > 0 and var diagonal)
+            return walls.Value.WallCategory((uint)diagonal) == 1 && CanMountDiagonal(item, tileX, tileY, level, diagonal);
         var flags = unchecked((ushort)item[ObjectData.WallPlacementFlags]);
         var direction = item[ObjectData.Direction] & 7;
         var rotation = direction >> 1;
@@ -1175,6 +1199,9 @@ public sealed partial class SimulationWorld
     private List<EditorPlacementTile> EditorTiles(XObject item, ObjectPosition requested, IReadOnlyList<XObject> members)
     {
         var lead = item.MultiTileMasterId == 0 ? item : ObjectById(item.MultiTileMasterId) ?? item;
+        if (DiagonalMount(item, requested) != 0)
+            return members.Select(member => DiagonalMemberPosition(item, member, requested))
+                .Select(p => new EditorPlacementTile(p.X >> 4, p.Y >> 4, p.Height)).Distinct().ToList();
         var requestedOffset = MultiTileOffset(item);
         var leadOffset = MultiTileOffset(lead);
         var delegated = ReferenceEquals(item, lead)
@@ -1298,7 +1325,7 @@ public sealed partial class SimulationWorld
     private void RefreshPortalWallStyleOverlay(XObject member, bool resetToDefault = false)
     {
         var sourceWallStyle = member.Definition[(int)ObjdField.WallStyle];
-        if (sourceWallStyle == 0) return;
+        if (sourceWallStyle == 0 || DiagonalMount(member, member.Position) != 0) return;
         var wallStyle = resetToDefault ? (ushort)1 : unchecked((ushort)sourceWallStyle);
         var localMask = member[ObjectData.WallPlacementFlags] & 5;
         var wallBit = localMask switch { 1 => 2u, 4 => 8u, _ => 0u };
@@ -1397,6 +1424,8 @@ public sealed partial class SimulationWorld
             foreach (var member in members)
             {
                 RunUserPlacementCallbackOnObject(member);
+                if (member[ObjectData.UseCount] > 0 && IsDoorPart(member))
+                    RouteExecutor.InvalidateDoorApproaches(this, member);
                 foreach (var child in EnumerateContainedSlotChildren(member))
                     RunUserPlacementCallbackOnObject(child);
             }
@@ -1568,7 +1597,8 @@ public sealed partial class SimulationWorld
             }
         }
 
-        var requestedOffset = MultiTileOffset(item);
+        var diagonal = DiagonalMount(item, at) != 0;
+        var requestedOffset = diagonal ? default : MultiTileOffset(item);
         var delegatedTarget = ReferenceEquals(item, lead)
             ? at
             : new ObjectPosition(at.X - requestedOffset.X, at.Y - requestedOffset.Y,
@@ -1584,7 +1614,7 @@ public sealed partial class SimulationWorld
         {
             var nextId = part.MultiTileNextId;
             var partOffset = MultiTileOffset(part);
-            var destination = new ObjectPosition(
+            var destination = diagonal ? DiagonalMemberPosition(item, part, at) : new ObjectPosition(
                 delegatedTarget.X - leadOffset.X + partOffset.X,
                 delegatedTarget.Y - leadOffset.Y + partOffset.Y,
                 LotGeometry.OffsetLevel(delegatedTarget.Height, partOffset.Height - leadOffset.Height));

@@ -996,6 +996,7 @@ internal static class AppLog
         {
             int spv = 0;
             int dxil = 0;
+            int dxbc = 0;
             int msl = 0;
             foreach (string file in Directory.EnumerateFiles(shaderDir))
             {
@@ -1003,6 +1004,9 @@ internal static class AppLog
                 {
                     case ".spv":
                         spv++;
+                        break;
+                    case ".dxbc":
+                        dxbc++;
                         break;
                     case ".dxil":
                         dxil++;
@@ -1014,7 +1018,7 @@ internal static class AppLog
             }
 
             session.WriteLine("INFO", FormattableString.Invariant(
-                $"ShaderDirectory: {shaderDir} (.spv={spv}, .dxil={dxil}, .msl={msl})"));
+                $"ShaderDirectory: {shaderDir} (.spv={spv}, .dxil={dxil}, .dxbc={dxbc}, .msl={msl})"));
         }
         catch (Exception ex)
         {

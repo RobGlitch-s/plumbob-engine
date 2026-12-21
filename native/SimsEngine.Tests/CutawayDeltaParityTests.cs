@@ -11,13 +11,13 @@ public sealed class CutawayDeltaParityTests
     private static readonly (int X, int Y)[] Tiles =
         [(17, 17), (22, 18), (27, 20), (24, 23), (21, 25), (18, 23), (20, 21), (26, 26), (23, 28), (19, 28), (17, 17)];
 
-    [Fact]
+    [InstalledFact]
     public void CutawayDelta_MatchesFullExport_AcrossRotationsFloorsAndWallTools()
     {
         var gameDir = TestGameLocator.Locate();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (house05 is null || !File.Exists(house05))
-            return;
+        Assert.NotNull(house05);
+        TestGameLocator.RequireFile(house05);
 
         var boot = WorldBootstrap.Load(gameDir!, house05);
         var tempRoot = Path.Combine(Path.GetTempPath(), "sims-cutaway-delta-" + Guid.NewGuid().ToString("N"));

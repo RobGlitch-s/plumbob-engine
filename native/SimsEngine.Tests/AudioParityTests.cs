@@ -8,11 +8,10 @@ public class AudioParityTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_ResolvesVoicePatchesByDemographic()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-voice-demo-{Guid.NewGuid():N}");
         try
@@ -45,11 +44,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_NeighborhoodMusicModes_ResolveAllExpansions()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-modes-demo-{Guid.NewGuid():N}");
         try
@@ -90,11 +88,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_PlaylistRotation_AdvancesTrackIndex()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-playlist-demo-{Guid.NewGuid():N}");
         try
@@ -119,11 +116,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_ResolveVoice_AllDemographics_And_UnknownFallback()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-voice-all-demo-{Guid.NewGuid():N}");
         try
@@ -181,11 +177,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_CacheKeyIsolation_PreventsCrossDemographicAndVariationCollisions()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-cache-isolation-{Guid.NewGuid():N}");
         try
@@ -235,11 +230,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_ExpansionMusicModes_AndPlaylistRotation_RoundRobinWrapAround()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-music-modes-rot-{Guid.NewGuid():N}");
         try
@@ -439,11 +433,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeAudio_RealAssets_VoiceAlternationAndSuppression()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var messages = new List<object>();
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-voice-real-{Guid.NewGuid():N}");
@@ -483,11 +476,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_ExpansionPacksDownloadsStationsAndPetVox_ResolveParity()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-exp-dl-parity-{Guid.NewGuid():N}");
         try
@@ -551,11 +543,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void PlaySoundEventAndStopAllSounds_ResolveStackObjectIdWhenClockManagerIndexDiffers()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var privateFile = new IffFile(
             ChunkBuilder.File(("FWAV", 10, new ChunkBuilder().CString("shower1_swateron").ToArray())),
@@ -613,11 +604,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBankAndNativeAudio_ShippedSoundDataLoopClassificationParity()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-loop-class-parity-{Guid.NewGuid():N}");
         try
@@ -731,11 +721,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_FootstepsAndCrossHotIds_NeverCollideWithExpansionHitLists()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-footstep-parity-{Guid.NewGuid():N}");
         try
@@ -773,11 +762,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimulationPause_PausesInWorldPianoMusic_WhileKeepingModeMusicPlaying()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-piano-pause-{Guid.NewGuid():N}");
         try
@@ -843,11 +831,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void FastMode_SuppressesRepeatedCarHonks_IncludingNonPositionalHonkTracks()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-car-honk-fast-{Guid.NewGuid():N}");
         try
@@ -895,11 +882,10 @@ public class AudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void StereoStationSwitch_StopsPreviousStation_AndPrunesDeletedOwnerWhilePaused()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-stereo-switch-{Guid.NewGuid():N}");
         try

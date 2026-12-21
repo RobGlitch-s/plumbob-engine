@@ -15,104 +15,92 @@ float ignBlur(vec2 pixel) {
 vec3 ditherOut(vec3 c, ivec2 pixel, int cls) {
     c = clamp(c, 0.0, 1.0);
     if (cls == 2) return c;
-    vec2 cell = vec2(pixel);
+    vec2 cell = vec2(pixel) - floor(ambient.view.xy + 0.5);
     float tri = ignBlur(cell + vec2(5.0, 13.0)) + ignBlur(cell + vec2(29.0, 47.0)) - 1.0;
     vec3 stepLin = mix(vec3(1.0 / (12.92 * 255.0)), 2.2 * pow(max(c, vec3(0.0031308)), vec3(0.545)) / 255.0, step(vec3(0.0031308), c));
     return clamp(c + tri * 0.22 * stepLin, 0.0, 1.0);
 }
 
 const float EDGE_DEPTH_GAP = 0.0006;
-const float EDGE_PURE_BAND = 0.15;
 
-const uint EDGE_NEAR[25] = uint[25](7399u, 15855u, 32767u, 31710u, 29596u, 236775u, 507375u, 1048575u, 1014750u, 947100u, 7576807u, 16236015u, 33554431u, 32472030u, 30307228u, 7576800u, 16236000u, 33554400u, 32472000u, 30307200u, 7576576u, 16235520u, 33553408u, 32471040u, 30306304u);
+vec4 edgeLightDelta(ivec2 pixel, ivec2 axis, float depth, vec3 here, vec3 light) {
+    ivec2 limit = ivec2(ambient.extent.xy) - 1;
+    ivec2 a = max(pixel - axis, ivec2(0));
+    ivec2 b = min(pixel + axis, limit);
+    float da = abs(texelFetch(depthMap, a, 0).r - depth);
+    float db = abs(texelFetch(depthMap, b, 0).r - depth);
+    if (max(da, db) < EDGE_DEPTH_GAP || min(da, db) >= EDGE_DEPTH_GAP) return vec4(0.0);
+
+    ivec2 other = da > db ? a : b;
+    vec3 sameColor = texelFetch(sceneColorMap, da > db ? b : a, 0).rgb;
+    vec3 otherColor = texelFetch(sceneColorMap, other, 0).rgb;
+    vec3 span = otherColor - sameColor;
+    float contrast = dot(span, span);
+    float energy = dot(sameColor, sameColor) + dot(otherColor, otherColor);
+    float separation = contrast / max(energy, 1e-3);
+    if (separation <= 0.25) return vec4(0.0);
+
+    float coverage = dot(here - sameColor, span) / contrast;
+    if (coverage <= 0.0 || coverage >= 0.6) return vec4(0.0);
+    vec3 estimate = sameColor + span * coverage;
+    vec3 error = here - estimate;
+    float residual = dot(error, error) / contrast;
+    float confidence = smoothstep(0.25, 0.5, separation)
+                     * (1.0 - smoothstep(0.001, 0.01, residual))
+                     * smoothstep(0.0, 0.125, coverage)
+                     * (1.0 - smoothstep(0.5, 0.6, coverage));
+    vec3 otherLight = texelFetch(lightMap, other, 0).rgb;
+    vec3 share = (coverage * otherColor) / max(estimate, vec3(1e-3));
+    return vec4((otherLight - light) * share * confidence, confidence);
+}
+
+vec4 fringeLight(ivec2 pixel, ivec2 axis, float depth, vec3 here, vec3 light) {
+    ivec2 limit = ivec2(ambient.extent.xy) - 1;
+    int reach = clamp(int(ceil(ambient.view.z * 0.75)), 1, 4);
+    ivec2 stepPx = axis * reach;
+    ivec2 a = max(pixel - stepPx, ivec2(0));
+    ivec2 b = min(pixel + stepPx, limit);
+    float da = texelFetch(depthMap, a, 0).r;
+    float db = texelFetch(depthMap, b, 0).r;
+    if (depth - min(da, db) < EDGE_DEPTH_GAP) return vec4(0.0);
+    ivec2 front = da < db ? a : b;
+    ivec2 back = da < db ? b : a;
+    vec3 frontLight = texelFetch(lightMap, front, 0).rgb;
+    float ratio = dot(frontLight, vec3(0.2126, 0.7152, 0.0722)) /
+        max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    if (ratio >= 0.85) return vec4(0.0);
+    float confidence = 1.0 - smoothstep(0.55, 0.85, ratio);
+    if (depth - max(da, db) >= EDGE_DEPTH_GAP) {
+        vec3 bound = max(frontLight, texelFetch(lightMap, back, 0).rgb);
+        return vec4(min(bound - light, vec3(0.0)) * confidence, confidence);
+    }
+    vec3 background = texelFetch(sceneColorMap, back, 0).rgb;
+    vec3 foreground = texelFetch(sceneColorMap, front, 0).rgb;
+    vec3 span = foreground - background;
+    float contrast = dot(span, span);
+    float coverage = clamp(dot(here - background, span) / max(contrast, 1e-5), 0.0, 1.0);
+    vec3 error = here - mix(background, foreground, coverage);
+    confidence *= (1.0 - smoothstep(0.015, 0.10, dot(error,error) / max(contrast, 1e-5)))
+                * smoothstep(0.02, 0.15, coverage);
+    vec3 estimate = mix(background, foreground, coverage);
+    vec3 share = coverage * foreground / max(estimate, vec3(1e-3));
+    vec3 resolved = mix(light, frontLight, share);
+    vec3 litFront = foreground * frontLight;
+    vec3 litBack = background * light;
+    vec3 bounded = clamp(resolved * here, min(litFront, litBack), max(litFront, litBack));
+    vec3 correction = bounded / max(here, vec3(1e-3)) - light;
+    return vec4(min(correction, vec3(0.0)) * confidence, confidence);
+}
 
 vec3 edgeBlendedLight(ivec2 pixel, vec3 light) {
-    ivec2 limit = ivec2(ambient.extent.xy) - 1;
-    float depths[25];
-    float frontD = 2.0;
-    float backD = -1.0;
-    for (int i = 0; i < 25; i++) {
-        ivec2 tap = clamp(pixel + ivec2(i % 5 - 2, i / 5 - 2), ivec2(0), limit);
-        depths[i] = texelFetch(depthMap, tap, 0).r;
-        frontD = min(frontD, depths[i]);
-        backD = max(backD, depths[i]);
-    }
-    if (backD - frontD < EDGE_DEPTH_GAP) return light;
-
-    float mid = 0.5 * (frontD + backD);
-    uint frontMask = 0u;
-    for (int i = 0; i < 25; i++) {
-        if (depths[i] < mid) frontMask |= 1u << uint(i);
-    }
-    vec3 colors[25];
-    vec3 front = vec3(0.0);
-    vec3 back = vec3(0.0);
-    float frontCount = 0.0;
-    float backCount = 0.0;
-    for (int i = 0; i < 25; i++) {
-        colors[i] = texelFetch(sceneColorMap, clamp(pixel + ivec2(i % 5 - 2, i / 5 - 2), ivec2(0), limit), 0).rgb;
-        if (i == 12) continue;
-        if (depths[i] < mid) { front += colors[i]; frontCount += 1.0; }
-        else { back += colors[i]; backCount += 1.0; }
-    }
-    if (frontCount < 1.0 || backCount < 1.0) return light;
-    front /= frontCount;
-    back /= backCount;
-    vec3 across = front - back;
-    float acrossLength = dot(across, across);
-    if (acrossLength < 1e-4) return light;
-
-    float minT = 1e9;
-    float maxT = -1e9;
-    int frontTap = -1;
-    int backTap = -1;
-    for (int i = 0; i < 25; i++) {
-        if (i == 12) continue;
-        float t = dot(colors[i] - back, across) / acrossLength;
-        if (depths[i] < mid) { if (t > maxT) { maxT = t; frontTap = i; } }
-        else if (t < minT) { minT = t; backTap = i; }
-    }
-    vec3 pureFront = vec3(0.0);
-    vec3 pureBack = vec3(0.0);
-    float pureFrontCount = 0.0;
-    float pureBackCount = 0.0;
-    for (int i = 0; i < 25; i++) {
-        if (i == 12) continue;
-        bool isFront = depths[i] < mid;
-        if (((isFront ? ~frontMask : frontMask) & EDGE_NEAR[i]) != 0u) continue;
-        if (isFront) { pureFront += colors[i]; pureFrontCount += 1.0; }
-        else { pureBack += colors[i]; pureBackCount += 1.0; }
-    }
-    bool frontFallback = pureFrontCount < 1.0;
-    bool backFallback = pureBackCount < 1.0;
-    for (int i = 0; i < 25; i++) {
-        if (i == 12) continue;
-        float t = dot(colors[i] - back, across) / acrossLength;
-        if (depths[i] < mid) {
-            if (frontFallback && t >= maxT - EDGE_PURE_BAND) { pureFront += colors[i]; pureFrontCount += 1.0; }
-        } else if (backFallback && t <= minT + EDGE_PURE_BAND) {
-            pureBack += colors[i];
-            pureBackCount += 1.0;
-        }
-    }
-    front = pureFront / pureFrontCount;
-    back = pureBack / pureBackCount;
-
-    vec3 here = colors[12];
-    across = front - back;
-    acrossLength = dot(across, across);
-    if (acrossLength < 1e-4) return light;
-    float coverage = clamp(dot(here - back, across) / acrossLength, 0.0, 1.0);
-    bool hereIsFront = depths[12] < mid;
-    ivec2 frontPx = clamp(pixel + ivec2(frontTap % 5 - 2, frontTap / 5 - 2), ivec2(0), limit);
-    ivec2 backPx = clamp(pixel + ivec2(backTap % 5 - 2, backTap / 5 - 2), ivec2(0), limit);
-    vec3 frontLight = light;
-    vec3 backLight = light;
-    if (hereIsFront) backLight = texelFetch(lightMap, backPx, 0).rgb;
-    else frontLight = texelFetch(lightMap, frontPx, 0).rgb;
-    vec3 lit = coverage * front * frontLight + (1.0 - coverage) * back * backLight;
-    vec3 blended = lit / max(here, vec3(1e-3));
-    return clamp(blended, min(frontLight, backLight), max(frontLight, backLight));
+    float depth = texelFetch(depthMap, pixel, 0).r;
+    vec3 here = texelFetch(sceneColorMap, pixel, 0).rgb;
+    vec4 fx = fringeLight(pixel, ivec2(1, 0), depth, here, light);
+    vec4 fy = fringeLight(pixel, ivec2(0, 1), depth, here, light);
+    if (max(fx.w, fy.w) > 0.0) return light + (fx.w > fy.w ? fx.rgb : fy.rgb);
+    vec4 x = edgeLightDelta(pixel, ivec2(1, 0), depth, here, light);
+    vec4 y = edgeLightDelta(pixel, ivec2(0, 1), depth, here, light);
+    return light + (x.rgb + y.rgb) / max(x.w + y.w, 1.0);
 }
 
 void main() {
@@ -122,7 +110,7 @@ void main() {
         color = vec4(resolved.rgb, 1.0);
         return;
     }
-    int code = int(resolved.w + 0.5);
-    vec3 light = code >= 4 ? edgeBlendedLight(pixel, resolved.rgb) : resolved.rgb;
-    color = vec4(ditherOut(light, pixel, code & 3), 1.0);
+    int cls = int(resolved.w + 0.5);
+    vec3 light = edgeBlendedLight(pixel, resolved.rgb);
+    color = vec4(ditherOut(light, pixel, cls), 1.0);
 }

@@ -265,22 +265,28 @@ public static class NeighborhoodWebExport
             14 => ("Portuguese", "pt"),
             15 => ("Japanese", "ja"),
             16 => ("Polish", "pl"),
-            17 => ("Chinese (Traditional)", "zh-TW"),
-            18 => ("Chinese (Simplified)", "zh-CN"),
+            17 => ("Chinese (Simplified)", "zh-CN"),
+            18 => ("Chinese (Traditional)", "zh-TW"),
             19 => ("Thai", "th"),
             20 => ("Korean", "ko"),
             _ => ("English", "en"),
         };
 
-        string? root = null;
-        foreach (string folderName in new[] { "Web_Templates", "Web Templates" })
+        string? FindTemplates(string languageName)
         {
-            string candidate = Path.Combine(templates, "UserData", folderName, templateLanguage);
-            if (Directory.Exists(candidate))
+            foreach (string folderName in new[] { "Web_Templates", "Web Templates" })
             {
-                root = candidate;
-                break;
+                string candidate = Path.Combine(templates, "UserData", folderName, languageName);
+                if (Directory.Exists(candidate)) return candidate;
             }
+            return null;
+        }
+
+        string? root = FindTemplates(templateLanguage);
+        if (root is null && templateLanguage != "English")
+        {
+            root = FindTemplates("English");
+            webLanguageCode = "en";
         }
         if (root is null)
             throw new DirectoryNotFoundException($"Web templates directory not found under {templates}");

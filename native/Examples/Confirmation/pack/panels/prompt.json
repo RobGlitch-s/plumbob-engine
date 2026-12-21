@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "json",
+  "title": "Save",
+  "confirmation": {
+    "message": "Do you want to save the game?",
+    "includeCancel": true
+  }
+}

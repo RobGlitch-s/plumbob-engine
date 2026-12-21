@@ -26,7 +26,8 @@ public sealed record RouteStateSnapshot(
     bool PoolSwimExitPending = false, float? PoolSwimExitRootX = null, float? PoolSwimExitRootY = null,
     float? PoolSwimExitDirection = null, bool BeginFollowPendingTick = false, bool EndFollowOnArrival = false,
     int MotionTargetPathIndex = -1, bool AwaitingBeginFollow = false,
-    float? TransitionTargetX = null, float? TransitionTargetY = null, float? LookTowardsHeading = null);
+    float? TransitionTargetX = null, float? TransitionTargetY = null, float? LookTowardsHeading = null,
+    bool DoorMoved = false);
 
 public sealed record PersonRouteSnapshot(RouteStateSnapshot? Current,
     RouteStateSnapshot[] Parents);
@@ -111,7 +112,7 @@ public static class RoutePersistence
             route.TurnRootStartDirection, route.TurnRootPracticeDirection, route.PoolSwimExitPending,
             route.PoolSwimExitRootX, route.PoolSwimExitRootY, route.PoolSwimExitDirection, route.BeginFollowPendingTick,
             route.EndFollowOnArrival, route.MotionTargetPathIndex, route.AwaitingBeginFollow,
-            route.TransitionTargetX, route.TransitionTargetY, route.LookTowardsHeading);
+            route.TransitionTargetX, route.TransitionTargetY, route.LookTowardsHeading, route.DoorMoved);
     }
 
     private static RouteState RestoreRoute(RouteStateSnapshot snapshot, TreeStack? stack)
@@ -148,6 +149,7 @@ public static class RoutePersistence
             LookTowardsFollow = snapshot.LookTowardsFollow,
             BeginFollowPendingTick = snapshot.BeginFollowPendingTick,
             AwaitingBeginFollow = snapshot.AwaitingBeginFollow,
+            DoorMoved = snapshot.DoorMoved,
             EndFollowOnArrival = snapshot.EndFollowOnArrival,
             StartRootOriginX = snapshot.StartRootOriginX,
             StartRootOriginY = snapshot.StartRootOriginY,

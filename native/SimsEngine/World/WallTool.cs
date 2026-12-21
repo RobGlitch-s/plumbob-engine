@@ -141,8 +141,8 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
             walls.SetStyle(x, y, 0, 0);
             walls.SetPattern(x, y, 4, 0);
             walls.SetStyle(x, y, 1, (ushort)style);
-            walls.SetPattern(x, y, bit == 0x10 ? 7 : 6, (ushort)pattern);
-            if (scaffold) walls.SetPattern(x, y, bit == 0x10 ? 6 : 7, ScaffoldStyle);
+            walls.SetPattern(x, y, 6, (ushort)pattern);
+            walls.SetPattern(x, y, 7, (ushort)pattern);
         }
         else
         {
@@ -150,7 +150,7 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
             walls.SetStyle(x, y, bit == 1 ? 0 : 1, (ushort)style);
             walls.SetPattern(x, y, bit == 1 ? 4 : 5, (ushort)pattern);
             walls[nx, ny][0] |= (byte)(bit == 1 ? 4 : 8);
-            if (scaffold) walls.SetPattern(nx, ny, bit == 1 ? 7 : 6, ScaffoldStyle);
+            walls.SetPattern(nx, ny, bit == 1 ? 7 : 6, (ushort)pattern);
         }
         Pending += cost;
         return true;
@@ -161,6 +161,8 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
         var record = walls[x, y];
         if ((record[0] & bit) == 0) return false;
         var diagonal = bit is 0x10 or 0x20;
+        if (diagonal && world.ObjectsAtTile(x, y, walls.Level).Any(item => world.DiagonalMount(item, item.Position) != 0))
+            return Fail(0xb);
         if (!diagonal)
         {
             if (world.ObjectsAtTile(x, y, walls.Level).Any(item =>
@@ -187,12 +189,18 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
             }
         }
         record[0] &= (byte)~bit;
-        if (!diagonal)
+        if (diagonal)
+        {
+            walls.SetPattern(x, y, 6, 0);
+            walls.SetPattern(x, y, 7, 0);
+        }
+        else
         {
             var nx = bit == 1 ? x - 1 : x;
             var ny = bit == 1 ? y : y - 1;
             var neighbour = walls[nx, ny];
             neighbour[0] &= (byte)(bit == 1 ? ~4 : ~8);
+            walls.SetPattern(x, y, bit == 1 ? 4 : 5, 0);
             walls.SetPattern(nx, ny, bit == 1 ? 7 : 6, 0);
         }
         Pending -= refund;

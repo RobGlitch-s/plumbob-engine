@@ -16,6 +16,8 @@ public sealed class LotFoundation
     private const byte Raised = 1;
     private const byte StepsBase = 0x10;
     private const byte HalfBase = 0x20;
+    private const byte SteppedHalfBase = 0x30;
+    public const float DiagonalStepWidth = 0.66f;
     private const int TileCount = LotWalls.Size * LotWalls.Size;
     public static readonly (int Dx, int Dy)[] Directions = [(-1, 0), (0, -1), (1, 0), (0, 1)];
 
@@ -45,7 +47,8 @@ public sealed class LotFoundation
         for (var i = 0; i < TileCount; i++)
         {
             var value = data[1 + i];
-            if (!(value == Raised || value is >= StepsBase and < StepsBase + 4 or > HalfBase and <= HalfBase + 4)) continue;
+            if (!(value == Raised || value is >= StepsBase and < StepsBase + 4 or > HalfBase and <= HalfBase + 4
+                or > SteppedHalfBase and <= SteppedHalfBase + 4)) continue;
             result.tiles[i] = value;
             var height = detailed ? data[1 + TileCount + i] : (byte)DefaultUnits;
             result.units[i] = HeightChoices.Contains(height) ? height : (byte)DefaultUnits;
@@ -92,7 +95,7 @@ public sealed class LotFoundation
         for (var dy = -1; dy <= 1; dy++)
         {
             int x = source.X + dx, y = source.Y + dy;
-            if (!InBounds(x, y) || (Value(x, y) != 0 && !IsSteps(x, y)) || !reached.Add((x, y))) continue;
+            if (!InBounds(x, y) || (Value(x, y) != 0 && StepsDirection(x, y) < 0) || !reached.Add((x, y))) continue;
             if (groundRooms is not null && FoundationTool.Indoor(groundRooms, x, y)) continue;
             (lifted ??= Clone()).Set(x, y, Raised, source.Units, DefaultPattern);
             if (builtAbove?.Invoke(x, y) == true) spreading.Enqueue((x, y, source.Units));
@@ -111,11 +114,34 @@ public sealed class LotFoundation
 
     private byte Value(int x, int y) => InBounds(x, y) ? tiles[x * LotWalls.Size + y] : (byte)0;
 
-    public bool IsFoundation(int x, int y) => Value(x, y) is Raised or > HalfBase and <= HalfBase + 4;
+    public bool IsFoundation(int x, int y) => IsWholeFoundation(x, y) || RaisedHalf(x, y) != 0;
 
     public bool IsWholeFoundation(int x, int y) => Value(x, y) == Raised;
 
-    public int RaisedHalf(int x, int y) => Value(x, y) is var value and > HalfBase and <= HalfBase + 4 ? value - HalfBase : 0;
+    public int RaisedHalf(int x, int y) => Value(x, y) is var value and
+        (> HalfBase and <= HalfBase + 4 or > SteppedHalfBase and <= SteppedHalfBase + 4) ? value & 15 : 0;
+
+    public bool HasDiagonalSteps(int x, int y) => Value(x, y) is > SteppedHalfBase and <= SteppedHalfBase + 4;
+
+    public static (int X, int Y) Outward(int half) => half switch
+    {
+        1 => (-1, 1),
+        2 => (1, -1),
+        3 => (1, 1),
+        4 => (-1, -1),
+        _ => throw new ArgumentOutOfRangeException(nameof(half)),
+    };
+
+    public static int StepPatternSide(int half) => half == 0 ? 0 : (DiagonalSide(half) + 1) & 3;
+
+    public void SetDiagonalSteps(int x, int y, bool raised)
+    {
+        var half = RaisedHalf(x, y);
+        if (half == 0 || HasDiagonalSteps(x, y) == raised) return;
+        tiles[x * LotWalls.Size + y] = (byte)((raised ? SteppedHalfBase : HalfBase) + half);
+        if (raised) SetSidePattern(x, y, StepPatternSide(half), SidePattern(x, y, DiagonalSide(half)));
+        Revision++;
+    }
 
     public int Units(int x, int y)
     {
@@ -194,7 +220,7 @@ public sealed class LotFoundation
         return raised == 0 || half == 0 || half == raised ? TileHeight(x, y) : 0f;
     }
 
-    public bool IsSteps(int x, int y) => StepsDirection(x, y) >= 0;
+    public bool IsSteps(int x, int y) => StepsDirection(x, y) >= 0 || HasDiagonalSteps(x, y);
 
     public bool Occupies(int x, int y) => Value(x, y) != 0;
 
@@ -235,7 +261,11 @@ public sealed class LotFoundation
 
     public float TileLift(int x, int y, float fx, float fy)
     {
-        if (IsFoundation(x, y)) return InHalf(RaisedHalf(x, y), Math.Clamp(fx, 0f, 1f), Math.Clamp(fy, 0f, 1f)) ? TileHeight(x, y) : 0f;
+        if (IsFoundation(x, y))
+        {
+            if (InHalf(RaisedHalf(x, y), Math.Clamp(fx, 0f, 1f), Math.Clamp(fy, 0f, 1f))) return TileHeight(x, y);
+            return DiagonalStepLift(x, y, fx - 0.5f, fy - 0.5f);
+        }
         var direction = StepsDirection(x, y);
         if (direction < 0) return 0f;
         fx = Math.Clamp(fx, 0f, 1f);
@@ -257,11 +287,28 @@ public sealed class LotFoundation
         return MathF.Min(1f, MathF.Floor(rise * count + 1f) / count);
     }
 
+    private float DiagonalStepLift(int x, int y, float dx, float dy)
+    {
+        if (!HasDiagonalSteps(x, y)) return 0f;
+        var normal = Outward(RaisedHalf(x, y));
+        var distance = dx * normal.X + dy * normal.Y;
+        var across = dx * normal.Y - dy * normal.X;
+        if (distance is < 0f or >= 1f || Math.Abs(across) > DiagonalStepWidth) return 0f;
+        return TileHeight(x, y) * StepFraction(1f - distance, Units(x, y));
+    }
+
     public float PointLift(float x, float y)
     {
         var tx = (int)MathF.Floor(x);
         var ty = (int)MathF.Floor(y);
-        return TileLift(tx, ty, x - tx, y - ty);
+        var lift = TileLift(tx, ty, x - tx, y - ty);
+        if (lift != 0f) return lift;
+        foreach (var (dx, dy) in Directions)
+        {
+            lift = DiagonalStepLift(tx + dx, ty + dy, x - tx - dx - 0.5f, y - ty - dy - 0.5f);
+            if (lift > 0) return lift;
+        }
+        return 0f;
     }
 
     public float TileTopLift(int x, int y) => IsFoundation(x, y) ? TileHeight(x, y) : 0f;

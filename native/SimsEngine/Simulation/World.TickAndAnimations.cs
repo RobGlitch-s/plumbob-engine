@@ -8,6 +8,27 @@ namespace SimsEngine.Simulation;
 public sealed partial class SimulationWorld
 {
 
+    public ushort ResidentialStrayFamily { get; set; }
+
+    internal bool RestrictStray(XPerson sim) =>
+        ResidentialStrayFamily != 0 && sim[PersonData.FamilyNumber] == ResidentialStrayFamily &&
+        sim[PersonData.GreetStatus] == 0 && PersonAgeCategory.IsPet(sim);
+
+    internal bool IsInteriorRoom(short room) => room > 0 && HasRoomRecord(room) && !RoomIsOutside(room);
+
+    private void DismissIndoorStrays()
+    {
+        if (ResidentialStrayFamily == 0) return;
+        List<short>? trapped = null;
+        foreach (var item in WalkOrder)
+            if (item is XPerson pet && RestrictStray(pet) && IsInteriorRoom(pet.RoomWord84) &&
+                pet[ObjectData.ParentId] <= 0 && pet[ObjectData.ContainerId] <= 0 &&
+                pet[ObjectData.Hidden] == 0 && !OffLotTransit.ShouldHoldObjectTick(pet))
+                (trapped ??= []).Add(pet.Id);
+        if (trapped is not null)
+            foreach (var id in trapped) KillObject(id);
+    }
+
     public int AdvanceSimulationTick(SimulationClockControl control, short clockState28, int clockTickCounter)
     {
         OffLotTransit.EnsureBaseline(this);
@@ -15,7 +36,10 @@ public sealed partial class SimulationWorld
         var callbacks = AdvanceSimulationTick(control, clockState28, clockTickCounter, TickClockObject);
         ContinueDirectPositionRoutes();
         if (!control.GlobalTimeHold && Clock.Ticks != prevTicks)
+        {
             OffLotTransit.StepAfterTick(this);
+            if (Clock.Ticks % 30 == 0) DismissIndoorStrays();
+        }
         return callbacks;
 
         bool TickClockObject(XObject item, int tickCounter)

@@ -172,6 +172,11 @@ public static partial class SimsVectorUiKit
     private static VectorBannerRenderer.RasterImage RasterizeFittedPanel(string name, int scale, string key)
     {
         var panel = FittedPanels.GetOrAdd(name, LoadFittedPanel);
+        return RasterizeFittedPanel(panel, scale, key);
+    }
+
+    private static VectorBannerRenderer.RasterImage RasterizeFittedPanel(FittedPanel panel, int scale, string key)
+    {
         int pw = panel.Width * scale;
         int ph = panel.Height * scale;
         int n = pw * ph;

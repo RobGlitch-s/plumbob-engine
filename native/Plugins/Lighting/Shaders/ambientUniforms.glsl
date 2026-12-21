@@ -1,4 +1,4 @@
-const int MAX_LAMPS = 16;
+const int MAX_LAMPS = 64;
 
 layout(std140, set = 3, binding = 0) uniform Ambient {
     vec4 view;
@@ -21,6 +21,7 @@ layout(std140, set = 3, binding = 0) uniform Ambient {
     vec4 roofShadowBounds;
     vec4 casterZBounds;
     vec4 sceneryShadowView;
+    vec4 previousView;
 } ambient;
 
 const vec3 LAMP_COLOR = vec3(1.0, 0.82, 0.58);

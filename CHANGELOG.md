@@ -2,6 +2,49 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.10] - 2026-12-22
+
+### 🛋️ Find it, copy it, place it
+
+- **Search Buy and Build Mode together.** Click the magnifying glass and try `Hot Date energy` for a bed or `EP2 wallpaper` for a wall covering. Search by need to see the highest ratings first. Your results stay open while you place items.
+- **Find custom content** by name or filename. Try `cc chair` or `custom wallpaper`. Search for `maxis` to see official bonus downloads.
+- **Match a room with the eyedropper.** Press `E` in Buy or Build Mode and point at an object, floor or wall covering. Hold the mouse button to see its name and price, then release to pick it up from the catalog.
+
+### 🏠 Diagonal walls
+
+- Place doors, windows and wall decorations on diagonal walls. Wide pieces span adjoining sections, and Sims can walk through diagonal doors on level ground and raised foundations.
+- You can move a door while a Sim is walking toward it. They’ll follow it to its new spot. Once they reach the threshold, the door stays put until they’ve passed through.
+
+### 🏘️ Bring your neighborhoods along
+
+- Drop a complete `UserData` folder, a version 1 Old Town `.nhood` project or a ZIP containing either into the game window. Each import gets its own save. Open **Choose Neighborhood**, select the town and click **Play**.
+- Project maps keep their terrain, roads, lot sizes and zoning. Some scenery may look different if the creator’s external models are missing.
+- On Windows and Steam Proton, Plumbob Engine looks for a matching Legacy Collection save the first time you open a neighborhood. Existing Plumbob Engine saves stay intact.
+- Older neighborhoods now get missing expansion visitors with names and portraits. Old Town houses only fill unchanged vacant lots.
+
+### 🖼️ Menus, portraits and language
+
+- The neighborhood picker, Create a Family, catalogs and dialogs have updated layouts and sharper controls. In the neighborhood picker, **Manage** brings together New, Rename, Copy, Reset and Delete.
+- **Sharp UI** draws Sim portraits at four times the resolution in the control panel, relationships and action queue. Hold `Ctrl` and click a household portrait to edit that Sim’s biography.
+- Press `F5`, open **Play Options** and turn to the second page to choose from 20 language slots. Restart to apply the language. Translations come from your installation. You can switch to a 24-hour clock immediately in any language.
+
+### 💡 Graphics and compatibility
+
+- The Lighting pack now handles up to 64 lamps at once, up from 16, and reuses lighting between zoom levels for smoother transitions.
+- On Windows, Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. Direct3D 11 requires feature level 11_0.
+- FSR Upscaling has been removed. **Smooth Edges** is still available under **Options → Graphics → Sprite Quality**.
+
+### 🔧 Fixes
+
+- With `move_objects on`, deleting a household Sim resets them and fills their needs without removing them from the family or changing household funds.
+- Ungreeted stray pets stay outside homes. Strays stuck indoors leave the lot and remain in the neighborhood.
+- Sim names appear in menus and contacts in place of internal character filenames. Glasses keep their lenses in portraits.
+
+### 🛠️ For creators
+
+- Plugin API 7 adds classic windows in C# or JSON, panel portraits and custom object sounds. The UI guide and sample packs show how to build and test a window in UI Studio.
+- Animation Studio can preview installed adult and child motions from two angles, measure how far a hand or foot moves and record a clip.
+
 ## [0.9.9] - 2026-12-13
 
 ### ⚡ Faster Everywhere

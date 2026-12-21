@@ -95,8 +95,8 @@ public ref struct ResourceReader(ReadOnlySpan<byte> data, string source, string?
         13 => GetCodePageEncoding(1251),
         15 => GetCodePageEncoding(932),
         16 => GetCodePageEncoding(1250),
-        17 => GetCodePageEncoding(950),
-        18 => GetCodePageEncoding(936),
+        17 => GetCodePageEncoding(936),
+        18 => GetCodePageEncoding(950),
         19 => GetCodePageEncoding(874),
         20 => GetCodePageEncoding(949),
         _ => GetCodePageEncoding(1252)

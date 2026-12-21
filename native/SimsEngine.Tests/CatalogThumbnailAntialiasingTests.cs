@@ -68,11 +68,10 @@ public class CatalogThumbnailAntialiasingTests
         Assert.Equal(255, colorKeyed.Rgba[7]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ObjectCatalog_RenderedPreview_ProducesAntialiasedAlphaWithTransparentBorder()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var registry = ObjectRegistry.Scan(gameDir);
 

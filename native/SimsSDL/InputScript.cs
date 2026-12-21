@@ -80,7 +80,7 @@ internal sealed class InputScript
     private static readonly HashSet<string> SimpleWaitforConditions = new(StringComparer.Ordinal)
     {
         "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "nodialog", "quiet",
-        "neighborhood", "picker", "creation", "preview", "popup", "catalog", "placement", "cursor", "noheld",
+        "neighborhood", "saves", "picker", "creation", "preview", "popup", "catalog", "placement", "cursor", "noheld",
         "built", "canundo", "canredo", "idle", "pip", "freewill", "appearance-override", "default-appearance"
     };
 
@@ -815,7 +815,22 @@ internal sealed class InputScript
                     return new Action.None();
                 }
 
+                case "objectdialog":
+                    if (words.Length != 5 || !TryParseInt(words[1], out int expansion) ||
+                        !ushort.TryParse(words[3], out ushort tree) || !TryParseInt(words[4], out int node))
+                    {
+                        Fail($"line {number}: objectdialog requires expansion, IFF, BHAV and instruction index", live);
+                        return new Action.None();
+                    }
+                    try { live.ScriptObjectDialog(expansion, words[2], tree, node); }
+                    catch (Exception e) { Fail($"line {number}: {e.Message}", live); }
+                    return new Action.None();
+
                 case "controls":
+                    if (live.ScriptDialogRect is { } frame)
+                        Log(FormattableString.Invariant($"dialog bounds: {frame.X},{frame.Y},{frame.MaxX},{frame.MaxY}"));
+                    if (live.ScriptPanelRect is { } panelFrame)
+                        Log(FormattableString.Invariant($"panel bounds: {panelFrame.X},{panelFrame.Y},{panelFrame.MaxX},{panelFrame.MaxY}"));
                     foreach ((string label, CGRect rect) in live.ScriptControls)
                     {
                         Log(FormattableString.Invariant($"control: {label} at {(int)rect.MidX},{(int)rect.MidY}"));
@@ -897,6 +912,16 @@ internal sealed class InputScript
 
                 case "record-stop":
                     return new Action.RecordStop();
+
+                case "setmotive":
+                    if (words.Length != 3 || !Enum.TryParse<SimsEngine.Simulation.Motive>(words[1], true, out var motive) ||
+                        !Enum.IsDefined(motive) || !TryParseInt(words[2], out var motiveValue) || motiveValue is < -100 or > 100)
+                    {
+                        Fail($"line {number}: setmotive needs a motive and a value from -100 to 100", live);
+                        return new Action.None();
+                    }
+                    live.ScriptSetMotive(motive.ToString(), motiveValue);
+                    break;
 
                 case "cheat":
                     if (string.IsNullOrWhiteSpace(argument))
@@ -1365,6 +1390,7 @@ internal sealed class InputScript
                 if (_lastDialogClock is not { } since || live.Ui.ClockMinutes is not { } now) return false;
                 return (now - since + 1440) % 1440 >= 3;
             case "neighborhood":
+            case "saves":
             case "picker":
             case "creation":
                 return live.Ui.GameDialog is null && live.ScriptScreen == name;

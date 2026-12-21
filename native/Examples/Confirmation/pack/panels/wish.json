@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "wish-json",
+  "title": "",
+  "choice": {
+    "message": "",
+    "buttons": [
+      {
+        "action": "money",
+        "stringIndex": 2
+      },
+      {
+        "action": "love",
+        "stringIndex": 3
+      }
+    ]
+  },
+  "resource": {
+    "expansion": 1,
+    "file": "GenieLantern.iff",
+    "message": 1
+  }
+}

@@ -361,6 +361,9 @@ public sealed class OriginalNeighborhoodOverlay
             [JsonPropertyName("tutorialHouse")]
             public bool? TutorialHouse { get; init; }
 
+            [JsonPropertyName("footprint")]
+            public int[]? Footprint { get; init; }
+
             [JsonPropertyName("lotHasHouse")]
             public bool? LotHasHouse { get; init; }
 
@@ -527,6 +530,7 @@ public sealed class OriginalNeighborhoodOverlay
         public double AddYOff { get; set; } = entry.AddYOff;
         public bool HasHighResThumbnail { get; set; }
         public CGRect HitRect { get; } = hitRect;
+        public OriginalGameplayOverlay.Image? Highlight { get; init; }
         public IReadOnlyList<OriginalGameplayOverlay.Image?> MemberPortraits { get; } = memberPortraits;
     }
 
@@ -706,6 +710,8 @@ public sealed class OriginalNeighborhoodOverlay
     private readonly int _canvasWidth;
     private readonly int _canvasHeight;
     private readonly float _houseScale;
+    private readonly bool _customMap;
+    private readonly bool _projectMap;
     private readonly bool _pulsate;
     private readonly double _frameDuration;
     private readonly Animation[] _animations;
@@ -911,7 +917,8 @@ public sealed class OriginalNeighborhoodOverlay
             }
         }
 
-        if (manifest.Mode is 1 or 2 or 3 or 4)
+        _customMap = manifest.BackgroundResource.EndsWith("/Map/NScreen.bmp", StringComparison.OrdinalIgnoreCase);
+        if (!_customMap && manifest.Mode is 1 or 2 or 3 or 4)
         {
             foreach (int idx in new[] { 1, 2, 3 })
             {
@@ -1049,7 +1056,7 @@ public sealed class OriginalNeighborhoodOverlay
 
         byte[] backgroundPixels = (byte[])backgroundBitmap.Rgba.Clone();
         bool supportsExtendedBackdrop = ExtendedNeighborhoodBackdrop.Supports(content, manifest.BackgroundResource);
-        SimsBitmap? rawBaseForWaves = supportsExtendedBackdrop || manifest.BackgroundImagePath is not null
+        SimsBitmap? rawBaseForWaves = manifest.AnimationLayers.Count > 0 && (supportsExtendedBackdrop || manifest.BackgroundImagePath is not null)
             ? new SimsBitmap(content.Read(manifest.BackgroundResource))
             : null;
         var rawLayerBitmaps = new SimsBitmap[manifest.AnimationLayers.Count][];
@@ -1271,6 +1278,7 @@ public sealed class OriginalNeighborhoodOverlay
         _canvasWidth = manifest.CanvasWidth;
         _canvasHeight = manifest.CanvasHeight;
         _houseScale = manifest.Scale;
+        _projectMap = manifest.Entries.Any(e => e.Footprint != null);
         _pulsate = manifest.Pulsate;
         _frameDuration = manifest.FrameDuration / 60.0;
         Music = manifest.Music;
@@ -1330,7 +1338,26 @@ public sealed class OriginalNeighborhoodOverlay
                 }
             }
 
-            houses[entryIdx] = new House(entry, closed, open, hitRect, memberPortraits);
+            OriginalGameplayOverlay.Image? highlight = null;
+            if (entry.Footprint is [> 0 and <= 512, > 0 and <= 512] dimensions)
+            {
+                int w = dimensions[0] + dimensions[1], h = (w + 1) / 2;
+                hitRect = new CGRect(entry.X - w * .5, entry.Y - h * .5, w, h);
+                var pixels = new byte[w * h * 4];
+                for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                {
+                    double distance = LotInset(dimensions, i + .5 - w * .5, j + .5 - h * .5);
+                    if (distance < 0) continue;
+                    int at = (j * w + i) * 4;
+                    pixels[at] = entry.Residential ? (byte)119 : (byte)105;
+                    pixels[at + 1] = entry.Residential ? (byte)255 : (byte)201;
+                    pixels[at + 2] = entry.Residential ? (byte)113 : (byte)255;
+                    pixels[at + 3] = distance < 2.5 ? (byte)232 : (byte)60;
+                }
+                highlight = OriginalGameplayOverlay.CreateImage(device, w, h, pixels);
+            }
+            houses[entryIdx] = new House(entry, closed, open, hitRect, memberPortraits) { Highlight = highlight };
         }
         _houses = houses;
         _housesBackToFront = houses
@@ -1400,19 +1427,23 @@ public sealed class OriginalNeighborhoodOverlay
         return bitmap;
     }
 
-    private double TopChromeY(double top) => _extendedBackground is { OffsetY: < 0 } ? 0.0 : top;
+    private static double LotInset(int[] dimensions, double x, double y) =>
+        Math.Min(dimensions[0] - Math.Abs(x - 2 * y), dimensions[1] - Math.Abs(x + 2 * y));
+
+    private double TopChromeY(double top, double factor) =>
+        _projectMap ? top - 60 * factor : _extendedBackground is { OffsetY: < 0 } ? 0.0 : top;
 
     private (double Left, double Top, double Factor) Transform(CGSize canvas, float uiScale = 1f)
     {
         _ = uiScale;
         double w = _canvasWidth;
-        double h = _canvasHeight;
+        double h = _canvasHeight + (_projectMap ? 60 : 0);
         double fit = Math.Max(0.001, Math.Min(canvas.Width / w, canvas.Height / h));
         double factor = _extendedBackground is { } ext && (ext.Width > w || ext.Height > h)
             ? Math.Max(fit, Math.Max(canvas.Width / ext.Width, canvas.Height / ext.Height))
             : fit;
         double left = (canvas.Width - w * factor) / 2.0;
-        double top = (canvas.Height - h * factor) / 2.0;
+        double top = (canvas.Height - h * factor) / 2.0 + (_projectMap ? 60 * factor : 0);
         return (left, top, factor);
     }
 
@@ -1440,6 +1471,7 @@ public sealed class OriginalNeighborhoodOverlay
                 continue;
             double dx = logical.X - house.HitRect.MidX;
             double dy = logical.Y - house.HitRect.MidY;
+            if (house.Highlight != null && LotInset(house.Entry.Footprint!, dx, dy) < 0) continue;
             double distSq = dx * dx + dy * dy;
             if (distSq <= bestDistSq)
             {
@@ -1546,7 +1578,7 @@ public sealed class OriginalNeighborhoodOverlay
             return null;
 
         var (left, top, factor) = Transform(canvas, uiScale);
-        double chromeTop = TopChromeY(top);
+        double chromeTop = TopChromeY(top, factor);
         var logical = new CGPoint((point.X - left) / factor, (point.Y - chromeTop) / factor);
         var positions = _travelFilter.Positions;
         for (int i = 0; i < positions.Count; i++)
@@ -1637,6 +1669,7 @@ public sealed class OriginalNeighborhoodOverlay
         var sheets = new Dictionary<BannerAction, OriginalGameplayOverlay.Image>();
         foreach (var action in actions)
         {
+            if (_customMap && action == BannerAction.Credits) continue;
             string resPath = action.Resource(mode);
             bool modOverridden = action is not (BannerAction.Mods or BannerAction.Neighborhoods)
                 && _content.Packs.Assets.ContainsKey(PackContentPaths.ResourceKey(resPath));
@@ -2147,7 +2180,7 @@ public sealed class OriginalNeighborhoodOverlay
         BannerAction.Neighborhoods => Mode == 1,
         BannerAction.ImportFamily => _importEnabled,
         BannerAction.SelectFamily => Mode == 1 || Mode == 7,
-        BannerAction.Credits => Mode == 1,
+        BannerAction.Credits => Mode == 1 && !_customMap,
         BannerAction.Internet => Mode is 1 or 2 or 3 or 5,
         BannerAction.Downtown or BannerAction.Vacation or BannerAction.StudioTown or BannerAction.MagicTown =>
             _installedBannerActions.Contains(action),
@@ -2162,7 +2195,7 @@ public sealed class OriginalNeighborhoodOverlay
             return CGRect.Zero;
 
         var position = action.Position(Mode);
-        double baseY = action == BannerAction.Credits ? top : TopChromeY(top);
+        double baseY = action == BannerAction.Credits ? top : TopChromeY(top, factor);
         return new CGRect(
             left + position.X * factor,
             baseY + position.Y * factor,
@@ -2353,6 +2386,12 @@ public sealed class OriginalNeighborhoodOverlay
             double x = left + entry.X * factor + (house.XOff / 2.0 - closedW / 2.0) * scale;
             double y = top + entry.Y * factor + (house.BaseYOff / 2.0 - closedH / 2.0) * scale;
             bool isHovered = HoveredHouse == entry.House;
+            if (isHovered && house.Highlight is { } highlight)
+            {
+                var rect = house.HitRect;
+                items.Add(new DrawItem(highlight, new CGRect(left + rect.X * factor, top + rect.Y * factor, rect.Width * factor, rect.Height * factor)));
+            }
+            if (house.Highlight != null && entry.LotHasHouse != true) continue;
             if ((_extendedBackground is null || entry.LotHasHouse != false) && !(isHovered && house.HasHighResThumbnail))
             {
                 items.Add(new DrawItem(
@@ -2497,7 +2536,7 @@ public sealed class OriginalNeighborhoodOverlay
             AppendSurroundMask(canvas, mapRect, factor, items);
         }
 
-        double chromeTop = TopChromeY(top);
+        double chromeTop = TopChromeY(top, factor);
         if (_travelFilter is null && _banner is { } banner)
         {
             items.Add(new DrawItem(

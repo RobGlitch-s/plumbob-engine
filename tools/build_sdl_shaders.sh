@@ -3,6 +3,9 @@
 set -eu
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.dotnet:$PATH"
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [ -z "${PLUMBOB_JOB:-}" ]; then
+    exec python3 "$root/tools/workflow/guard.py" "$root/tools/build_sdl_shaders.sh" "$@"
+fi
 source="$root/native/SimsSDL/Shaders/sdl"
 output="$root/native/SimsSDL/Shaders"
 mkdir -p "$output"

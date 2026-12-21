@@ -195,13 +195,13 @@ public sealed class Wave10CrashAndContainmentTests
         _ = realGeometry.RootPosition(bella);
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSceneExporter_HandlesCyclicObjectContainmentAndSimAttachmentWithoutThrowing()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var tempOut = Path.Combine(Path.GetTempPath(), $"sims-wave10-export-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempOut);

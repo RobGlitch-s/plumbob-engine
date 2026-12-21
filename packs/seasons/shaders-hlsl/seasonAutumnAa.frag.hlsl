@@ -13,13 +13,13 @@ cbuffer Ambient : register(b0, space3)
     float4 ambient_weather : packoffset(c10);
     float4 ambient_tone : packoffset(c11);
     float4 ambient_season : packoffset(c12);
-    float4 ambient_lamps[16] : packoffset(c13);
-    float4 ambient_prints[16] : packoffset(c29);
-    float4 ambient_seasonExtra : packoffset(c45);
-    float4 ambient_seasonExtra2 : packoffset(c46);
-    float4 ambient_shadowView : packoffset(c47);
-    float4 ambient_prevView : packoffset(c48);
-    float4 ambient_outdoorTint : packoffset(c49);
+    float4 ambient_lamps[64] : packoffset(c13);
+    float4 ambient_prints[16] : packoffset(c77);
+    float4 ambient_seasonExtra : packoffset(c93);
+    float4 ambient_seasonExtra2 : packoffset(c94);
+    float4 ambient_shadowView : packoffset(c95);
+    float4 ambient_prevView : packoffset(c96);
+    float4 ambient_outdoorTint : packoffset(c97);
 };
 
 Texture2D<float4> origMap : register(t2, space2);
@@ -74,17 +74,17 @@ void frag_main()
     int2 ip = int2(floor(gl_FragCoord.xy));
     float4 origFull = origMap.Load(int3(ip, 0));
     float2 pixel = float2(ip) + 0.5f.xx;
-    bool _123 = pixel.x >= ambient_extent.x;
-    bool _133;
-    if (!_123)
+    bool _124 = pixel.x >= ambient_extent.x;
+    bool _134;
+    if (!_124)
     {
-        _133 = pixel.y >= ambient_extent.y;
+        _134 = pixel.y >= ambient_extent.y;
     }
     else
     {
-        _133 = _123;
+        _134 = _124;
     }
-    if (_133)
+    if (_134)
     {
         color = origFull;
         return;
@@ -92,30 +92,30 @@ void frag_main()
     int2 maxI = max((int2(ambient_extent.xy) - int2(1, 1)), int2(0, 0));
     float3 cM = stageMap.Load(int3(ip, 0)).xyz;
     float3 origM = origFull.xyz;
-    uint _165_dummy_parameter;
-    bool hasSim = int2(spvTextureSize(simMap, uint(0), _165_dummy_parameter)).x > 1;
-    bool _177;
+    uint _166_dummy_parameter;
+    bool hasSim = int2(spvTextureSize(simMap, uint(0), _166_dummy_parameter)).x > 1;
+    bool _178;
     if (hasSim)
     {
-        _177 = simMap.Load(int3(ip, 0)).x > 0.5f;
+        _178 = simMap.Load(int3(ip, 0)).x > 0.5f;
     }
     else
     {
-        _177 = hasSim;
+        _178 = hasSim;
     }
-    if (_177)
+    if (_178)
     {
-        float3 _183 = abs(cM - origM);
-        float4 _189;
-        if (all(bool3(_183.x < 9.9999997473787516355514526367188e-05f.xxx.x, _183.y < 9.9999997473787516355514526367188e-05f.xxx.y, _183.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
+        float3 _184 = abs(cM - origM);
+        float4 _190;
+        if (all(bool3(_184.x < 9.9999997473787516355514526367188e-05f.xxx.x, _184.y < 9.9999997473787516355514526367188e-05f.xxx.y, _184.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
         {
-            _189 = origFull;
+            _190 = origFull;
         }
         else
         {
-            _189 = float4(cM, 1.0f);
+            _190 = float4(cM, 1.0f);
         }
-        color = _189;
+        color = _190;
         return;
     }
     float fM = folActMap.Load(int3(ip, 0)).x;
@@ -130,17 +130,17 @@ void frag_main()
     float fMax = max(fM, max(max(max(fN, fS), max(fE, fW)), max(max(fNW, fNE), max(fSW, fSE))));
     if (fMax < 0.02999999932944774627685546875f)
     {
-        float3 _315 = abs(cM - origM);
-        float4 _318;
-        if (all(bool3(_315.x < 9.9999997473787516355514526367188e-05f.xxx.x, _315.y < 9.9999997473787516355514526367188e-05f.xxx.y, _315.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
+        float3 _316 = abs(cM - origM);
+        float4 _319;
+        if (all(bool3(_316.x < 9.9999997473787516355514526367188e-05f.xxx.x, _316.y < 9.9999997473787516355514526367188e-05f.xxx.y, _316.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
         {
-            _318 = origFull;
+            _319 = origFull;
         }
         else
         {
-            _318 = float4(cM, 1.0f);
+            _319 = float4(cM, 1.0f);
         }
-        color = _318;
+        color = _319;
         return;
     }
     float3 cN = stageMap.Load(int3(clamp(ip + int2(0, -1), int2(0, 0), maxI), 0)).xyz;
@@ -174,17 +174,17 @@ void frag_main()
     float lRange = lMax - lMin;
     if (lRange < max(0.02999999932944774627685546875f, abs(lMax) * 0.054999999701976776123046875f))
     {
-        float3 _474 = abs(cM - origM);
-        float4 _477;
-        if (all(bool3(_474.x < 9.9999997473787516355514526367188e-05f.xxx.x, _474.y < 9.9999997473787516355514526367188e-05f.xxx.y, _474.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
+        float3 _475 = abs(cM - origM);
+        float4 _478;
+        if (all(bool3(_475.x < 9.9999997473787516355514526367188e-05f.xxx.x, _475.y < 9.9999997473787516355514526367188e-05f.xxx.y, _475.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
         {
-            _477 = origFull;
+            _478 = origFull;
         }
         else
         {
-            _477 = float4(cM, 1.0f);
+            _478 = float4(cM, 1.0f);
         }
-        color = _477;
+        color = _478;
         return;
     }
     float edgeHorz = (abs((((-2.0f) * lW) + lNW) + lSW) + (2.0f * abs((((-2.0f) * lM) + lN) + lS))) + abs((((-2.0f) * lE) + lNE) + lSE);
@@ -196,18 +196,18 @@ void frag_main()
     float g2 = abs(l2 - lM);
     bool is1Steeper = g1 >= g2;
     float gradScaled = 0.23999999463558197021484375f * max(g1, g2);
-    int2 _577;
+    int2 _578;
     if (isHorz)
     {
-        _577 = int2(0, is1Steeper ? (-1) : 1);
+        _578 = int2(0, is1Steeper ? (-1) : 1);
     }
     else
     {
-        _577 = int2(is1Steeper ? (-1) : 1, 0);
+        _578 = int2(is1Steeper ? (-1) : 1, 0);
     }
-    int2 stepPerp = _577;
-    bool2 _591 = isHorz.xx;
-    int2 stepTan = int2(_591.x ? int2(1, 0).x : int2(0, 1).x, _591.y ? int2(1, 0).y : int2(0, 1).y);
+    int2 stepPerp = _578;
+    bool2 _592 = isHorz.xx;
+    int2 stepTan = int2(_592.x ? int2(1, 0).x : int2(0, 1).x, _592.y ? int2(1, 0).y : int2(0, 1).y);
     float lAvg = 0.5f * (lM + (is1Steeper ? l1 : l2));
     float lEndN = lAvg;
     float lEndP = lAvg;
@@ -253,91 +253,91 @@ void frag_main()
     float dMin = float(min(distN, distP));
     float spanLen = float(distN + distP);
     bool goodSpan = (((distN <= distP) ? lEndN : lEndP) < 0.0f) != (lM < lAvg);
-    float _746;
+    float _747;
     if (goodSpan)
     {
-        _746 = max(0.0f, 0.5f - (dMin / spanLen));
+        _747 = max(0.0f, 0.5f - (dMin / spanLen));
     }
     else
     {
-        _746 = 0.0f;
+        _747 = 0.0f;
     }
-    float edgeBlend = _746;
+    float edgeBlend = _747;
     float avg9 = (((((2.0f * (((lN + lS) + lE) + lW)) + lNW) + lNE) + lSW) + lSE) / 12.0f;
     float subpix = clamp(abs(avg9 - lM) / max(lRange, 9.9999997473787516355514526367188e-05f), 0.0f, 1.0f);
     subpix = smoothstep(0.0f, 1.0f, subpix);
     float subpixAA = (0.579999983310699462890625f * subpix) * subpix;
     int2 perpPx = clamp(ip + stepPerp, int2(0, 0), maxI);
-    bool _808;
+    bool _809;
     if (hasSim)
     {
-        _808 = simMap.Load(int3(perpPx, 0)).x > 0.5f;
+        _809 = simMap.Load(int3(perpPx, 0)).x > 0.5f;
     }
     else
     {
-        _808 = hasSim;
+        _809 = hasSim;
     }
-    bool perpSim = _808;
-    float _811;
+    bool perpSim = _809;
+    float _812;
     if (perpSim)
     {
-        _811 = 0.0f;
+        _812 = 0.0f;
     }
     else
     {
-        _811 = max(edgeBlend, subpixAA) * smoothstep(0.02999999932944774627685546875f, 0.1599999964237213134765625f, fMax);
+        _812 = max(edgeBlend, subpixAA) * smoothstep(0.02999999932944774627685546875f, 0.1599999964237213134765625f, fMax);
     }
-    float finalBlend = _811;
-    float3 _827;
+    float finalBlend = _812;
+    float3 _828;
     if (stepPerp.y < 0)
     {
-        _827 = cN;
+        _828 = cN;
     }
     else
     {
-        float3 _835;
+        float3 _836;
         if (stepPerp.y > 0)
         {
-            _835 = cS;
+            _836 = cS;
         }
         else
         {
-            bool3 _845 = (stepPerp.x < 0).xxx;
-            _835 = float3(_845.x ? cW.x : cE.x, _845.y ? cW.y : cE.y, _845.z ? cW.z : cE.z);
+            bool3 _846 = (stepPerp.x < 0).xxx;
+            _836 = float3(_846.x ? cW.x : cE.x, _846.y ? cW.y : cE.y, _846.z ? cW.z : cE.z);
         }
-        _827 = _835;
+        _828 = _836;
     }
-    float3 perpCol = _827;
+    float3 perpCol = _828;
     float fMinCard = min(fM, min(min(fN, fS), min(fE, fW)));
     float3 cardSqrt = (((sqrt(max(cN, 0.0f.xxx)) + sqrt(max(cS, 0.0f.xxx))) + sqrt(max(cW, 0.0f.xxx))) + sqrt(max(cE, 0.0f.xxx))) * 0.25f;
-    float3 _881;
+    float3 _882;
     if (fMinCard > 0.449999988079071044921875f)
     {
         float3 param_13 = cardSqrt * cardSqrt;
         float3 param_14 = perpCol;
         float param_15 = clamp(edgeBlend * 2.0f, 0.0f, 1.0f);
-        _881 = mixPerceptual(param_13, param_14, param_15);
+        _882 = mixPerceptual(param_13, param_14, param_15);
     }
     else
     {
-        _881 = perpCol;
+        _882 = perpCol;
     }
-    float3 targetCol = _881;
+    float3 targetCol = _882;
     float3 param_16 = cM;
     float3 param_17 = targetCol;
     float param_18 = clamp(finalBlend, 0.0f, 0.680000007152557373046875f);
     float3 aaCol = mixPerceptual(param_16, param_17, param_18);
-    float3 _911 = abs(aaCol - origM);
-    float4 _914;
-    if (all(bool3(_911.x < 9.9999997473787516355514526367188e-05f.xxx.x, _911.y < 9.9999997473787516355514526367188e-05f.xxx.y, _911.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
+    float3 _912 = abs(aaCol - origM);
+    float4 _915;
+    if (all(bool3(_912.x < 9.9999997473787516355514526367188e-05f.xxx.x, _912.y < 9.9999997473787516355514526367188e-05f.xxx.y, _912.z < 9.9999997473787516355514526367188e-05f.xxx.z)))
     {
-        _914 = origFull;
+        _915 = origFull;
     }
     else
     {
-        _914 = float4(aaCol, 1.0f);
+        _915 = float4(aaCol, 1.0f);
     }
-    color = _914;
+    color = _915;
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

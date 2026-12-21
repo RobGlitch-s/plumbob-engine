@@ -23,14 +23,13 @@ public class AudioDecoderTests
         Assert.Throws<ArgumentException>(() => XaAudio.Decode(invalidHeader));
     }
 
-    [Fact]
+    [InstalledFact]
     public void XaAudio_DecodesRealGameSoundFromArchive()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir == null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var soundDataFar = Path.Combine(gameDir, "SoundData", "SoundData.far");
-        if (!File.Exists(soundDataFar)) return;
+        TestGameLocator.RequireFile(soundDataFar);
 
         var far = FarArchive.Open(soundDataFar);
         var entry = far.Find("UI/UI_CLICK.XA");
@@ -99,11 +98,10 @@ public class AudioDecoderTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSoundBank_ProductionModeResolvesOriginalEvents()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir == null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), "sims-soundbank-prod-" + Guid.NewGuid().ToString("N"));
         try
@@ -152,11 +150,10 @@ public class AudioDecoderTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeAudio_RejectsMissingEventInProduction()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir == null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), "sims-audio-test-" + Guid.NewGuid().ToString("N"));
         try

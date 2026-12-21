@@ -39,6 +39,12 @@ public sealed record class InstalledGameLanguage(int Code, string Name, ushort? 
         (0x0412, 20, "Korean"),
     ];
 
+    public static IReadOnlyList<InstalledGameLanguage> Choices { get; } = SupportedLanguages
+        .DistinctBy(item => item.Code)
+        .Select(item => new InstalledGameLanguage(item.Code, item.Name, null)).ToArray();
+
+    public static InstalledGameLanguage? ForCode(int code) => Choices.FirstOrDefault(item => item.Code == code);
+
     public static InstalledGameLanguage Detect(string gameRoot)
     {
         ArgumentNullException.ThrowIfNull(gameRoot);

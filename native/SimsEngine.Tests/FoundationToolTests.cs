@@ -1,6 +1,7 @@
 using SimsEngine.Formats;
 using SimsEngine.Simulation;
 using SimsEngine.World;
+using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
@@ -35,6 +36,70 @@ public sealed class FoundationToolTests
         var tool = new FoundationTool(new SimulationWorld(), foundation, LotTiles.Read(lot), LotTerrain.Read(lot),
             walls, LotPool.Read(lot), LotWater.Read(lot), budget);
         return (tool, foundation, floors, walls, budget);
+    }
+
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(2, 1)]
+    [InlineData(3, 0)]
+    [InlineData(4, 2)]
+    public void DiagonalThresholdUsesIndoorLightAndMeetsTheOutdoorSteps(int half, int orientation)
+    {
+        var foundation = LotFoundation.Empty();
+        foundation.SetHalfFoundation(1, 1, half);
+        foundation.SetDiagonalSteps(1, 1, true);
+        var camera = new LotCamera(orientation, 3, 3);
+        var meshes = new List<SceneExporter.Mesh>();
+        SceneExporter.EmitFoundations(foundation, camera, 3, (_, _) => 0,
+            new SceneExporter.FoundationTop(1, null, null), (_, _) => new SceneExporter.FoundationSide(2, 3),
+            (_, _) => RoomMap.NoRoom,
+            (x, y) => LotFoundation.InHalf(half, x % 16 / 16f, y % 16 / 16f) ? 7 : 0,
+            (_, _) => true, (_, _, direction) => direction == -1, meshes, []);
+
+        var slab = Assert.Single(meshes, mesh => mesh.FoundationTop != null);
+        var treads = Assert.Single(meshes, mesh => mesh.Texture == 1 && mesh.FoundationTop == null);
+        var face = Assert.Single(meshes, mesh => mesh.FoundationSide is [1, 1, < LotFoundation.StepsSide]);
+        Assert.Equal(7, slab.Room);
+        Assert.Equal(0, treads.Room);
+        Assert.Equal(0, face.Room);
+        var lip = face.Vertices.MinBy(v => v.Y);
+        var edge = treads.Vertices.Where(v => v.Y == lip.Y).ToArray();
+        Assert.Equal(2, edge.Select(v => v.X).Distinct().Count());
+        Assert.All(edge, v => Assert.Equal(lip.Z, v.Z, 6));
+    }
+
+    [Theory]
+    [InlineData(1, -1, 1)]
+    [InlineData(2, 1, -1)]
+    [InlineData(3, 1, 1)]
+    [InlineData(4, -1, -1)]
+    public void DiagonalStepsFollowTheOutsideHalfAndKeepSeparateStonework(int half, int dx, int dy)
+    {
+        var lot = CreateLot();
+        var (tool, foundation, _, _, budget) = CreateTool(lot);
+        foundation.SetHalfFoundation(10, 10, half);
+        var built = tool.Steps(10, 10, 10, 10, false);
+        Assert.True(built.Applied);
+        Assert.Equal(FoundationTool.StepsPrice, built.Charge);
+        Assert.False(tool.Steps(10, 10, 10, 10, false).Applied);
+        Assert.True(tool.PaintSide(10, 10, LotFoundation.StepsSide, 7, false, 2).Applied);
+        var saved = LotFoundation.Read(foundation.WriteTo(lot));
+        Assert.True(saved.HasDiagonalSteps(10, 10));
+        Assert.Equal(half, saved.RaisedHalf(10, 10));
+        Assert.Equal(7, saved.SidePattern(10, 10, LotFoundation.StepPatternSide(half)));
+        Assert.Equal(LotFoundation.DefaultPattern, saved.SidePattern(10, 10, LotFoundation.DiagonalSide(half)));
+        float Lift(float x, float y) => saved.PointLift(10.5f + dx * x, 10.5f + dy * y);
+        Assert.Equal(LotFoundation.Height, Lift(-0.2f, -0.2f));
+        Assert.Equal(LotFoundation.Height, Lift(0, 0));
+        Assert.Equal(20f, Lift(0.25f, 0.25f), 3);
+        Assert.Equal(10f, Lift(0.4f, 0.4f), 3);
+        Assert.Equal(10f, Lift(0.6f, 0.2f), 3);
+        Assert.Equal(0f, Lift(0.51f, 0.51f));
+        Assert.Equal(0f, Lift(0.49f, -0.4f));
+        Assert.True(tool.Steps(10, 10, 10, 10, true).Applied);
+        Assert.Equal(half, foundation.RaisedHalf(10, 10));
+        Assert.False(foundation.IsSteps(10, 10));
+        Assert.Equal(5000 - FoundationTool.StepsPrice - 2 + FoundationTool.StepsRefund, budget.Funds);
     }
 
     [Fact]

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 
+using PlumbobUI = SimsNative.Plugins.PlumbobUI;
+
 namespace SimsSDL.UI;
 
 public sealed partial class OriginalGameplayOverlay
@@ -82,16 +84,26 @@ public sealed partial class OriginalGameplayOverlay
     ];
 
     public static readonly CGRect FundsRect = new(118, 123, 62, 14);
-    private static readonly CGRect FamilyFriendsSmileyRect = new(67, 135, 10, 10);
-    private const double FamilyFriendsLabelX = 80.0;
-    private const double FamilyFriendsTextY = 132.5;
+    private readonly record struct Readout(string Id, CGRect Bounds, int Size, string Align)
+    {
+        private SimsNative.Plugins.PluginLabelStyle Style { get; } = new(Size, Align, "top") { Tone = "lcd" };
+        internal Part Draw(Image image) => ClassicUi.Captions.Position(image, Bounds, Style);
+        internal void Place(ClassicMenuLayout layout, string text) =>
+            layout.Place(PlumbobUI.Label(Id, text, Id) with { LabelStyle = Style }, Bounds.OffsetBy(0, 33));
+    }
+
+    private static readonly Readout Clock = new("clock", new(83, 85, 80, 14), 8, "center");
+    private static readonly Readout Friends = new("friends", new(80, 132.5, 23, 14), 8, "left");
+    private static readonly Readout Money = new("funds", new(99, 125, 79, 20), 10, "right");
+
+    internal static void PlaceStatus(ClassicMenuLayout layout)
+    {
+        Clock.Place(layout, "6:33 AM");
+        Friends.Place(layout, "0");
+        Money.Place(layout, "§2,542");
+    }
 
     private readonly OriginalUIStrings _strings;
-    private readonly Image _patch;
-    private readonly Image _vectorPatch;
-    private readonly Image _universal;
-    private readonly Image _vectorUniversal;
-    private readonly Image _vectorLcdFriendSmiley;
     private readonly Image _gadget;
     private readonly Image _vectorGadget;
     private readonly Image _people;
@@ -99,8 +111,6 @@ public sealed partial class OriginalGameplayOverlay
     private readonly Image _unknown;
 
     private Image ActiveGadget => SimsBitmapFont.SharpTextEnabled ? _vectorGadget : _gadget;
-    private Image ActivePatch => SimsBitmapFont.SharpTextEnabled ? _vectorPatch : _patch;
-    private Image ActiveUniversal => SimsBitmapFont.SharpTextEnabled ? _vectorUniversal : _universal;
     private Image ActivePeople => SimsBitmapFont.SharpTextEnabled ? _vectorPeople : _people;
     private readonly Image _iconFrame;
     private readonly Image _thumbTemplate;
@@ -215,7 +225,10 @@ public sealed partial class OriginalGameplayOverlay
     private (string Text, Image Image)? _cachedFriendsText;
     private (string Text, Image Image)? _cachedBudgetText;
 
-    private readonly CGPoint[] _buttonPositions =
+    private static readonly CGRect GadgetRect = new(413, 50, 108, 100);
+    private static readonly string[] TabAssets = ["Mood", "Relationship", "Job", "House", "Personality", "Interest", "Gift"];
+    private readonly PanelIcon[] _tabs = new PanelIcon[TabAssets.Length];
+    private static readonly CGPoint[] TabPositions =
     [
         new(421, 81),
         new(489, 54),
@@ -365,8 +378,32 @@ public sealed partial class OriginalGameplayOverlay
     private int StripInventoryCapacity => OriginalGameplayLayout.InventoryCapacity(_grid.Width);
     private int StripInterestCapacity => _grid.InterestCapacity;
 
+    private readonly ClassicControlPanel _panel;
+
+    internal SimsNative.Plugins.PluginWindow Definition() => _panel.Definition(layout =>
+    {
+        layout.Place(PlumbobUI.Image("gadget", "UIGraphics/cpanel/Backgrounds/LiveGadget.bmp", 108, 100), GadgetRect.OffsetBy(0, 33));
+        for (int i = 0; i < _tabs.Length; i++)
+            _tabs[i].Place(layout, "tab." + TabAssets[i].ToLowerInvariant(), TabAssets[i], "UIGraphics/cpanel/Buttons/" + TabAssets[i] + ".bmp");
+        for (int i = 0; i < OriginalGameplayLayout.MaxHouseholdPortraits; i++)
+            layout.Place(PlumbobUI.FramedPortrait("sim" + i, "sim" + i), OriginalGameplayLayout.Portrait(i).OffsetBy(0, 33));
+        var title = OriginalGameplayLayout.NeedsHeaderOrigin(layout.Size.Width, _asianInventoryLayout);
+        layout.Place(PlumbobUI.Label("heading", _strings.NeedsTitle) with { LabelStyle = new(10, Vertical: "top") { Tone = "bright" } }, new(title.X, title.Y + 33, 180, 16));
+        for (int i = 0; i < OriginalGameplayLayout.Motives.Count; i++)
+        {
+            var need = OriginalGameplayLayout.NeedRect(i, layout.Size.Width).OffsetBy(0, 33);
+            string label = _strings.MotiveLabel(i, false, OriginalGameplayLayout.Motives[i]);
+            layout.Place(PlumbobUI.Label("label" + i, label) with { LabelStyle = NeedStyle }, need with { Height = 10 });
+            layout.Place(PlumbobUI.Need("need" + i), NeedBar(need));
+        }
+    });
+
+    private static readonly SimsNative.Plugins.PluginLabelStyle NeedStyle = new(8, "center") { Tone = "bright" };
+    private static CGRect NeedBar(CGRect need) => new(need.X + 20, need.Y + 12, 60, 5);
+
     public OriginalGameplayOverlay(GameContent content, SimsBitmapFont font, UIDevice device, OriginalUIStrings strings)
     {
+        _panel = new(content, device, SimsVectorUiKit.ModePatchKind.Live);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(font);
         ArgumentNullException.ThrowIfNull(strings);
@@ -394,11 +431,6 @@ public sealed partial class OriginalGameplayOverlay
             return CreateImage(device, bmp.Width, bmp.Height, bmp.Rgba, magenta: true);
         }
 
-        _patch = Bitmap("Backgrounds/LivePatch.bmp");
-        try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Live, scale: 8)); } catch { _vectorPatch = _patch; }
-        var baseTarga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
-        _universal = CreateImage(device, baseTarga.Width, baseTarga.Height, baseTarga.Rgba);
-        _vectorLcdFriendSmiley = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderLcdGreenSmiley(10, scale: 4));
         _gadget = Bitmap("Backgrounds/LiveGadget.bmp");
         _vectorGadget = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderLiveGadget(scale: 8));
         _people = Bitmap("People/PeopleTemplate.bmp");
@@ -432,16 +464,17 @@ public sealed partial class OriginalGameplayOverlay
         _redBars = Bitmap("Redbars.bmp");
         _vectorRedBars = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderLiveGadgetMoodBars(isGreen: false, scale: 8));
 
-        string[] buttonAssets = ["Mood", "Relationship", "Job", "House", "Personality", "Interest", "Gift"];
-        _buttons = new Image[buttonAssets.Length];
-        _vectorButtons = new Image?[buttonAssets.Length];
-        for (int i = 0; i < buttonAssets.Length; i++)
+        _buttons = new Image[TabAssets.Length];
+        _vectorButtons = new Image?[TabAssets.Length];
+        for (int i = 0; i < TabAssets.Length; i++)
         {
-            var rawBmp = new SimsBitmap(content.Read("UIGraphics/cpanel/Buttons/" + buttonAssets[i] + ".bmp"));
+            string resource = "UIGraphics/cpanel/Buttons/" + TabAssets[i] + ".bmp";
+            var rawBmp = new SimsBitmap(content.Read(resource));
             _buttons[i] = CreateImage(device, rawBmp.Width, rawBmp.Height, rawBmp.Rgba, magenta: true);
+            _tabs[i] = PanelIcon.Strip(TabPositions[i], _buttons[i].Size, 33);
             int bw = Math.Max(1, rawBmp.Width / 4);
             int bh = Math.Max(1, rawBmp.Height);
-            if (SimsVectorUiKit.TryRenderSubpanelTabStrip(buttonAssets[i], bw, bh, scale: 4) is { } vecTab)
+            if (ClassicControlPanel.SharpStrip(resource, bw, bh) is { } vecTab)
             {
                 _vectorButtons[i] = SimsVectorUiKit.ToOverlayImage(vecTab);
             }
@@ -505,12 +538,7 @@ public sealed partial class OriginalGameplayOverlay
 
         _interestBars = Bitmap("InterestBars.bmp");
         _interestBackground = Bitmap("Backgrounds/InterestBarsBackground.bmp");
-        _interestArrows = SimsBitmapFont.SharpTextEnabled
-            ? [
-                SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollArrowStrip(right: false, scale: 4)),
-                SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollArrowStrip(right: true, scale: 4))
-              ]
-            : [Bitmap("Buttons/ScrollLeft.bmp"), Bitmap("Buttons/ScrollRight.bmp")];
+        _interestArrows = ClassicUi.ScrollArrows(path => Bitmap(path));
         _relationshipUnknown = Bitmap("People/UnknownRel.bmp");
         _relationshipIcons = [Bitmap("Buttons/Smiley.bmp"), Bitmap("Buttons/Heart.bmp"), Bitmap("Buttons/HeartDeep.bmp")];
         _inventorySorts =
@@ -540,7 +568,6 @@ public sealed partial class OriginalGameplayOverlay
             SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderRelationshipFilterStrip(3, scale: 4)),
         ];
         _missingInventoryIcon = Bitmap("Catalog/BackButtons/BackCTwo.bmp");
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private void RebuildStaticLabels()
@@ -693,13 +720,26 @@ public sealed partial class OriginalGameplayOverlay
         return masked;
     }
 
-    public static byte[] MaskIconFrameCorners(byte[] pixels, int width, int height, int columns, int rows)
+    public static byte[] MaskIconFrameCorners(byte[] pixels, int width, int height, int columns, int rows, int scale = 1)
     {
         ArgumentNullException.ThrowIfNull(pixels);
         int cols = Math.Max(1, columns);
         int rws = Math.Max(1, rows);
         int cellWidth = width / cols;
         int cellHeight = height / rws;
+
+        if (scale > 1)
+        {
+            if (cellWidth != 35 * scale || cellHeight != 41 * scale) return pixels;
+            var sharp = (byte[])pixels.Clone();
+            for (int row = 0; row < rws; row++)
+            for (int col = 0; col < cols; col++)
+            foreach (var (cx, cy) in new[] { (0, 0), (cellWidth - scale, 0), (0, cellHeight - scale), (cellWidth - scale, cellHeight - scale) })
+            for (int y = 0; y < scale; y++)
+            for (int x = 0; x < scale; x++)
+                sharp.AsSpan(((row * cellHeight + cy + y) * width + col * cellWidth + cx + x) * 4, 4).Clear();
+            return sharp;
+        }
 
         if (cellWidth == 35 && cellHeight == 41)
         {
@@ -847,16 +887,17 @@ public sealed partial class OriginalGameplayOverlay
             }
 
             var bitmap = new SimsBitmap(File.ReadAllBytes(resolvedFile));
-            if (bitmap.Width > 512 || bitmap.Height > 512 ||
+            int limit = 512 * reference.Scale;
+            if (bitmap.Width > limit || bitmap.Height > limit ||
                 reference.Columns <= 0 || reference.Rows <= 0 ||
-                bitmap.Width % reference.Columns != 0 || bitmap.Height % reference.Rows != 0)
+                bitmap.Width % (reference.Columns * reference.Scale) != 0 || bitmap.Height % (reference.Rows * reference.Scale) != 0)
             {
                 throw new ContentError("Invalid gameplay image dimensions");
             }
 
             var masked = bitmap.HasAlpha
                 ? bitmap.Rgba
-                : MaskIconFrameCorners(bitmap.Rgba, bitmap.Width, bitmap.Height, reference.Columns, reference.Rows);
+                : MaskIconFrameCorners(bitmap.Rgba, bitmap.Width, bitmap.Height, reference.Columns, reference.Rows, reference.Scale);
             var image = CreateImage(
                 Device,
                 bitmap.Width,
@@ -864,20 +905,16 @@ public sealed partial class OriginalGameplayOverlay
                 masked,
                 magenta: !bitmap.HasAlpha,
                 decontaminateEdges: bitmap.HasAlpha);
+            if (reference.Scale > 1)
+                image = image with { Size = new CGSize(image.Size.Width / reference.Scale, image.Size.Height / reference.Scale) };
             _resources[reference.File] = image;
             return image;
         }
 
-        var parts = new List<Part>
-        {
-            new(ActiveUniversal, new CGRect(0, -33, 220, 183)),
-            new(ActivePatch, new CGRect(7, -3, _patch.Size.Width, _patch.Size.Height)),
-            new(ActiveGadget, new CGRect(413, 50, 108, 100))
-        };
-        if (SimsBitmapFont.SharpTextEnabled && ActiveUniversal.Texture != _universal.Texture)
-        {
-            parts.Add(new Part(_vectorLcdFriendSmiley, FamilyFriendsSmileyRect));
-        }
+        var parts = new List<Part>();
+        _panel.AddBase(parts, 150);
+        parts.Add(new(ActiveGadget, GadgetRect));
+
 
         bool selectedIsPet = ((next.Selected?.Gender ?? 0) & 6) != 0;
         for (int index = 0; index < _buttons.Length; index++)
@@ -898,8 +935,7 @@ public sealed partial class OriginalGameplayOverlay
                 }
             }
 
-            float column = !enabled ? 0.75f : index == CurrentSubpanel.ButtonIndex() ? 0.25f : 0f;
-            parts.Add(new Part(image, ButtonRect(index), new Vector4(column, 0f, 0.25f, 1f)));
+            parts.Add(_tabs[index].Draw(image, 150, false, index == CurrentSubpanel.ButtonIndex(), !enabled));
         }
 
         int householdCount = Math.Min(OriginalGameplayLayout.MaxHouseholdPortraits, next.Household.Count);
@@ -907,7 +943,7 @@ public sealed partial class OriginalGameplayOverlay
         {
             var sim = next.Household[index];
             var portraitRect = OriginalGameplayLayout.Portrait(index);
-            parts.Add(new Part(ActivePeople, portraitRect, new Vector4(sim.Id == next.SelectedSim ? 0.25f : 0f, 0f, 0.25f, 1f)));
+            parts.Add(ClassicUi.Icon(ActivePeople, portraitRect, false, sim.Id == next.SelectedSim));
             if (sim.Portrait is { } reference && LoadResource(reference) is { } portraitImage)
             {
                 var faceSize = new CGSize(portraitImage.Size.Width / reference.Columns, portraitImage.Size.Height / reference.Rows);
@@ -923,7 +959,7 @@ public sealed partial class OriginalGameplayOverlay
             }
             else
             {
-                parts.Add(new Part(_unknown, portraitRect, new Vector4(0f, 0f, 0.25f, 1f / 3f)));
+                parts.Add(ClassicUi.PortraitFace(_unknown, portraitRect, 4, 3));
             }
         }
 
@@ -999,10 +1035,7 @@ public sealed partial class OriginalGameplayOverlay
                 var activeRelFilters = SimsBitmapFont.SharpTextEnabled ? _vectorRelationshipFilters : _relationshipFilters;
                 for (int index = 0; index < allFilters.Length; index++)
                 {
-                    parts.Add(new Part(
-                        activeRelFilters[index],
-                        RelationshipFilterRect(index),
-                        new Vector4(allFilters[index] == RelationshipFilter ? 0.25f : 0f, 0f, 0.25f, 1f)));
+                    parts.Add(ClassicUi.Icon(activeRelFilters[index], RelationshipFilterRect(index), false, allFilters[index] == RelationshipFilter));
                 }
 
                 int slot = 0;
@@ -1071,7 +1104,7 @@ public sealed partial class OriginalGameplayOverlay
                     bool available = direction == 0 ? RelationshipPage > 0 : (RelationshipPage + 1) * capacity < relationships.Count;
                     if (available)
                     {
-                        parts.Add(new Part(ScrollArrows[direction], RelationshipArrowRect(direction == 1), new Vector4(0f, 0f, 0.25f, 1f)));
+                        parts.Add(ClassicUi.Frame(ScrollArrows[direction], RelationshipArrowRect(direction == 1), 0));
                     }
                 }
             }
@@ -1088,40 +1121,21 @@ public sealed partial class OriginalGameplayOverlay
                 var activeInvSorts = SimsBitmapFont.SharpTextEnabled ? _vectorInventorySorts : _inventorySorts;
                 for (int index = 0; index < allSorts.Length; index++)
                 {
-                    parts.Add(new Part(
-                        activeInvSorts[index],
-                        InventorySortRect(index),
-                        new Vector4(allSorts[index] == InventorySort ? 0.25f : 0f, 0f, 0.25f, 1f)));
+                    parts.Add(ClassicUi.Icon(activeInvSorts[index], InventorySortRect(index), false, allSorts[index] == InventorySort));
                 }
 
                 int tileIndex = 0;
                 foreach (var item in items.Skip(InventoryPage * capacity).Take(capacity))
                 {
                     var tileRect = InventoryTileRect(tileIndex++);
-                    double iconHeight;
-                    if (item.Icon is { } reference && LoadResource(reference) is { } iconImage)
-                    {
-                        var iconSize = new CGSize(iconImage.Size.Width / reference.Columns, iconImage.Size.Height / reference.Rows);
-                        iconHeight = iconSize.Height;
-                        parts.Add(new Part(
-                            iconImage,
-                            new CGRect(tileRect.X + Math.Floor((tileRect.Width - iconSize.Width) / 2.0), tileRect.Y, iconSize.Width, iconSize.Height),
-                            new Vector4(0f, 0f, 1f / reference.Columns, 1f / reference.Rows)));
-                    }
-                    else
-                    {
-                        var iconSize = new CGSize(_missingInventoryIcon.Size.Width / 2.0, _missingInventoryIcon.Size.Height);
-                        iconHeight = iconSize.Height;
-                        parts.Add(new Part(
-                            _missingInventoryIcon,
-                            new CGRect(tileRect.X + Math.Floor((tileRect.Width - iconSize.Width) / 2.0), tileRect.Y, iconSize.Width, iconSize.Height),
-                            new Vector4(0f, 0f, 0.5f, 1f)));
-                    }
-
-                    var countImg = Text(item.Count.ToString(CultureInfo.InvariantCulture), _careerFont, Device);
-                    parts.Add(new Part(
-                        countImg,
-                        new CGRect(tileRect.X + Math.Floor((tileRect.Width - countImg.Size.Width) / 2.0), tileRect.Y + iconHeight + 3.0, countImg.Size.Width, countImg.Size.Height)));
+                    var reference = item.Icon;
+                    var image = LoadResource(reference);
+                    var count = Text(item.Count.ToString(CultureInfo.InvariantCulture), _careerFont, Device);
+                    var tile = image is { } icon && reference != null
+                        ? ClassicUi.InventoryTile(tileRect, icon, reference.Columns, reference.Rows, count)
+                        : ClassicUi.InventoryTile(tileRect, _missingInventoryIcon, 2, 1, count);
+                    parts.Add(tile.Icon);
+                    parts.Add(tile.Count);
                 }
 
                 for (int direction = 0; direction <= 1; direction++)
@@ -1129,7 +1143,7 @@ public sealed partial class OriginalGameplayOverlay
                     bool available = direction == 0 ? InventoryPage > 0 : (InventoryPage + 1) * capacity < items.Count;
                     if (available)
                     {
-                        parts.Add(new Part(ScrollArrows[direction], InventoryArrowRect(direction == 1), new Vector4(0f, 0f, 0.25f, 1f)));
+                        parts.Add(ClassicUi.Frame(ScrollArrows[direction], InventoryArrowRect(direction == 1), 0));
                     }
                 }
             }
@@ -1206,7 +1220,7 @@ public sealed partial class OriginalGameplayOverlay
                     bool available = direction == 0 ? InterestPage > 0 : (InterestPage + 1) * capacity < indices.Count;
                     if (available)
                     {
-                        parts.Add(new Part(_interestArrows[direction], InterestArrowRect(direction == 1), new Vector4(0f, 0f, 0.25f, 1f)));
+                        parts.Add(ClassicUi.Frame(_interestArrows[direction], InterestArrowRect(direction == 1), 0));
                     }
                 }
             }
@@ -1431,30 +1445,24 @@ public sealed partial class OriginalGameplayOverlay
             AppendHouseParts(unownedHouse, parts);
         }
 
-        int hour = next.Hours % 12 == 0 ? 12 : next.Hours % 12;
-        string meridiem = _strings.PanelTip(next.Hours < 12 ? 21 : 22, next.Hours < 12 ? "AM" : "PM");
         var statusParts = new List<Part>();
-        string clockText = $"{hour}:{next.Minutes:D2} {meridiem}";
+        string clockText = _strings.ClockText(next.Hours, next.Minutes);
         if (_cachedClockText is not { } cachedClock || !string.Equals(cachedClock.Text, clockText, StringComparison.Ordinal))
         {
-            cachedClock = (clockText, Text(clockText, _clockFont, Device, (0x29, 0xe6, 0x5e)));
+            cachedClock = (clockText, Text(clockText, _clockFont, Device, ClassicUi.Captions.LcdColor));
             _cachedClockText = cachedClock;
         }
-        var clockImg = cachedClock.Image;
-        statusParts.Add(new Part(clockImg, new CGRect(123.0 - clockImg.Size.Width / 2.0, 85.0, clockImg.Size.Width, clockImg.Size.Height)));
+        statusParts.Add(Clock.Draw(cachedClock.Image));
 
         if (next.FamilyFriends is { } familyFriends)
         {
             string friendsText = familyFriends.ToString(CultureInfo.InvariantCulture);
             if (_cachedFriendsText is not { } cachedFriends || !string.Equals(cachedFriends.Text, friendsText, StringComparison.Ordinal))
             {
-                cachedFriends = (friendsText, Text(friendsText, _clockFont, Device, (0x29, 0xe6, 0x5e)));
+                cachedFriends = (friendsText, Text(friendsText, _clockFont, Device, ClassicUi.Captions.LcdColor));
                 _cachedFriendsText = cachedFriends;
             }
-            var countLabel = cachedFriends.Image;
-            statusParts.Add(new Part(
-                countLabel,
-                new CGRect(FamilyFriendsLabelX, FamilyFriendsTextY, countLabel.Size.Width, countLabel.Size.Height)));
+            statusParts.Add(Friends.Draw(cachedFriends.Image));
         }
 
         if (next.Budget is { } budget)
@@ -1462,11 +1470,10 @@ public sealed partial class OriginalGameplayOverlay
             string budgetText = "§" + Grouped(budget);
             if (_cachedBudgetText is not { } cachedBudget || !string.Equals(cachedBudget.Text, budgetText, StringComparison.Ordinal))
             {
-                cachedBudget = (budgetText, Text(budgetText, Font, Device, (0x29, 0xe6, 0x5e)));
+                cachedBudget = (budgetText, Text(budgetText, Font, Device, ClassicUi.Captions.LcdColor));
                 _cachedBudgetText = cachedBudget;
             }
-            var money = cachedBudget.Image;
-            statusParts.Add(new Part(money, new CGRect(178.0 - money.Size.Width, 125.0, money.Size.Width, money.Size.Height)));
+            statusParts.Add(Money.Draw(cachedBudget.Image));
         }
 
         parts.AddRange(statusParts);

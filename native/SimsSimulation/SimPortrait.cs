@@ -17,19 +17,40 @@ internal static class SimPortrait
     private const float BufferSize = 200f;
     private const float BufferCenter = 100f;
     private const float BufferPixelsPerBoneUnit = 118.35f;
-    private static readonly (int Left, int Top, int Right, int Bottom) PortraitHeadWindow = (76, 45, 122, 125);
+    private static readonly (int Left, int Top, int Right, int Bottom) PortraitHeadWindow = (75, 40, 121, 121);
+    private static readonly (int Left, int Top, int Right, int Bottom) RelationshipHeadWindow = (56, 42, 140, 126);
+    private static readonly (int Left, int Top, int Right, int Bottom) PetHeadWindow = (76, 40, 122, 120);
+
+    public const int SharpScale = 4;
+    private const float PortraitPitch = -6f;
+    private static Shot RelationshipShot(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, bool sharp = false) =>
+        meshes.Any(m => m.Pet)
+            ? PrepareShot(meshes, 0, 0, useFixedHeadWindow: true, sharp)
+            : PrepareShot(meshes, -20, -16, useFixedHeadWindow: true, sharp, roll: -10, window: RelationshipHeadWindow);
+
+    internal static byte[] Faces(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, bool relationship) =>
+        relationship
+            ? Strip(RelationshipShot(meshes), 40, 40, 5, frame => RelationshipColours[frame])
+            : Strip(PrepareShot(meshes, 0, PortraitPitch, useFixedHeadWindow: true), 35, 41, 3, _ => Navy);
+
+    internal static byte[] SharpFaces(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes) =>
+        Strip(PrepareShot(meshes, 0, PortraitPitch, useFixedHeadWindow: true, sharp: true), 35 * SharpScale, 41 * SharpScale, 3, _ => Navy);
+
+    internal static byte[] SharpRelationshipFaces(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes) =>
+        Strip(RelationshipShot(meshes, sharp: true), 40 * SharpScale, 40 * SharpScale, 5,
+            frame => RelationshipColours[frame]);
 
     internal static byte[] FaceBitmap(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes) =>
-        Strip(PrepareShot(meshes, 0, 0, useFixedHeadWindow: true), 35, 41, 1, _ => Navy);
+        Strip(PrepareShot(meshes, 0, PortraitPitch, useFixedHeadWindow: true), 35, 41, 1, _ => Navy);
 
     internal static SimsEngine.Formats.IffFile WithPortraits(SimsEngine.Formats.IffFile iff, IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes)
     {
-        var front = PrepareShot(meshes, 0, 0, useFixedHeadWindow: true);
+        var front = PrepareShot(meshes, 0, PortraitPitch, useFixedHeadWindow: true);
         var turned = PrepareShot(meshes, -5, 18, useFixedHeadWindow: false);
         var chunks = new (ushort Id, string Label, byte[] Data)[]
         {
             (2002, "faces", Strip(front, 35, 41, 3, _ => Navy)),
-            (2003, "rel. images", Strip(front, 40, 40, 5, frame => RelationshipColours[frame])),
+            (2003, "rel. images", Strip(RelationshipShot(meshes), 40, 40, 5, frame => RelationshipColours[frame])),
             (2004, "thumbnail", Bordered(front, 25)),
             (2005, "speech_med", Strip(turned, 16, 16, 1, _ => Speech)),
             (2006, "speech_large", Strip(turned, 32, 32, 1, _ => Speech)),
@@ -72,16 +93,19 @@ internal static class SimPortrait
         return (width, height, rgba);
     }
 
-    private static Shot PrepareShot(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, float yaw, float pitch, bool useFixedHeadWindow)
+    private static Shot PrepareShot(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, float yaw, float pitch, bool useFixedHeadWindow,
+        bool sharp = false, float roll = 0, (int Left, int Top, int Right, int Bottom)? window = null)
     {
         var unrotatedHead = ExtractHeadPoints(meshes);
         var headOrigin = useFixedHeadWindow ? meshes.Select(m => m.HeadOrigin).FirstOrDefault(p => p.HasValue) : null;
         var headScale = meshes.Select(m => m.HeadScale).FirstOrDefault(s => s > 0f);
         if (headScale <= 0f) headScale = 1f;
+        var pet = meshes.Any(m => m.Pet);
+        if (pet && useFixedHeadWindow && window is null) pitch = 0;
         var pivot = headOrigin ?? ComputeBoundsCenter(unrotatedHead);
         var yawRad = yaw * MathF.PI / 180f;
         var pitchRad = pitch * MathF.PI / 180f;
-        var view = Matrix4x4.CreateRotationX(-pitchRad) * Matrix4x4.CreateRotationY(yawRad);
+        var view = Matrix4x4.CreateRotationZ(roll * MathF.PI / 180f) * Matrix4x4.CreateRotationX(-pitchRad) * Matrix4x4.CreateRotationY(yawRad);
         var triangles = new List<Triangle>();
         var headPoints = new List<Vector3>();
         foreach (var mesh in meshes)
@@ -102,7 +126,8 @@ internal static class SimPortrait
                     mesh.UVs[a], mesh.UVs[b], mesh.UVs[c],
                     normals[a], normals[b], normals[c], texture));
         }
-        return headOrigin.HasValue ? RasterizeFixedHeadWindow(triangles, headScale) : Rasterize(triangles, headPoints);
+        return headOrigin.HasValue ? RasterizeFixedHeadWindow(triangles, headScale, sharp, window ?? (pet ? PetHeadWindow : PortraitHeadWindow))
+            : Rasterize(triangles, headPoints, sharp);
     }
 
     private static byte[] Strip(Shot shot, int width, int height, int frames, Func<int, (int R, int G, int B)> background)
@@ -215,14 +240,15 @@ internal static class SimPortrait
         return Rasterize(triangles, headPoints)(width, height);
     }
 
-    private static Shot RasterizeFixedHeadWindow(List<Triangle> triangles, float headScale)
+    private static Shot RasterizeFixedHeadWindow(List<Triangle> triangles, float headScale, bool sharp,
+        (int Left, int Top, int Right, int Bottom) window)
     {
         var worldToBuffer = (BufferPixelsPerBoneUnit * 3f) / Math.Max(1e-4f, headScale);
         return (width, height) =>
         {
-            const int Samples = 4;
+            int Samples = sharp ? 2 : 4;
             int w = width * Samples, h = height * Samples;
-            var (left, top, right, bottom) = PortraitHeadWindow;
+            var (left, top, right, bottom) = window;
             var targetAspect = (float)width / Math.Max(1, height);
             var cropWidth = right - left;
             var cropHeight = bottom - top;
@@ -266,11 +292,11 @@ internal static class SimPortrait
                 var bufX = BufferCenter + p.X * worldToBuffer;
                 var bufY = BufferCenter - p.Y * worldToBuffer;
                 return new Vector3((bufX - left) * scaleX, (bufY - top) * scaleY, p.Z);
-            });
+            }, sharp, even: true);
         };
     }
 
-    private static Shot Rasterize(List<Triangle> triangles, List<Vector3> headPoints)
+    private static Shot Rasterize(List<Triangle> triangles, List<Vector3> headPoints, bool sharp = false)
     {
         if (headPoints.Count == 0) throw new InvalidDataException("The Sim has no head geometry");
         float left = headPoints.Min(p => p.X), right = headPoints.Max(p => p.X);
@@ -278,7 +304,7 @@ internal static class SimPortrait
 
         return (width, height) =>
         {
-            const int Samples = 4;
+            int Samples = sharp ? 2 : 4;
             int w = width * Samples, h = height * Samples;
             // Top-align human heads, but vertically center width-clamped heads (e.g. pets).
             var heightSpan = Math.Max(1e-4f, top - chin);
@@ -287,17 +313,18 @@ internal static class SimPortrait
             var offsetY = Math.Max(h * 0.01f, (h - heightSpan * scale) * 0.5f);
             var centreX = (left + right) / 2;
             return RasterizeProjected(triangles, width, height, w, h,
-                p => new Vector3(w / 2f + (p.X - centreX) * scale, offsetY + (top - p.Y) * scale, p.Z));
+                p => new Vector3(w / 2f + (p.X - centreX) * scale, offsetY + (top - p.Y) * scale, p.Z), sharp);
         };
     }
 
     private static (int R, int G, int B, int A)[] RasterizeProjected(
-        List<Triangle> triangles, int width, int height, int w, int h, Func<Vector3, Vector3> screen)
+        List<Triangle> triangles, int width, int height, int w, int h, Func<Vector3, Vector3> screen, bool smooth = false, bool even = false)
     {
         int samplesX = Math.Max(1, w / Math.Max(1, width));
         int samplesY = Math.Max(1, h / Math.Max(1, height));
         int sampleCount = samplesX * samplesY;
-        var light = Vector3.Normalize(new Vector3(-0.35f, 0.45f, 1));
+        var light = Vector3.Normalize(even ? new Vector3(0, 0.9f, 1) : new Vector3(-0.35f, 0.45f, 1));
+        float ambient = even ? 0.9f : 0.7f, diffuse = even ? 0.15f : 0.45f;
         var colour = new Vector4[w * h];
         var depth = new float[w * h];
         Array.Fill(depth, float.NegativeInfinity);
@@ -321,11 +348,16 @@ internal static class SimPortrait
                 if (z <= depth[at]) continue;
                 var uv = triangle.Ta * wa + triangle.Tb * wb + triangle.Tc * wc;
                 var image = triangle.Image;
+                var normal = Vector3.Normalize(triangle.Na * wa + triangle.Nb * wb + triangle.Nc * wc);
+                var shade = Math.Min(1.1f, ambient + diffuse * Math.Max(0, Vector3.Dot(normal, light)));
+                depth[at] = z;
+                if (smooth)
+                {
+                    colour[at] = new Vector4(Blend(image, uv) * shade, 1);
+                    continue;
+                }
                 int tx = Math.Clamp((int)(uv.X * image.Width), 0, image.Width - 1), ty = Math.Clamp((int)(uv.Y * image.Height), 0, image.Height - 1);
                 var texel = (ty * image.Width + tx) * 4;
-                var normal = Vector3.Normalize(triangle.Na * wa + triangle.Nb * wb + triangle.Nc * wc);
-                var shade = Math.Min(1.1f, 0.7f + 0.45f * Math.Max(0, Vector3.Dot(normal, light)));
-                depth[at] = z;
                 colour[at] = new Vector4(image.Rgba[texel] * shade, image.Rgba[texel + 1] * shade, image.Rgba[texel + 2] * shade, 1);
             }
         }
@@ -346,6 +378,19 @@ internal static class SimPortrait
                 : (0, 0, 0, 0);
         }
         return result;
+    }
+
+    private static Vector3 Blend(Texture image, Vector2 uv)
+    {
+        float fx = Math.Clamp(uv.X * image.Width - 0.5f, 0, image.Width - 1), fy = Math.Clamp(uv.Y * image.Height - 0.5f, 0, image.Height - 1);
+        int x0 = (int)fx, y0 = (int)fy, x1 = Math.Min(x0 + 1, image.Width - 1), y1 = Math.Min(y0 + 1, image.Height - 1);
+        float ax = fx - x0, ay = fy - y0;
+        Vector3 At(int x, int y)
+        {
+            var texel = (y * image.Width + x) * 4;
+            return new Vector3(image.Rgba[texel], image.Rgba[texel + 1], image.Rgba[texel + 2]);
+        }
+        return Vector3.Lerp(Vector3.Lerp(At(x0, y0), At(x1, y0), ax), Vector3.Lerp(At(x0, y1), At(x1, y1), ax), ay);
     }
 
     private static void Put(byte[] rgba, int width, int x, int y, (int R, int G, int B, int A) pixel, (int R, int G, int B) back)

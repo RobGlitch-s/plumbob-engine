@@ -32,11 +32,10 @@ public sealed class HouseholdDeathSelectionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SelectedHouseholdSimDies_SwitchesSelectionToSurvivingMemberAndValidatesGameplayPanel()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, copyCharacters: true, neighborhood: 1, copyDownloads: false, 5);
         using var session = E2EHarness.StartServer(profile, house: 5);
@@ -71,11 +70,10 @@ public sealed class HouseholdDeathSelectionTests
         Assert.Equal((short)afterDeath.SelectedSim, session.World![SimulationGlobal.SelectedPersonID]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void AllHouseholdSimsDie_ClearsSelectionEvenWhenNpcsPresent_AndRejectsNpcSelectSim()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, copyCharacters: true, neighborhood: 1, copyDownloads: false, 5);
         using var session = E2EHarness.StartServer(profile, house: 5);

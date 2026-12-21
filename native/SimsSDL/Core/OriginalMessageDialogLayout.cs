@@ -1,3 +1,5 @@
+using SimsNative.Plugins;
+
 namespace SimsSDL.Core;
 
 public static class OriginalMessageDialogLayout
@@ -7,9 +9,9 @@ public static class OriginalMessageDialogLayout
     public const double Pad = Border + Margin;
     public const double ImageGap = 18;
     public const double TitleGap = 18;
-    public const double ButtonHeight = 33;
-    public const double MinButtonWidth = 100;
-    public const double ButtonLabelPadding = 44;
+    public const double ButtonHeight = SimsNative.Plugins.PlumbobUI.ButtonHeight;
+    public const double MinButtonWidth = SimsNative.Plugins.PlumbobUI.MinimumButtonWidth;
+    public const double ButtonLabelPadding = 2 * SimsNative.Plugins.PlumbobUI.ButtonInset;
     public const double ButtonReserveSpacing = 30;
     public const double InputHeight = 28;
     public const double ProgressBarHeight = 20;
@@ -271,7 +273,7 @@ public static class OriginalMessageDialogLayout
         double sumOfButtonWidths = 0;
         for (int i = 0; i < input.ButtonLabelWidths.Count; i++)
         {
-            double w = Math.Max(MinButtonWidth, Math.Ceiling(input.ButtonLabelWidths[i]) + ButtonLabelPadding);
+            double w = PlumbobUI.ButtonMetrics(ButtonSize.Standard).Fit(input.ButtonLabelWidths[i]);
             buttonWidths[i] = w;
             sumOfButtonWidths += w;
         }

@@ -903,10 +903,6 @@ public sealed partial class OriginalGameplayOverlay
     {
         double top = canvas.Height - 150.0;
         var parts = new List<Part>(_statusBody.Count + 4);
-        if (SimsBitmapFont.SharpTextEnabled && ActiveUniversal.Texture != _universal.Texture)
-        {
-            parts.Add(new Part(_vectorLcdFriendSmiley, Offset(FamilyFriendsSmileyRect, 0, top)));
-        }
         foreach (var part in _statusBody)
         {
             parts.Add(new Part(part.Image, Offset(part.Rect, 0, top), part.UV, part.Opacity));

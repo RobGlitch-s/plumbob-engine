@@ -23,6 +23,9 @@ public sealed record BuyCatalogPage
         [JsonPropertyName("price")]
         public required int Price { get; init; }
 
+        [JsonPropertyName("wallArt")]
+        public bool WallArt { get; init; }
+
         [JsonPropertyName("category")]
         public required int Category { get; init; }
 
@@ -328,6 +331,8 @@ public sealed record EditableLotObject
     [JsonPropertyName("sellable")]
     public required bool Sellable { get; init; }
 
+    public bool WallArt { get; init; }
+
     [JsonPropertyName("catalogCategory")]
     public int? CatalogCategory { get; init; }
 
@@ -506,6 +511,9 @@ public sealed record PlacementPreview
 
     [JsonConstructor]
     public PlacementPreview() { }
+
+    [JsonPropertyName("wallArt")]
+    public bool? WallArt { get; init; }
 
     [JsonPropertyName("ghost")]
     public GhostData? Ghost { get; init; }
@@ -880,7 +888,7 @@ public sealed record PanelDescription
     public const int LogicalWidth = 800;
     public const int LogicalHeight = 600;
     public const int MaximumElements = 64;
-    public const int TitleHeight = 36;
+    public const int TitleHeight = SimsNative.Plugins.PlumbobUI.TitleHeight;
     public const int CloseBandHeight = 44;
 
     public readonly record struct Rect
@@ -914,8 +922,8 @@ public sealed record PanelDescription
 
         internal bool Contains(Rect other) =>
             other.X >= X && other.Y >= Y
-            && other.X + other.Width <= X + Width
-            && other.Y + other.Height <= Y + Height;
+            && (long)other.X + other.Width <= X + Width
+            && (long)other.Y + other.Height <= Y + Height;
     }
 
     [JsonConverter(typeof(StrictCamelCaseEnumConverter<Kind>))]
@@ -925,7 +933,27 @@ public sealed record PanelDescription
         Button,
         Meter,
         Image,
-        List
+        List,
+        Portrait,
+        Input,
+        Checkbox,
+        Slider,
+        Rule,
+        Icon,
+        Need,
+        Select,
+        Dropdown,
+        Radio,
+        Personality,
+        PointPool,
+        FramedPortrait,
+        Well,
+        NameField,
+        PreviewWell,
+        CreationButton,
+        FamilyRow,
+        FamilyList,
+        Inventory
     }
 
     public sealed record Element
@@ -938,6 +966,32 @@ public sealed record PanelDescription
 
         [JsonPropertyName("kind")]
         public required PanelDescription.Kind Kind { get; init; }
+
+        [JsonPropertyName("members")]
+        public string[]? Members { get; init; }
+
+        [JsonPropertyName("options")]
+        public SimsNative.Plugins.PluginOption[]? Options { get; init; }
+
+        [JsonPropertyName("direction")]
+        public string? Direction { get; init; }
+
+        [JsonPropertyName("shape")]
+        public string? Shape { get; init; }
+
+        [JsonPropertyName("glyph")]
+        public string? Glyph { get; init; }
+
+        [JsonPropertyName("size")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SimsNative.Plugins.ButtonSize? Size { get; init; }
+
+        [JsonPropertyName("labelStyle")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SimsNative.Plugins.PluginLabelStyle? LabelStyle { get; init; }
+
+        [JsonPropertyName("deboss")]
+        public bool? Deboss { get; init; }
 
         [JsonPropertyName("frame")]
         public required Rect Frame { get; init; }
@@ -960,6 +1014,9 @@ public sealed record PanelDescription
         [JsonPropertyName("maximum")]
         public double? Maximum { get; init; }
 
+        [JsonPropertyName("tooltip")]
+        public string? Tooltip { get; init; }
+
         [JsonPropertyName("accessibilityLabel")]
         public string? AccessibilityLabel { get; init; }
     }
@@ -976,19 +1033,88 @@ public sealed record PanelDescription
     [JsonPropertyName("title")]
     public required string Title { get; init; }
 
+    [JsonPropertyName("titleBinding")]
+    public string? TitleBinding { get; init; }
+
+    public string DisplayTitle(IReadOnlyDictionary<string, string> values) =>
+        TitleBinding is { } binding && values.TryGetValue(binding, out var bound) && !string.IsNullOrWhiteSpace(bound)
+            ? bound
+            : Title;
+
     [JsonPropertyName("frame")]
     public required Rect Frame { get; init; }
 
     [JsonPropertyName("framed")]
     public bool? Framed { get; init; }
 
+    [JsonIgnore]
+    public SimsNative.Plugins.PluginWindow? NativeDialog { get; init; }
+
+    [JsonIgnore]
+    public SimsNative.Plugins.PluginWindow? Window { get; private init; }
+
+    [JsonPropertyName("autoLayout")]
+    public bool AutoLayout { get; init; }
+
+    [JsonPropertyName("centerShown")]
+    public bool? CenterShown { get; init; }
+
+    [JsonPropertyName("hud")]
+    public bool Hud { get; init; }
+
+    [JsonPropertyName("fullScreen")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FullScreen { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Plain { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? PanelMode { get; init; }
+
+    public Rect ContentArea => FullScreen || Plain ? new(0, 0, Frame.Width, Frame.Height) : Hud
+        ? new(0, 0, Frame.Width - SimsNative.Plugins.PlumbobUI.HudCloseReserve, Frame.Height)
+        : new(0, TitleHeight, Frame.Width, Frame.Height - TitleHeight - CloseBandHeight);
+
     [JsonPropertyName("elements")]
     public required IReadOnlyList<Element> Elements { get; init; }
 
-    public static PanelDescription FromJson(string json) =>
-        JsonSerializer.Deserialize<PanelDescription>(json) ?? throw new ContentError("Panel description JSON decoded to null");
+    public static PanelDescription FromJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Object && (root.TryGetProperty("book", out _) || root.TryGetProperty("phoneBook", out _) || root.TryGetProperty("biography", out _) || root.TryGetProperty("confirmation", out _) ||
+            root.TryGetProperty("notice", out _) || root.TryGetProperty("choice", out _) || root.TryGetProperty("textEntry", out _)))
+        {
+            if (root.TryGetProperty("layout", out _) || root.TryGetProperty("elements", out _) ||
+                root.TryGetProperty("frame", out _) || root.TryGetProperty("width", out _))
+                throw new ContentError("Native dialogs cannot specify a custom layout");
+            var spec = root.Deserialize<SimsNative.Plugins.PluginWindow>(PackContentPaths.CamelCaseJsonReadOptions)
+                ?? throw new ContentError("Empty dialog");
+            if (spec.Biography != null && !root.TryGetProperty("title", out _)) spec = spec with { Title = "" };
+            try { spec.ValidateDialog(); }
+            catch (ArgumentException e) { throw new ContentError(e.Message); }
+            return new PanelDescription
+            {
+                SchemaVersion = spec.SchemaVersion, Id = spec.Id, Title = spec.Title, TitleBinding = spec.TitleBinding,
+                NativeDialog = spec, Frame = default, Elements = []
+            };
+        }
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("layout", out _))
+        {
+            if (root.TryGetProperty("elements", out _) || root.TryGetProperty("frame", out _))
+                throw new ContentError("A panel cannot specify both automatic and absolute layout");
+            var spec = root.Deserialize<SimsNative.Plugins.PluginWindow>(PackContentPaths.CamelCaseJsonReadOptions)
+                ?? throw new ContentError("Empty window layout");
+            try { return ReadFrames(spec.ToPanelJson()) with { Window = spec }; }
+            catch (ArgumentException e) { throw new ContentError(e.Message); }
+        }
+        return ReadFrames(json);
+    }
 
-    public string ToJson() => JsonSerializer.Serialize(this);
+    private static PanelDescription ReadFrames(string json) =>
+        JsonSerializer.Deserialize<PanelDescription>(json, PackContentPaths.CamelCaseJsonReadOptions)
+            ?? throw new ContentError("Panel description JSON decoded to null");
+
+    public string ToJson() => (NativeDialog ?? Window)?.ToJson() ?? JsonSerializer.Serialize(this);
 
     public void Validate()
     {
@@ -998,20 +1124,37 @@ public sealed record PanelDescription
         if (!IsIdentifier(Id))
             throw new ContentError($"Panel ID {Id} must be 1-64 lowercase letters, digits, dots, underscores or hyphens");
 
-        if (string.IsNullOrEmpty(Title) || Title.Length > 128)
+        if (Title is null || Title.Length > 128 || NativeDialog is null && Title.Length == 0)
             throw new ContentError($"Panel {Id} title must be 1-128 characters");
 
+        if (NativeDialog is { } dialog)
+        {
+            if (Elements is not { Count: 0 } || Frame != default || Id != dialog.Id || Title != dialog.Title || TitleBinding != dialog.TitleBinding)
+                throw new ContentError("Native dialog does not match the panel declaration");
+            try { dialog.ValidateDialog(); }
+            catch (ArgumentException e) { throw new ContentError(e.Message); }
+            return;
+        }
+
         var screen = new Rect(0, 0, LogicalWidth, LogicalHeight);
+        if (PanelMode != null && (!Plain || Frame.Width != 800 || Frame.Height != 183 || PanelMode is not ("live" or "buy" or "build" or "options" or "camera")))
+            throw new ContentError($"Panel {Id} needs a gameplay mode and an 800 by 183 plain layout");
+        if (Plain && (!AutoLayout || FullScreen || Hud))
+            throw new ContentError($"Panel {Id} must use a custom window layout");
+        if (FullScreen && (!AutoLayout || Hud || Frame != screen))
+            throw new ContentError("A full screen must cover the 800x600 logical interface");
         if (Frame.Width < 32 || Frame.Height < 32 || !screen.Contains(Frame))
             throw new ContentError($"Panel {Id} frame must fit the 800x600 logical interface");
 
         if (Elements is null || Elements.Count > MaximumElements)
             throw new ContentError($"Panel {Id} has more than {MaximumElements} elements");
 
-        if (Frame.Width < 140 || Frame.Height < TitleHeight + CloseBandHeight + 8)
+        if (Frame.Width < 140 || !Hud && !Plain && Frame.Height < TitleHeight + CloseBandHeight + 8)
             throw new ContentError($"Panel {Id} must be at least 140x{TitleHeight + CloseBandHeight + 8}");
 
-        var local = new Rect(0, TitleHeight, Frame.Width, Frame.Height - TitleHeight - CloseBandHeight);
+        if (Hud && (!AutoLayout || Frame.Width > 400 || Frame.Height > SimsNative.Plugins.PlumbobUI.HudHeightLimit))
+            throw new ContentError("Expected a compact HUD layout");
+        var local = ContentArea;
         var ids = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var element in Elements)
@@ -1020,6 +1163,45 @@ public sealed record PanelDescription
                 throw new ContentError($"Panel {Id} contains null element");
 
             string name = $"Panel {Id} element {element.Id}";
+            bool choice = element.Kind is Kind.Inventory or Kind.FamilyList or Kind.Select or Kind.Radio or Kind.Dropdown;
+            if (element.Size is { } size)
+            {
+                if (!Enum.IsDefined(size)) throw new ContentError($"{name} has an unknown button size");
+                var metrics = SimsNative.Plugins.PlumbobUI.ButtonMetrics(size);
+                var kind = size == SimsNative.Plugins.ButtonSize.Large ? Kind.CreationButton : Kind.Button;
+                if (element.Kind != kind || element.Frame.Height != metrics.Height || element.Frame.Width < metrics.MinimumWidth)
+                    throw new ContentError($"{name} does not match the button size");
+            }
+            if (element.LabelStyle is { } style && (element.Kind != Kind.Label || !style.IsValid()))
+                throw new ContentError($"{name} has an invalid label style");
+            if (element.Deboss.HasValue && element.Kind is not (Kind.Icon or Kind.Image))
+                throw new ContentError($"{name} cannot be debossed");
+            if (element.Direction != null && (element.Kind != Kind.Icon || element.Direction is not ("left" or "right") ||
+                element.Shape != null || element.Glyph != null || element.Deboss.HasValue ||
+                element.Resource != SimsNative.Plugins.PlumbobUI.ArrowResource(element.Direction) ||
+                element.Frame.Width != SimsNative.Plugins.PlumbobUI.ArrowWidth || element.Frame.Height != SimsNative.Plugins.PlumbobUI.ArrowHeight))
+                throw new ContentError($"{name} does not match the arrow frame");
+            if (element.Shape != null || element.Glyph != null)
+            {
+                try
+                {
+                    var slot = SimsNative.Plugins.PluginSelectorFrame.For(element.Shape);
+                    if (element.Glyph != null) _ = SimsNative.Plugins.PluginSelectorFrame.For(element.Glyph);
+                    if (SimsNative.Plugins.PluginSelectorFrame.IsFilter(element.Shape) && (element.Glyph != null || element.Deboss == true)
+                        || SimsNative.Plugins.PluginSelectorFrame.IsFilter(element.Glyph))
+                        throw new ContentError($"{name} must use the filter symbol and border");
+                    if (element.Kind != Kind.Icon || element.Resource != slot.Resource ||
+                        element.Frame.Width != slot.Width || element.Frame.Height != slot.Height)
+                        throw new ContentError($"{name} does not match the selector frame");
+                }
+                catch (ArgumentException e) { throw new ContentError(e.Message); }
+            }
+            if (!choice && element.Options != null)
+                throw new ContentError($"{name} cannot have options");
+            if (Hud && (choice || element.Kind is Kind.Input or Kind.NameField or Kind.Slider || element.Id == "close"))
+                throw new ContentError($"{name} is unavailable on the HUD");
+            if (element.Members != null && element.Kind != Kind.FamilyRow)
+                throw new ContentError($"{name} cannot have family members");
             if (!IsIdentifier(element.Id) || !ids.Add(element.Id))
                 throw new ContentError($"{name} needs a unique identifier");
 
@@ -1029,6 +1211,8 @@ public sealed record PanelDescription
                     $"{name} must lie inside the panel content area; element frames are relative to the panel, below its {TitleHeight}-point title band and above its {CloseBandHeight}-point close band");
             }
 
+            if (element.Tooltip?.Length > 256)
+                throw new ContentError($"{name} tooltip exceeds 256 characters");
             if (element.Text is not null && element.Text.Length > 256)
                 throw new ContentError($"{name} text exceeds 256 characters");
             if (element.AccessibilityLabel is not null && element.AccessibilityLabel.Length > 256)
@@ -1046,6 +1230,22 @@ public sealed record PanelDescription
                         throw new ContentError($"{name} cannot have an action or resource");
                     break;
 
+                case Kind.FamilyRow:
+                    if (element.Members is not { Length: >= 1 and <= SimsNative.Plugins.PlumbobUI.FamilyMemberLimit } members ||
+                        members.Any(m => !IsIdentifier(m) || m.Length > 60 || m == element.Binding || m + PortraitTipSuffix == element.Binding) ||
+                        element.Frame.Height != SimsNative.Plugins.PlumbobUI.FamilyRowHeight ||
+                        element.Frame.Width < SimsNative.Plugins.PlumbobUI.FamilyRowWidth(members.Length) ||
+                        element.Binding == null || string.IsNullOrWhiteSpace(element.Text) || element.Text.Length > 256 ||
+                        element.Text.Any(char.IsControl) || element.Resource != null || element.Minimum != null || element.Maximum != null)
+                        throw new ContentError($"{name} needs a name, a selection binding and room for one to eight portraits");
+                    goto case Kind.Button;
+                case Kind.CreationButton:
+                    if (element.Frame.Height != SimsNative.Plugins.PlumbobUI.CreationButtonHeight ||
+                        element.Frame.Width < SimsNative.Plugins.PlumbobUI.MinimumCreationButtonWidth ||
+                        string.IsNullOrWhiteSpace(element.Text) || element.Text.Any(char.IsControl) ||
+                        element.Resource != null || element.Minimum != null || element.Maximum != null)
+                        throw new ContentError($"{name} needs a caption and a 62-pixel creation button at least 110 pixels wide");
+                    goto case Kind.Button;
                 case Kind.Button:
                     if (element.Action is null || !IsIdentifier(element.Action))
                         throw new ContentError($"{name} needs a valid action");
@@ -1053,6 +1253,49 @@ public sealed record PanelDescription
                         throw new ContentError($"{name} needs text or a binding");
                     break;
 
+                case Kind.Inventory:
+                case Kind.FamilyList:
+                case Kind.Select:
+                case Kind.Radio:
+                case Kind.Dropdown:
+                    try
+                    {
+                        SimsNative.Plugins.PluginOption.Validate(element.Options, element.Frame.Width, element.Frame.Height,
+                            element.Kind == Kind.Radio, element.Kind == Kind.Dropdown,
+                            element.Kind == Kind.FamilyList ? element.Binding ?? element.Id : null, element.Kind == Kind.Inventory);
+                    }
+                    catch (ArgumentException ex) { throw new ContentError($"{name} {ex.Message}"); }
+                    goto case Kind.Input;
+                case Kind.NameField:
+                    if (element.Frame.Width < 60 || element.Frame.Height != SimsNative.Plugins.PlumbobUI.NameFieldHeight)
+                        throw new ContentError($"{name} requires a 42-pixel name field at least 60 pixels wide");
+                    goto case Kind.Input;
+                case Kind.Input:
+                case Kind.Checkbox:
+                case Kind.Slider:
+                    bool search = element.Kind == Kind.Input && element.Resource == "plumbob:search";
+                    if (element.Binding is null || !IsIdentifier(element.Action) || element.Resource is not null && !search)
+                        throw new ContentError($"{name} needs a binding, action and supported field style");
+                    int minimumWidth = search ? 64 : 40;
+                    if (element.Frame.Width < minimumWidth || element.Frame.Height < 18)
+                        throw new ContentError($"{name} needs at least {minimumWidth} by 18 pixels");
+                    if (element.Kind != Kind.Slider) break;
+                    if ((element.Minimum ?? 0) < int.MinValue || (element.Maximum ?? 100) > int.MaxValue ||
+                        Math.Truncate(element.Minimum ?? 0) != (element.Minimum ?? 0) ||
+                        Math.Truncate(element.Maximum ?? 100) != (element.Maximum ?? 100))
+                        throw new ContentError($"{name} needs integer slider endpoints");
+                    goto case Kind.Meter;
+
+                case Kind.Personality:
+                case Kind.PointPool:
+                    if (element.Binding == null || element.Resource != null || element.Minimum != null || element.Maximum != null ||
+                        element.Action != null && (element.Kind == Kind.PointPool || !IsIdentifier(element.Action)) ||
+                        element.Frame.Height != SimsNative.Plugins.PlumbobUI.PointHeight ||
+                        element.Frame.Width != (element.Kind == Kind.PointPool ? SimsNative.Plugins.PlumbobUI.PoolWidth : SimsNative.Plugins.PlumbobUI.TraitWidth))
+                        throw new ContentError($"{name} needs a fixed personality meter and a binding");
+                    break;
+
+                case Kind.Need:
                 case Kind.Meter:
                     if (element.Binding is null)
                         throw new ContentError($"{name} needs a binding");
@@ -1062,7 +1305,13 @@ public sealed record PanelDescription
                         throw new ContentError($"{name} needs minimum below maximum");
                     break;
 
+                case Kind.Icon:
+                    if (!IsIdentifier(element.Action) || string.IsNullOrWhiteSpace(element.Text))
+                        throw new ContentError($"{name} needs an action and icon label");
+                    if (element.Resource is "plumbob:eyedropper" or "plumbob:foundation") break;
+                    goto case Kind.Image;
                 case Kind.Image:
+                    if (element.Kind == Kind.Image && element.Resource == "plumbob:toolbar") break;
                     if (element.Resource is null)
                         throw new ContentError($"{name} needs a UIGraphics resource");
                     string key = LotScene.ResourceKey(element.Resource);
@@ -1073,20 +1322,85 @@ public sealed record PanelDescription
                     if (!key.StartsWith("uigraphics/", StringComparison.Ordinal) || extension is not ("bmp" or "tga"))
                         throw new ContentError($"{name} resource must be a BMP or TGA under UIGraphics");
                     break;
+
+                case Kind.Well:
+                case Kind.PreviewWell:
+                    int minSize = element.Kind == Kind.PreviewWell ? SimsNative.Plugins.PlumbobUI.MinimumPreviewSize
+                        : SimsNative.Plugins.PlumbobUI.MinimumWellSize;
+                    if (element.Frame.Width < minSize || element.Frame.Height < minSize ||
+                        element.Text != null || element.Binding != null || element.Action != null || element.Resource != null ||
+                        element.Tooltip != null || element.Minimum != null || element.Maximum != null)
+                        throw new ContentError($"{name} requires a passive well at least {minSize} × {minSize} pixels");
+                    break;
+                case Kind.FramedPortrait:
+                    if (element.Binding is { Length: > 58 })
+                        throw new ContentError($"{name} binding must leave room for .state");
+                    if (element.Frame.Width != SimsNative.Plugins.PlumbobUI.PortraitSize || element.Frame.Height != SimsNative.Plugins.PlumbobUI.PortraitSize)
+                        throw new ContentError($"{name} requires a 45 × 45 portrait frame");
+                    goto case Kind.Portrait;
+                case Kind.Portrait:
+                    if (element.Binding is null)
+                        throw new ContentError($"{name} needs a binding");
+                    if (element.Action is not null && !IsIdentifier(element.Action))
+                        throw new ContentError($"{name} has an invalid action");
+                    if (element.Text is not null || element.Resource is not null)
+                        throw new ContentError($"{name} cannot have text or a resource");
+                    break;
+
+                case Kind.Rule:
+                    if (element.Text is not null || element.Action is not null || element.Resource is not null)
+                        throw new ContentError($"{name} cannot have text, an action or a resource");
+                    break;
             }
         }
     }
 
+    public const string PortraitTipSuffix = ".tip";
+
+    public static (int Columns, int Rows, string File)? PortraitReference(Element element, IReadOnlyDictionary<string, string> values)
+    {
+        return element.Kind is Kind.Portrait or Kind.FramedPortrait && element.Binding is { } binding ? PortraitReference(binding, values) : null;
+    }
+
+    internal static (int Columns, int Rows, string File)? PortraitReference(string binding, IReadOnlyDictionary<string, string> values)
+    {
+        if (!values.TryGetValue(binding, out string? raw)) return null;
+        int colon = raw.IndexOf(':');
+        if (colon <= 0 || colon >= raw.Length - 1) return null;
+        var layout = raw.AsSpan(0, colon);
+        int cross = layout.IndexOf('x');
+        int rows = 1;
+        if (cross >= 0 && !int.TryParse(layout[(cross + 1)..], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out rows))
+            return null;
+        return int.TryParse(cross >= 0 ? layout[..cross] : layout, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int columns)
+            && columns is >= 1 and <= 8 && rows is >= 1 and <= 8
+                ? (columns, rows, raw[(colon + 1)..])
+                : null;
+    }
+
+    public static bool RuleVisible(Element element, IReadOnlyDictionary<string, string> values) =>
+        element.Kind == Kind.Rule
+        && (element.Binding is not { } binding || (values.TryGetValue(binding, out string? raw) && raw.Length > 0));
+
     public string DisplayText(Element element, IReadOnlyDictionary<string, string> values)
     {
-        if (element.Binding is { } binding && values.TryGetValue(binding, out string? value))
-            return value;
+        if (element.Kind == Kind.Icon && element.Binding is { } icon && values.GetValueOrDefault(icon) is "selected" or "disabled" or "enabled")
+            return element.Text ?? "";
+        if (element.Kind is not (Kind.CreationButton or Kind.FamilyRow) && element.Shape == null && element.Direction == null && element.Binding is { } binding && values.TryGetValue(binding, out string? value))
+            return element.Size.HasValue && value is "disabled" or "enabled" ? element.Text ?? "" : value;
         return element.Text ?? string.Empty;
     }
 
+    internal static int Points(Element element, IReadOnlyDictionary<string, string> values) =>
+        element.Binding != null && values.TryGetValue(element.Binding, out string? raw) &&
+        int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int points)
+            ? Math.Clamp(points, 0, element.Kind == Kind.PointPool ? 25 : 10) : 0;
+
     public double? MeterFraction(Element element, IReadOnlyDictionary<string, string> values)
     {
-        if (element.Kind != Kind.Meter || element.Binding is not { } binding
+        if (element.Kind is not (Kind.Meter or Kind.Slider or Kind.Need) || element.Binding is not { } binding
             || !values.TryGetValue(binding, out string? raw)
             || !double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value)
             || !double.IsFinite(value))

@@ -187,6 +187,11 @@ internal sealed partial class SimulationServer
             current.SetObjectPosition(root, referenceObject.Position);
             return;
         }
+        if (current.DiagonalMount(root, destination) != 0)
+        {
+            foreach (var member in members) current.SetObjectPosition(member, SimulationWorld.DiagonalMemberPosition(root, member, destination));
+            return;
+        }
         var rootState = root.SavedMultiTileState;
         var rootOffsetX = (rootState?.Value0x1A0 ?? 0) << 4;
         var rootOffsetY = (rootState?.Value0x1A4 ?? 0) << 4;
@@ -543,9 +548,7 @@ internal sealed partial class SimulationServer
 
         var nbrsChunk = neighborhood?.OfType(ResourceType.Parse("NBRS")).FirstOrDefault();
         var existingNeighbors = nbrsChunk is not null ? Neighbors.Read(neighborhood!, nbrsChunk) : null;
-        var neighborEntries = existingNeighbors?.Entries
-            .Where(e => registry is null || registry.Find(e.Guid) is not null)
-            .ToList() ?? new List<Neighbor>();
+        var neighborEntries = existingNeighbors?.Entries.ToList() ?? new List<Neighbor>();
         var usedNeighborIds = new HashSet<short>(neighborEntries.Select(e => e.NeighborId));
         var usedSlots = new HashSet<int>(neighborEntries.Select(e => e.Slot));
 
@@ -554,7 +557,7 @@ internal sealed partial class SimulationServer
         var usedFamilyChunkIds = new HashSet<int>(neighborhood?.OfType(ResourceType.Parse("FAMI")).Select(c => (int)c.Id) ?? []);
         var familyChunkId = 1;
         while (usedFamilyChunkIds.Contains(familyChunkId)) familyChunkId++;
-        var familyNumber = existingFamilies.Count == 0 ? 1 : existingFamilies.Max(f => f.FamilyNumber) + 1;
+        var familyNumber = NeighborhoodPopulation.NextFamilyNumber(existingFamilies);
 
         var requestedHouse = request.TryGetProperty("house", out var houseProp) && houseProp.ValueKind != JsonValueKind.Null
             ? (houseProp.TryGetInt16(out var parsedHouse) ? parsedHouse : throw new ArgumentException("house must be a 16-bit integer"))
@@ -626,32 +629,7 @@ internal sealed partial class SimulationServer
             BinaryPrimitives.WriteUInt32LittleEndian(objdBytes.AsSpan(0x8c, 4), templateGuid);
             BinaryPrimitives.WriteUInt32LittleEndian(objdBytes.AsSpan(0x1c, 4), newGuid);
 
-            var ctssChunk = templateIff.Find(ResourceType.Parse("CTSS"), 2000);
-            byte[] ctssBytes;
-            if (ctssChunk is not null)
-            {
-                var ctssTable = StringTable.Read(templateIff, ctssChunk);
-                ctssBytes = UpdateCtssStrings(ctssTable, member.Name, member.Bio);
-            }
-            else
-            {
-                var ctssEncoding = ResourceReader.EncodingForLanguage(1);
-                using var ms = new MemoryStream();
-                using var w = new BinaryWriter(ms);
-                w.Write((short)-3);
-                w.Write((short)2);
-                w.Write((byte)1);
-                w.Write(ctssEncoding.GetBytes(member.Name));
-                w.Write((byte)0);
-                w.Write((byte)0);
-                w.Write((byte)1);
-                w.Write(ctssEncoding.GetBytes(member.Bio));
-                w.Write((byte)0);
-                w.Write((byte)0);
-                w.Flush();
-                ctssBytes = ms.ToArray();
-            }
-
+            var ctssBytes = StringTable.CreateLanguageValues([member.Name, member.Bio], language);
             var isChild = member.Child;
             var isFemale = member.Female;
             var strChunk = templateIff.Find(ResourceType.Parse("STR#"), 200);
@@ -659,8 +637,7 @@ internal sealed partial class SimulationServer
             var strBytes = UpdateBodystrings(strTable, isChild, isFemale, member.BodyChoice, member.HeadChoice, member.Skin);
 
             var newCharIff = templateIff.WithChunkDataResized(ResourceType.Parse("OBJD"), 128, objdBytes);
-            if (ctssChunk is not null)
-                newCharIff = newCharIff.WithChunkDataResized(ctssChunk.Type, ctssChunk.Id, ctssBytes);
+            newCharIff = newCharIff.WithAddedOrReplacedChunk(ResourceType.Ctss, 2000, ctssBytes);
             newCharIff = strChunk is not null
                 ? newCharIff.WithChunkDataResized(strChunk.Type, strChunk.Id, strBytes)
                 : newCharIff.WithAddedOrReplacedChunk(ResourceType.Parse("STR#"), 200, strBytes);
@@ -716,6 +693,7 @@ internal sealed partial class SimulationServer
             personData[59] = skinColor;
             personData[(int)PersonData.SkinColor] = skinColor;
             personData[(int)PersonData.FamilyNumber] = (short)familyChunkId;
+            personData[(int)PersonData.NeighborId] = nextNeighborId;
             personData[(int)PersonData.Gender] = isFemale ? (short)1 : (short)0;
             personData[(int)PersonData.LingeringHouseNumber] = 0;
             var zodiac = member.Zodiac is >= 1 and <= 12
@@ -727,7 +705,7 @@ internal sealed partial class SimulationServer
             var neighbor = new Neighbor(
                 Slot: nextSlot,
                 RecordVersion: 10,
-                Name: member.Name,
+                Name: member.Name.All(c => c <= 255) ? member.Name : Path.GetFileNameWithoutExtension(charFileName),
                 Field0x1C: 0,
                 PersonData: personData,
                 NeighborId: nextNeighborId,
@@ -746,7 +724,7 @@ internal sealed partial class SimulationServer
             var famiBytes = newFamily.Write((ushort)familyChunkId);
             neighborhood = neighborhood.WithAddedOrReplacedChunk(ResourceType.Parse("FAMI"), (ushort)familyChunkId, famiBytes, 0, familyName);
 
-            var famsBytes = CreateFAMsChunk(familyName);
+            var famsBytes = StringTable.CreateLanguageValues([familyName], language);
             neighborhood = neighborhood.WithAddedOrReplacedChunk(ResourceType.Parse("FAMs"), (ushort)familyChunkId, famsBytes, 0, familyName);
 
             var maxSlot = neighborEntries.Count == 0 ? 0 : neighborEntries.Max(e => e.Slot) + 1;
@@ -878,21 +856,6 @@ internal sealed partial class SimulationServer
 
     private byte[] UpdateBodystrings(StringTable? table, bool isChild, bool isFemale, string? bodyChoice, string? headChoice, string skin) =>
         HouseholdAppearance.BuildCharacterBodyStrings(table, game, registry, isChild, isFemale, bodyChoice, headChoice, skin);
-
-    private static byte[] CreateFAMsChunk(string familyName)
-    {
-        var encoding = ResourceReader.EncodingForLanguage(1);
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        writer.Write((short)-3);
-        writer.Write((short)1);
-        writer.Write((byte)1);
-        writer.Write(encoding.GetBytes(familyName));
-        writer.Write((byte)0);
-        writer.Write((byte)0);
-        writer.Flush();
-        return stream.ToArray();
-    }
 
     private bool IsAwayLot(string userData, short targetHouse) =>
         suspendedHomeLot is not null && suspendedHomeLot.HomeHouse != targetHouse ||
@@ -1090,6 +1053,36 @@ internal sealed partial class SimulationServer
         }
     }
 
+    private bool sharpPortraits;
+
+    private PanelImages NewPanelImages(ObjectRegistry source) => new(SceneDirectory, source)
+    {
+        SharpPortraits = sharpPortraits,
+        HeadMeshes = entry => PortraitHeadMeshes(entry)?.Meshes,
+    };
+
+    private (List<AvatarSceneGeometry.PosedHeadMesh> Meshes, XPerson? Live)? PortraitHeadMeshes(ObjectEntry entry)
+    {
+        if (registry is null || string.IsNullOrEmpty(game)) return null;
+        var live = world?.WalkOrder.OfType<XPerson>().FirstOrDefault(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == entry.Guid);
+        var target = live is { SavedCharacter: not null } ? live : CreatePortraitPersonFromEntry(entry, language);
+        if (target is null) return null;
+        var savedPresentation = target.PresentationCharacter;
+        var savedOutfit = target[PersonData.CurrentOutfit];
+        try
+        {
+            target.PresentationCharacter = null;
+            target[PersonData.CurrentOutfit] = 0;
+            var meshes = AvatarSceneGeometry.For(game, registry).BuildHeadMeshes(target, 1, 0, static (_, _) => 0, new LotCamera(0, 128, 128), portrait: true);
+            return meshes.Count == 0 ? null : (meshes, live);
+        }
+        finally
+        {
+            target.PresentationCharacter = savedPresentation;
+            target[PersonData.CurrentOutfit] = savedOutfit;
+        }
+    }
+
     private bool RefreshPendingPersonPortraits()
     {
         if (registry is null || string.IsNullOrEmpty(game)) return false;
@@ -1113,22 +1106,12 @@ internal sealed partial class SimulationServer
         if (candidates is null || candidates.Count == 0) return false;
 
         var refreshedAny = false;
-        var geometry = AvatarSceneGeometry.For(game, registry);
         foreach (var guid in candidates)
         {
             if (registry.Find(guid) is not { Scan: ObjectScan.People } entry) continue;
-            var livePerson = world?.WalkOrder.OfType<XPerson>().FirstOrDefault(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == guid);
-            var targetPerson = livePerson is { SavedCharacter: not null } ? livePerson : CreatePortraitPersonFromEntry(entry, language);
-            if (targetPerson is null) continue;
-
-            var savedPresentation = targetPerson.PresentationCharacter;
-            var savedOutfit = targetPerson[PersonData.CurrentOutfit];
             try
             {
-                targetPerson.PresentationCharacter = null;
-                targetPerson[PersonData.CurrentOutfit] = 0;
-                var headMeshes = geometry.BuildHeadMeshes(targetPerson, 1, 0, static (_, _) => 0, new LotCamera(0, 128, 128));
-                if (headMeshes.Count == 0) continue;
+                if (PortraitHeadMeshes(entry) is not var (headMeshes, livePerson)) continue;
                 var updatedIff = SimPortrait.WithPortraits(entry.File, headMeshes);
                 registry.ReplaceEntryFile(guid, updatedIff, markDirty: true);
                 images?.SetRegistry(registry);
@@ -1139,11 +1122,6 @@ internal sealed partial class SimulationServer
             }
             catch
             {
-            }
-            finally
-            {
-                targetPerson.PresentationCharacter = savedPresentation;
-                targetPerson[PersonData.CurrentOutfit] = savedOutfit;
             }
         }
         return refreshedAny;

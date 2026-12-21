@@ -22,7 +22,15 @@ public sealed class OriginalUIStrings
     public static readonly IReadOnlyList<int> SplashProgressOrder = [3, 5, 6, 7, 8, 14, 9, 16, 10, 4, 11, 12, 13];
 
     private readonly IReadOnlyDictionary<ushort, IReadOnlyList<string>> _tables;
-    private readonly int _languageCode;
+    public bool Use24HourTime { get; internal set; }
+
+    internal string ClockText(int hour, int minute)
+    {
+        if (Use24HourTime) return FormattableString.Invariant($"{hour:D2}:{minute:D2}");
+        int hour12 = hour % 12 == 0 ? 12 : hour % 12;
+        string marker = PanelTip(hour < 12 ? 21 : 22, hour < 12 ? "AM" : "PM");
+        return FormattableString.Invariant($"{hour12}:{minute:D2} {marker}");
+    }
     private readonly string? _inventoryTitleText;
     private readonly IReadOnlyList<string> _motiveLabels;
     private readonly IReadOnlyList<string> _petMotiveLabels;
@@ -52,7 +60,7 @@ public sealed class OriginalUIStrings
     public OriginalUIStrings(GameContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        _languageCode = content.Language.Code;
+        Use24HourTime = content.Language.Code is not (1 or 2 or 19);
 
         byte[]? liveData = TryReadContent(content, "GameData/Live.iff", "Live.iff");
         IReadOnlyDictionary<ushort, IReadOnlyList<string>> liveStrings = liveData is not null
@@ -238,16 +246,7 @@ public sealed class OriginalUIStrings
                 return null;
             }
 
-            string FormatHour(int hour)
-            {
-                if (_languageCode is 1 or 2 or 19)
-                {
-                    int hour12 = hour % 12 == 0 ? 12 : hour % 12;
-                    string marker = PanelTip(hour < 12 ? 21 : 22, hour < 12 ? "AM" : "PM");
-                    return $"{hour12}:00 {marker}";
-                }
-                return $"{hour:D2}:00";
-            }
+            string FormatHour(int hour) => ClockText(hour, 0);
 
             string description = template
                 .Replace("$Start", FormatHour(start), StringComparison.Ordinal)
@@ -682,6 +681,8 @@ public sealed class OriginalUIStrings
 
     public string BulldozeTitle() => Value(131, 0, "Bulldoze House?");
     public string BulldozeMessage() => Value(131, 1, "Do you want to bulldoze this house?");
+    public string BulldozeLotTitle() => Value(131, 14, "Bulldoze Lot?");
+    public string BulldozeLotMessage() => Value(131, 15, "Do you want to bulldoze this lot?");
 
     public string RezoneTitle() => Value(250, 0, "Rezone House?");
     public string RezoneMessage() => Value(250, 1, "This lot is currently zoned as a %s lot. Please choose what type of lot you want this to be:");
@@ -1107,9 +1108,12 @@ public sealed class OriginalStringResource
         foreach (var (chunkID, languageSets) in parsed)
         {
             var strings = languageIndex < languageSets.Length ? languageSets[languageIndex] : [];
-            selected[chunkID] = strings.Count == 0
-                ? (languageSets.Length > 0 ? languageSets[0] : Array.Empty<string>())
-                : strings;
+            var english = languageSets[0];
+            if (languageIndex != 0 && strings.Count > 0)
+                for (int i = 0; i < english.Count; i++)
+                    if (i >= strings.Count) strings.Add(english[i]);
+                    else if (strings[i].Length == 0) strings[i] = english[i];
+            selected[chunkID] = strings.Count == 0 ? english : strings;
         }
 
         return selected;
@@ -1199,8 +1203,9 @@ public sealed class OriginalStringResource
                     }
 
                     int language = data[position++];
-                    if (ReadCString(data, ref position, end, utf8: false) is not { } value ||
-                        ReadCString(data, ref position, end, utf8: false) is null)
+                    byte encoding = (byte)(language == 0 ? selectedLanguage : language);
+                    if (ReadCString(data, ref position, end, false, encoding) is not { } value ||
+                        ReadCString(data, ref position, end, false, encoding) is null)
                     {
                         return null;
                     }
@@ -1268,7 +1273,7 @@ public sealed class OriginalStringResource
         return value;
     }
 
-    private static string? ReadCString(byte[] data, ref int position, int end, bool utf8)
+    private static string? ReadCString(byte[] data, ref int position, int end, bool utf8, byte language = 1)
     {
         if (position > end)
         {
@@ -1285,7 +1290,8 @@ public sealed class OriginalStringResource
             return null;
         }
 
-        string value = DecodeString(data.AsSpan(start, position - start), utf8);
+        var bytes = data.AsSpan(start, position - start);
+        string value = utf8 ? DecodeString(bytes, true) : SimsEngine.Formats.ResourceReader.Decode(bytes, language);
         position++;
         return value;
     }

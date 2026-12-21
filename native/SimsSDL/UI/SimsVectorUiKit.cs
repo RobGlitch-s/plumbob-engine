@@ -25,6 +25,7 @@ public static partial class SimsVectorUiKit
     public static readonly (byte R, byte G, byte B) TextSelected = (0, 255, 255);
     public static readonly (byte R, byte G, byte B) TextTitle = (232, 240, 255);
     public static readonly (byte R, byte G, byte B) TextMuted = (142, 154, 192);
+    public static readonly (byte R, byte G, byte B) TextDialogDisabled = (64, 93, 95);
     public static readonly (byte R, byte G, byte B) TextDisabled = (108, 120, 152);
     public static readonly (byte R, byte G, byte B) TextOkGreen = (96, 246, 172);
     public static readonly (byte R, byte G, byte B) TextWarnAmber = (255, 218, 108);
@@ -472,7 +473,6 @@ public static partial class SimsVectorUiKit
         return img;
     }
 
-    // Recreates WinBtn.bmp and NbhdTileBtn.bmp at arbitrary sizes without cap stretching.
     public static VectorBannerRenderer.RasterImage RenderSlantedButtonStrip(int w1x, int h1x, bool highlighted = false, int scale = 4) =>
         RenderFittedSlantedButtonStrip(w1x, h1x, highlighted, scale);
 
@@ -748,10 +748,64 @@ public static partial class SimsVectorUiKit
         return img;
     }
 
-    // Recreates FamilyPickItemBkg.bmp.
+    private static VectorBannerRenderer.RasterImage RenderFamilyRows(int width, int scale)
+    {
+        const int height = SimsNative.Plugins.PlumbobUI.FamilyRowHeight;
+        string key = $"family-rows:{width}:{scale}";
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+
+        int w = width * scale, h = height * scale;
+        var pixels = new byte[w * h * 3 * 4];
+        var rim = new float[w];
+        var fill = new float[w];
+        for (int px = 0; px < w; px++)
+        {
+            float t = (px + .5f) / w;
+            rim[px] = 245.5f + t * (-566.5f + t * (1013 + t * (-986.5f + t * 362.5f)));
+            fill[px] = 124 + t * (-243 + t * (390 + t * (-349 + t * 121)));
+        }
+
+        static float Cap(float y, float radius) =>
+            10 * (1 - MathF.Sqrt(Math.Max(0, 1 - y * y / (radius * radius))));
+
+        Parallel.For(0, h, py =>
+        {
+            float y = Math.Abs((py + .5f) / scale - 34);
+            if (y >= 33) return;
+            float outer = Cap(y, 33), inner = Cap(y, 31);
+            for (int px = 0; px < w; px++)
+            {
+                float x = (px + .5f) / scale;
+                float alpha = Math.Clamp((Math.Min(x - 1.2f, width - x - .7f) - outer) * scale + .5f, 0, 1);
+                if (alpha <= 0) continue;
+                float inside = y >= 31 ? 0 : Math.Clamp((Math.Min(x - 9.35f, width - x - 8.35f) - inner) * scale + .5f, 0, 1);
+                float light = rim[px] * (1 - inside);
+                float shade = fill[px] * inside;
+                int i = (py * w + px) * 4;
+                byte a = Byte(255 * alpha);
+                pixels[i] = Byte(light * .49f);
+                pixels[i + 1] = Byte(light * .51f);
+                pixels[i + 2] = Byte(59 + light * .38f);
+                pixels[i + 3] = a;
+                i += w * h * 4;
+                pixels[i] = pixels[i + 1] = Byte(light);
+                pixels[i + 2] = Byte(59 + light * .767f);
+                pixels[i + 3] = a;
+                i += w * h * 4;
+                pixels[i] = Byte(shade);
+                pixels[i + 1] = Byte(light + shade);
+                pixels[i + 2] = Byte(59 + (light + shade) * .767f);
+                pixels[i + 3] = a;
+            }
+        });
+        return Cache[key] = new VectorBannerRenderer.RasterImage(w, h * 3, pixels, new(width, height * 3));
+    }
+
     public static VectorBannerRenderer.RasterImage RenderListRowStrip(int w1x, int h1x, int scale = 4)
     {
         scale = Math.Clamp(scale, 1, 6);
+        if (h1x == SimsNative.Plugins.PlumbobUI.FamilyRowHeight && w1x >= 40)
+            return RenderFamilyRows(w1x, scale);
         string key = $"listrow_ps55:{w1x}:{h1x}:{scale}";
         if (Cache.TryGetValue(key, out var cached))
             return cached;

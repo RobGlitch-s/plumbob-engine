@@ -121,8 +121,8 @@ public static class NeighborhoodExport
                         Environment.SetEnvironmentVariable("SIMS_ENGINE", "native");
                     }
 
-                    SimulationHost.PrepareNeighborhood(content.Root, storageRoot, profileId, neighborhood);
                     var languageCode = (byte)content.Language.Code;
+                    SimulationHost.PrepareNeighborhood(content.Root, storageRoot, profileId, neighborhood, languageCode);
                     if (!string.IsNullOrEmpty(edit))
                     {
                         SimsSimulation.NeighborhoodEdits.Apply(edit, content.Root, profile, languageCode, mode);

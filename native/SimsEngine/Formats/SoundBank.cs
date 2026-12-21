@@ -61,6 +61,7 @@ public sealed class SoundBank : IDisposable
 
     private readonly Dictionary<int, List<string>> musicModes = [];
     private readonly Dictionary<string, SoundResolution> resolutionCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SoundResolution> packSounds = new(StringComparer.Ordinal);
     private readonly object sync = new();
 
     private static readonly string[] StrippedArchivePrefixes =
@@ -1040,6 +1041,28 @@ public sealed class SoundBank : IDisposable
         return next;
     }
 
+    public SoundResolution? ResolveResource(string name, string[] paths, bool loop)
+    {
+        if (paths.Length == 0) return null;
+        lock (sync)
+        {
+            var path = paths[ChooseNonRepeatingIndex(name, paths.Length)];
+            if (!packSounds.TryGetValue(path, out var resource))
+            {
+                try
+                {
+                    var data = File.ReadAllBytes(path);
+                    var key = "pack_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+                    resource = DecodeRawAudio(key, data, "FX", false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+                if (resource is null) return null;
+                packSounds[path] = resource;
+            }
+            return loop ? resource with { IsLoop = true } : resource;
+        }
+    }
+
     public SoundResolution? Resolve(string name, int? pianoSkillLevel = null)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
@@ -2001,5 +2024,6 @@ public sealed class SoundBank : IDisposable
         farEntries.Clear();
         diskFiles.Clear();
         resolutionCache.Clear();
+        packSounds.Clear();
     }
 }

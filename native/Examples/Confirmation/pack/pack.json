@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "example.confirmation",
+  "name": "Confirmation Demo",
+  "version": "1.0.0",
+  "baseGameVersion": "1.90",
+  "dependencies": [],
+  "overrides": [],
+  "plugin": {
+    "assembly": "plugin/ConfirmationDemo.dll",
+    "entryType": "ConfirmationDemo",
+    "apiVersion": 7,
+    "stateVersion": 1
+  },
+  "panels": ["panels/prompt.json", "panels/name.json", "panels/help.json", "panels/guide.json",
+    "panels/wish.json", "panels/adopt.json", "panels/ride.json"]
+}

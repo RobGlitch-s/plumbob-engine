@@ -368,11 +368,8 @@ internal sealed partial class SimulationServer
 
                     var catalogName = registry?.Find(guid)?.CatalogString(0, language);
                     var livePerson = current.WalkOrder.OfType<XPerson>().FirstOrDefault(person => person[PersonData.NeighborId] == contact.Id);
-                    var contactName = !string.IsNullOrWhiteSpace(livePerson?.Name) ? livePerson.Name
-                        : !IsInternalUserLabel(contact.Name) ? contact.Name!
-                        : !string.IsNullOrWhiteSpace(catalogName) ? catalogName
-                        : livePerson?.TypeRecord?.CatalogName is { Length: > 0 } liveCatalog ? liveCatalog
-                        : contact.Name ?? livePerson?.TypeRecord?.Name ?? "";
+                    var contactName = livePerson is not null ? current.SimDisplayName(livePerson)
+                        : SimulationWorld.CharacterName(contact.Name, catalogName);
                     familyContacts.Add(new { neighborId = (int)contact.Id, name = contactName, portrait = images?.Portrait(guid) });
                 }
 
@@ -400,11 +397,8 @@ internal sealed partial class SimulationServer
             var guid = unchecked((uint)contact.TypeRecordKey);
             var catalogName = registry?.Find(guid)?.CatalogString(0, language);
             var livePerson = current.WalkOrder.OfType<XPerson>().FirstOrDefault(person => person[PersonData.NeighborId] == relation);
-            var name = !string.IsNullOrWhiteSpace(livePerson?.Name) ? livePerson.Name
-                : !IsInternalUserLabel(contact.Name) ? contact.Name!
-                : !string.IsNullOrWhiteSpace(catalogName) ? catalogName
-                : livePerson?.TypeRecord?.CatalogName is { Length: > 0 } liveCatalog ? liveCatalog
-                : contact.Name ?? livePerson?.TypeRecord?.Name ?? "";
+            var name = livePerson is not null ? current.SimDisplayName(livePerson)
+                : SimulationWorld.CharacterName(contact.Name, catalogName);
             contacts.Add((family, (short)relation, name, images?.Portrait(guid)));
         }
 
@@ -416,9 +410,8 @@ internal sealed partial class SimulationServer
         }).ToArray();
     }
 
-    private static bool IsInternalUserLabel(string? value) =>
-        string.IsNullOrWhiteSpace(value) ||
-        (value.Length >= 5 && value.StartsWith("user", StringComparison.OrdinalIgnoreCase) && value.AsSpan(4).ToArray().All(char.IsAsciiDigit));
+    internal static bool IsInternalUserLabel(string? value) =>
+        SimulationWorld.IsInternalUserLabel(value);
 
     private Family? ActiveFamily() => (world?.FamilyBudget as FamilyBudget)?.ActiveFamily;
 
@@ -528,11 +521,8 @@ internal sealed partial class SimulationServer
             {
                 neighborID = (int)target.Id,
                 guid,
-                name = !string.IsNullOrWhiteSpace(livePerson?.Name) ? livePerson.Name
-                    : !IsInternalUserLabel(target.Name) ? target.Name!
-                    : !string.IsNullOrWhiteSpace(catalogName) ? catalogName
-                    : livePerson?.TypeRecord?.CatalogName is { Length: > 0 } liveCatalog ? liveCatalog
-                    : target.Name ?? livePerson?.TypeRecord?.Name ?? "",
+                name = livePerson is not null ? current.SimDisplayName(livePerson)
+                    : SimulationWorld.CharacterName(target.Name, catalogName),
                 description = registry?.Find(guid)?.CatalogString(1, language) ?? "",
                 zodiac = (int)targetData[(int)PersonData.Zodiac],
                 personality = new Dictionary<string, short>
@@ -793,10 +783,7 @@ internal sealed partial class SimulationServer
             icon = (int)(record.Icon?.Id ?? 0),
             kind = record.Kind,
             title = record.Kind == 10 && string.IsNullOrEmpty(record.Title) && record.Owner is XPerson callerOwner
-                ? (!string.IsNullOrWhiteSpace(callerOwner.Name) ? callerOwner.Name
-                    : world.Neighbors.TryGetValue(callerOwner[PersonData.NeighborId], out var callerNeighbor) && !IsInternalUserLabel(callerNeighbor.Name) ? callerNeighbor.Name!
-                    : callerOwner.TypeRecord?.CatalogName is { Length: > 0 } cat ? cat
-                    : registry?.Find(PersonGuid(callerOwner))?.CatalogString(0, language) ?? "")
+                ? world.SimDisplayName(callerOwner)
                 : record.Title,
             message = record.Message,
             yes = record.Yes,
@@ -833,7 +820,8 @@ internal sealed partial class SimulationServer
         {
             var isPerson = item is XPerson;
             var buildType = !isPerson ? ObjectBuildModeType(item) : 0;
-            var canSell = !isPerson && world.CanSellObject(item);
+            var canEdit = item is not XPerson sim || (world.MoveObjects && CanEditSim(sim));
+            var canSell = canEdit && world.CanSellObject(item);
             var resaleValue = !isPerson ? SimulationWorld.HandResaleValue(world.ObjectSaleValue(item), buildType) : 0;
             return new
             {
@@ -845,16 +833,17 @@ internal sealed partial class SimulationServer
                 x = item.Position.X / 16f,
                 y = item.Position.Y / 16f,
                 level = item.Position.Height,
-                direction = (byte)(1 << (item[ObjectData.Direction] & 7)),
+                direction = (byte)(1 << (item[ObjectData.Direction] & (isPerson ? 6 : 7))),
                 useCount = (short)item[ObjectData.UseCount],
                 interactionLeaseCount = world.InteractionLifecycle.LeaseCount(item),
                 interactionWaiterCount = world.InteractionLifecycle.WaiterCount(item),
                 avatar = isPerson,
-                movable = !isPerson && world.CanPickUpObject(item),
+                movable = canEdit && world.CanPickUpObject(item),
                 sellable = canSell,
                 buildModeType = buildType,
                 resaleValue,
-                catalogName = !isPerson ? ObjectCatalogName(world, item) : "",
+                catalogName = item is XPerson avatar ? world.SimDisplayName(avatar) : ObjectCatalogName(world, item),
+                wallArt = SimulationWorld.IsWallArt(item),
                 catalogCategory = buildType is >= 1 and <= 7 ? (int?)(buildType + 7) : null,
             };
         }).ToArray(),
@@ -863,23 +852,11 @@ internal sealed partial class SimulationServer
             id = (int)person.Id,
             guid = (uint)(person.TypeRecord?.Key ?? 0),
             hideHover = (person.Definition[91] & 4) != 0,
-            name = !string.IsNullOrWhiteSpace(person.Name) && !IsInternalUserLabel(person.Name)
-                ? person.Name
-                : world!.Neighbors.TryGetValue(person[PersonData.NeighborId], out var neighbor) && !IsInternalUserLabel(neighbor.Name)
-                ? neighbor.Name!
-                : person.TypeRecord?.CatalogName is { } catalogName && !string.IsNullOrWhiteSpace(catalogName)
-                ? catalogName
-                : world.Neighbors.TryGetValue(person[PersonData.NeighborId], out var fallbackNeighbor) && !string.IsNullOrWhiteSpace(fallbackNeighbor.Name)
-                    ? fallbackNeighbor.Name
-                    : person.TypeRecord?.Name ?? "",
+            name = world!.SimDisplayName(person),
             internalName = world!.Neighbors.TryGetValue(person[PersonData.NeighborId], out var neighborForId) && !string.IsNullOrWhiteSpace(neighborForId.Name)
                 ? neighborForId.Name
                 : null,
-            tooltipName = !string.IsNullOrWhiteSpace(person.Name) && !IsInternalUserLabel(person.Name)
-                ? person.Name
-                : world!.Neighbors.TryGetValue(person[PersonData.NeighborId], out var tooltipNeighbor) && !IsInternalUserLabel(tooltipNeighbor.Name)
-                    ? tooltipNeighbor.Name!
-                    : person.TypeRecord?.CatalogName ?? person.TypeRecord?.Name ?? "",
+            tooltipName = world!.SimDisplayName(person),
             neighborID = (int)person[PersonData.NeighborId],
             household = IsHouseholdPerson(person),
             child = PersonAgeCategory.IsChild(person),
@@ -919,7 +896,7 @@ internal sealed partial class SimulationServer
             career = CareerPanel(person, computedFamilyFriends),
             fame = FamePanel(person),
             relationships = Relationships(person),
-            portrait = world is null ? null : images?.Portrait(world, person),
+            portrait = world is null ? null : images?.SharpPortrait(world, person),
             inventory = (world is null ? Array.Empty<AvatarInventory.Entry>() : world.NeighborInventory((short)person[PersonData.NeighborId]).Entries)
                 .Where(item => item.Key1 is not (1 or 2 or 3))
                 .Select(item => new { type = item.Key1, guid = unchecked((uint)item.Key2), count = (int)item.Count,
@@ -1165,7 +1142,7 @@ internal sealed partial class SimulationServer
         cancelRequested = (action.Flags & 0x100) != 0 ||
             world!.InteractionLifecycle.ExitRequested(person, action.Sequence) ||
             (active && person.ActiveActionCancelRequested),
-        icon = images?.Icon(world!, action.Secondary) ?? images?.Icon(world!, action.Owner) ?? images?.Portrait(world!, person),
+        icon = images?.Icon(world!, action.Secondary) ?? images?.Icon(world!, action.Owner) ?? images?.SharpPortrait(world!, person),
     };
 
     private int BuiltStories => lot is null ? 1 : LotTiles.BuiltStories(lot, world?.WalkOrder);

@@ -231,6 +231,9 @@ public sealed record GameplayPanelState
         [JsonPropertyName("rows")]
         public required int Rows { get; init; }
 
+        [JsonPropertyName("scale")]
+        public int Scale { get; init; } = 1;
+
         [JsonConstructor]
         public Image() { }
 
@@ -248,7 +251,8 @@ public sealed record GameplayPanelState
                 !File.EndsWith(".bmp", StringComparison.Ordinal) ||
                 File.Length != 71 ||
                 Columns is < 1 or > 5 ||
-                Rows is < 1 or > 4)
+                Rows is < 1 or > 4 ||
+                Scale is < 1 or > 4)
             {
                 throw new ContentError("Invalid gameplay image");
             }
@@ -951,10 +955,10 @@ public static partial class OriginalGameplayLayout
     public static int InventoryCapacity(double width) =>
         width < 1024 ? 5 : 9 + (int)((Math.Min(width, 16384.0) - 1024.0) / 56.0);
 
-    public static readonly CGSize InventoryTileSize = new(42, 60);
+    public static readonly CGSize InventoryTileSize = new(42, SimsNative.Plugins.PlumbobUI.InventoryHeight);
 
     public static CGRect InventoryTile(int index, bool asian = false) =>
-        new(565 + index * 42, asian ? 29 : 79, 42, 60);
+        new(565 + index * InventoryTileSize.Width, asian ? 29 : 79, InventoryTileSize.Width, InventoryTileSize.Height);
 
     public static CGRect InventoryArrow(bool next, double width, bool asian = false) =>
         new(next ? width - 11 : 554, asian ? 34 : 84, 9, 49);

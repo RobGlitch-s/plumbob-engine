@@ -70,12 +70,6 @@ public sealed class OriginalBuildOverlay
 
     private readonly UIDevice _device;
     private readonly SimsBitmapFont _tooltipFont;
-    private readonly OriginalGameplayOverlay.Image _universal;
-    private readonly OriginalGameplayOverlay.Image _vectorUniversal;
-    private OriginalGameplayOverlay.Image ActiveUniversal => SimsBitmapFont.SharpTextEnabled ? _vectorUniversal : _universal;
-    private readonly OriginalGameplayOverlay.Image _patch;
-    private readonly OriginalGameplayOverlay.Image _vectorPatch;
-    private OriginalGameplayOverlay.Image ActivePatch => SimsBitmapFont.SharpTextEnabled ? _vectorPatch : _patch;
     private readonly OriginalGameplayOverlay.Image[] _buttons;
     private readonly OriginalGameplayOverlay.Image _frame;
     private readonly OriginalGameplayOverlay.Image _vectorFrame;
@@ -139,8 +133,11 @@ public sealed class OriginalBuildOverlay
 
     public void ClearTextCaches() => _priceTips.Clear();
 
+    private readonly ClassicControlPanel _panel;
+
     public OriginalBuildOverlay(GameContent content, UIDevice device, SimsBitmapFont font, OriginalUIStrings strings)
     {
+        _panel = new(content, device, SimsVectorUiKit.ModePatchKind.Build);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(strings);
 
@@ -163,19 +160,6 @@ public sealed class OriginalBuildOverlay
             return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
         }
 
-        OriginalGameplayOverlay.Image LoadVectorTool(string path, string vectorKey)
-        {
-            var pixels = new SimsBitmap(content.Read("UIGraphics/cpanel/" + path));
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                int w1x = Math.Max(1, pixels.Width / 4);
-                int h1x = Math.Max(1, pixels.Height);
-                if (SimsVectorUiKit.TryRenderBuildToolStrip(vectorKey, w1x, h1x, scale: 4) is { } vec)
-                    return SimsVectorUiKit.ToOverlayImage(vec);
-            }
-            return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
-        }
-
         OriginalGameplayOverlay.Image LoadVectorPreview(string path, string vectorKey)
         {
             var pixels = new SimsBitmap(content.Read("UIGraphics/cpanel/" + path));
@@ -187,14 +171,10 @@ public sealed class OriginalBuildOverlay
             return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
         }
 
-        var targa = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
-        _universal = OriginalGameplayOverlay.CreateImage(device, targa.Width, targa.Height, targa.Rgba);
-        _patch = LoadBitmap("Backgrounds/BuildPatch.bmp");
-        try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Build, scale: 8)); } catch { _vectorPatch = _patch; }
 
         _buttons = new OriginalGameplayOverlay.Image[OriginalBuildLayout.Assets.Count];
         for (int i = 0; i < OriginalBuildLayout.Assets.Count; i++)
-            _buttons[i] = LoadVectorTool("Buttons/ToolBtn" + OriginalBuildLayout.Assets[i] + ".bmp", OriginalBuildLayout.Assets[i]);
+            _buttons[i] = _panel.LoadIcon(device, "Buttons/ToolBtn" + OriginalBuildLayout.Assets[i] + ".bmp");
 
         _frame = LoadBitmap("Catalog/ThumbTemplate.bmp");
         _vectorFrame = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderThumbTemplateStrip(45, scale: 4));
@@ -208,10 +188,10 @@ public sealed class OriginalBuildOverlay
 
         _terrainModeIcons =
         [
-            LoadVectorTool("Build/TerrainDownIcon.BMP", "TerrainDownIcon"),
-            LoadVectorTool("Build/TerrainLevelIcon.BMP", "TerrainLevelIcon"),
-            LoadVectorTool("Build/TerrainUpIcon.BMP", "TerrainUpIcon"),
-            LoadVectorTool("HDBuild/TerrainGrassIcon.BMP", "TerrainGrassIcon")
+            _panel.LoadIcon(device, "Build/TerrainDownIcon.BMP"),
+            _panel.LoadIcon(device, "Build/TerrainLevelIcon.BMP"),
+            _panel.LoadIcon(device, "Build/TerrainUpIcon.BMP"),
+            _panel.LoadIcon(device, "HDBuild/TerrainGrassIcon.BMP")
         ];
         _terrainModePreviews =
         [
@@ -228,10 +208,10 @@ public sealed class OriginalBuildOverlay
 
         _roofPitchButtons =
         [
-            LoadVectorTool("Build/roofflat.bmp", "roofflat"),
-            LoadVectorTool("Build/roofshallow.bmp", "roofshallow"),
-            LoadVectorTool("Build/roofmedium.bmp", "roofmedium"),
-            LoadVectorTool("Build/roofsteep.bmp", "roofsteep")
+            _panel.LoadIcon(device, "Build/roofflat.bmp"),
+            _panel.LoadIcon(device, "Build/roofshallow.bmp"),
+            _panel.LoadIcon(device, "Build/roofmedium.bmp"),
+            _panel.LoadIcon(device, "Build/roofsteep.bmp")
         ];
         _roofPatternTemplate = LoadBitmap("Build/roofpatterntemplate.bmp");
         _roofPitchPreview = LoadVectorPreview("Build/popuproofpitch.bmp", "popuproofpitch");
@@ -253,9 +233,7 @@ public sealed class OriginalBuildOverlay
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderRaisedHouse(96, 80)),
             SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderBasement(96, 80)),
         ];
-        var toolFrame = new CGSize(40, 40);
-        _foundationTool = SimsVectorUiKit.ToOverlayImage(SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_foundation",
-            SvgIconRenderer.IconTheme.OptionsButton, (int)toolFrame.Width, (int)toolFrame.Height, scale: 4));
+        _foundationTool = ClassicControlPanel.Foundation();
         _foundationHeightButtons = [.. SimsEngine.World.LotFoundation.HeightChoices.Select(units => Enum.GetValues<RoofShapeIconArt.ButtonState>()
             .Select(state => SimsVectorUiKit.ToOverlayImage(RoofShapeIconArt.RenderFoundationHeightButton(units, state, 36, 36))).ToArray())];
         _foundationHeightPreviews = [.. SimsEngine.World.LotFoundation.HeightChoices.Select(units =>
@@ -269,10 +247,9 @@ public sealed class OriginalBuildOverlay
 
         _historyIcons =
         [
-            LoadVectorTool("Buttons/Undo.bmp", "Undo"),
-            LoadVectorTool("Buttons/Redo.bmp", "Redo")
+            _panel.LoadIcon(device, "Buttons/Undo.bmp"),
+            _panel.LoadIcon(device, "Buttons/Redo.bmp")
         ];
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private static HashSet<int> BuildEnabledTools()
@@ -519,24 +496,9 @@ public sealed class OriginalBuildOverlay
             : null;
     }
 
-    public static int RoofColumns(CGSize canvas)
-    {
-        if (!double.IsFinite(canvas.Width))
-            return 1;
-        return Math.Clamp((int)(Math.Max(0.0, canvas.Width - RoofShapeStartX - RoofShapeBlockWidth - RoofPatternGap - 20.0) / 45.0), 1, 32);
-    }
-
-    public static int RoofCapacity(CGSize canvas) => RoofColumns(canvas) * 2;
-
-    private static double RoofGridStartX(CGSize canvas, out int cols)
-    {
-        cols = RoofColumns(canvas);
-        double startX = RoofShapeStartX + RoofShapeBlockWidth + RoofPatternGap;
-        if (!double.IsFinite(canvas.Width))
-            return startX;
-        double slack = Math.Max(0.0, canvas.Width - startX - 20.0 - cols * 45.0);
-        return startX + Math.Floor(slack * 0.5);
-    }
+    private static CatalogGrid RoofGrid(CGSize canvas) => new(canvas, RoofShapeStartX + RoofShapeBlockWidth + RoofPatternGap);
+    public static int RoofColumns(CGSize canvas) => RoofGrid(canvas).Columns;
+    public static int RoofCapacity(CGSize canvas) => RoofGrid(canvas).Capacity;
 
     public static CGRect RoofShapeTile(int index, CGSize canvas)
     {
@@ -553,44 +515,24 @@ public sealed class OriginalBuildOverlay
     private bool IsRoofShapeChosen(int index) =>
         index < AutoRoofCount ? SelectedRoofAuto == index : RoofDrawShape == index - AutoRoofCount;
 
-    public static CGRect RoofThumbnail(int index, CGSize canvas)
-    {
-        double startX = RoofGridStartX(canvas, out int cols);
-        return new CGRect(startX + (index % cols) * 45, (int)canvas.Height - 94 + (index / cols) * 45, 45, 45);
-    }
+    public static CGRect RoofThumbnail(int index, CGSize canvas) =>
+        RoofGrid(canvas).Thumbnail(index, snapBottom: true).OffsetBy(0, 1);
 
     private bool ShowsRoofPanel => ObjectTool is null && TerrainMode is null && Kind == BuildCatalogPage.CatalogKind.Roof;
 
     private bool ShowsFoundationPanel => ObjectTool is null && TerrainMode is null && Kind == BuildCatalogPage.CatalogKind.Foundation;
 
-    public int VisibleCapacity(CGSize canvas) =>
-        ShowsRoofPanel ? RoofCapacity(canvas)
-        : ShowsFoundationPanel ? FoundationColumns(canvas) * 2
-        : OriginalBuildLayout.Capacity(canvas);
+    private CatalogGrid Grid(CGSize canvas) =>
+        ShowsRoofPanel ? RoofGrid(canvas)
+        : ShowsFoundationPanel ? new(canvas, FoundationGridLeft)
+        : OriginalBuildLayout.Grid(canvas);
+
+    public int VisibleCapacity(CGSize canvas) => Grid(canvas).Capacity;
 
     public CGRect ItemThumbnail(int index, CGSize canvas) =>
-        ShowsRoofPanel ? RoofThumbnail(index, canvas)
-        : ShowsFoundationPanel ? FoundationThumbnail(index, canvas)
-        : OriginalBuildLayout.Thumbnail(index, canvas);
+        ShowsRoofPanel ? RoofThumbnail(index, canvas) : Grid(canvas).Thumbnail(index, snapBottom: true);
 
     private static double FoundationGridLeft => FoundationPanelX + FoundationTileColumns * 45 + RoofPatternGap + 14;
-
-    private static int FoundationColumns(CGSize canvas) =>
-        !double.IsFinite(canvas.Width) ? 1 : Math.Clamp((int)(Math.Max(0.0, canvas.Width - FoundationGridLeft - 20.0) / 45.0), 1, 32);
-
-    private static double FoundationGridStartX(CGSize canvas, out int cols)
-    {
-        cols = FoundationColumns(canvas);
-        if (!double.IsFinite(canvas.Width)) return FoundationGridLeft;
-        double slack = Math.Max(0.0, canvas.Width - FoundationGridLeft - 20.0 - cols * 45.0);
-        return FoundationGridLeft + Math.Floor(slack * 0.5);
-    }
-
-    private static CGRect FoundationThumbnail(int index, CGSize canvas)
-    {
-        double startX = FoundationGridStartX(canvas, out int cols);
-        return new CGRect(startX + (index % cols) * 45, (int)canvas.Height - 95 + (index / cols) * 45, 45, 45);
-    }
 
     private static CGRect FoundationHeightButton(int index, CGSize canvas) =>
         new(FoundationPanelX + index * 45, (int)canvas.Height - 50, 45, 45);
@@ -598,9 +540,8 @@ public sealed class OriginalBuildOverlay
     private static CGRect FoundationModeTile(int index, CGSize canvas) =>
         new(FoundationPanelX + index * 45, (int)canvas.Height - 95, 45, 45);
 
-    private CGRect FoundationToolRect(CGSize canvas) =>
-        new CGRect(OriginalBuildLayout.FoundationPosition, new CGSize(_foundationTool.Size.Width / 4.0, _foundationTool.Size.Height))
-            .OffsetBy(0, canvas.Height - 100);
+    private PanelIcon FoundationIcon => PanelIcon.Strip(OriginalBuildLayout.FoundationPosition, _foundationTool.Size, 83);
+    private CGRect FoundationToolRect(CGSize canvas) => FoundationIcon.Rect(canvas.Height);
 
     private List<(string Label, CGRect Rect)> ToolControls(CGSize canvas)
     {
@@ -681,19 +622,7 @@ public sealed class OriginalBuildOverlay
     {
         var image = forward ? _next : _previous;
         var size = new CGSize(image.Size.Width / 4.0, image.Size.Height);
-        if (ShowsFoundationPanel)
-        {
-            double startX = FoundationGridStartX(canvas, out int cols);
-            double zoneX = forward ? startX + cols * 45.0 : startX - 20.0;
-            return new CGRect(zoneX + (20.0 - size.Width) / 2.0, canvas.Height - 50 - size.Height / 2.0, size.Width, size.Height);
-        }
-        if (ShowsRoofPanel)
-        {
-            double startX = RoofGridStartX(canvas, out int cols);
-            double zoneX = forward ? startX + cols * 45.0 : startX - 20.0;
-            return new CGRect(zoneX + (20.0 - size.Width) / 2.0, canvas.Height - 50 - size.Height / 2.0, size.Width, size.Height);
-        }
-        return OriginalBuildLayout.Arrow(forward, size, canvas);
+        return Grid(canvas).Arrow(forward, size);
     }
 
     private CGRect RoofPitchControl(int index, CGSize canvas)
@@ -716,11 +645,25 @@ public sealed class OriginalBuildOverlay
         };
     }
 
-    private CGRect ToolRect(int index, CGSize canvas) =>
-        new CGRect(
-                OriginalBuildLayout.Positions[index],
-                new CGSize(_buttons[index].Size.Width / 4.0, _buttons[index].Size.Height))
-            .OffsetBy(0, canvas.Height - 100);
+    private PanelIcon ToolIcon(int index) => PanelIcon.Strip(OriginalBuildLayout.Positions[index], _buttons[index].Size, 83);
+    private CGRect ToolRect(int index, CGSize canvas) => ToolIcon(index).Rect(canvas.Height);
+
+    internal SimsNative.Plugins.PluginWindow Definition() => _panel.Definition(layout =>
+    {
+        for (int i = 0; i < _buttons.Length; i++)
+        {
+            string asset = OriginalBuildLayout.Assets[i];
+            ToolIcon(i).Place(layout, "tool." + asset.ToLowerInvariant(), asset, "UIGraphics/cpanel/Buttons/ToolBtn" + asset + ".bmp");
+        }
+        FoundationIcon.Place(layout, "foundation", "Foundation", "plumbob:foundation");
+        for (int i = 0; i < _historyIcons.Length; i++)
+        {
+            string name = i == 0 ? "Undo" : "Redo";
+            new PanelIcon(OriginalBuildLayout.HistoryControl(i, layout.Size, _historyIcons[i].Size))
+                .Place(layout, name.ToLowerInvariant(), name, "UIGraphics/cpanel/Buttons/" + name + ".bmp");
+        }
+        _panel.PlaceCatalog(layout, OriginalBuildLayout.Grid(layout.Size), _previous, _next);
+    });
 
     public List<(string Label, CGRect Rect)> Controls(CGSize canvas)
     {
@@ -1125,19 +1068,20 @@ public sealed class OriginalBuildOverlay
         return null;
     }
 
+    internal OriginalGameplayOverlay.Image PageArrow(bool forward) => forward ? _next : _previous;
+    internal OriginalGameplayOverlay.Image WaterIcon(ushort? id) => id == 65535 ? _poolToolIcon : _waterToolIcon;
+
     public List<OriginalGameplayOverlay.Part> Parts(
         CGSize canvas,
         int? budget = null,
         uint? selectedObject = null,
         bool? canUndo = null,
-        bool? canRedo = null)
+        bool? canRedo = null,
+        bool searching = false)
     {
-        double top = canvas.Height - 183;
-        var result = new List<OriginalGameplayOverlay.Part>
-        {
-            new(ActiveUniversal, new CGRect(0, top, _universal.Size.Width, _universal.Size.Height)),
-            new(ActivePatch, new CGRect(113, top + 51, _patch.Size.Width, _patch.Size.Height))
-        };
+        var result = new List<OriginalGameplayOverlay.Part>();
+        _panel.AddBase(result, canvas.Height);
+        if (searching) return result;
 
         int selectedTool = TerrainMode is not null
             ? 0
@@ -1157,15 +1101,13 @@ public sealed class OriginalBuildOverlay
         {
             var rect = ToolRect(index, canvas);
             bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-            float uvX = !EnabledTools.Contains(index) ? 0.75f : index == selectedTool ? 0.25f : hovered ? 0.50f : 0f;
-            result.Add(new OriginalGameplayOverlay.Part(_buttons[index], rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+            result.Add(ToolIcon(index).Draw(_buttons[index], canvas.Height, hovered, index == selectedTool, !EnabledTools.Contains(index)));
         }
 
         {
             var rect = FoundationToolRect(canvas);
             bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-            float uvX = !EnabledTools.Contains(2) ? 0.75f : ShowsFoundationPanel ? 0.25f : hovered ? 0.50f : 0f;
-            result.Add(new OriginalGameplayOverlay.Part(_foundationTool, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+            result.Add(FoundationIcon.Draw(_foundationTool, canvas.Height, hovered, ShowsFoundationPanel, !EnabledTools.Contains(2)));
         }
 
         if (ShowsFoundationPanel)
@@ -1178,15 +1120,14 @@ public sealed class OriginalBuildOverlay
                 var art = FoundationHeightless ? RoofShapeIconArt.ButtonState.Disabled
                     : chosen ? RoofShapeIconArt.ButtonState.Selected
                     : RoofShapeIconArt.ButtonState.Normal;
-                result.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4((chosen ? 1f : hovered ? 2f : 0f) / 4f, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, chosen));
                 result.Add(new OriginalGameplayOverlay.Part(_foundationHeightButtons[index][(int)art], new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
             }
             for (int index = 0; index < _foundationIcons.Length; index++)
             {
                 var rect = FoundationModeTile(index, canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float state = FoundationModeIndex == index ? 1f : hovered ? 2f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4(state / 4f, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, FoundationModeIndex == index));
                 result.Add(new OriginalGameplayOverlay.Part(_foundationIcons[index], new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
             }
         }
@@ -1196,8 +1137,7 @@ public sealed class OriginalBuildOverlay
             bool enabled = index == 0 ? canUndo == true : canRedo == true;
             var rect = OriginalBuildLayout.HistoryControl(index, canvas, _historyIcons[index].Size);
             bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-            float uvX = !enabled ? 0.75f : hovered ? 0.50f : 0f;
-            result.Add(new OriginalGameplayOverlay.Part(_historyIcons[index], rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+            result.Add(ClassicUi.Frame(_historyIcons[index], rect, ClassicUi.ButtonState(hovered, disabled: !enabled)));
         }
 
         if (ShowsRoofPanel)
@@ -1207,23 +1147,21 @@ public sealed class OriginalBuildOverlay
                 var rect = RoofPitchControl(index, canvas);
                 bool selected = IsRoofPitchSelected(index);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float uvX = selected ? 0.25f : hovered ? 0.50f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(_roofPitchButtons[index], rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(_roofPitchButtons[index], rect, hovered, selected));
             }
 
             for (int index = 0; index < _roofShapeIcons.Length; index++)
             {
                 var rect = RoofShapeTile(index, canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float uvX = IsRoofShapeChosen(index) ? 0.25f : hovered ? 0.50f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(_roofPatternTemplate, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(_roofPatternTemplate, rect, hovered, IsRoofShapeChosen(index)));
                 result.Add(new OriginalGameplayOverlay.Part(_roofShapeIcons[index], new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
             }
 
             {
                 var rect = RoofTrimTile(canvas);
                 bool hovered = HoveredPoint is { } th && Contains(rect, th);
-                result.Add(new OriginalGameplayOverlay.Part(_roofPatternTemplate, rect, new Vector4(hovered ? 0.50f : 0f, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(_roofPatternTemplate, rect, hovered));
                 result.Add(new OriginalGameplayOverlay.Part(_roofTrimIcons[SelectedRoofTrimChoice], new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
             }
         }
@@ -1241,14 +1179,12 @@ public sealed class OriginalBuildOverlay
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
                 if (ShowsRoofPanel)
                 {
-                    float uvX = chosen ? 0.25f : hovered ? 0.50f : 0f;
-                    result.Add(new OriginalGameplayOverlay.Part(_roofPatternTemplate, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                    result.Add(ClassicUi.Icon(_roofPatternTemplate, rect, hovered, chosen));
                     result.Add(Fit(IconAt(index, item.Icon, highlighted: chosen || hovered), new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
                 }
                 else
                 {
-                    float state = chosen ? 1f : hovered ? 2f : 0f;
-                    result.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4(state / 4f, 0f, 0.25f, 1f)));
+                    result.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, chosen));
                 }
                 OriginalGameplayOverlay.Part objThumbPart = SimsBitmapFont.SharpTextEnabled
                     && index < _previews.Count
@@ -1275,8 +1211,7 @@ public sealed class OriginalBuildOverlay
                 bool enabled = forward ? objPage.NextOffset(capacity) is not null : objPage.Offset > 0;
                 var rect = ArrowRect(forward, canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float uvX = !enabled ? 0.75f : hovered ? 0.50f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(forward ? _next : _previous, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(forward ? _next : _previous, rect, hovered, disabled: !enabled));
             }
         }
 
@@ -1296,8 +1231,7 @@ public sealed class OriginalBuildOverlay
                     frameSize.Height);
                 bool chosen = mode == TerrainMode;
                 bool hovered = HoveredPoint is { } hp && Contains(slot, hp);
-                float uvX = chosen ? 0.25f : hovered ? 0.50f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(icon, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(icon, rect, hovered, chosen));
                 if (hovered)
                 {
                     var info = _strings.TerrainCatalogItem(mode);
@@ -1329,8 +1263,7 @@ public sealed class OriginalBuildOverlay
 
                 if (ShowsRoofPanel)
                 {
-                    float uvX = chosen ? 0.25f : hovered ? 0.50f : 0f;
-                    result.Add(new OriginalGameplayOverlay.Part(_roofPatternTemplate, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                    result.Add(ClassicUi.Icon(_roofPatternTemplate, rect, hovered, chosen));
                     if (index < _icons.Count && _icons[index] is { } roofImage && roofImage.Size.Width > 0 && roofImage.Size.Height > 0)
                     {
                         double w = Math.Min(36.0, roofImage.Size.Width);
@@ -1345,14 +1278,12 @@ public sealed class OriginalBuildOverlay
                 }
                 else if (Kind == BuildCatalogPage.CatalogKind.Water && item.Guid is null)
                 {
-                    var toolSheet = item.Id == 65535 ? _poolToolIcon : _waterToolIcon;
-                    float uvX = chosen ? 0.25f : hovered ? 0.50f : 0f;
-                    result.Add(new OriginalGameplayOverlay.Part(toolSheet, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                    var toolSheet = WaterIcon((ushort)item.Id);
+                    result.Add(ClassicUi.Icon(toolSheet, rect, hovered, chosen));
                 }
                 else
                 {
-                    float state = chosen ? 1f : hovered ? 2f : 0f;
-                    result.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4(state / 4f, 0f, 0.25f, 1f)));
+                    result.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, chosen));
                     OriginalGameplayOverlay.Part buildThumbPart = SimsBitmapFont.SharpTextEnabled
                         && item.Guid is not null
                         && index < _previews.Count
@@ -1379,8 +1310,7 @@ public sealed class OriginalBuildOverlay
                 bool enabled = forward ? currentPage.NextOffset(capacity) is not null : currentPage.Offset > 0;
                 var rect = ArrowRect(forward, canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float uvX = !enabled ? 0.75f : hovered ? 0.50f : 0f;
-                result.Add(new OriginalGameplayOverlay.Part(forward ? _next : _previous, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                result.Add(ClassicUi.Icon(forward ? _next : _previous, rect, hovered, disabled: !enabled));
             }
         }
 

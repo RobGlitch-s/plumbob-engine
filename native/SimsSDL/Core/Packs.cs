@@ -471,7 +471,7 @@ public sealed partial class ContentPack
     {
         "iff", "far", "flr", "wll", "bmp", "png", "tga", "jpg", "jpeg", "skn", "cmx", "bcf", "cfp",
         "hit", "hot", "hsm", "wav", "mp3", "xa", "fnt", "pal", "rt", "txt", "bmf", "bco", "msl",
-        "spv", "dxil", "metallib", "obj", "mtl"
+        "spv", "dxil", "dxbc", "metallib", "obj", "mtl"
     };
 
     private static readonly HashSet<string> SupportedRoots = new(StringComparer.OrdinalIgnoreCase)
@@ -788,11 +788,12 @@ public sealed partial class GameContent
         string root,
         IEnumerable<string>? packDirectories = null,
         bool preserveOrderAndAllowOverrides = false,
-        IEnumerable<string>? disabledDownloadFolders = null)
+        IEnumerable<string>? disabledDownloadFolders = null,
+        int languageCode = 0)
     {
         var baseRoot = PackContentPaths.ResolveSymlinksInPath(root);
         Root = baseRoot;
-        Language = InstalledGameLanguage.Detect(baseRoot);
+        Language = InstalledGameLanguage.ForCode(languageCode) ?? InstalledGameLanguage.Detect(baseRoot);
         UI = new FARArchive(Path.Combine(baseRoot, "UIGraphics", "UIGraphics.far"));
         DisabledDownloadFolders = (disabledDownloadFolders ?? [])
             .Where(static s => !string.IsNullOrWhiteSpace(s))
@@ -803,26 +804,18 @@ public sealed partial class GameContent
 
         var loadedPacks = (packDirectories ?? []).Select(dir => new ContentPack(dir)).ToList();
         Packs = new PackStack(loadedPacks, preserveOrderAndAllowOverrides);
-        _ = Packs.ValidateBaseObjects(baseRoot);
-        Packs.ValidateBaseAvatarResources(baseRoot);
+        var resources = new BaseGameResources(baseRoot);
+        _ = Packs.ValidateBaseObjects(resources);
+        Packs.ValidateBaseAvatarResources(resources);
 
         var archivedSkins = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var looseSkins = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         if (Packs.Assets.Keys.Any(k => SkinName(k) is not null))
         {
-            var basePrefix = PackContentPaths.TrimTrailingSeparator(baseRoot);
-            var slashPrefix = basePrefix.EndsWith('/') ? basePrefix : basePrefix + "/";
-
-            foreach (var file in PackContentPaths.EnumerateFilesRecursively(baseRoot))
+            foreach (var resource in resources.Files)
             {
-                var resolved = PackContentPaths.ResolveSymlinksInPath(file);
-                if (!PackContentPaths.IsUnderCanonicalRoot(resolved, baseRoot))
-                {
-                    throw new ContentError("Base skin resource escapes game directory");
-                }
-
-                var relative = PackContentPaths.ResourceKey(PackContentPaths.NormalizeSeparators(resolved)[slashPrefix.Length..]);
+                var relative = resource.Key;
                 if (SkinName(relative) is { } sName)
                 {
                     if (!looseSkins.TryGetValue(sName, out var paths))
@@ -833,10 +826,9 @@ public sealed partial class GameContent
                     paths.Add(relative);
                 }
 
-                if (string.Equals(Path.GetExtension(file), ".far", StringComparison.OrdinalIgnoreCase))
+                if (relative.EndsWith(".far", StringComparison.Ordinal))
                 {
-                    var archive = new FARArchive(file);
-                    foreach (var entry in archive.Entries.Keys)
+                    foreach (var entry in resource.Archive.Entries.Keys)
                     {
                         var lastSlash = entry.LastIndexOf('/');
                         var filename = lastSlash >= 0 ? entry[(lastSlash + 1)..] : entry;
@@ -962,6 +954,16 @@ public sealed partial class GameContent
         if (Packs.Assets.TryGetValue(key, out var overlayPath))
         {
             return File.ReadAllBytes(overlayPath);
+        }
+
+        const string fonts = "uigraphics/fonts/";
+        if (Language.Code is 13 or 16 && key.StartsWith(fonts, StringComparison.Ordinal) &&
+            key.EndsWith(".ffn", StringComparison.Ordinal) && !key.AsSpan(fonts.Length).Contains('/'))
+        {
+            string localized = fonts + Language.Name.ToLowerInvariant() + "/" + key[fonts.Length..];
+            if (Packs.Assets.ContainsKey(localized) || DiskPath(localized) != null ||
+                UI.Entries.ContainsKey(localized["uigraphics/".Length..]))
+                return SimsBitmapFont.LocalizeCodes(Read(localized), (byte)Language.Code);
         }
 
         if (DiskPath(key) is { } loosePath)

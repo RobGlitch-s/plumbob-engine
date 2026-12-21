@@ -11,12 +11,12 @@ public class House05ChairSittingTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();
 
-    [Fact]
+    [InstalledFact]
     public void House05_BellaCanRouteAroundPorchFenceAndSitInTableTuckedPatioChair224()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var lotPath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var bootstrap = WorldBootstrap.Load(gameDir, lotPath);
@@ -124,14 +124,14 @@ public class House05ChairSittingTests
         }
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData(21)]
     [InlineData(16)]
     public void House05_SimsCanTakeBathViaTubSecondarySubPart113(short simId)
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var bootstrap = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         var world = bootstrap.World;
@@ -177,14 +177,14 @@ public class House05ChairSittingTests
             $"Expected non-empty <skeleton>-needs censor bounds for bathing Sim {simId}, got {censor.Width}x{censor.Height}");
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData(191)]
     [InlineData(192)]
     public void House05_MortimerSeatedOnSofaCanStandAndExitThroughFrontDoorToPorchMagicKit(short sofaId)
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var lotPath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var bootstrap = WorldBootstrap.Load(gameDir, lotPath);
@@ -279,12 +279,12 @@ public class House05ChairSittingTests
         Assert.DoesNotContain(portalRankings, r => r.Contains("selected=94", StringComparison.Ordinal) || r.Contains("selected=56", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [InstalledFact]
     public void House05_MortimerSeatedOnSofaCanStandAndRouteToBookshelf132()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var lotPath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var bootstrap = WorldBootstrap.Load(gameDir, lotPath);
@@ -337,7 +337,7 @@ public class House05ChairSittingTests
         Assert.Equal(0, mortimer[PersonData.RouteResult]);
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData(330, 392, 2)]
     [InlineData(328, 394, 4)]
     [InlineData(326, 393, 6)]
@@ -345,8 +345,8 @@ public class House05ChairSittingTests
         int startX, int startY, short startDir)
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var lotPath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var bootstrap = WorldBootstrap.Load(gameDir, lotPath);

@@ -11,12 +11,36 @@ internal static class WallCatalogPage
 {
     private sealed record Item(int Id, string Name, string Description, int Price, string File, IffFile ArtFile, ushort PatternSpriteId, ushort? BmpChunkId);
 
-    public static object Page(string game, byte language, int offset, int count, string session, bool foundation = false)
+    public static object Page(string game, byte language, int offset, int count, string session, bool foundation = false, CatalogFocus focus = default)
     {
         if (offset is < 0 or > 1_000_000 || count is < 1 or > 64) throw new ArgumentException("Invalid native wallpaper catalog page");
+        var items = Entries(game, language, out var walls);
+        if (foundation)
+            items = [.. items.Select(item => item with
+            {
+                Price = FoundationTool.TilePrice,
+                Description = item.Description.Replace("\r\n", "\n").Replace('\r', '\n').Split("\n\n")[0].TrimEnd(),
+            })];
+        var ordered = items.OrderBy(item => item.Price).ThenBy(item => item.Id).ToArray();
+        offset = focus.Offset(ordered, offset, count, _ => null, i => i.Id);
+        return new
+        {
+            schemaVersion = 1, kind = foundation ? "foundation" : "wall", offset, total = ordered.Length,
+            items = ordered.Skip(offset).Take(count).Select(item => new
+            {
+                id = item.Id, name = item.Name, description = item.Description, price = item.Price,
+                file = item.File,
+                icon = Thumbnail(item, walls, session),
+                preview = walls is not null ? WallpaperFlatPreview(walls, item.ArtFile, item.PatternSpriteId, session) : null,
+            }).ToArray(),
+        };
+    }
+
+    private static List<Item> Entries(string game, byte language, out IffFile? walls)
+    {
         var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
             ?? throw new FileNotFoundException("Build.iff was not found", game);
-        var walls = FloorCatalog.TryOpenCoreIff(game, "walls.iff");
+        walls = FloorCatalog.TryOpenCoreIff(game, "walls.iff");
         var stringsChunk = build.Find(ResourceType.Str, 0x83) ?? throw new InvalidDataException("Build.iff has no wallpaper STR# 0x83");
         var stringTable = StringTable.Read(build, stringsChunk);
         var strings = stringTable.ForLanguage(language).ToArray();
@@ -64,73 +88,23 @@ internal static class WallCatalogPage
             {
             }
         }
-        if (foundation)
-            items = [.. items.Select(item => item with
-            {
-                Price = FoundationTool.TilePrice,
-                Description = item.Description.Replace("\r\n", "\n").Replace('\r', '\n').Split("\n\n")[0].TrimEnd(),
-            })];
-        var ordered = items.OrderBy(item => item.Price).ThenBy(item => item.Id).ToArray();
-        return new
-        {
-            schemaVersion = 1, kind = foundation ? "foundation" : "wall", offset, total = ordered.Length,
-            items = ordered.Skip(offset).Take(count).Select(item => new
-            {
-                id = item.Id, name = item.Name, description = item.Description, price = item.Price,
-                file = item.File,
-                icon = (item.BmpChunkId is { } bmpId && walls?.Find(ResourceType.Parse("BMP_"), bmpId) is { } bmpChunk
-                    ? StoreBmp(bmpChunk.Data.ToArray(), 2, session)
-                    : null) ?? (walls is not null ? WallThumbnailIcon(walls, item.ArtFile, item.PatternSpriteId, session) : null),
-                preview = walls is not null ? WallpaperFlatPreview(walls, item.ArtFile, item.PatternSpriteId, session) : null,
-            }).ToArray(),
-        };
+        return items;
     }
 
-    public static object[] All(string game, byte language)
+    private static object? Thumbnail(Item item, IffFile? walls, string session) =>
+        (item.BmpChunkId is { } bmpId && walls?.Find(ResourceType.Parse("BMP_"), bmpId) is { } bmpChunk
+            ? StoreBmp(bmpChunk.Data.ToArray(), 2, session)
+            : null) ?? (walls is not null ? WallThumbnailIcon(walls, item.ArtFile, item.PatternSpriteId, session) : null);
+
+    public static CatalogMaterial[] All(string game, byte language)
     {
-        var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
-            ?? throw new FileNotFoundException("Build.iff was not found", game);
-        var walls = FloorCatalog.TryOpenCoreIff(game, "walls.iff");
-        var stringsChunk = build.Find(ResourceType.Str, 0x83) ?? throw new InvalidDataException("Build.iff has no wallpaper STR# 0x83");
-        var stringTable = StringTable.Read(build, stringsChunk);
-        var strings = stringTable.ForLanguage(language).ToArray();
-        var items = new List<(int Id, string File, string Name, int Price)>();
-        var patterns = Math.Min(30, strings.Length / 3);
-        if (walls is not null)
+        var entries = Entries(game, language, out var walls);
+        var items = entries.Select(item => new CatalogMaterial(item.Id, item.File, item.Name, item.Price)
         {
-            for (var pattern = 1; pattern <= patterns; pattern++)
-            {
-                var spriteId = checked((ushort)(1792 + pattern));
-                if (walls.Find(ResourceType.Spr1, spriteId) is null) continue;
-                var at = (pattern - 1) * 3;
-                var price = int.TryParse(stringTable.GetString(at, language).Trim(), out var parsed) ? parsed : 0;
-                items.Add((pattern, "global", stringTable.GetString(at + 1, language), price));
-            }
-        }
-        foreach (var entry in WallpaperCatalog.DynamicEntries(game))
-        {
-            try
-            {
-                var iff = entry.Open();
-                if (iff.Find(ResourceType.Spr1, 1793) is null &&
-                    iff.Find(ResourceType.Spr1, 2049) is null &&
-                    iff.Find(ResourceType.Spr1, 1) is null)
-                {
-                    continue;
-                }
-                var tableChunk = iff.Find(ResourceType.Str, 0);
-                var table = tableChunk is null ? null : StringTable.Read(iff, tableChunk);
-                var rawName = table?.GetString(0, language);
-                var name = !string.IsNullOrWhiteSpace(rawName) ? rawName : Path.GetFileNameWithoutExtension(entry.FileName);
-                var rawPrice = table?.GetString(1, language);
-                var price = !string.IsNullOrEmpty(rawPrice) && int.TryParse(rawPrice.Trim(), out var parsed) ? Math.Max(0, parsed) : 0;
-                items.Add((entry.PatternId, entry.FileName, name, price));
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or ResourceFormatException or ArgumentException or OverflowException)
-            {
-            }
-        }
-        return items.OrderBy(item => item.Id).Select(item => (object)new { id = item.Id, file = item.File, name = item.Name, price = item.Price }).ToArray();
+            Source = item.File == "global" ? null : item.ArtFile.Source,
+            Thumbnail = session => Thumbnail(item, walls, session),
+        }).ToList();
+        return items.OrderBy(item => item.Id).ToArray();
     }
 
     internal static object? StoreBmp(byte[]? data, int columns, string session)

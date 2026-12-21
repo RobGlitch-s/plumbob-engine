@@ -165,12 +165,12 @@ public sealed class Wave3ParityRegressionTests
         Assert.Equal(target.ClockManagerIndex, world.TileValueAt(8, 5, 1));
     }
 
-    [Fact]
+    [InstalledFact]
     public void House05_WalkingOverPuddleSetToNextGossipSocialAndAutonomousBathroomSinkHaveNoTileCycle()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var lotPath = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var bootstrap = WorldBootstrap.Load(gameDir, lotPath, autonomyForced: true);

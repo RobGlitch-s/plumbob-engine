@@ -1,0 +1,63 @@
+{
+  "id": "plans",
+  "title": "Savings Goal",
+  "width": 338,
+  "layout": [
+    {
+      "kind": "row",
+      "children": [
+        {
+          "kind": "column",
+          "children": [
+            {"kind": "label", "id": "goal", "text": "Save for"},
+            {
+              "kind": "select",
+              "id": "name",
+              "height": 108,
+              "options": [
+                {"value": "A new sofa", "text": "A new sofa"},
+                {"value": "A piano", "text": "A piano"},
+                {"value": "A bigger TV", "text": "A bigger TV"},
+                {"value": "A stereo", "text": "A stereo"},
+                {"value": "A hot tub", "text": "A hot tub"},
+                {"value": "A swimming pool", "text": "A swimming pool"},
+                {"value": "A vacation", "text": "A vacation"},
+                {"value": "A new house", "text": "A new house"}
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "column",
+          "children": [
+            {"kind": "label", "id": "price", "text": "Target amount"},
+            {
+              "kind": "dropdown",
+              "id": "amount",
+              "options": [
+                {"value": "5", "text": "§500"},
+                {"value": "10", "text": "§1,000"},
+                {"value": "25", "text": "§2,500"},
+                {"value": "50", "text": "§5,000"}
+              ],
+              "text": "Custom amount"
+            },
+            {"kind": "rule", "id": "divider"},
+            {"kind": "label", "id": "tracker", "text": "Show in tracker"},
+            {
+              "kind": "radio",
+              "id": "funds",
+              "options": [
+                {"value": "false", "text": "Still to save"},
+                {"value": "true", "text": "Household funds"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "gap": 6,
+  "padding": 16,
+  "schemaVersion": 1
+}

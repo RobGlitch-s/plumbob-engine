@@ -106,18 +106,17 @@ public sealed class FloorCatalogTests
         Assert.Empty(SceneExporter.ReadLotMaterialMap(malformedLot, ResourceType.Parse("FLRm")));
     }
 
-    [Fact]
+    [InstalledFact]
     public void OldTownHouses_MaterialMapsAndExpansionFarTextures_ResolveCompletely()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var house69Path = Path.Combine(gameDir, "TemplateCommunity", "House69.iff");
         var house73Path = Path.Combine(gameDir, "TemplateCommunity", "House73.iff");
         var ep5Far = Path.Combine(gameDir, "ExpansionPack5", "ExpansionPack5.far");
-        if (!File.Exists(house69Path) || !File.Exists(house73Path) || !File.Exists(ep5Far))
-            return;
+        TestGameLocator.RequireFile(house69Path);
+        TestGameLocator.RequireFile(house73Path);
+        TestGameLocator.RequireFile(ep5Far);
 
         var flrm = ResourceType.Parse("FLRm");
         var walm = ResourceType.Parse("WALm");
@@ -284,12 +283,10 @@ public sealed class FloorCatalogTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void ExpansionHouses_SceneExport_ResolvesArry12Wallpapers_WithoutInvisibleOrTruncatedWalls()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         string? FindHouse(int houseNumber, string fallbackFolder)
         {
@@ -302,8 +299,9 @@ public sealed class FloorCatalogTests
         var house69 = FindHouse(69, "TemplateCommunity");
         var house73 = FindHouse(73, "TemplateCommunity");
         var house21 = FindHouse(21, "TemplateDowntown");
-        if (house69 is null || house73 is null || house21 is null)
-            return;
+        Assert.NotNull(house69);
+        Assert.NotNull(house73);
+        Assert.NotNull(house21);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-arry12-real-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);

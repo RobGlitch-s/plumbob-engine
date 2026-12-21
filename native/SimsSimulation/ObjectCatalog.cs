@@ -97,6 +97,10 @@ internal static class ObjectCatalog
         return true;
     }
 
+    private static bool IsWallArt(ObjectCatalogEntry item) =>
+        (item.Categories & 32) != 0 && (item.FunctionSubsort & 1) != 0 ||
+        (item.Categories & 128) != 0 && (item.FunctionSubsort & 4) != 0;
+
     private static bool HasCatalogGraphics(ObjectEntry source)
     {
         var definition = source.Definition;
@@ -152,8 +156,10 @@ internal static class ObjectCatalog
         ObjectRegistry registry,
         byte language,
         CatalogLotType lotType = CatalogLotType.Residential,
-        string? gameRoot = null)
+        string? gameRoot = null, CatalogOrigins? origins = null)
     {
+        gameRoot ??= registry.GameRoot;
+        if (origins == null && !string.IsNullOrEmpty(gameRoot)) origins = new(gameRoot, gameRoot);
         var normalizedRoot = string.IsNullOrEmpty(gameRoot)
             ? null
             : Path.GetFullPath(gameRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -172,7 +178,7 @@ internal static class ObjectCatalog
                 : source;
             relative = relative.Replace('\\', '/');
             var isCustom = entry.Scan is ObjectScan.Downloads or ObjectScan.UserObjects
-                && !relative.Contains(".far#", StringComparison.OrdinalIgnoreCase);
+                && origins?.IsMaxisDownload(source) != true;
             results.Add(new PluginCatalogObject(
                 item.Guid,
                 item.Name,
@@ -187,7 +193,7 @@ internal static class ObjectCatalog
 
     public static object Page(ObjectRegistry registry, byte language, int category, int offset, int count, string session,
         int? room = null, int? subsort = null, string? game = null, CatalogLotType lotType = CatalogLotType.Residential,
-        IReadOnlySet<uint>? hiddenGuids = null)
+        IReadOnlySet<uint>? hiddenGuids = null, CatalogFocus focus = default)
     {
         var isResidential = lotType == CatalogLotType.Residential;
         if (category is < -1 or > 12 ||
@@ -240,6 +246,7 @@ internal static class ObjectCatalog
             for (var index = 0; index < FunctionSubsortMasks.Length; index++)
                 functionSubsortCounts[index] = inFunction.Count(item => MatchesSubsort(item, FunctionSubsortMasks[index]));
         }
+        offset = focus.Offset(items, offset, count, i => i.Guid);
         var ratingStrings = LoadCatalogRatingStrings(game, language);
         var globals = string.IsNullOrEmpty(game) ? null : GlobalLibrary.Open(game);
         return new
@@ -259,6 +266,7 @@ internal static class ObjectCatalog
                 description = item.Description,
                 price = item.Price,
                 category = category == -1 ? BitOperations.TrailingZeroCount((uint)item.Categories) : category,
+                wallArt = IsWallArt(item),
                 icon = SafeCatalogImage(() => CatalogIcon(item.Source, session)),
                 preview = SafeCatalogImage(() => CatalogPreview(item.Source, session)),
                 ratings = CatalogRatings(item.Source, ratingStrings, language, globals?.ScopeOf(item.Source),
@@ -268,7 +276,7 @@ internal static class ObjectCatalog
     }
 
     public static object PageByGuids(ObjectRegistry registry, byte language, IReadOnlyList<uint> guids, int offset, int count,
-        string session, string? game = null, CatalogLotType lotType = CatalogLotType.Residential)
+        string session, string? game = null, CatalogLotType lotType = CatalogLotType.Residential, CatalogFocus focus = default)
     {
         if (offset is < 0 or > 1_000_000 || count is < 1 or > 64)
             throw new ArgumentException("Invalid plugin catalog page bounds");
@@ -282,6 +290,7 @@ internal static class ObjectCatalog
             .ThenBy(item => item.Name, StringComparer.Ordinal)
             .ThenBy(item => item.Guid)
             .ToArray();
+        offset = focus.Offset(items, offset, count, i => i.Guid);
         var ratingStrings = LoadCatalogRatingStrings(game, language);
         var globals = string.IsNullOrEmpty(game) ? null : GlobalLibrary.Open(game);
         return new
@@ -301,6 +310,7 @@ internal static class ObjectCatalog
                 description = item.Description,
                 price = item.Price,
                 category = BitOperations.TrailingZeroCount((uint)item.Categories),
+                wallArt = IsWallArt(item),
                 icon = SafeCatalogImage(() => CatalogIcon(item.Source, session)),
                 preview = SafeCatalogImage(() => CatalogPreview(item.Source, session)),
                 ratings = CatalogRatings(item.Source, ratingStrings, language, globals?.ScopeOf(item.Source),
@@ -309,7 +319,7 @@ internal static class ObjectCatalog
         };
     }
 
-    private static object? SafeCatalogImage(Func<object?> loader)
+    internal static object? SafeCatalogImage(Func<object?> loader)
     {
         try { return loader(); }
         catch (Exception error) when (error is ResourceFormatException or InvalidDataException or ArgumentException or OverflowException) { return null; }
@@ -335,6 +345,13 @@ internal static class ObjectCatalog
         return null;
     }
 
+    internal static short CatalogRating(ObjectEntry item, int index)
+    {
+        int word = 0x52 + index;
+        var fields = item.Definition.Fields;
+        return word < fields.Count ? unchecked((short)fields[word]) : (short)0;
+    }
+
     internal static string[] CatalogRatings(ObjectEntry item, IReadOnlyList<string>? strings, byte language = 1,
         BehaviorScope? scope = null, ObjectEntry? masterFallback = null)
     {
@@ -343,8 +360,7 @@ internal static class ObjectCatalog
         var lines = new List<string>();
         for (var i = 0; i < 7; i++)
         {
-            var wordIndex = 0x52 + i;
-            var rating = wordIndex < fields.Count ? unchecked((short)fields[wordIndex]) : (short)0;
+            var rating = CatalogRating(item, i);
             if (rating != 0 && i < strings.Count && strings[i].Length > 0)
                 lines.Add(strings[i].Replace("%d", rating.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
         }
@@ -573,6 +589,12 @@ internal static class ObjectCatalog
         return (parts, directionIndex, masterGraphicIndex);
     }
 
+    internal static (int Width, int Height, byte[] Canvas)? RenderPlant(ObjectEntry item, int variant)
+    {
+        var (parts, _, index) = ObjectParts(item);
+        return RenderObjectZoom(item.File, parts, (variant & 3) * 2, index, 2);
+    }
+
     internal static (int Width, int Height, byte[] Canvas)? RenderWallObject(ObjectEntry item)
     {
         var (parts, directionIndex, masterGraphicIndex) = ObjectParts(item);
@@ -641,12 +663,7 @@ internal static class ObjectCatalog
     private static (int Width, int Height, byte[] Canvas)? RenderObjectZoom(
         IffFile file, IReadOnlyList<(Objd Def, int Rx, int Ry)> parts, int directionIndex, short masterGraphicIndex, int zoom)
     {
-        var thumbnailDirectionMask = 1 << directionIndex;
-        var layers = new List<IconLayer>();
-        var tileHalfW = 8 << zoom;
-        var tileHalfH = 4 << zoom;
-        var layerSequence = 0;
-
+        var groups = new List<(IffChunk Group, int Rx, int Ry)>();
         foreach (var (def, rx, ry) in parts)
         {
             int graphicIndex = masterGraphicIndex != 0 ? masterGraphicIndex : def.ThumbnailGraphicIndex;
@@ -667,12 +684,31 @@ internal static class ObjectCatalog
                 groupChunk = file.Find(ResourceType.Dgrp, baseId) ?? file.Find(ResourceType.Dgrp, 100) ?? file.Find(ResourceType.Dgrp, 200);
             }
             if (groupChunk is null) continue;
+            groups.Add((groupChunk, rx, ry));
+        }
+        return RenderGroups(file, groups, directionIndex, zoom, false);
+    }
+
+    internal static (int Width, int Height, byte[] Canvas)? RenderGroups(
+        IffFile file, IReadOnlyList<(IffChunk Group, int Rx, int Ry)> groups, int directionIndex, int zoom, bool strict)
+    {
+        var thumbnailDirectionMask = 1 << directionIndex;
+        var layers = new List<IconLayer>();
+        var tileHalfW = 8 << zoom;
+        var tileHalfH = 4 << zoom;
+        var layerSequence = 0;
+
+        foreach (var (groupChunk, rx, ry) in groups)
+        {
             DrawGroup group;
             try { group = DrawGroup.Read(file, groupChunk); }
-            catch (ResourceFormatException) { continue; }
-            var image = group.Images.FirstOrDefault(candidate => (candidate.Direction & thumbnailDirectionMask) != 0 && candidate.Zoom == zoom)
-                ?? group.Images.FirstOrDefault(candidate => candidate.Zoom == zoom);
+            catch (ResourceFormatException) when (!strict) { continue; }
+            var image = group.Images.FirstOrDefault(candidate => (candidate.Direction & thumbnailDirectionMask) != 0 && candidate.Zoom == zoom);
+            if (image is null && strict)
+                throw new InvalidDataException($"Missing group {groupChunk.Id}, direction {thumbnailDirectionMask}, zoom {zoom}.");
+            image ??= group.Images.FirstOrDefault(candidate => candidate.Zoom == zoom);
             if (image is null) continue;
+            var firstLayer = layers.Count;
 
             var tilePixelX = (rx - ry) * tileHalfW;
             var tilePixelY = (rx + ry) * tileHalfH;
@@ -711,7 +747,7 @@ internal static class ObjectCatalog
                     }
                     else continue;
                 }
-                catch (ResourceFormatException) { continue; }
+                catch (ResourceFormatException) when (!strict) { continue; }
                 if (width is < 1 or > 2048 || height is < 1 or > 2048 || rgba.Length != width * height * 4) continue;
                 var x = -sprite.Offset2 / 16f;
                 var y = -sprite.Offset3 / 16f;
@@ -723,6 +759,8 @@ internal static class ObjectCatalog
                 var depthOffset = (rx + ry + x + y + (sprite.Offset1 / 5f) * 0.81649658f) * DepthPerTile;
                 layers.Add(new IconLayer(left, top, width, height, flip, (rx + ry) * 16f + x + y, layerSequence++, rgba, depth, depthOffset));
             }
+            if (strict && (layers.Count == firstLayer || layers.Count - firstLayer != image.Sprites.Count))
+                throw new InvalidDataException($"Incomplete sprite layers in group {groupChunk.Id}, direction {thumbnailDirectionMask}, zoom {zoom}.");
         }
         if (layers.Count == 0) return null;
         var minX = layers.Min(layer => layer.X); var minY = layers.Min(layer => layer.Y);
@@ -863,7 +901,7 @@ internal static class ObjectCatalog
         );
     }
 
-    private static byte[] WriteIconBitmap(int width, int height, Func<int, int, (byte Red, byte Green, byte Blue, byte Alpha)> pixelAt)
+    internal static byte[] WriteIconBitmap(int width, int height, Func<int, int, (byte Red, byte Green, byte Blue, byte Alpha)> pixelAt)
     {
         using var data = new MemoryStream(); using var writer = new BinaryWriter(data);
         writer.Write((ushort)0x4d42); writer.Write(54 + width * height * 4); writer.Write(0); writer.Write(54); writer.Write(40);

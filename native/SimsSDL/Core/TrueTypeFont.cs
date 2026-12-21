@@ -211,7 +211,8 @@ public sealed class TrueTypeFont
         byte[] rgba,
         int dstWidth,
         int dstHeight,
-        float erodePx = 0f)
+        float erodePx = 0f,
+        float? scaleX = null)
     {
         ushort glyphId = GlyphIndex(codePoint);
         float advanceUnits = AdvanceWidthForGlyph(glyphId);
@@ -221,7 +222,7 @@ public sealed class TrueTypeFont
         var outline = LoadOutline(glyphId, depth: 0);
         if (outline.Contours.Length > 0)
         {
-            var edges = FlattenContours(outline.Contours, originX, baselineY, pxPerUnit);
+            var edges = FlattenContours(outline.Contours, originX, baselineY, pxPerUnit, scaleX);
             if (edges.Count > 0)
                 RasterizeEdges(edges, color, rgba, dstWidth, dstHeight, erodePx);
         }
@@ -740,7 +741,7 @@ public sealed class TrueTypeFont
         return new GlyphOutline([.. combined], xMin, yMin, xMax, yMax);
     }
 
-    private static List<Edge> FlattenContours(Contour[] contours, float originX, float baselineY, float scale)
+    private static List<Edge> FlattenContours(Contour[] contours, float originX, float baselineY, float scale, float? scaleX = null)
     {
         var edges = new List<Edge>(64);
         foreach (var contour in contours)
@@ -767,7 +768,7 @@ public sealed class TrueTypeFont
                 ring.AddRange(src);
             }
 
-            (float X, float Y) ToPixel(ContourPoint p) => (originX + p.X * scale, baselineY - p.Y * scale);
+            (float X, float Y) ToPixel(ContourPoint p) => (originX + p.X * (scaleX ?? scale), baselineY - p.Y * scale);
             void EmitLine((float X, float Y) a, (float X, float Y) b)
             {
                 if (MathF.Abs(a.Y - b.Y) > 1e-5f)
@@ -1010,6 +1011,33 @@ public sealed class TrueTypeFont
     private uint U32(int offset) => BinaryPrimitives.ReadUInt32BigEndian(_data.AsSpan(offset, 4));
     private float F2Dot14(int offset) => S16(offset) / 16384f;
 
+    private static readonly Lazy<TrueTypeFont?>[] FallbackFonts = FallbackPaths()
+        .Select(path => new Lazy<TrueTypeFont?>(() => LoadFirst([path]))).ToArray();
+
+    internal static TrueTypeFont? Fallback(uint ch)
+    {
+        foreach (var font in FallbackFonts)
+            if (font.Value is { } face && face.HasGlyph(ch)) return face;
+        return null;
+    }
+
+    private static IEnumerable<string> FallbackPaths()
+    {
+        if (OperatingSystem.IsMacOS())
+            return ["/System/Library/Fonts/Supplemental/Arial Unicode.ttf", "/Library/Fonts/Arial Unicode.ttf",
+                "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/AppleSDGothicNeo.ttc"];
+        if (OperatingSystem.IsWindows())
+        {
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            if (root.Length == 0) return [];
+            return new[] { "arial.ttf", "tahoma.ttf", "msyh.ttc", "msjh.ttc", "msgothic.ttc", "malgun.ttf" }
+                .Select(file => Path.Combine(root, file));
+        }
+        return ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/thai-tlwg/Garuda.ttf",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/truetype/unifont/unifont.ttf",
+            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"];
+    }
+
     private static TrueTypeFont? LoadSystemFont(bool bold)
     {
         var candidates = new List<string>();
@@ -1065,6 +1093,11 @@ public sealed class TrueTypeFont
             }
         }
 
+        return LoadFirst(candidates);
+    }
+
+    private static TrueTypeFont? LoadFirst(IEnumerable<string> candidates)
+    {
         foreach (string path in candidates)
         {
             try

@@ -5,6 +5,34 @@ namespace SimsSDL;
 
 internal sealed partial class LiveController
 {
+    private (string Id, int Sim, Action? Retry)? _pendingBiography;
+
+    private void RequestBiography(int sim)
+    {
+        if (_pendingBiography == null && Send("biography", new Dictionary<string, object?> { ["objectID"] = sim }) is { } id)
+            _pendingBiography = (id, sim, null);
+    }
+
+    private void EditBiography(int sim, uint guid, string original)
+    {
+        var dialog = Content.CreateBiography(original, Strings, Ui.Font, Ui.Device);
+        void Open()
+        {
+            Ui.GameDialog = dialog;
+            _localDialogToken = dialog.Dialog.Token;
+            SyncSimulatorBlock();
+            _localDialogResponse = code =>
+            {
+                if (code != 0 || dialog.Text == original) return;
+                var id = Send("biography", new Dictionary<string, object?>
+                    { ["objectID"] = sim, ["guid"] = guid, ["text"] = dialog.Text });
+                if (id != null) _pendingBiography = (id, sim, Open);
+                else PresentLocalFeedback("Biography", "This biography could not be saved.", _ => Open());
+            };
+        }
+        Open();
+    }
+
     // Must serialize: the simulation host writes every appearancePreview to the shared cas-preview/preview.json file.
     private void SyncFamilyPortraits()
     {
@@ -91,6 +119,47 @@ internal sealed partial class LiveController
             string? type = evt.JsonString("type");
             string? id = evt.JsonString("id");
             bool ok = evt.JsonBool("ok") == true;
+
+            if (type == "response" && _pendingBiography is { } bio && id == bio.Id)
+            {
+                _pendingBiography = null;
+                if (!Ui.ShowsLot || Ui.GameDialog != null || Ui.Gameplay.State?.Household.Any(sim => sim.Id == bio.Sim) != true) return;
+                if (bio.Retry != null)
+                {
+                    if (!ok) PresentLocalFeedback("Biography", "This biography could not be saved. Check for unsupported characters.", _ => bio.Retry());
+                }
+                else if (ok && evt.JsonDict("result") is { } reply && reply.JsonInt64("guid") is long guid &&
+                    reply.JsonString("text") is { } story && SimsNative.Plugins.PluginBiography.ValidText(story))
+                    EditBiography(bio.Sim, (uint)guid, story);
+                else PresentLocalFeedback("Biography", "This biography could not be opened.");
+                return;
+            }
+
+            if (type == "response" && id is not null && id == Ui.CatalogSearch.PendingIcons)
+            {
+                Ui.CatalogSearch.LoadIcons(ok && evt.TryGetValue("result", out var icons) && icons.ValueKind == JsonValueKind.Array
+                    ? icons.Deserialize<GameplayPanelState.Image?[]>(PackContentPaths.CamelCaseJsonReadOptions) : null,
+                    Ui.Buy, Renderer.SceneRoot ?? Bridge?.Session);
+                return;
+            }
+
+            if (type == "response" && id is not null && id == Ui.CatalogSearch.Pending)
+            {
+                Ui.CatalogSearch.Load(ok && evt.TryGetValue("result", out var index) && index.ValueKind == JsonValueKind.Array
+                    ? index.Deserialize<CatalogSample[]>(PackContentPaths.CamelCaseJsonReadOptions) : null);
+                return;
+            }
+
+            if (type == "response" && _pendingSample is { } pending && id == pending.Id)
+            {
+                ReceiveSample(pending.Target, ok && evt.TryGetValue("result", out var result) ? result : default);
+                return;
+            }
+            if (type == "response" && _samplePage is { } samplePage && id == samplePage.Id && !ok)
+            {
+                _samplePage = null;
+                PlayUISound("ui_error");
+            }
 
             if (type == "response" && id is not null && HandleCheatResponse(id, ok, evt))
             {
@@ -328,6 +397,12 @@ internal sealed partial class LiveController
                     }
                 }
 
+                if (description is null && evt.JsonString("layout") is { } layout)
+                {
+                    description = PanelDescription.FromJson(layout);
+                    description.Validate();
+                    if (description.Id != panelID) return;
+                }
                 if (description is not null)
                 {
                     DismissMenu();
@@ -347,10 +422,10 @@ internal sealed partial class LiveController
                 }
 
                 Log($"Plugin {pluginPackID}: {pluginState}{reasonSuffix}");
-                if (string.Equals(pluginState, "failed", StringComparison.Ordinal)
-                    && string.Equals(Ui.PluginPanel?.PackId, pluginPackID, StringComparison.Ordinal))
+                if (string.Equals(pluginState, "failed", StringComparison.Ordinal))
                 {
-                    Ui.PluginPanel = null;
+                    Ui.HudStrips.RemoveAll(s => s.PackId == pluginPackID);
+                    if (Ui.PluginPanel?.PackId == pluginPackID) Ui.PluginPanel = null;
                 }
             }
 
@@ -418,6 +493,7 @@ internal sealed partial class LiveController
 
             if (type == "lotChanged")
             {
+                Ui.CatalogSearch.Reset();
                 int? previousHouse = _currentHouse;
                 if (evt.JsonInt("house") is int destination)
                 {
@@ -468,6 +544,7 @@ internal sealed partial class LiveController
                 _lastLotTransitInfo = 0;
                 DismissMenu();
                 Ui.PluginPanel = null;
+                Ui.HudStrips.Clear();
                 Ui.SoundOptions.Dismiss();
                 Ui.CheatConsole.Close();
                 Ui.GameDialog = null;
@@ -565,6 +642,12 @@ internal sealed partial class LiveController
                         }
 
                         Renderer.UpdatePlacement(preview);
+                        if (desired.Target.IsCatalog && preview.WallArt is { } wallArt &&
+                            _previewMount != (desired.Target.CatalogGuid, wallArt))
+                        {
+                            _previewMount = (desired.Target.CatalogGuid, wallArt);
+                            if (Pointer is { } mountPointer) UpdatePlacement(mountPointer);
+                        }
                     }
                 }
 
@@ -619,6 +702,7 @@ internal sealed partial class LiveController
                         }
                     }
 
+                    SelectSample(id);
                     if (Pointer is { } pointer)
                     {
                         Hover(pointer, _canvas);
@@ -666,11 +750,20 @@ internal sealed partial class LiveController
                     && buyCatEl.ValueKind == JsonValueKind.Object
                     && (Renderer.SceneRoot ?? Bridge?.Session) is { } buyRoot)
                 {
+                    if (buyCatEl.TryGetProperty("page", out var pluginPage))
+                    {
+                        string pack = buyCatEl.GetProperty("packId").GetString()!;
+                        string tab = buyCatEl.GetProperty("tabId").GetString()!;
+                        Ui.Buy.EnterPluginView(pack, tab);
+                        Ui.Buy.SelectPluginCollection(pack, tab, buyCatEl.GetProperty("collectionId").GetString()!);
+                        buyCatEl = pluginPage;
+                    }
                     var page = JsonSerializer.Deserialize<BuyCatalogPage>(
                         buyCatEl.GetRawText(),
                         PackContentPaths.JsonReadOptions)
                         ?? throw new ContentError("Buy catalog page decoded to null");
                     Ui.Buy.Update(page, buyRoot, pluginCollection: Ui.Buy.PluginViewMode);
+                    SelectSample(id);
                     if (Pointer is { } pointer)
                     {
                         Hover(pointer, _canvas);
@@ -1394,8 +1487,9 @@ internal sealed partial class LiveController
                 .ToList();
             var editableObjects = new List<EditableLotObject>(nonAvatars.Count);
             var nextMeta = new Dictionary<int, PlacedObjectMeta>(nonAvatars.Count);
-            foreach (var obj in nonAvatars)
+            foreach (var obj in objects)
             {
+                if (obj.JsonBool("avatar") == true && obj.JsonBool("movable") != true) continue;
                 if (obj.JsonInt("id") is not int objId)
                 {
                     continue;
@@ -1417,7 +1511,8 @@ internal sealed partial class LiveController
                 bool sellable = obj.JsonBool("sellable") ?? false;
                 int? multiTileMasterId = obj.JsonInt("multiTileMasterID");
                 editableObjects.Add(new EditableLotObject(
-                    objId, guid, level, direction, movable, sellable, catalogCategory, multiTileMasterId));
+                    objId, guid, level, direction, movable, sellable, catalogCategory, multiTileMasterId)
+                    { WallArt = obj.JsonBool("wallArt") ?? false });
             }
 
             _editableObjects = editableObjects;

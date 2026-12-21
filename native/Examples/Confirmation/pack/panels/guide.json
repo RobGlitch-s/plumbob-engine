@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "guide-json",
+  "title": "Bringing a Pet Home",
+  "width": 318,
+  "layout": [
+    { "kind": "label", "id": "advice", "binding": "advice" },
+    { "kind": "rule", "id": "divider" },
+    {
+      "kind": "row",
+      "children": [
+        { "kind": "checkbox", "id": "ready", "text": "I have everything my pet needs" },
+        { "kind": "button", "id": "details", "text": "Show details", "binding": "caption", "width": 124 }
+      ]
+    }
+  ]
+}

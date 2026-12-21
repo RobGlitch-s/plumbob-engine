@@ -150,6 +150,7 @@ internal sealed record WorldBootstrap(
         var neighborhood = preloadedNeighborhood ?? (File.Exists(neighborhoodPath) ? IffFile.Open(neighborhoodPath) : null);
         Mark("neighborhood read");
         var world = SavedLotObjectLoader.Load(lot, registry, library, language, neighborhood);
+        world[SimulationGlobal.CurrentLanguage] = world.Language;
         world.GlobalSprites = LoadGlobalSprites(gameRoot);
         if (registry.Find(0xB6C90029) is { } magicMaster)
         {
@@ -176,6 +177,7 @@ internal sealed record WorldBootstrap(
         var isNonResidentialLot =
             (house > 0 && Neighborhoods.IsCommunityLot(userData, checked((short)house))) ||
             house is (>= 21 and <= 31) or (>= 40 and <= 49) or (>= 81 and <= 89) or (>= 93 and <= 99);
+        if (house > 0 && !isNonResidentialLot) world.ResidentialStrayFamily = NeighborhoodEdits.StrayFamilyId;
         var savedCurrentFamily = unchecked((ushort)world[SimulationGlobal.CurrentFamily]);
         var familyId = world.WalkOrder.OfType<XPerson>()
             .Select(person => unchecked((ushort)person[PersonData.FamilyNumber]))

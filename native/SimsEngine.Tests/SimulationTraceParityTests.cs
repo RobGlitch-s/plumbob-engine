@@ -19,26 +19,35 @@ public sealed class SimulationTraceParityTests(ITestOutputHelper output)
 
     public static TheoryData<short> Houses => [5, 21, 22, 25, 28, 41, 44, 81, 85, 95];
 
-    [Fact]
+    [InstalledFact]
     public void AutonomousLotTraceIsReproducible()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null || E2EHarness.FindHouseSource(gameDir, 1, 21) is not { } lotPath) return;
+        var gameDir = E2EHarness.RequireGameDir(21);
+        var lotPath = E2EHarness.FindHouseSource(gameDir, 1, 21)!;
 
         var first = RunTrace(gameDir, lotPath, 600, captureExecution: true, out _);
         var second = RunTrace(gameDir, lotPath, 600, captureExecution: true, out _);
         AssertSameTrace(first, second, "House21");
     }
 
-    [Theory]
+    private sealed class TraceTheoryAttribute : TheoryAttribute
+    {
+        public TraceTheoryAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("SIMS_TRACE_OUT") == null &&
+                Environment.GetEnvironmentVariable("SIMS_TRACE_BASELINE") == null)
+                Skip = "Set SIMS_TRACE_OUT or SIMS_TRACE_BASELINE to compare recorded traces.";
+        }
+    }
+
+    [TraceTheory]
     [MemberData(nameof(Houses))]
     public void AutonomousLotTraceMatchesRecordedBaseline(short house)
     {
-        var gameDir = TestGameLocator.Locate();
+        var gameDir = E2EHarness.RequireGameDir(house);
         var outputDir = Environment.GetEnvironmentVariable("SIMS_TRACE_OUT");
         var baselineDir = Environment.GetEnvironmentVariable("SIMS_TRACE_BASELINE");
-        if (gameDir is null || (outputDir is null && baselineDir is null)) return;
-        if (E2EHarness.FindHouseSource(gameDir, 1, house) is not { } lotPath) return;
+        var lotPath = E2EHarness.FindHouseSource(gameDir, 1, house)!;
         var ticks = int.TryParse(Environment.GetEnvironmentVariable("SIMS_TRACE_TICKS"), out var t) ? t : 3000;
 
         var cold = RunTrace(gameDir, lotPath, ticks, captureExecution: false, out var coldStats);

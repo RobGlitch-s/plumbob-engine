@@ -7,18 +7,6 @@ namespace SimsEngine.Tests;
 
 public sealed class Wave11EngineAndCatalogParityTests
 {
-    private static string? LocateRuntimeGameDirectory()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var runtimeGame = Path.Combine(dir.FullName, "runtime", "game");
-            if (Directory.Exists(runtimeGame)) return runtimeGame;
-            dir = dir.Parent;
-        }
-        return null;
-    }
-
     private static ObjectEntry MakeObjectEntry(
         uint guid,
         ushort treeTableId,
@@ -67,12 +55,10 @@ public sealed class Wave11EngineAndCatalogParityTests
         Assert.Null(part.FindInteractionTable(masterFallback: invalidMaster));
     }
 
-    [Fact]
+    [InstalledFact]
     public void ObjectRegistryScan_FindInteractionTableThrowsZeroExceptionsAcrossAllEntries()
     {
-        var gameDir = LocateRuntimeGameDirectory();
-        if (gameDir is null || !Directory.Exists(gameDir))
-            return;
+        var gameDir = E2E.E2EHarness.RequireGameDir();
 
         var charactersPath = Path.Combine(gameDir, "UserData", "Characters");
         var registry = ObjectRegistry.Scan(gameDir, Directory.Exists(charactersPath) ? charactersPath : null);

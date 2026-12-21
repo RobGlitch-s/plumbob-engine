@@ -148,11 +148,10 @@ public sealed class VehicleDriveAwayRegressionTests
         Assert.Equal((short)52, world[SimulationGlobal.LotSize]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SchoolBusAndCarpool_DriveAwayCleanlyWithoutGettingStuckBeepingAtRoadEdge()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -231,11 +230,10 @@ public sealed class VehicleDriveAwayRegressionTests
             $"School bus took too long to drive away: {busDepartedTick - busStartedLeavingTick} ticks.");
     }
 
-    [Fact]
+    [InstalledFact]
     public void SaveAndReloadWhileCassandraSleeps_PreservesBedComfortAndAutoBoardsSchoolBus()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);

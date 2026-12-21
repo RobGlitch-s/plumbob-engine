@@ -46,6 +46,11 @@ public sealed class InteractionTestEvaluatorTests
     [InlineData(0x200, 18, 2, false)]
     [InlineData(0x200, 18, 4, true)]
     [InlineData(0x400, 18, 4, false)]
+    [InlineData(0x470, 1, 3, true)]
+    [InlineData(0x270, 1, 5, true)]
+    [InlineData(0x270, 1, 2, false)]
+    [InlineData(0x470, 1, 0, false)]
+    [InlineData(0, 1, 3, false)]
     public void AgeAndPetFlagsFollowTheOriginalGate(uint flags, short age, short gender, bool expected)
     {
         var (world, person, _, action) = Lot(flags);

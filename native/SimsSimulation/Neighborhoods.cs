@@ -31,6 +31,31 @@ public static class Neighborhoods
         return Current == 1 && !Directory.Exists(canonical) && Directory.Exists(numberedBase) ? numberedBase : canonical;
     }
 
+    internal static string? ImportedLayout(string userPath)
+    {
+        var path = Path.Combine(userPath, "Town.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var town = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            if (town.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                town.RootElement.TryGetProperty("layout", out var layout) &&
+                layout.ValueKind == System.Text.Json.JsonValueKind.String &&
+                layout.GetString() is "classic" or "unleashed")
+                return layout.GetString();
+        }
+        catch (System.Text.Json.JsonException) { }
+        return null;
+    }
+
+    internal static string? CustomMap(string userPath)
+    {
+        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive };
+        if (!Directory.Exists(userPath)) return null;
+        var map = Directory.EnumerateDirectories(userPath, "Map", options).FirstOrDefault();
+        return map is null ? null : Directory.EnumerateFiles(map, "NScreen.bmp", options).FirstOrDefault();
+    }
+
     internal static void LoadScriptVariables(SimulationWorld world, string? neighborhoodPath) =>
         LoadScriptVariables(world, loadedNeighborhood: null, neighborhoodPath);
 
@@ -167,6 +192,7 @@ public static class Neighborhoods
         if (!string.IsNullOrWhiteSpace(gameRoot) && Directory.Exists(gameRoot))
         {
             var deleted = ReadDeleted(profile);
+            visible.UnionWith(ProfileBootstrap.LegacyNeighborhoods(ProfileBootstrap.LegacyRoot(gameRoot)).Keys.Except(deleted));
             foreach (int n in Installed(gameRoot))
             {
                 if (!deleted.Contains(n) && HasNeighborhoodIff(gameRoot, n))

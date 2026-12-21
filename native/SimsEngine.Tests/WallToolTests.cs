@@ -62,6 +62,69 @@ public sealed class WallToolTests
         Assert.Equal(1, tool.Line(30, 10, 31, 10, style: 2, pattern: 248, erase: false));
         Assert.Equal(2, walls.GetStyle(30, 10, 1));
         Assert.Equal(248, walls.GetPattern(30, 10, 5));
+        Assert.Equal(248, walls.GetPattern(30, 9, 6));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StraightWallReplacesUnusedWallpaperOnBothFaces(bool alongX)
+    {
+        var (lot, catalog) = CreateSetup();
+        var walls = LotWalls.Read(lot, 1);
+        var nx = alongX ? 20 : 19;
+        var ny = alongX ? 19 : 20;
+        var slot = alongX ? 5 : 4;
+        var oppositeSlot = alongX ? 6 : 7;
+        var perpendicularSlot = alongX ? 4 : 5;
+        var tool = new WallTool(new SimulationWorld(), walls, LotTerrain.Read(lot), catalog, new Budget(5000));
+        Assert.Equal(1, tool.Line(20, 20, alongX ? 20 : 21, alongX ? 21 : 20, 1, 0, erase: false));
+        walls.SetPattern(20, 20, perpendicularSlot, 12);
+        walls.SetPattern(20, 20, slot, 8);
+        walls.SetPattern(nx, ny, oppositeSlot, 256);
+
+        lot = walls.WriteTo(lot);
+        walls = LotWalls.Read(lot, 1);
+        tool = new WallTool(new SimulationWorld(), walls, LotTerrain.Read(lot), catalog, new Budget(5000));
+        var x2 = alongX ? 21 : 20;
+        var y2 = alongX ? 20 : 21;
+        Assert.Equal(1, tool.Line(20, 20, x2, y2, 1, 0, erase: false));
+        Assert.Equal(0, walls.GetPattern(20, 20, slot));
+        Assert.Equal(0, walls.GetPattern(nx, ny, oppositeSlot));
+        Assert.Equal(12, walls.GetPattern(20, 20, perpendicularSlot));
+
+        walls.SetPattern(20, 20, slot, 9);
+        walls.SetPattern(nx, ny, oppositeSlot, 257);
+        Assert.Equal(1, tool.Line(x2, y2, 20, 20, 1, 0, erase: true));
+        walls = LotWalls.Read(walls.WriteTo(lot), 1);
+        Assert.Equal(0, walls.GetPattern(20, 20, slot));
+        Assert.Equal(0, walls.GetPattern(nx, ny, oppositeSlot));
+        Assert.Equal(12, walls.GetPattern(20, 20, perpendicularSlot));
+    }
+
+    [Theory]
+    [InlineData(20, 21)]
+    [InlineData(21, 20)]
+    public void DiagonalWallReplacesAndClearsBothWallpaperFaces(int fromY, int toY)
+    {
+        var (lot, catalog) = CreateSetup();
+        var walls = LotWalls.Read(lot, 1);
+        walls.SetPattern(20, 20, 6, 8);
+        walls.SetPattern(20, 20, 7, 256);
+        lot = walls.WriteTo(lot);
+        walls = LotWalls.Read(lot, 1);
+        var tool = new WallTool(new SimulationWorld(), walls, LotTerrain.Read(lot), catalog, new Budget(5000));
+
+        Assert.Equal(1, tool.Line(20, fromY, 21, toY, 1, 0, erase: false));
+        Assert.Equal(0, walls.GetPattern(20, 20, 6));
+        Assert.Equal(0, walls.GetPattern(20, 20, 7));
+
+        walls.SetPattern(20, 20, 6, 9);
+        walls.SetPattern(20, 20, 7, 257);
+        Assert.Equal(1, tool.Line(21, toY, 20, fromY, 1, 0, erase: true));
+        walls = LotWalls.Read(walls.WriteTo(lot), 1);
+        Assert.Equal(0, walls.GetPattern(20, 20, 6));
+        Assert.Equal(0, walls.GetPattern(20, 20, 7));
     }
 
     [Fact]

@@ -53,14 +53,15 @@ float closePinholesDepth(ivec2 fullPx, float rawDepth, float scale, ivec2 limitP
 
 float sampleSmoothSpriteKey(vec2 samplePx, float scale, ivec2 limitPx, out float outValid) {
     float sp = max(scale * 0.65, 1.0);
-    vec2 gc = samplePx / sp - 0.5;
+    vec2 origin = sp > 1.0 ? ambient.view.xy : vec2(0.0);
+    vec2 gc = (samplePx - origin) / sp - 0.5;
     vec2 base = floor(gc);
     vec2 f = gc - base;
     vec2 u = f * f * (3.0 - 2.0 * f);
-    ivec2 p00 = clamp(ivec2(floor((base + vec2(0.5, 0.5)) * sp)), ivec2(0), limitPx);
-    ivec2 p10 = clamp(ivec2(floor((base + vec2(1.5, 0.5)) * sp)), ivec2(0), limitPx);
-    ivec2 p01 = clamp(ivec2(floor((base + vec2(0.5, 1.5)) * sp)), ivec2(0), limitPx);
-    ivec2 p11 = clamp(ivec2(floor((base + vec2(1.5, 1.5)) * sp)), ivec2(0), limitPx);
+    ivec2 p00 = clamp(ivec2(floor(origin + (base + vec2(0.5, 0.5)) * sp)), ivec2(0), limitPx);
+    ivec2 p10 = clamp(ivec2(floor(origin + (base + vec2(1.5, 0.5)) * sp)), ivec2(0), limitPx);
+    ivec2 p01 = clamp(ivec2(floor(origin + (base + vec2(0.5, 1.5)) * sp)), ivec2(0), limitPx);
+    ivec2 p11 = clamp(ivec2(floor(origin + (base + vec2(1.5, 1.5)) * sp)), ivec2(0), limitPx);
     float d00 = closePinholesDepth(p00, texelFetch(depthMap, p00, 0).r, scale, limitPx);
     float d10 = closePinholesDepth(p10, texelFetch(depthMap, p10, 0).r, scale, limitPx);
     float d01 = closePinholesDepth(p01, texelFetch(depthMap, p01, 0).r, scale, limitPx);

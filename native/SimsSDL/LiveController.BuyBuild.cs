@@ -17,7 +17,7 @@ internal sealed partial class LiveController
             && ResolveObjectPlacementTarget(point, target) is { } resolved)
         {
             GroundTile tile = resolved.Tile;
-            int placementDirection = Ui.Buy.Direction;
+            int placementDirection = resolved.DiagonalFacing ?? Ui.Buy.Direction;
             if (resolved.WallDirection is int wallDir)
             {
                 if (_snappedPlacementDirection is { } snapped
@@ -119,7 +119,7 @@ internal sealed partial class LiveController
             resaleValue: hasMeta ? meta.ResaleValue : 0,
             sellable: obj.Sellable,
             buildModeType: hasMeta ? meta.BuildModeType : (obj.CatalogCategory is { } category ? Math.Max(0, category - 7) : 0),
-            preview: existingPreview);
+            preview: existingPreview) { ResetSim = _simIDs.Contains(obj.Id) };
 
         if (Ui.DisposePanel?.ObjectID != nextState.ObjectID
             || !string.Equals(Ui.DisposePanel?.CatalogName, nextState.CatalogName, StringComparison.Ordinal)
@@ -210,6 +210,12 @@ internal sealed partial class LiveController
 
     private bool CancelHeldEditSelection()
     {
+        if (Ui.Eyedropper.Active || _samplePage is not null)
+        {
+            DismissMenu();
+            return true;
+        }
+
         bool hasBuyTarget = Ui.Buy.Selection.Target is not null;
         bool hasBuildObject = Ui.BuildMode && Ui.Build.SelectedObjectGUID is not null;
         bool hasBuildPattern = Ui.BuildMode
@@ -333,7 +339,7 @@ internal sealed partial class LiveController
         }
 
         CGPoint lp = Local(point);
-        return OriginalGameplayOverlay.ContainsPanel(lp, LogicalCanvas, panelMinimized: IsLivePanelMinimized)
+        return Ui.CatalogSearch.Focused || Ui.HudAt(lp, LogicalCanvas) is not null || OriginalGameplayOverlay.ContainsPanel(lp, LogicalCanvas, panelMinimized: IsLivePanelMinimized)
             || ((Ui.BuyMode || Ui.BuildMode || Ui.OptionsMode) && lp.Y >= LogicalCanvas.Height - 150.0)
             || (!Ui.Album.Visible
                 && !Ui.Camera.Visible
@@ -353,12 +359,31 @@ internal sealed partial class LiveController
             return null;
         }
 
+        FloorTileHit FoundationHit(int x, int y)
+        {
+            var tile = new GroundTile(x, y);
+            if (Renderer.Scene is not { FloorDiagonals: { } splits, LotWidth: int width } scene ||
+                (uint)(y * width + x) >= splits.Count || splits[y * width + x] is not (16 or 32))
+                return new FloorTileHit(tile, 0);
+            var first = splits[y * width + x] == 32 ? 1 : 3;
+            var lower = scene.FloorLift(x, y, first) > scene.FloorLift(x, y, first + 1) ? first + 1 : first;
+            return new FloorTileHit(tile, lower);
+        }
+
+        if (IsFoundationTool && Ui.Build.FoundationSteps && Renderer.ViewLevel == 1)
+        {
+            if (Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } slab)
+                return FoundationHit(slab.X, slab.Y);
+            if (Renderer.WallAt(Simd(point), SimdCanvas) is { Edge: 0x10 or 0x20, Level: 1 } wall)
+                return FoundationHit(wall.X, wall.Y);
+        }
         return Renderer.FloorHitAt(Simd(point), SimdCanvas)
-            ?? (Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } side ? new FloorTileHit(new GroundTile(side.X, side.Y), 0) : null);
+            ?? (Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } side ? FoundationHit(side.X, side.Y) : null);
     }
 
     private bool BuildToolsReady =>
-        Ui.BuildMode
+        !Ui.Eyedropper.Active
+        && Ui.BuildMode
         && Ui.Build.ObjectTool is null
         && Ui.Build.SelectedObjectGUID is null
         && Ui.Buy.Selection.Target is null
@@ -460,6 +485,7 @@ internal sealed partial class LiveController
 
     private void UpdateBuildPreview(CGPoint point)
     {
+        if (Ui.Eyedropper.Active || Ui.CatalogSearch.Focused) return;
         if (_wallStroke is null && _floorStroke is null && _roofStroke is null)
         {
             DismissBuildRefusal();
@@ -1653,32 +1679,46 @@ internal sealed partial class LiveController
         UpdateFloorPreview(point);
     }
 
+    private (uint Guid, bool WallArt)? _previewMount;
+
     private bool IsWallPortalPlacementTarget(BuySelection.SelectionTarget target) =>
         (Ui.BuildMode && Ui.Build.ObjectTool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window or OriginalBuildObjectTool.Fireplace)
         || (target.IsPlaced && target.PlacedObject?.CatalogCategory is 8 or 9 or 12);
 
-    private (GroundTile Tile, int? WallDirection)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target)
+    private (GroundTile Tile, int? WallDirection, int? DiagonalFacing)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target)
     {
-        if (IsWallPortalPlacementTarget(target)
-            && Renderer.WallAt(Simd(point), SimdCanvas) is { } wall
-            && wall.Level == Renderer.ViewLevel
-            && wall.Edge is null
-            && wall.Direction is >= 0 and <= 3)
+        var portal = IsWallPortalPlacementTarget(target);
+        var painting = target.IsPlaced ? target.PlacedObject?.WallArt == true :
+            _previewMount is { } mount && mount.Guid == target.CatalogGuid ? mount.WallArt : Ui.Buy.SelectedItem?.WallArt == true;
+        if ((portal || painting) && Renderer.WallAt(Simd(point), SimdCanvas) is { } wall && wall.Level == Renderer.ViewLevel)
         {
-            return (new GroundTile(wall.X, wall.Y), wall.Direction);
+            if (wall.Edge is 0x10 or 0x20 && wall.Side is int side &&
+                (painting || target.PlacedObject?.CatalogCategory is 8 or 9 ||
+                 Ui.Build.ObjectTool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window))
+            {
+                var facing = side switch { 2 => 1, 3 => 4, 4 => 16, _ => 64 };
+                return (new GroundTile(wall.X, wall.Y), null, facing);
+            }
+            if (portal && wall.Edge is null && wall.Direction is >= 0 and <= 3)
+                return (new GroundTile(wall.X, wall.Y), wall.Direction, null);
         }
 
         return Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } ground
-            ? (ground, null)
+            ? (ground, null, null)
             : null;
     }
 
     private void UpdatePlacement(CGPoint point)
     {
+        if (Ui.Eyedropper.Active)
+        {
+            TrackEyedropper(point);
+            return;
+        }
         var currentTarget = Ui.Buy.Selection.Target;
         var resolvedTarget = currentTarget is { } activeTarget
             ? ResolveObjectPlacementTarget(point, activeTarget)
-            : (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } fallbackTile ? (fallbackTile, (int?)null) : null);
+            : (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } fallbackTile ? (fallbackTile, (int?)null, (int?)null) : null);
 
         bool insufficientFunds = Ui.Buy.Selected is not null
             && (Ui.SelectedCatalogPrice ?? 0) > (Ui.Gameplay.State?.Budget ?? 0);
@@ -1749,7 +1789,9 @@ internal sealed partial class LiveController
 
         _pendingMoveClearRevision = null;
 
-        if (resolved.WallDirection is int wallDir)
+        if (resolved.DiagonalFacing is int diagonalFacing)
+            Ui.Buy.Selection.SetDirection(diagonalFacing);
+        else if (resolved.WallDirection is int wallDir)
         {
             int primaryDir = wallDir switch { 1 => 1, 2 => 4, 3 => 16, _ => 64 };
             int oppositeDir = wallDir switch { 1 => 16, 2 => 64, 3 => 1, _ => 4 };
@@ -1831,6 +1873,7 @@ internal sealed partial class LiveController
 
     public void PrepareFrame()
     {
+        ProcessFileDrops();
         Ui.StoryCount = Renderer.StoryCount;
         bool wasStoryAnimating = Ui.StoryStackIsAnimating;
         Ui.AdvanceStoryStackAnimation();
@@ -1865,14 +1908,145 @@ internal sealed partial class LiveController
             }
         }
 
+        if (!Ui.BuyMode && !Ui.BuildMode && (Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults)) Ui.CatalogSearch.Close();
+        if (Ui.CatalogSearch.Focused && (!CanSample || Ui.CheatConsole.Visible)) Ui.CatalogSearch.Blur();
+        if (Ui.CatalogSearch.ShowingResults && CanSample) Ui.CatalogSearch.RequestIcons(CatalogSearchOverlay.Grid(LogicalCanvas), RequestSearchIcons);
         Renderer.ShowsPlacement = Ui.BuyMode || Ui.BuildMode;
         Renderer.ShowsGhost = Ui.ObjectEditing;
-        Renderer.ShowsBuildCursor = Ui.BuildMode
+        if (Ui.Eyedropper.Active)
+        {
+            if (!CanSample) CancelEyedropper();
+            else if (Pointer is { } currentPoint) TrackEyedropper(currentPoint);
+        }
+        Renderer.ShowsBuildCursor = Ui.BuildMode && !Ui.Eyedropper.Active && !Ui.CatalogSearch.Focused
             && !Ui.ObjectEditing
             && (Ui.Build.TerrainMode is not null
                 || (Ui.Build.Kind == BuildCatalogPage.CatalogKind.WallStyle && !IsFoundationTool)
                 || Ui.Build.Kind == BuildCatalogPage.CatalogKind.Wall);
         Renderer.DrawsLot = Ui.ShowsLot;
         SyncFamilyPortraits();
+    }
+
+    private void ChooseBuildKind(BuildCatalogPage.CatalogKind kind, CatalogSample? focus = null)
+    {
+        PlayUISound("ui_click");
+        CancelRoofStroke();
+        ClearRoofSelection(withSound: false);
+        DismissMenu();
+        ClearBuildCursor();
+        Ui.Buy.CancelSelection();
+        _desiredPlacement = null;
+        _checkedPlacement = null;
+        Renderer.UpdatePlacement(null);
+        bool leavingRoof = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Roof && kind != BuildCatalogPage.CatalogKind.Roof;
+        int groundedLevel = kind is BuildCatalogPage.CatalogKind.Water or BuildCatalogPage.CatalogKind.Foundation
+            ? 1
+            : leavingRoof ? _levelBeforeRoofTool ?? EffectiveViewLevel : EffectiveViewLevel;
+        if (kind == BuildCatalogPage.CatalogKind.Roof)
+        {
+            if (Ui.Build.Kind != BuildCatalogPage.CatalogKind.Roof)
+            {
+                _levelBeforeRoofTool = EffectiveViewLevel;
+            }
+
+            _pendingRoofsVisible = true;
+            _pendingWallMode = "up";
+            var roofPayload = new Dictionary<string, object?>
+            {
+                ["visible"] = true,
+                ["doorWindowTool"] = false,
+            };
+            if (Renderer.StoryCount > 1)
+            {
+                _pendingViewLevel = Renderer.StoryCount;
+                roofPayload["level"] = Renderer.StoryCount;
+            }
+
+            _pendingViewSceneRevision = null;
+            _pendingViewRequestID = Send("roofs", roofPayload);
+        }
+        else if (groundedLevel != EffectiveViewLevel)
+        {
+            Ui.Build.ChangeKind(kind);
+            SelectStory(groundedLevel, doorWindowTool: false);
+        }
+        else if (EffectiveRoofsVisible)
+        {
+            _pendingRoofsVisible = false;
+            _pendingViewSceneRevision = null;
+            _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
+            {
+                ["visible"] = false,
+                ["doorWindowTool"] = false,
+            });
+        }
+
+        Ui.Build.ChangeKind(kind);
+        RequestBuildCatalog(0, focus);
+    }
+
+    private void ChooseBuildObjectTool(OriginalBuildObjectTool tool, CatalogSample? focus = null)
+    {
+        PlayUISound("ui_click");
+        DismissMenu();
+        bool isDoorWindow = tool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window;
+        if (isDoorWindow && EffectiveRoofsVisible)
+        {
+            _pendingRoofsVisible = false;
+            _pendingWallMode = "up";
+            _pendingViewSceneRevision = null;
+            _pendingViewRequestID = Send("walls", new Dictionary<string, object?>
+            {
+                ["mode"] = "up",
+                ["doorWindowTool"] = true,
+            });
+        }
+        else if (isDoorWindow)
+        {
+            _ = Send("view", new Dictionary<string, object?>
+            {
+                ["editing"] = true,
+                ["doorWindowTool"] = true,
+            });
+        }
+        else if (tool == OriginalBuildObjectTool.Plants && EffectiveViewLevel != 1)
+        {
+            SelectStory(1, doorWindowTool: false);
+        }
+        else if (tool == OriginalBuildObjectTool.Stairs && Renderer.StoryCount > 1 && (EffectiveViewLevel < 2 || EffectiveRoofsVisible))
+        {
+            SelectStory(Math.Max(2, EffectiveViewLevel), doorWindowTool: false);
+        }
+        else if (tool.Category() is null)
+        {
+            if (EffectiveRoofsVisible)
+            {
+                _pendingRoofsVisible = false;
+                _pendingViewSceneRevision = null;
+                _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
+                {
+                    ["visible"] = false,
+                    ["doorWindowTool"] = false,
+                    ["wallpaperTool"] = false,
+                });
+            }
+            else
+            {
+                _ = Send("view", new Dictionary<string, object?>
+                {
+                    ["editing"] = true,
+                    ["doorWindowTool"] = false,
+                    ["wallpaperTool"] = false,
+                });
+            }
+        }
+
+        Ui.Build.ChangeObjectTool(tool);
+        Ui.Buy.ClearCategory(tool.Category() ?? 0);
+        _pendingBuildCatalog = null;
+        if (tool.Category() is not null)
+        {
+            RequestBuildCatalog(0, focus);
+        }
     }
 }

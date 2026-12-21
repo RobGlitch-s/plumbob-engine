@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "progress",
+  "title": "Family Savings",
+  "width": 248,
+  "layout": [
+    { "kind": "label", "id": "name", "binding": "name" },
+    { "kind": "meter", "id": "progress", "tooltip": "How close the family is to its goal" },
+    { "kind": "label", "id": "balance", "binding": "balance" }
+  ]
+}

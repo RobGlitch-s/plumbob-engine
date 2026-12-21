@@ -368,7 +368,7 @@ public sealed class IffFile
     public IffFile WithoutChunk(ResourceType type, ushort id) =>
         Rebuild(Chunks.Where(chunk => !(chunk.Type == type && chunk.Id == id)).ToList());
 
-    private IffFile Rebuild(IReadOnlyList<IffChunk> chunks)
+    internal IffFile Rebuild(IReadOnlyList<IffChunk> chunks)
     {
         var bodies = chunks.Select(chunk => chunk.Data).ToList();
         var rsmpIndex = chunks.ToList().FindIndex(chunk => chunk.Type == ResourceType.Rsmp);

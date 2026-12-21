@@ -60,6 +60,7 @@ internal sealed partial class LiveController
             _localDialogResponse = null;
             Ui.GameDialog = null;
             response?.Invoke(code);
+            if (dialog.Editor != null) SyncSimulatorBlock();
             return;
         }
 
@@ -91,9 +92,14 @@ internal sealed partial class LiveController
     public IReadOnlyList<string> ScriptSimAnimations => _simAnimations;
 
     public CGSize ScriptCanvas => _canvas;
+    public CGRect? ScriptPanelRect => Ui.PluginPanel is { } panel ? ScriptScreenRect(panel.PanelRect(LogicalCanvas)) : null;
+    public CGRect? ScriptDialogRect => Ui.GameDialog is { } dialog ? OverlayScriptScreenRect(dialog.Rect) : null;
 
     public CGPoint ScriptWindowPoint(double x, double y) =>
         new(x * ScriptPixelDensity, y * ScriptPixelDensity);
+
+    public void ScriptSetMotive(string name, int value) =>
+        _ = Send("setMotive", new Dictionary<string, object?> { ["motive"] = name, ["value"] = value });
 
     public void ScriptRunCheat(string code)
     {
@@ -312,7 +318,7 @@ internal sealed partial class LiveController
     {
         get
         {
-            if (_pendingCatalog is not null
+            if (_sampleOnResponse || _pendingCatalog is not null
                 || _pendingBuildCatalog is not null
                 || _pendingViewRequestID is not null
                 || _pendingViewSceneRevision is not null
@@ -542,6 +548,10 @@ internal sealed partial class LiveController
             {
                 rawPanel = Ui.Camera.Controls(LogicalCanvas);
             }
+            else if ((Ui.BuyMode || Ui.BuildMode) && Ui.CatalogSearch.ShowingResults && !Ui.ShowsDisposePanel)
+            {
+                rawPanel = Ui.CatalogSearch.Controls(CatalogSearchOverlay.Grid(LogicalCanvas)).ToList();
+            }
             else if (Ui.BuyMode)
             {
                 rawPanel = Ui.Buy.Controls(LogicalCanvas);
@@ -585,6 +595,14 @@ internal sealed partial class LiveController
                 panel = rawPanel;
             }
 
+            if (panel is not null && CanSample)
+            {
+                panel = [.. panel, ("Eyedropper", CatalogSearchOverlay.Dropper(LogicalCanvas)),
+                    ("Search catalog", CatalogSearchOverlay.Field(LogicalCanvas))];
+                if (Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults)
+                    panel = [.. panel, ("Clear catalog search", CatalogSearchOverlay.Clear(LogicalCanvas))];
+            }
+
             var pipControls = new List<(string Label, CGRect Rect)>();
             if (!Ui.Album.Visible && !Ui.Camera.Visible
                 && Ui.PictureInPictureRect(LogicalCanvas, Scale) is { } pipRect)
@@ -603,6 +621,10 @@ internal sealed partial class LiveController
             {
                 combinedPanelAndUniversal.Add((label, ScriptScreenRect(rect)));
             }
+
+            foreach (var strip in Ui.VisibleHud(LogicalCanvas))
+                foreach (var control in strip.Controls(LogicalCanvas))
+                    combinedPanelAndUniversal.Add((control.Label, ScriptScreenRect(control.Rect)));
 
             foreach (OriginalUniversalControl control in OriginalUniversalControl.All)
             {
@@ -707,6 +729,11 @@ internal sealed partial class LiveController
     public IReadOnlyList<string> ScriptMenuLabels =>
         Ui.PieMenu is { } menu ? menu.Nodes.Select(n => n.Label).ToList() : [];
 
+    private OriginalHouseholdCreationOverlay? _pressedCreator;
+    private OriginalFamilyPickerOverlay? _pressedFamilyPicker;
+    private OriginalOutfitPickerOverlay? _pressedOutfit;
+    private OriginalPluginPanelOverlay? _pressedStrip;
+
     public void Press(CGPoint point, CGSize canvas, bool shift, bool alt, bool ctrl = false)
     {
         _canvas = canvas;
@@ -749,6 +776,16 @@ internal sealed partial class LiveController
                 {
                 }
 
+                if (dialog.Editor?.Press(new(point.X / OverlayScale, point.Y / OverlayScale), shift) == true)
+                {
+                    PrimaryGesture = dialog.Editor.Dragging;
+                    return;
+                }
+                if ((dialog.Dialog.Kind == 10 || dialog.Dialog.IsBookScreen) && dialog.BeginScrollbarDrag(point, OverlayScale))
+                {
+                    PrimaryGesture = true;
+                    return;
+                }
                 if (dialog.BeginButtonPress(point, OverlayScale))
                 {
                     _dialogButtonTracking = true;
@@ -847,6 +884,57 @@ internal sealed partial class LiveController
                 return;
             }
 
+            if (!HasBlockingDialog && Ui.OutfitPicker is { } picker && picker.BeginArrowPress(Local(point), LogicalCanvas))
+            {
+                _pressedOutfit = picker;
+                PrimaryGesture = true;
+                return;
+            }
+
+            if (Ui.GameDialog == null && Ui.HouseholdCreation is { } creator &&
+                (creator.BeginNamePress(point, canvas, IsShiftHeld()) ||
+                 creator.BeginSelectorPress(point, canvas, Ui.OptionsPanel.PlayOptions.QuickTips)))
+            {
+                _pressedCreator = creator;
+                PrimaryGesture = true;
+                return;
+            }
+
+            if (!HasBlockingDialog && !Ui.SoundOptions.IsVisible && Ui.PluginPanel is { } form)
+            {
+                if (!form.BeginInput(Local(point), LogicalCanvas, IsShiftHeld()))
+                {
+                    if (form.BeginSelectorPress(point, canvas, Scale))
+                    {
+                        _pressedStrip = form;
+                        PrimaryGesture = true;
+                        return;
+                    }
+                    Click(point);
+                }
+                PrimaryGesture = form.Dragging;
+                return;
+            }
+
+            if (!HasBlockingDialog && Ui.HudAt(Local(point), LogicalCanvas) is { } strip)
+            {
+                strip.Hover(point, canvas, Scale);
+                strip.Pressed = strip.Hovered;
+                _pressedStrip = strip;
+                PrimaryGesture = true;
+                return;
+            }
+
+            if (!HasBlockingDialog && Ui.FamilyPicker is { } familyPicker &&
+                familyPicker.BeginPress(point, canvas, Renderer.UIScale))
+            {
+                _pressedFamilyPicker = familyPicker;
+                PrimaryGesture = true;
+                return;
+            }
+
+            if (PressCatalogSearch(point) || PressEyedropper(point)) return;
+
             if (deleting && DeleteBuildObject(point))
             {
                 PrimaryGesture = false;
@@ -872,7 +960,7 @@ internal sealed partial class LiveController
                 || StartFloorStroke(point, deleting: deleting);
             if (!PrimaryGesture)
             {
-                Click(point);
+                Click(point, ctrl);
             }
         }
         finally
@@ -891,9 +979,77 @@ internal sealed partial class LiveController
         return bounds.Contains(Local(point));
     }
 
+    private void ClickDialog(OriginalDialogOverlay dialog, CGPoint point)
+    {
+        if (dialog.Dialog.Kind == 10)
+        {
+            switch (dialog.PhoneBookActionAt(point, OverlayScale))
+            {
+                case OriginalDialogOverlay.PhoneBookAction.Call call:
+                    RespondDialog(dialog, code: 1, responseText: call.NeighborId.ToString(CultureInfo.InvariantCulture));
+                    break;
+                case OriginalDialogOverlay.PhoneBookAction.Cancel:
+                    RespondDialog(dialog, code: 0, responseText: "-1");
+                    break;
+            }
+        }
+        else if (dialog.Choice(point, OverlayScale) is { } code)
+            RespondDialog(dialog, code: code);
+    }
+
     public void Drag(CGPoint point)
     {
+        if (Ui.GameDialog?.DragScrollbar(point, OverlayScale, release: false) == true)
+        {
+            Pointer = point;
+            PrimaryGesture = true;
+            return;
+        }
+        if (Ui.GameDialog?.Editor is { Dragging: true } editor)
+        {
+            Pointer = point;
+            editor.Drag(new(point.X / OverlayScale, point.Y / OverlayScale), false);
+            PrimaryGesture = editor.Dragging;
+            return;
+        }
         Pointer = point;
+        if (_pressedFamilyPicker is { } familyPicker)
+        {
+            familyPicker.Hover(point, _canvas, Renderer.UIScale);
+            return;
+        }
+        if (_pressedOutfit is { } picker)
+        {
+            picker.Hover(Local(point), LogicalCanvas);
+            return;
+        }
+        if (_pressedCreator is { } creator)
+        {
+            if (creator.DragName(point, _canvas, false)) return;
+            creator.Hover(point, _canvas, Ui.OptionsPanel.PlayOptions.QuickTips, Renderer.UIScale);
+            return;
+        }
+        if (_pressedStrip is { } strip)
+        {
+            strip.Hover(point, _canvas, Scale);
+            return;
+        }
+        if (Ui.PluginPanel is { Dragging: true } form)
+        {
+            form.Slide(Local(point), LogicalCanvas, false);
+            return;
+        }
+        if (Ui.CatalogSearch.Dragging)
+        {
+            Ui.CatalogSearch.Drag(Local(point), LogicalCanvas, false);
+            return;
+        }
+        if (_sampling)
+        {
+            TrackEyedropper(point);
+            HoverCursor = CursorStem(point);
+            return;
+        }
         if (_modsOverlayGesture)
         {
             Ui.ModsOverlay?.PointerDragged(point, _canvas, Renderer.UIScale);
@@ -970,6 +1126,81 @@ internal sealed partial class LiveController
 
     public void Release(CGPoint point)
     {
+        if (_pressedFamilyPicker is { } familyPicker)
+        {
+            _pressedFamilyPicker = null;
+            PrimaryGesture = false;
+            if (familyPicker.EndPress(point, _canvas, Renderer.UIScale) &&
+                Ui.FamilyPicker == familyPicker && !HasBlockingDialog && !Ui.Loading)
+                Click(point);
+            return;
+        }
+        if (_pressedOutfit is { } picker)
+        {
+            _pressedOutfit = null;
+            PrimaryGesture = false;
+            if (picker.EndArrowPress(Local(point), LogicalCanvas) && Ui.OutfitPicker == picker && !HasBlockingDialog && !Ui.Loading)
+                Click(point);
+            return;
+        }
+        if (_pressedCreator is { } creator)
+        {
+            _pressedCreator = null;
+            PrimaryGesture = false;
+            if (creator.DragName(point, _canvas, true)) return;
+            if (creator.EndSelectorPress(point, _canvas, Ui.OptionsPanel.PlayOptions.QuickTips) &&
+                Ui.HouseholdCreation == creator && Ui.GameDialog == null && !Ui.Loading)
+                Click(point);
+            return;
+        }
+        if (Ui.GameDialog?.DragScrollbar(point, OverlayScale, release: true) == true)
+        {
+            Pointer = point;
+            PrimaryGesture = false;
+            return;
+        }
+        if (Ui.GameDialog?.Editor is { Dragging: true } editor)
+        {
+            Pointer = point;
+            editor.Drag(new(point.X / OverlayScale, point.Y / OverlayScale), true);
+            PrimaryGesture = editor.Dragging;
+            return;
+        }
+        if (_pressedStrip is { } strip)
+        {
+            _pressedStrip = null;
+            PrimaryGesture = false;
+            string? pressed = strip.Pressed;
+            strip.Pressed = null;
+            if (HasBlockingDialog || (strip.Description.Hud ? Ui.HudAt(Local(point), LogicalCanvas) : Ui.PluginPanel) != strip)
+            {
+                strip.ClearHover();
+                return;
+            }
+            strip.Hover(point, _canvas, Scale);
+            if (pressed is not null && pressed == strip.Hovered && !strip.BeginInput(Local(point), LogicalCanvas))
+                ClickPluginControl(strip, point);
+            return;
+        }
+        if (Ui.PluginPanel is { Dragging: true } form)
+        {
+            PrimaryGesture = false;
+            form.Slide(Local(point), LogicalCanvas, true);
+            return;
+        }
+        if (Ui.CatalogSearch.Dragging)
+        {
+            PrimaryGesture = false;
+            Ui.CatalogSearch.Drag(Local(point), LogicalCanvas, true);
+            return;
+        }
+        if (_sampling)
+        {
+            _sampling = PrimaryGesture = false;
+            Pointer = point;
+            TrackEyedropper(point, release: true);
+            return;
+        }
         if (_pendingPieMenuWarp is { } warp)
         {
             _pendingPieMenuWarp = null;
@@ -992,7 +1223,8 @@ internal sealed partial class LiveController
         {
             _savesOverlayGesture = false;
             PrimaryGesture = false;
-            Ui.SavesOverlay?.PointerReleased(point, _canvas, Renderer.UIScale);
+            if (Ui.SavesOverlay?.PointerReleased(point, _canvas, Renderer.UIScale) is { } savesAction)
+                HandleSavesOverlay(savesAction);
             return;
         }
 
@@ -1000,8 +1232,8 @@ internal sealed partial class LiveController
         {
             _dialogButtonTracking = false;
             PrimaryGesture = false;
-            bool wasPressed = Ui.GameDialog?.EndButtonPress() == true;
             Ui.GameDialog?.Hover(point, OverlayScale);
+            bool wasPressed = Ui.GameDialog?.EndButtonPress() == true;
             if (wasPressed)
             {
                 Click(point);
@@ -1083,7 +1315,31 @@ internal sealed partial class LiveController
         FinishFloorStroke(point);
     }
 
-    private void Click(CGPoint point)
+    private void ClickPluginControl(OriginalPluginPanelOverlay pluginPanel, CGPoint point)
+    {
+        switch (pluginPanel.HitTest(point, _canvas, Scale))
+        {
+            case OriginalPluginPanelOverlay.Hit.Close:
+                if (pluginPanel.Description.Hud) Ui.HudStrips.Remove(pluginPanel);
+                else Ui.PluginPanel = null;
+                PlayUISound("ui_click");
+                break;
+            case OriginalPluginPanelOverlay.Hit.Action hitAction:
+                PlayUISound("ui_click");
+                _ = Send("pluginAction", new Dictionary<string, object?>
+                {
+                    ["packId"] = pluginPanel.PackId,
+                    ["panelId"] = pluginPanel.Description.Id,
+                    ["action"] = hitAction.Value,
+                });
+                break;
+            case OriginalPluginPanelOverlay.Hit.Inside:
+            case null:
+                break;
+        }
+    }
+
+    private void Click(CGPoint point, bool ctrl = false)
     {
         if ((Ui.Loading || _openingNeighborhoodLot || _switchingLot || _exportingWebPages || PreparingTravelNeighborhood
                 || (_loadingNeighborhood && (Ui.Neighborhood is null || _editingNeighborhood)))
@@ -1132,25 +1388,7 @@ internal sealed partial class LiveController
             try
             {
                 nonBlockingDialog.Prepare(_canvas, OverlayScale);
-                if (nonBlockingDialog.Dialog.Kind == 10)
-                {
-                    switch (nonBlockingDialog.PhoneBookActionAt(point, OverlayScale))
-                    {
-                        case OriginalDialogOverlay.PhoneBookAction.ChangedSelection:
-                        case null:
-                            break;
-                        case OriginalDialogOverlay.PhoneBookAction.Call call:
-                            RespondDialog(nonBlockingDialog, code: 1, responseText: call.NeighborId.ToString(CultureInfo.InvariantCulture));
-                            break;
-                        case OriginalDialogOverlay.PhoneBookAction.Cancel:
-                            RespondDialog(nonBlockingDialog, code: 0, responseText: "-1");
-                            break;
-                    }
-                }
-                else if (nonBlockingDialog.Choice(point, OverlayScale) is { } code)
-                {
-                    RespondDialog(nonBlockingDialog, code: code);
-                }
+                ClickDialog(nonBlockingDialog, point);
             }
             catch (Exception error)
             {
@@ -1293,26 +1531,7 @@ internal sealed partial class LiveController
 
         if (Ui.PluginPanel is { } pluginPanel && !HasBlockingDialog && !Ui.SoundOptions.IsVisible)
         {
-            switch (pluginPanel.HitTest(point, _canvas, Scale))
-            {
-                case OriginalPluginPanelOverlay.Hit.Close:
-                    Ui.PluginPanel = null;
-                    PlayUISound("ui_click");
-                    break;
-                case OriginalPluginPanelOverlay.Hit.Action hitAction:
-                    PlayUISound("ui_click");
-                    _ = Send("pluginAction", new Dictionary<string, object?>
-                    {
-                        ["packId"] = pluginPanel.PackId,
-                        ["panelId"] = pluginPanel.Description.Id,
-                        ["action"] = hitAction.Value,
-                    });
-                    break;
-                case OriginalPluginPanelOverlay.Hit.Inside:
-                case null:
-                    break;
-            }
-
+            ClickPluginControl(pluginPanel, point);
             return;
         }
 
@@ -1321,10 +1540,7 @@ internal sealed partial class LiveController
             try
             {
                 localDialog.Prepare(_canvas, OverlayScale);
-                if (localDialog.Choice(point, OverlayScale) is { } code)
-                {
-                    RespondDialog(localDialog, code: code);
-                }
+                ClickDialog(localDialog, point);
             }
             catch (Exception error)
             {
@@ -1351,25 +1567,7 @@ internal sealed partial class LiveController
                     || (Ui.PieMenu is null && (dialog.Dialog.Buttons.Count > 0 || dialog.Dialog.Kind == 10 || dialog.TutorialCloseBox is not null))))
             {
                 dialog.Prepare(_canvas, OverlayScale);
-                if (dialog.Dialog.Kind == 10)
-                {
-                    switch (dialog.PhoneBookActionAt(point, OverlayScale))
-                    {
-                        case OriginalDialogOverlay.PhoneBookAction.ChangedSelection:
-                        case null:
-                            break;
-                        case OriginalDialogOverlay.PhoneBookAction.Call call:
-                            RespondDialog(dialog, code: 1, responseText: call.NeighborId.ToString(CultureInfo.InvariantCulture));
-                            break;
-                        case OriginalDialogOverlay.PhoneBookAction.Cancel:
-                            RespondDialog(dialog, code: 0, responseText: "-1");
-                            break;
-                    }
-                }
-                else if (dialog.Choice(point, OverlayScale) is { } code)
-                {
-                    RespondDialog(dialog, code: code);
-                }
+                ClickDialog(dialog, point);
 
                 if (dialog.Dialog.Blocking || dialog.Contains(point, OverlayScale))
                 {
@@ -1382,6 +1580,12 @@ internal sealed partial class LiveController
                 PlayUISound("ui_click");
                 RecordButton(image: liveStorySlice.Level == 1 ? 2023 : 2024);
                 SelectStory(liveStorySlice.Level);
+                return;
+            }
+
+            if (Ui.OptionsMode && Ui.OptionsPanel.ClickLanguage(Local(point), LogicalCanvas, out var updatedOptions))
+            {
+                if (updatedOptions is { } state) SavePlayOptions(state);
                 return;
             }
 
@@ -1489,8 +1693,9 @@ internal sealed partial class LiveController
                     return;
                 }
 
-                if ((!Ui.ShowsDisposePanel || local.X < 220) && Ui.Build.ActionAt(local, LogicalCanvas) is { } buildAction)
+                if (!Ui.CatalogSearch.ShowingResults && (!Ui.ShowsDisposePanel || local.X < 220) && Ui.Build.ActionAt(local, LogicalCanvas) is { } buildAction)
                 {
+                    CancelEyedropper();
                     switch (buildAction)
                     {
                         case OriginalBuildOverlay.Action.Page pageAction:
@@ -1498,61 +1703,7 @@ internal sealed partial class LiveController
                             RequestBuildCatalog(offset: pageAction.Offset);
                             break;
                         case OriginalBuildOverlay.Action.Kind kindAction:
-                            BuildCatalogPage.CatalogKind kind = kindAction.Value;
-                            PlayUISound("ui_click");
-                            CancelRoofStroke();
-                            ClearRoofSelection(withSound: false);
-                            DismissMenu();
-                            ClearBuildCursor();
-                            Ui.Buy.CancelSelection();
-                            _desiredPlacement = null;
-                            _checkedPlacement = null;
-                            Renderer.UpdatePlacement(null);
-                            bool leavingRoof = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Roof && kind != BuildCatalogPage.CatalogKind.Roof;
-                            int groundedLevel = kind is BuildCatalogPage.CatalogKind.Water or BuildCatalogPage.CatalogKind.Foundation
-                                ? 1
-                                : leavingRoof ? _levelBeforeRoofTool ?? EffectiveViewLevel : EffectiveViewLevel;
-                            if (kind == BuildCatalogPage.CatalogKind.Roof)
-                            {
-                                if (Ui.Build.Kind != BuildCatalogPage.CatalogKind.Roof)
-                                {
-                                    _levelBeforeRoofTool = EffectiveViewLevel;
-                                }
-
-                                _pendingRoofsVisible = true;
-                                _pendingWallMode = "up";
-                                var roofPayload = new Dictionary<string, object?>
-                                {
-                                    ["visible"] = true,
-                                    ["doorWindowTool"] = false,
-                                };
-                                if (Renderer.StoryCount > 1)
-                                {
-                                    _pendingViewLevel = Renderer.StoryCount;
-                                    roofPayload["level"] = Renderer.StoryCount;
-                                }
-
-                                _pendingViewSceneRevision = null;
-                                _pendingViewRequestID = Send("roofs", roofPayload);
-                            }
-                            else if (groundedLevel != EffectiveViewLevel)
-                            {
-                                Ui.Build.ChangeKind(kind);
-                                SelectStory(groundedLevel, doorWindowTool: false);
-                            }
-                            else if (EffectiveRoofsVisible)
-                            {
-                                _pendingRoofsVisible = false;
-                                _pendingViewSceneRevision = null;
-                                _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
-                                {
-                                    ["visible"] = false,
-                                    ["doorWindowTool"] = false,
-                                });
-                            }
-
-                            Ui.Build.ChangeKind(kind);
-                            RequestBuildCatalog(offset: 0);
+                            ChooseBuildKind(kindAction.Value);
                             break;
                         case OriginalBuildOverlay.Action.Select selectPattern:
                             Ui.Buy.CancelSelection();
@@ -1598,69 +1749,7 @@ internal sealed partial class LiveController
                             _ = Send("roof", new Dictionary<string, object?> { ["pitch"] = pitchAction.Pitch });
                             break;
                         case OriginalBuildOverlay.Action.ObjectTool toolAction:
-                            OriginalBuildObjectTool tool = toolAction.Tool;
-                            PlayUISound("ui_click");
-                            DismissMenu();
-                            bool isDoorWindow = tool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window;
-                            if (isDoorWindow && EffectiveRoofsVisible)
-                            {
-                                _pendingRoofsVisible = false;
-                                _pendingWallMode = "up";
-                                _pendingViewSceneRevision = null;
-                                _pendingViewRequestID = Send("walls", new Dictionary<string, object?>
-                                {
-                                    ["mode"] = "up",
-                                    ["doorWindowTool"] = true,
-                                });
-                            }
-                            else if (isDoorWindow)
-                            {
-                                _ = Send("view", new Dictionary<string, object?>
-                                {
-                                    ["editing"] = true,
-                                    ["doorWindowTool"] = true,
-                                });
-                            }
-                            else if (tool == OriginalBuildObjectTool.Plants && EffectiveViewLevel != 1)
-                            {
-                                SelectStory(1, doorWindowTool: false);
-                            }
-                            else if (tool == OriginalBuildObjectTool.Stairs && Renderer.StoryCount > 1 && (EffectiveViewLevel < 2 || EffectiveRoofsVisible))
-                            {
-                                SelectStory(Math.Max(2, EffectiveViewLevel), doorWindowTool: false);
-                            }
-                            else if (tool.Category() is null)
-                            {
-                                if (EffectiveRoofsVisible)
-                                {
-                                    _pendingRoofsVisible = false;
-                                    _pendingViewSceneRevision = null;
-                                    _pendingViewRequestID = Send("roofs", new Dictionary<string, object?>
-                                    {
-                                        ["visible"] = false,
-                                        ["doorWindowTool"] = false,
-                                        ["wallpaperTool"] = false,
-                                    });
-                                }
-                                else
-                                {
-                                    _ = Send("view", new Dictionary<string, object?>
-                                    {
-                                        ["editing"] = true,
-                                        ["doorWindowTool"] = false,
-                                        ["wallpaperTool"] = false,
-                                    });
-                                }
-                            }
-
-                            Ui.Build.ChangeObjectTool(tool);
-                            Ui.Buy.ClearCategory(tool.Category() ?? 0);
-                            _pendingBuildCatalog = null;
-                            if (tool.Category() is not null)
-                            {
-                                RequestBuildCatalog(offset: 0);
-                            }
-
+                            ChooseBuildObjectTool(toolAction.Tool);
                             break;
                         case OriginalBuildOverlay.Action.SelectObject dormerWindow when RoofToolShowsRoofs:
                             ChooseDormerWindow(dormerWindow.Guid);
@@ -1802,8 +1891,9 @@ internal sealed partial class LiveController
                     return;
                 }
 
-                if ((!Ui.ShowsDisposePanel || local.X < 220) && Ui.Buy.ActionAt(local, LogicalCanvas) is { } buyAction)
+                if (!Ui.CatalogSearch.ShowingResults && (!Ui.ShowsDisposePanel || local.X < 220) && Ui.Buy.ActionAt(local, LogicalCanvas) is { } buyAction)
                 {
+                    CancelEyedropper();
                     switch (buyAction)
                     {
                         case OriginalBuyOverlay.Action.Category cat:
@@ -1958,6 +2048,11 @@ internal sealed partial class LiveController
             {
                 DismissMenu();
                 PlayUISound("ui_click");
+                if (ctrl || IsCtrlHeld())
+                {
+                    RequestBiography(sim);
+                    return;
+                }
                 _selectedSim = sim;
                 RecordButton(person: sim);
                 RequestAutoCenterOnSelection();
@@ -2227,6 +2322,7 @@ internal sealed partial class LiveController
             {
                 Ui.Gameplay.ClearInventoryHover();
                 pluginPanel.Hover(point, _canvas, Scale);
+                Ui.Gameplay.HoveredPeopleTip = pluginPanel.Tooltip(LogicalCanvas);
                 return;
             }
 
@@ -2276,7 +2372,11 @@ internal sealed partial class LiveController
             UpdatePlacement(point);
             UpdateCutaway(point);
             Ui.SoundOptions.Hover(point, _canvas, Scale);
-            bool suppressHover = Ui.GameDialog is not null || Ui.PieMenu is not null;
+            var strip = Ui.PictureInPictureRect(LogicalCanvas, Scale)?.Contains(Local(point)) == true
+                ? null : Ui.HudAt(Local(point), LogicalCanvas);
+            foreach (var pinned in Ui.HudStrips)
+                if (pinned != strip) pinned.ClearHover();
+            bool suppressHover = Ui.GameDialog is not null || Ui.PieMenu is not null || strip is not null;
             if (Ui.OptionsMode && !suppressHover)
             {
                 Ui.OptionsPanel.Hover(Local(point), LogicalCanvas, hoveredSoundIndex: Ui.SoundOptions.HoveredIndex);
@@ -2397,11 +2497,21 @@ internal sealed partial class LiveController
             bool overDispose = Ui.ShowsDisposePanel && Ui.DisposePanelRect(LogicalCanvas).Contains(local);
             Ui.PictureInPictureCloseHovered = !suppressHover && !Ui.Album.Visible && !Ui.Camera.Visible
                 && Ui.PictureInPictureCloseRect(LogicalCanvas, Scale)?.Contains(local) == true;
-            Ui.Buy.Hover(!suppressHover && Ui.BuyMode && !overDispose ? local : null);
-            Ui.Build.Hover(!suppressHover && Ui.BuildMode && !overDispose ? local : null);
+            Ui.CatalogSearch.Pointer = CanSample && !suppressHover ? local : null;
+            Ui.Eyedropper.Hovered = CanSample && CatalogSearchOverlay.Dropper(LogicalCanvas).Contains(local);
+            Ui.Buy.Hover(!suppressHover && Ui.BuyMode && !overDispose && !Ui.CatalogSearch.ShowingResults ? local : null);
+            Ui.Build.Hover(!suppressHover && Ui.BuildMode && !overDispose && !Ui.CatalogSearch.ShowingResults ? local : null);
             if (!suppressHover && !overDispose && (Ui.BuyMode || Ui.BuildMode))
             {
-                if (Ui.BuildMode && Ui.Build.ToolTipAt(
+                if (Ui.Eyedropper.Hovered)
+                {
+                    Ui.Gameplay.HoveredPeopleTip = ("Eyedropper (E) — Hold to preview, release to copy", CatalogSearchOverlay.Dropper(LogicalCanvas));
+                }
+                else if (Ui.CatalogSearch.ShowingResults)
+                {
+                    Ui.Gameplay.HoveredPeopleTip = Ui.CatalogSearch.Tip(local, CatalogSearchOverlay.Grid(LogicalCanvas));
+                }
+                else if (Ui.BuildMode && Ui.Build.ToolTipAt(
                         local,
                         LogicalCanvas,
                         canUndo: Ui.Gameplay.State?.CanUndo == true,
@@ -2447,7 +2557,7 @@ internal sealed partial class LiveController
                 Ui.Gameplay.HoverInventory(local, LogicalCanvas);
             }
 
-            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose
+            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose || Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults
                 ? null
                 : Ui.BuyMode
                     ? Ui.Buy.PopupAt(local, LogicalCanvas)
@@ -2455,6 +2565,11 @@ internal sealed partial class LiveController
                         ? Ui.Build.PopupAt(local, LogicalCanvas)
                         : null;
             ShowCatalogPopup(popup);
+            if (strip is not null)
+            {
+                strip.Hover(point, _canvas, Scale);
+                Ui.Gameplay.HoveredPeopleTip = strip.Tooltip(LogicalCanvas);
+            }
         }
         finally
         {
@@ -2484,7 +2599,8 @@ internal sealed partial class LiveController
     }
 
     public bool IsBusyCursor =>
-        Ui.Loading
+        _neighborhoodImport is { IsCompleted: false }
+        || Ui.Loading
         || _loadingNeighborhood
         || _openingNeighborhoodLot
         || _switchingLot
@@ -2818,6 +2934,7 @@ internal sealed partial class LiveController
         && Ui.GenericSimsCallPicker is null
         && !(Ui.Camera.Visible && DeleteModifier)
         && !Ui.SoundOptions.IsVisible
+        && !Ui.CatalogSearch.Focused
         && !Ui.CheatConsole.Visible;
 
     private void SyncSimulatorViewScrolling(bool active)
@@ -2869,6 +2986,7 @@ internal sealed partial class LiveController
             return "Arrow";
         }
 
+        if (Ui.Eyedropper.Active) return "Eyedropper";
         if (Ui.BuildMode)
         {
             return Ui.Build.TerrainMode switch
@@ -2921,6 +3039,38 @@ internal sealed partial class LiveController
     public void Leave()
     {
         Pointer = null;
+        if (_pressedFamilyPicker != null)
+        {
+            _pressedFamilyPicker.CancelPress();
+            _pressedFamilyPicker = null;
+            PrimaryGesture = false;
+        }
+        _pressedOutfit?.ClearHover();
+        _pressedOutfit = null;
+        if (_pressedCreator != null)
+        {
+            _pressedCreator.ClearHover();
+            _pressedCreator = null;
+            PrimaryGesture = false;
+        }
+        if (_pressedStrip is { } strip)
+        {
+            strip.Pressed = null;
+            _pressedStrip = null;
+            PrimaryGesture = false;
+        }
+        foreach (var pinned in Ui.HudStrips) pinned.ClearHover();
+        Ui.CatalogSearch.Pointer = null;
+        if (Ui.CatalogSearch.Dragging)
+        {
+            Ui.CatalogSearch.CancelDrag();
+            PrimaryGesture = false;
+        }
+        Ui.Eyedropper.Hovered = false;
+        Ui.Eyedropper.ClearTip();
+        _sampleView = null;
+        _sampleTarget = null;
+        _sampleOnResponse = false;
         ClearBuildCursor();
         if (_floorBrush is not null)
         {
@@ -2956,6 +3106,7 @@ internal sealed partial class LiveController
         _catalogPopupWasVisible = false;
         Ui.OptionsPanel.ClearHover();
         Ui.HouseholdCreation?.ClearHover();
+        Ui.PluginPanel?.ClearHover();
         Ui.Gameplay.HoveredPluginWidget = null;
         Ui.Gameplay.PanelTip = null;
         Ui.Gameplay.HoveredNeed = null;
@@ -2992,11 +3143,19 @@ internal sealed partial class LiveController
             return;
         }
 
-        bool hadActiveEditGesture = _placementAnchor is not null
+        if (Ui.CatalogSearch.Focused)
+        {
+            Ui.CatalogSearch.Close();
+            _rightConsumed = true;
+            return;
+        }
+
+        bool hadActiveEditGesture = _sampling || _placementAnchor is not null
             || _wallStroke is not null
             || _floorStroke is not null
             || _wallpaperStroke is not null
             || _terrainStrokeMode is not null;
+        if (_sampling) DismissMenu();
         DismissTransientMenu();
         if (hadActiveEditGesture)
         {

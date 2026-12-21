@@ -30,6 +30,12 @@ public sealed record LotScene
 
         [JsonPropertyName("encoding")]
         public string? Encoding { get; init; }
+
+        [JsonPropertyName("projectedArt")]
+        public bool ProjectedArt { get; init; }
+
+        [JsonPropertyName("diagonalOpening")]
+        public bool DiagonalOpening { get; init; }
     }
 
     // X/Y in tile coordinates; Z altitude in medium-zoom pixels.
@@ -135,6 +141,15 @@ public sealed record LotScene
 
         [JsonPropertyName("configuration")]
         public required int Configuration { get; init; }
+
+        [JsonPropertyName("pattern")]
+        public ushort Pattern { get; init; }
+
+        [JsonPropertyName("style")]
+        public ushort Style { get; init; }
+
+        [JsonPropertyName("leftPattern")]
+        public ushort? LeftPattern { get; init; }
     }
 
     public sealed record WallJunction
@@ -1205,7 +1220,11 @@ public sealed record LotScene
         for (int i = 0; i < source.Length; i++)
         {
             var t = source[i];
-            result[i] = new Texture(t.File, t.Width, t.Height, t.Encoding);
+            result[i] = new Texture(t.File, t.Width, t.Height, t.Encoding)
+            {
+                ProjectedArt = t.ProjectedArt,
+                DiagonalOpening = t.DiagonalOpening
+            };
         }
         return result;
     }
@@ -1269,7 +1288,7 @@ public sealed record LotScene
                 ? new WallJunction(j.X, j.Y, j.Level, j.Flags, j.Frame, j.Down, j.Roofed)
                 : null,
             ArchitectureDepth = s.ArchitectureDepth is { } d
-                ? new WallDepth(d.X, d.Y, d.Level, d.Configuration)
+                ? new WallDepth(d.X, d.Y, d.Level, d.Configuration) { Pattern = d.Pattern, Style = d.Style, LeftPattern = d.LeftPattern }
                 : null,
             Near = ToZoomImage(s.Near),
             Far = ToZoomImage(s.Far),

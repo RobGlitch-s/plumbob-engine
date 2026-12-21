@@ -650,7 +650,8 @@ public static class ModManager
             gameRoot,
             activePackDirs,
             preserveOrderAndAllowOverrides: true,
-            disabledDownloadFolders: disabledDownloads);
+            disabledDownloadFolders: disabledDownloads,
+            languageCode: OriginalOptionsPanelOverlay.PlayOptionsState.Read(dataRoot).Language);
     }
 
     public static GameContent LoadStartupContentWithSafeMode(
@@ -668,7 +669,7 @@ public static class ModManager
         catch (Exception ex) when (File.Exists(SettingsPath(dataRoot)))
         {
             safeModeError = ex.Message;
-            return new GameContent(gameRoot, []);
+            return new GameContent(gameRoot, [], languageCode: OriginalOptionsPanelOverlay.PlayOptionsState.Read(dataRoot).Language);
         }
     }
 

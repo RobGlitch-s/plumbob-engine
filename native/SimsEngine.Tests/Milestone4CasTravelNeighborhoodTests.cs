@@ -75,13 +75,14 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         return Family.Read(ngh, chunk).Field0x13C;
     }
 
-    [Fact]
+    [InstalledFact]
     public void VacationTravel_ReopenFromNeighborhood_OpenLotAndLoad_RestoresSuspendedHomeAndSyncsOnReturn()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 40);
@@ -178,13 +179,14 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void VacationTravel_UnsavedExit_ReconcilesField0x13CAtomically_AndSupportsHouse49AndMagicTown90()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 49);
@@ -264,14 +266,16 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void ReturnHome_HydratesUpdatedNeighborhoodTattOverPreDepartureLotTatt()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var house21 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House21.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(house21) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(house21);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 21);
@@ -282,7 +286,7 @@ public sealed class Milestone4CasTravelNeighborhoodTests
             var h5Iff = IffFile.Open(house05Path);
             var h5World = WorldBootstrap.Load(gameDir, house05Path, 1, () => false, 5, userDataPath: userData).World;
             var sharedObj = h5World.Objects.Values.FirstOrDefault(o => (o.TypeRecord?.Key ?? 0) != 0 && o.TypeAttributes.Length > 0);
-            if (sharedObj is null) return;
+            Assert.NotNull(sharedObj);
 
             var targetGuid = unchecked((uint)sharedObj.TypeRecord!.Key);
             var initialTatt = TypeAttributes.Write(new Dictionary<uint, short[]> { [targetGuid] = [11] }, 0x49);
@@ -333,14 +337,16 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void AwayTravel_SoloOrPartialHousehold_PersistsRestrictedActivePersonKeysAcrossSaveAndLoad()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var house21 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House21.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(house21) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(house21);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 21);
@@ -426,13 +432,14 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void TravelFilter_And_NeighborhoodCheats_PersistPerModeSlotsAndAcceptNessieAndCars()
     {
         var gameDir = LocateGameDirectory();
         var lotLocations = gameDir is null ? null : Path.Combine(gameDir, "UserData", "LotLocations.iff");
-        if (gameDir is null || !File.Exists(lotLocations) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(lotLocations);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: false, 5);
@@ -479,11 +486,10 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalNeighborhoodOverlay_MagicTownRollover_And_ExpansionTravelFilters_MatchParity()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), "sims-m4-overlay-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
@@ -606,13 +612,14 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void InLotPortraitRefresh_UpdatesBmpChunksAndStatePortrait_OnWardrobeAndMakeNewCharacter()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5);
@@ -698,11 +705,10 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void HouseholdCreationOverlay_EditSimClearsStaleCatalog_And_GatesDoneOnAdult()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var content = new GameContent(gameDir);
         var device = new UIDevice();
@@ -804,7 +810,7 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         Assert.Equal("c002fa_01", submitted!.Members[0].HeadChoice);
     }
 
-    [Fact]
+    [InstalledFact]
     public void RealExportedManifests_Modes2_3_5_7_EnableTravelFilters_RenderMarkers_ClassifyCommunity_AndPreserveMode7()
     {
         var gameDir = LocateGameDirectory();
@@ -987,12 +993,12 @@ public sealed class Milestone4CasTravelNeighborhoodTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NeighborhoodOverlay_NessieActivation_EmitsNessieSfx_And_ResolvesInSoundBank()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, _, session) = CreateIsolatedProfile(gameDir, copyCharacters: false);

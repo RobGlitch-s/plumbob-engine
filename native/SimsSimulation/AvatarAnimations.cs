@@ -88,9 +88,7 @@ internal static class AvatarAnimations
         string gameRoot,
         ObjectRegistry? registry)
     {
-        var catalog = registry is not null
-            ? CachedCatalogs.GetValue(registry, reg => ReadCatalog(gameRoot, reg))
-            : ReadCatalog(gameRoot, null);
+        var catalog = GetCatalog(gameRoot, registry);
 
         AvatarAnimationClip? LookupTableWalk(IffFile global, ushort tableId, int standardIndex = 20)
         {
@@ -323,9 +321,7 @@ internal static class AvatarAnimations
     {
         ArgumentNullException.ThrowIfNull(world);
         if (global is null) return;
-        var catalog = registry is not null
-            ? CachedCatalogs.GetValue(registry, reg => ReadCatalog(gameRoot, reg))
-            : ReadCatalog(gameRoot, null);
+        var catalog = GetCatalog(gameRoot, registry);
         AddTable(1, false, 128);
         AddTable(2, false, 130);
         AddTable(3, false, 156);
@@ -393,7 +389,12 @@ internal static class AvatarAnimations
     internal static bool DispatchTimeProperty(XPerson person, AvatarAnimationPlayback playback, AvatarAnimationSoundEvent prop) =>
         SimulationWorld.ApplyAnimationTimeProperty(person, playback, prop);
 
-    private static Dictionary<string, AvatarAnimationClip> ReadCatalog(string gameRoot, ObjectRegistry? registry)
+    internal static Dictionary<string, AvatarAnimationClip> GetCatalog(string gameRoot, ObjectRegistry? registry) =>
+        registry is not null
+            ? CachedCatalogs.GetValue(registry, reg => ReadCatalog(gameRoot, reg))
+            : ReadCatalog(gameRoot, null);
+
+    internal static Dictionary<string, AvatarAnimationClip> ReadCatalog(string gameRoot, ObjectRegistry? registry)
     {
         var shared = GetSharedIndex(gameRoot, registry);
         var cacheKey = registry is not null ? SearchPathCacheKey(gameRoot, shared.Skins, shared.Animation) : null;

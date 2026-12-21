@@ -381,7 +381,9 @@ public static class SpritePixels
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte EncodeSrgb(float linearValue)
+    internal static float DecodeSrgb(byte channel) => SrgbToLinear[channel];
+
+    internal static byte EncodeSrgb(float linearValue)
     {
         float clamped = Math.Clamp(linearValue, 0.0f, 1.0f);
         int idx = Math.Clamp((int)(clamped * 4095.0f + 0.5f), 0, 4095);
@@ -710,7 +712,7 @@ public sealed class SimsBitmapFont
     private readonly float _capInkSpanPx;
     private readonly float _capBottomPx;
     private readonly float _stemWidthPx;
-    private readonly Dictionary<ushort, float> _glyphInkCenterX;
+    private readonly Dictionary<ushort, (float Center, float Width)> _glyphInk;
     private readonly bool _bold;
 
     public int Width { get; }
@@ -723,6 +725,24 @@ public sealed class SimsBitmapFont
     public float CapBottomPx => _capBottomPx;
     public float CapTopPx => _capBottomPx - _capInkSpanPx;
     public float CapMidYPx => _capBottomPx - 0.5f * _capInkSpanPx;
+
+    internal static byte[] LocalizeCodes(byte[] data, byte language)
+    {
+        if (data.Length < 32 || !data.AsSpan(0, 4).SequenceEqual("FNTF"u8)) return data;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10));
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(20));
+        if (count > 256 || offset < 32 || offset > data.Length - count * 11) return data;
+        var encoding = SimsEngine.Formats.ResourceReader.EncodingForLanguage(language);
+        for (int i = 0; i < count; i++, offset += 11)
+        {
+            var field = data.AsSpan(offset, 2);
+            int code = BinaryPrimitives.ReadUInt16LittleEndian(field);
+            if (code is < 128 or > 255) continue;
+            char ch = encoding.GetString(field[..1])[0];
+            if (ch != '\uFFFD') BinaryPrimitives.WriteUInt16LittleEndian(field, ch);
+        }
+        return data;
+    }
 
     public SimsBitmapFont(byte[] data, bool bold = false)
     {
@@ -954,30 +974,21 @@ public sealed class SimsBitmapFont
         }
         _stemWidthPx = stemWidth > 0.4f ? stemWidth : Math.Max(1f, _capInkSpanPx * 0.115f);
 
-        _glyphInkCenterX = new Dictionary<ushort, float>(normalized.Count);
+        _glyphInk = new(normalized.Count);
         foreach (var (code, g) in normalized)
         {
-            float colSum = 0f;
-            float weightedX = 0f;
-            for (int rx = 0; rx < g.Width; rx++)
+            float left = g.Width, right = 0;
+            for (int x = 0; x < g.Width; x++)
             {
-                float colMax = 0f;
-                for (int ry = 0; ry < g.Height; ry++)
-                {
-                    float cov = Coverage[(g.Y + ry) * Width + g.X + rx] * (1f / 255f);
-                    if (cov > colMax)
-                        colMax = cov;
-                }
-                if (colMax > 0.02f)
-                {
-                    colSum += colMax;
-                    weightedX += (g.OffsetX + rx + 0.5f) * colMax;
-                }
+                byte peak = 0;
+                for (int y = 0; y < g.Height; y++)
+                    peak = Math.Max(peak, Coverage[(g.Y + y) * Width + g.X + x]);
+                if (peak == 0) continue;
+                float coverage = peak / 255f;
+                left = Math.Min(left, x + 1 - coverage);
+                right = Math.Max(right, x + coverage);
             }
-
-            _glyphInkCenterX[code] = colSum > 0.1f
-                ? weightedX / colSum
-                : g.OffsetX + g.Width * 0.5f;
+            if (right > left) _glyphInk.Add(code, (g.OffsetX + (left + right) * 0.5f, right - left));
         }
     }
 
@@ -1063,6 +1074,26 @@ public sealed class SimsBitmapFont
         return false;
     }
 
+    private TrueTypeFont? MissingGlyphFont(ushort ch)
+    {
+        if (ch < 128 || Glyphs.ContainsKey(ch)) return null;
+        if (ch <= 0x2122 && TryResolveGlyph(ch, out ushort mapped, out _) && mapped != '?') return null;
+        return ActiveTrueTypeFont is { } face && face.HasGlyph(ch) ? face : TrueTypeFont.Fallback(ch);
+    }
+
+    private float FallbackScale(TrueTypeFont font) =>
+        Math.Min(_capInkSpanPx / Math.Max(1f, font.CapInkSpanUnits), (float)LineHeight / font.UnitsPerEm);
+
+    private bool RenderMissingGlyph(char ch, int x, int margin, int scale, (byte R, byte G, byte B) color,
+        byte[] output, int width, int height)
+    {
+        if (MissingGlyphFont(ch) is not { } font) return false;
+        float size = FallbackScale(font) * scale;
+        font.RenderGlyph(ch, x, (margin + _capBottomPx) * scale + font.CapBottomUnits * size,
+            size, color, output, width, height, 0);
+        return true;
+    }
+
     public bool CanRenderText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -1070,6 +1101,7 @@ public sealed class SimsBitmapFont
         {
             if (ch == ' ')
                 continue;
+            if (MissingGlyphFont(ch) != null) continue;
             if (!TryResolveGlyph(ch, out ushort resolvedCode, out _) || (resolvedCode == 63 && ch != '?'))
                 return false;
         }
@@ -1080,6 +1112,8 @@ public sealed class SimsBitmapFont
     {
         if (character == 32)
             return SpaceAdvance;
+        if (MissingGlyphFont(character) is { } face)
+            return (int)Math.Ceiling(face.AdvanceWidthUnits(character) * FallbackScale(face));
         return ResolveGlyph(character)?.Advance ?? SpaceAdvance;
     }
 
@@ -1111,63 +1145,9 @@ public sealed class SimsBitmapFont
         return total;
     }
 
-    private (float TotalPx, float LeadPadPx) MeasureTrueTypePixels(string text, TrueTypeFont ttf)
-    {
-        if (text.Length == 0)
-            return (0f, 0f);
-
-        float pxPerUnit = (_capInkSpanPx * HiDpiScale) / Math.Max(1f, ttf.CapInkSpanUnits);
-        float leadPadPx = 0f;
-        if (text[0] != ' ' && ttf.Metrics(MapTrueTypeCode(text[0], ttf)) is { HasInk: true, InkLeftUnits: < 0f } first)
-            leadPadPx = -first.InkLeftUnits * pxPerUnit;
-
-        float cursorPx = leadPadPx;
-        float maxRightPx = 0f;
-        uint prevCode = 0;
-        ushort prevGlyph = 0;
-        foreach (char ch in text)
-        {
-            uint code = MapTrueTypeCode(ch, ttf);
-            var metrics = ttf.Metrics(code);
-            if (prevCode != 0 && prevGlyph != 0 && metrics.Glyph != 0)
-                cursorPx += ttf.GetGlyphKerningUnits(prevGlyph, metrics.Glyph) * pxPerUnit;
-
-            if (ch == ' ')
-            {
-                cursorPx += metrics.AdvanceUnits * pxPerUnit;
-                maxRightPx = MathF.Max(maxRightPx, cursorPx);
-            }
-            else if (metrics.HasInk)
-            {
-                maxRightPx = MathF.Max(maxRightPx, cursorPx + metrics.InkRightUnits * pxPerUnit);
-                cursorPx += metrics.AdvanceUnits * pxPerUnit;
-                maxRightPx = MathF.Max(maxRightPx, cursorPx);
-            }
-            else
-            {
-                cursorPx += Advance((ushort)ch) * HiDpiScale;
-                maxRightPx = MathF.Max(maxRightPx, cursorPx);
-            }
-
-            prevCode = code;
-            prevGlyph = metrics.Glyph;
-        }
-
-        return (MathF.Max(cursorPx, maxRightPx), leadPadPx);
-    }
-
     public int TextWidth(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (text.Length == 0)
-            return 0;
-
-        if (SharpTextEnabled && ActiveTrueTypeFont is { } ttf)
-        {
-            var (totalPx, _) = MeasureTrueTypePixels(text, ttf);
-            return Math.Max(1, (int)MathF.Ceiling(totalPx / HiDpiScale));
-        }
-
         return BitmapTextWidth(text);
     }
 
@@ -1243,7 +1223,8 @@ public sealed class SimsBitmapFont
         foreach (char ch in text)
         {
             ushort character = ch;
-            if (character != 32 && ResolveGlyph(character) is Glyph glyph)
+            if (character != 32 && !RenderMissingGlyph(ch, cursor, margin, 1, color, output, width, height) &&
+                ResolveGlyph(character) is Glyph glyph)
             {
                 for (int y = 0; y < glyph.Height; y++)
                 {
@@ -1289,9 +1270,7 @@ public sealed class SimsBitmapFont
         }
 
         TrueTypeFont? ttf = ActiveTrueTypeFont;
-        int baseTextW = ttf is not null
-            ? (text.Length == 0 ? 0 : Math.Max(1, (int)MathF.Ceiling(MeasureTrueTypePixels(text, ttf).TotalPx / HiDpiScale)))
-            : BitmapTextWidth(text);
+        int baseTextW = BitmapTextWidth(text);
         int logicalW = Math.Max(1, baseTextW + 2 * logicalMargin);
         int logicalH = Math.Max(1, LineHeight + 2 * logicalMargin);
         int pixelW = logicalW * HiDpiScale;
@@ -1300,67 +1279,31 @@ public sealed class SimsBitmapFont
             throw new ContentError("Bitmap font label exceeds size limits");
 
         byte[] output = new byte[pixelW * pixelH * 4];
-        if (ttf is not null)
+        float scaleY = ttf is null ? 0 : _capInkSpanPx * HiDpiScale / Math.Max(1f, ttf.CapInkSpanUnits);
+        float baseline = (logicalMargin + _capBottomPx) * HiDpiScale + (ttf?.CapBottomUnits ?? 0) * scaleY;
+        float erode = ttf is null ? 0 : TrueTypeErodePx(ttf);
+        int cursor = logicalMargin * HiDpiScale;
+        foreach (char ch in text)
         {
-            float pxPerUnit = (_capInkSpanPx * HiDpiScale) / Math.Max(1f, ttf.CapInkSpanUnits);
-            float erodePx = TrueTypeErodePx(ttf);
-            float baselineY = (logicalMargin + _capBottomPx) * HiDpiScale + ttf.CapBottomUnits * pxPerUnit;
-            var (_, leadPadPx) = MeasureTrueTypePixels(text, ttf);
-            float cursorPx = logicalMargin * HiDpiScale + leadPadPx;
-            uint prevCode = 0;
-
-            foreach (char ch in text)
+            if (ch != ' ' && !RenderMissingGlyph(ch, cursor, logicalMargin, HiDpiScale, color, output, pixelW, pixelH) &&
+                TryResolveGlyph(ch, out ushort code, out Glyph glyph))
             {
-                uint code = MapTrueTypeCode(ch, ttf);
-                if (prevCode != 0 && ttf.HasGlyph(prevCode) && ttf.HasGlyph(code))
-                    cursorPx += ttf.GetKerningUnits(prevCode, code) * pxPerUnit;
-
-                if (ch == ' ')
+                uint mapped = ttf is null ? 0 : MapTrueTypeCode(ch, ttf);
+                if (ttf?.Metrics(mapped) is { HasInk: true } metrics && _glyphInk.TryGetValue(code, out var ink))
                 {
-                    cursorPx += ttf.AdvanceWidthUnits(' ') * pxPerUnit;
-                }
-                else if (ttf.HasGlyph(code))
-                {
-                    cursorPx += ttf.RenderGlyph(code, cursorPx, baselineY, pxPerUnit, color, output, pixelW, pixelH, erodePx: erodePx);
-                }
-                else if (ResolveGlyph((ushort)ch) is Glyph fallbackGlyph)
-                {
-                    BlitUpsampledBitmapGlyph(
-                        fallbackGlyph,
-                        (int)MathF.Round(cursorPx) + fallbackGlyph.OffsetX * HiDpiScale,
-                        (logicalMargin + fallbackGlyph.OffsetY) * HiDpiScale,
-                        color,
-                        output,
-                        pixelW,
-                        pixelH);
-                    cursorPx += Advance((ushort)ch) * HiDpiScale;
+                    float span = Math.Max(1, metrics.InkRightUnits - metrics.InkLeftUnits);
+                    float scaleX = Math.Clamp((ink.Width * HiDpiScale + 2 * erode) / span, scaleY * 0.75f, scaleY * 1.25f);
+                    float center = cursor + ink.Center * HiDpiScale;
+                    float origin = center - (metrics.InkLeftUnits + metrics.InkRightUnits) * 0.5f * scaleX;
+                    ttf.RenderGlyph(mapped, origin, baseline, scaleY, color, output, pixelW, pixelH, erode, scaleX);
                 }
                 else
                 {
-                    cursorPx += Advance((ushort)ch) * HiDpiScale;
+                    BlitUpsampledBitmapGlyph(glyph, cursor + glyph.OffsetX * HiDpiScale,
+                        (logicalMargin + glyph.OffsetY) * HiDpiScale, color, output, pixelW, pixelH);
                 }
-
-                prevCode = code;
             }
-        }
-        else
-        {
-            int cursor = logicalMargin * HiDpiScale;
-            foreach (char ch in text)
-            {
-                if (ch != ' ' && ResolveGlyph(ch) is Glyph glyph)
-                {
-                    BlitUpsampledBitmapGlyph(
-                        glyph,
-                        cursor + glyph.OffsetX * HiDpiScale,
-                        (logicalMargin + glyph.OffsetY) * HiDpiScale,
-                        color,
-                        output,
-                        pixelW,
-                        pixelH);
-                }
-                cursor += Advance(ch) * HiDpiScale;
-            }
+            cursor += Advance(ch) * HiDpiScale;
         }
 
         return new HiDpiRaster(logicalW, logicalH, pixelW, pixelH, output);

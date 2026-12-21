@@ -23,14 +23,15 @@ cbuffer Ambient : register(b0, space3)
     float4 ambient_drift : packoffset(c9);
     float4 ambient_weather : packoffset(c10);
     float4 ambient_tone : packoffset(c11);
-    float4 ambient_lamps[16] : packoffset(c12);
-    float4 ambient_skyExtra : packoffset(c28);
-    float4 ambient_shadowView : packoffset(c29);
-    float4 ambient_dynShadowBounds : packoffset(c30);
-    float4 ambient_voxShadowBounds : packoffset(c31);
-    float4 ambient_roofShadowBounds : packoffset(c32);
-    float4 ambient_casterZBounds : packoffset(c33);
-    float4 ambient_sceneryShadowView : packoffset(c34);
+    float4 ambient_lamps[64] : packoffset(c12);
+    float4 ambient_skyExtra : packoffset(c76);
+    float4 ambient_shadowView : packoffset(c77);
+    float4 ambient_dynShadowBounds : packoffset(c78);
+    float4 ambient_voxShadowBounds : packoffset(c79);
+    float4 ambient_roofShadowBounds : packoffset(c80);
+    float4 ambient_casterZBounds : packoffset(c81);
+    float4 ambient_sceneryShadowView : packoffset(c82);
+    float4 ambient_previousView : packoffset(c83);
 };
 
 Texture2D<float4> depthMap : register(t1, space2);

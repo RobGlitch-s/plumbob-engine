@@ -11,12 +11,29 @@ internal static class FloorCatalogPage
 {
     private sealed record Item(int Id, string Name, string Description, int Price, string File, IffFile Art, ushort SpriteId, ushort PreviewSpriteId);
 
-    public static object Page(string game, byte language, int offset, int count, string session)
+    public static object Page(string game, byte language, int offset, int count, string session, CatalogFocus focus = default)
     {
         if (offset is < 0 or > 1_000_000 || count is < 1 or > 64) throw new ArgumentException("Invalid native floor catalog page");
+        var items = Entries(game, language, out var globals);
+        var ordered = items.OrderBy(item => item.Price).ThenBy(item => item.Id).ToArray();
+        offset = focus.Offset(ordered, offset, count, _ => null, i => i.Id);
+        return new
+        {
+            schemaVersion = 1, kind = "floor", offset, total = ordered.Length,
+            items = ordered.Skip(offset).Take(count).Select(item => new
+            {
+                id = item.Id, name = item.Name, description = item.Description, price = item.Price, file = item.File,
+                icon = Thumbnail(item, globals, session),
+                preview = Icon(item.Art, item.PreviewSpriteId, session) ?? Icon(item.Art, item.SpriteId, session),
+            }).ToArray(),
+        };
+    }
+
+    private static List<Item> Entries(string game, byte language, out IffFile? globals)
+    {
         var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
             ?? throw new FileNotFoundException("Build.iff was not found", game);
-        var globals = FloorCatalog.TryOpenCoreIff(game, "floors.iff");
+        globals = FloorCatalog.TryOpenCoreIff(game, "floors.iff");
         var stringsChunk = build.Find(ResourceType.Str, 0x82) ?? throw new InvalidDataException("Build.iff has no floor STR# 0x82");
         var stringTable = StringTable.Read(build, stringsChunk);
         var strings = stringTable.ForLanguage(language).ToArray();
@@ -58,73 +75,41 @@ internal static class FloorCatalogPage
             {
             }
         }
-        var ordered = items.OrderBy(item => item.Price).ThenBy(item => item.Id).ToArray();
-        return new
-        {
-            schemaVersion = 1, kind = "floor", offset, total = ordered.Length,
-            items = ordered.Skip(offset).Take(count).Select(item => new
-            {
-                id = item.Id, name = item.Name, description = item.Description, price = item.Price, file = item.File,
-                icon = (item.Id is >= 1 and <= 29 && globals?.Find(ResourceType.Parse("BMP_"), (ushort)item.Id) is { } bmpChunk
-                    ? WallCatalogPage.StoreBmp(bmpChunk.Data.ToArray(), 2, session)
-                    : null)
-                    ?? FloorThumbnailIcon(item.Art, item.PreviewSpriteId, session)
-                    ?? FloorThumbnailIcon(item.Art, item.SpriteId, session),
-                preview = Icon(item.Art, item.PreviewSpriteId, session) ?? Icon(item.Art, item.SpriteId, session),
-            }).ToArray(),
-        };
+        return items;
     }
 
-    public static object[] All(string game, byte language)
+    private static object? Thumbnail(Item item, IffFile? globals, string session) =>
+        (item.Id is >= 1 and <= 29 && globals?.Find(ResourceType.Parse("BMP_"), (ushort)item.Id) is { } bmpChunk
+            ? WallCatalogPage.StoreBmp(bmpChunk.Data.ToArray(), 2, session)
+            : null)
+            ?? FloorThumbnailIcon(item.Art, item.PreviewSpriteId, session)
+            ?? FloorThumbnailIcon(item.Art, item.SpriteId, session);
+
+    public static CatalogMaterial[] All(string game, byte language)
     {
-        var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
-            ?? throw new FileNotFoundException("Build.iff was not found", game);
-        var stringsChunk = build.Find(ResourceType.Str, 0x82) ?? throw new InvalidDataException("Build.iff has no floor STR# 0x82");
-        var stringTable = StringTable.Read(build, stringsChunk);
-        var strings = stringTable.ForLanguage(language).ToArray();
-        var items = new List<(int Id, string File, string Name, int Price)>();
-        for (var pattern = 1; pattern <= 29 && (pattern - 1) * 3 + 2 < strings.Length; pattern++)
+        var entries = Entries(game, language, out var globals);
+        var items = entries.Select(item => new CatalogMaterial(item.Id, item.File, item.Name, item.Price)
         {
-            var at = (pattern - 1) * 3;
-            var price = int.TryParse(stringTable.GetString(at, language).Trim(), out var parsed) ? parsed : 0;
-            items.Add((pattern, "global", stringTable.GetString(at + 1, language), price));
-        }
-        foreach (var entry in FloorCatalog.DynamicEntries(game))
-        {
-            try
-            {
-                var iff = entry.Open();
-                if (iff.Find(ResourceType.Spr2, 257) is null && iff.Find(ResourceType.Spr2, 513) is null)
-                    continue;
-                var tableChunk = iff.Find(ResourceType.Str, 0);
-                var table = tableChunk is null ? null : StringTable.Read(iff, tableChunk);
-                var rawName = table?.GetString(0, language);
-                var name = !string.IsNullOrWhiteSpace(rawName) ? rawName : Path.GetFileNameWithoutExtension(entry.FileName);
-                var rawPrice = table?.GetString(1, language);
-                var price = !string.IsNullOrEmpty(rawPrice) && int.TryParse(rawPrice.Trim(), out var parsed) ? Math.Max(0, parsed) : 0;
-                items.Add((entry.PatternId, entry.FileName, name, price));
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or ResourceFormatException or ArgumentException or OverflowException)
-            {
-            }
-        }
-        if (build.Find(ResourceType.Str, 0x85) is { } waterChunk)
+            Source = item.File == "global" ? null : item.Art.Source,
+            Thumbnail = session => Thumbnail(item, globals, session),
+        }).ToList();
+        if (FloorCatalog.TryOpenCoreIff(game, "Build.iff") is { } build && build.Find(ResourceType.Str, 0x85) is { } waterChunk)
         {
             var waterTable = StringTable.Read(build, waterChunk);
             var waterStrings = waterTable.ForLanguage(language).ToArray();
             if (waterStrings.Length >= 6)
             {
                 if (int.TryParse(waterTable.GetString(3, language).Trim(), out var pondPrice))
-                    items.Add((65534, "global", waterTable.GetString(4, language), pondPrice));
+                    items.Add(new(65534, "global", waterTable.GetString(4, language), pondPrice));
                 if (int.TryParse(waterTable.GetString(0, language).Trim(), out var poolPrice))
-                    items.Add((65535, "global", waterTable.GetString(1, language), poolPrice));
+                    items.Add(new(65535, "global", waterTable.GetString(1, language), poolPrice));
             }
         }
-        return items.OrderBy(item => item.Id).Select(item => (object)new { id = item.Id, file = item.File, name = item.Name, price = item.Price }).ToArray();
+        return items.OrderBy(item => item.Id).ToArray();
     }
 
     // Pool (-1 / 65535) and pond (-2 / 65534) entries come from Build.iff STR# 0x85 with floors.iff SPR2 0x420 and 0x800.
-    public static object WaterPage(string game, ObjectRegistry registry, byte language, int offset, int count, string session)
+    public static object WaterPage(string game, ObjectRegistry registry, byte language, int offset, int count, string session, CatalogFocus focus = default)
     {
         if (offset is < 0 or > 1_000_000 || count is < 1 or > 64) throw new ArgumentException("Invalid native water catalog page");
         var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
@@ -155,6 +140,7 @@ internal static class FloorCatalogPage
                 ObjectCatalog.CatalogIcon(source, session), ObjectCatalog.CatalogPreview(source, session)));
         }
         var ordered = items.OrderBy(item => item.Price).ThenBy(item => item.Guid.HasValue).ThenBy(item => item.Guid ?? item.Id).ToArray();
+        offset = focus.Offset(ordered, offset, count, i => i.Guid, i => (int)i.Id);
         return new
         {
             schemaVersion = 1, kind = "water", offset, total = ordered.Length,

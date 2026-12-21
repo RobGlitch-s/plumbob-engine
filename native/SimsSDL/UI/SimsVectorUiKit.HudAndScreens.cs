@@ -4,10 +4,14 @@ namespace SimsSDL.UI;
 
 public static partial class SimsVectorUiKit
 {
-    public static VectorBannerRenderer.RasterImage RenderPeopleTemplateStrip(int size1x = 45, int scale = 4)
+    internal const int FaceWidth = 35, FaceHeight = 41;
+    internal const int FaceLeft = (SimsNative.Plugins.PlumbobUI.PortraitSize - FaceWidth) / 2;
+    internal const int FaceTop = (SimsNative.Plugins.PlumbobUI.PortraitSize - FaceHeight) / 2;
+
+    public static VectorBannerRenderer.RasterImage RenderPeopleTemplateStrip(int size1x = SimsNative.Plugins.PlumbobUI.PortraitSize, int scale = 4, bool openFace = false)
     {
         scale = Math.Clamp(scale, 1, 6);
-        string key = $"people_tpl:{size1x}:{scale}";
+        string key = $"people_tpl:{size1x}:{scale}:{openFace}";
         if (Cache.TryGetValue(key, out var cached))
             return cached;
 
@@ -17,7 +21,9 @@ public static partial class SimsVectorUiKit
         byte[] strip = new byte[stripW * fh * 4];
         float inv = 1f / scale;
         float c = size1x * 0.5f;
-        float u = size1x / 45f;
+        float u = (float)size1x / SimsNative.Plugins.PlumbobUI.PortraitSize;
+        float radius = 7f * u;
+        float corner = 2f * u;
 
         for (int state = 0; state < 4; state++)
         {
@@ -36,36 +42,21 @@ public static partial class SimsVectorUiKit
                 for (int px = 0; px < fw; px++)
                 {
                     float x = (px + 0.5f) * inv;
-                    float dOut = SdRoundedBox4(x, y, c, c, 22.1f * u, 22.1f * u, 6.2f * u, 6.2f * u, 6.2f * u, 6.2f * u);
-                    float outCov = Math.Clamp(0.5f - dOut * scale, 0f, 1f);
-                    if (outCov <= 0.001f)
-                        continue;
+                    float edge = SdRoundedBox4(x, y, c, c, c, c, radius, radius, radius, radius);
+                    float totalCov = Math.Clamp(0.5f - edge * scale, 0f, 1f);
+                    if (openFace)
+                    {
+                        float hole = SdRoundedBox4(x, y, c, c, FaceWidth * u / 2, FaceHeight * u / 2, corner, corner, corner, corner);
+                        totalCov *= Math.Clamp(0.5f + hole * scale, 0f, 1f);
+                    }
+                    if (totalCov <= 0f) continue;
 
-                    float dIn = SdRoundedBox4(x, y, c, c, 20.6f * u, 20.6f * u, 4.8f * u, 4.8f * u, 4.8f * u, 4.8f * u);
-                    float inCov = Math.Clamp(0.5f - dIn * scale, 0f, 1f);
-                    float ringCov = outCov * (1f - inCov);
-                    float totalCov = Math.Clamp(inCov + ringCov, 0f, 1f);
-                    if (totalCov <= 0.001f)
-                        continue;
-
-                    float dMid = MathF.Abs((dOut + dIn) * 0.5f);
-                    float ridge = Math.Clamp(1f - dMid / (0.85f * u), 0f, 1f);
-                    float shade = 0.62f + 0.38f * ridge;
-
-                    // Fill the interior with the classic portrait dark-navy (#000052) so 35x40 BMP#2002
-                    // portraits sit seamlessly inside the 45x45 rounded frame with no side gaps.
-                    float bgR = 0f, bgG = 0f, bgB = 82f;
-                    float ringR = rc.R * shade;
-                    float ringG = rc.G * shade;
-                    float ringB = rc.B * shade;
-                    float r = (bgR * inCov + ringR * ringCov) / totalCov;
-                    float g = (bgG * inCov + ringG * ringCov) / totalCov;
-                    float b = (bgB * inCov + ringB * ringCov) / totalCov;
-
+                    float rim = MathF.Abs(edge + 1.25f * u) - 0.75f * u;
+                    float ink = Math.Clamp(0.5f - rim * scale, 0f, 1f);
                     int dst = (py * stripW + stateCapture * fw + px) * 4;
-                    strip[dst] = Byte(r);
-                    strip[dst + 1] = Byte(g);
-                    strip[dst + 2] = Byte(b);
+                    strip[dst] = Byte(rc.R * ink);
+                    strip[dst + 1] = Byte(rc.G * ink);
+                    strip[dst + 2] = Byte(82 + (rc.B - 82) * ink);
                     strip[dst + 3] = Byte(totalCov * 255f);
                 }
             });
@@ -304,7 +295,7 @@ public static partial class SimsVectorUiKit
     public static VectorBannerRenderer.RasterImage RenderWindowSmallBoxStrip(bool isCloseX, int scale = 4) =>
         SvgIconRenderer.RenderStateStrip(
             isCloseX ? "Shared.closebox" : "Shared.minimizebox",
-            SvgIconRenderer.IconTheme.WindowBox,
+            isCloseX ? SvgIconRenderer.IconTheme.CloseBox : SvgIconRenderer.IconTheme.WindowBox,
             12,
             11,
             scale: scale);
@@ -312,6 +303,10 @@ public static partial class SimsVectorUiKit
     public static VectorBannerRenderer.RasterImage? TryRenderSubpanelTabStrip(string assetStem, int w1x = 27, int h1x = 30, int scale = 4) =>
         assetStem.ToLowerInvariant() switch
         {
+            "relfamilysort" => RenderRelationshipFilterStrip(0, scale),
+            "relfriendsort" => RenderRelationshipFilterStrip(1, scale),
+            "relstarsort" => RenderRelationshipFilterStrip(2, scale),
+            "relallsort" => RenderRelationshipFilterStrip(3, scale),
             "mood" => SvgIconRenderer.RenderStateStrip("CPanel.mood", SvgIconRenderer.IconTheme.SubpanelTab, w1x, h1x, scale: scale),
             "job" => SvgIconRenderer.RenderStateStrip("CPanel.job", SvgIconRenderer.IconTheme.SubpanelTab, w1x, h1x, scale: scale),
             "interest" => SvgIconRenderer.RenderStateStrip("CPanel.interest", SvgIconRenderer.IconTheme.SubpanelTab, w1x, h1x, scale: scale),
@@ -425,23 +420,6 @@ public static partial class SimsVectorUiKit
         return img;
     }
 
-    public static VectorBannerRenderer.RasterImage RenderRelationshipFilterStrip(int index, int scale = 4) =>
-        index switch
-        {
-            0 => SvgIconRenderer.RenderStateStrip("NghUI.movein", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale, fitInset1x: 3.1f),
-            1 => SvgIconRenderer.RenderStateStrip("Nbhd.pick_smiley", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale, fitInset1x: 3.4f),
-            2 => SvgIconRenderer.RenderStateStrip("CPanel.Career.fame_star", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale, fitInset1x: 3.3f),
-            _ => SvgIconRenderer.RenderStateStrip("CPanel.relallsort_inf", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale),
-        };
-
-    public static VectorBannerRenderer.RasterImage RenderInventorySortStrip(int index, int scale = 4) =>
-        index switch
-        {
-            0 => SvgIconRenderer.RenderStateStrip("Nbhd.pick_magichat", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale, fitInset1x: 2.8f),
-            1 => SvgIconRenderer.RenderStateStrip("CPanel.Career.job_icon_10", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale, fitInset1x: 2.9f),
-            _ => SvgIconRenderer.RenderStateStrip("CPanel.inv_dots3", SvgIconRenderer.IconTheme.SubpanelTab, 20, 20, scale: scale),
-        };
-
     public static VectorBannerRenderer.RasterImage? TryRenderInterestIcons(string interest, int w1x, int h1x, int scale = 4) =>
         interest.ToLowerInvariant() switch
         {
@@ -479,14 +457,6 @@ public static partial class SimsVectorUiKit
 
     public static VectorBannerRenderer.RasterImage RenderCameraViewAlbumStrip(int w1x = 61, int h1x = 35, int scale = 4) =>
         SvgIconRenderer.RenderStateStrip("CPanel.camviewalbum", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale);
-
-    public static VectorBannerRenderer.RasterImage RenderScrollArrowStrip(bool right, int w1x = 9, int h1x = 49, int scale = 4) =>
-        SvgIconRenderer.RenderStateStrip(
-            right ? "CPanel.scroll_right" : "CPanel.scroll_left",
-            SvgIconRenderer.IconTheme.OptionsButton,
-            w1x,
-            h1x,
-            scale: scale);
 
     public static VectorBannerRenderer.RasterImage? TryRenderBuyCategoryStrip(string key, int w1x, int h1x, int scale = 4) =>
         key.ToLowerInvariant() switch
@@ -528,14 +498,14 @@ public static partial class SimsVectorUiKit
             "fireplace" or "fireplacetool" => SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_fireplace", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
             "tree" or "treetool" => SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_tree", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
             "roof" or "rooftool" => SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_roof", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
-            "hand" or "handtool" => SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_hand", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.0f),
+            "hand" or "handtool" => SvgIconRenderer.RenderStateStrip("CPanel.Build.tool_hand", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
             "undo" => SvgIconRenderer.RenderStateStrip("CPanel.Build.undo", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
             "redo" => SvgIconRenderer.RenderStateStrip("CPanel.Build.redo", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
             "roofflat" or "roofshallow" or "roofmedium" or "roofsteep" => SvgIconRenderer.RenderStateStrip("CPanel.Build." + key.ToLowerInvariant(), SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale),
-            "terraindownicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_down", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.2f),
-            "terrainlevelicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_level", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.2f),
-            "terrainupicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_up", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.2f),
-            "terraingrassicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_grass", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.2f),
+            "terraindownicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_down", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 1.4f),
+            "terrainlevelicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_level", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 2.6f),
+            "terrainupicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_up", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 1.6f),
+            "terraingrassicon" => SvgIconRenderer.RenderStateStrip("CPanel.Build.terrain_grass", SvgIconRenderer.IconTheme.OptionsButton, w1x, h1x, scale: scale, fitInset1x: 1.0f),
             _ => null,
         };
 
@@ -575,21 +545,10 @@ public static partial class SimsVectorUiKit
         int pw = w1x * scale;
         int ph = h1x * scale;
 
-        var fullFrame = RenderPanelFrame(w1x, h1x, scale);
-        byte[] rgba = new byte[pw * ph * 4];
-        int padPx = 8 * scale;
-        for (int py = 0; py < ph; py++)
-        {
-            Buffer.BlockCopy(
-                fullFrame.Rgba,
-                ((py + padPx) * fullFrame.PixelWidth + padPx) * 4,
-                rgba,
-                py * pw * 4,
-                pw * 4);
-        }
-
-        var well = RenderRecessedWell(726, 446, cornerR: 7.5f, scale: scale);
-        BlitOver(rgba, pw, ph, well.Rgba, well.PixelWidth, well.PixelHeight, 16 * scale, 63 * scale);
+        var rgba = CreationWells.BackdropPixels(scale);
+        var well = CreationWells.PickerWell(scale);
+        BlitOver(rgba, pw, ph, well.Rgba, well.PixelWidth, well.PixelHeight,
+            (int)CreationWells.Picker.X * scale, (int)CreationWells.Picker.Y * scale);
 
         int simX = (isMagicTown ? 563 : 586) - 2;
         int frdX = (isMagicTown ? 637 : 662) - 2;

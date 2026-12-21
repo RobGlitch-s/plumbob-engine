@@ -431,13 +431,14 @@ public sealed class CutawayVisibilityServerTests
         return (tempRoot, profile, session);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimulationServer_CutawayWallpaperTool_SkipsProbeRoomAndAvoidsReexportAlongRaisedWall()
     {
         var gameDir = TestGameLocator.Locate();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, session) = CreateIsolatedProfile(gameDir, 5);

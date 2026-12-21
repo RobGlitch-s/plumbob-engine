@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "example.savings",
+  "name": "Savings Goal",
+  "version": "1.0.0",
+  "baseGameVersion": "1.90",
+  "dependencies": [],
+  "overrides": [],
+  "plugin": {
+    "assembly": "plugin/SavingsGoal.dll",
+    "entryType": "SavingsGoal",
+    "apiVersion": 7,
+    "stateVersion": 1
+  },
+  "panels": ["panels/progress.json", "panels/tools.json", "panels/plans.json"]
+}

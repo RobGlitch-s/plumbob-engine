@@ -490,16 +490,12 @@ public sealed partial class PackStack
         return (definitions, containers);
     }
 
-    internal void ValidateBaseAvatarResources(string baseDir)
+    internal void ValidateBaseAvatarResources(BaseGameResources resources)
     {
         if (AvatarContainers.Count == 0)
         {
             return;
         }
-
-        var canonicalBase = PackContentPaths.ResolveSymlinksInPath(baseDir);
-        var basePrefix = PackContentPaths.TrimTrailingSeparator(canonicalBase);
-        var slashPrefix = basePrefix.EndsWith('/') ? basePrefix : basePrefix + "/";
 
         var symbols = new Dictionary<string, PackAvatarResource>(AvatarResources.Count, StringComparer.Ordinal);
         foreach (var resource in AvatarResources)
@@ -560,20 +556,9 @@ public sealed partial class PackStack
             }
         }
 
-        if (!Directory.Exists(canonicalBase))
+        foreach (var resource in resources.Files)
         {
-            throw new ContentError("Cannot enumerate base avatar resources");
-        }
-
-        foreach (var file in PackContentPaths.EnumerateFilesRecursively(canonicalBase))
-        {
-            var resolved = PackContentPaths.ResolveSymlinksInPath(file);
-            if (!PackContentPaths.IsUnderCanonicalRoot(resolved, canonicalBase))
-            {
-                throw new ContentError("Base avatar resource escapes game directory");
-            }
-
-            var path = PackContentPaths.ResourceKey(PackContentPaths.NormalizeSeparators(resolved)[slashPrefix.Length..]);
+            var path = resource.Key;
             if (Assets.ContainsKey(path))
             {
                 continue;
@@ -581,7 +566,7 @@ public sealed partial class PackStack
 
             if (path.EndsWith(".far", StringComparison.Ordinal))
             {
-                var archive = new FARArchive(file);
+                var archive = resource.Archive;
                 foreach (var entry in archive.Entries.Keys.OrderBy(static k => k, StringComparer.Ordinal))
                 {
                     if (entry.EndsWith(".cmx", StringComparison.Ordinal) ||
@@ -594,7 +579,7 @@ public sealed partial class PackStack
             }
             else if (AvatarContainerName(path) is not null)
             {
-                Check(File.ReadAllBytes(file), path);
+                Check(File.ReadAllBytes(resource.FilePath), path);
             }
         }
     }

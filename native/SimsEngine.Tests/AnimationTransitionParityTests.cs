@@ -473,12 +473,12 @@ public sealed class AnimationTransitionParityTests
         Assert.Equal(20f - step, diagPerson.AnimatorRootY!.Value, precision: 4);
     }
 
-    [Fact]
+    [InstalledFact]
     public void WorldBootstrap_WiresAnchorBoneWorldResolverAndResolvesRealBonesGracefully()
     {
         var gameDir = TestGameLocator.Locate();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var boot = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         Assert.NotNull(boot.World.AnchorBoneWorldResolver);
@@ -932,14 +932,14 @@ public sealed class AnimationTransitionParityTests
         Assert.Equal(1, person.NativeRoute!.AnimatorFollowState);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ToiletPortableGypsy_StaysInsideRearStallAcrossLoopAndIdleWaitTicks()
     {
-        var gameDir = TestGameLocator.Locate();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
         var house05Path = Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var house93Path = Path.Combine(gameDir, "UserData", "Houses", "House93.iff");
-        if (!File.Exists(house05Path) || !File.Exists(house93Path)) return;
+        TestGameLocator.RequireFile(house05Path);
+        TestGameLocator.RequireFile(house93Path);
 
         var house05 = WorldBootstrap.Load(gameDir, house05Path);
         var house93 = WorldBootstrap.Load(gameDir, house93Path, existingRegistry: house05.Registry);

@@ -188,27 +188,8 @@ public static class MakeNewCharacterPrimitive
                 ctssTable.WriteLanguageValues(existingCtss, world.Language));
         }
 
-        var slot = -1;
-        var limit = world.NeighborRosterComplete ? world.NeighborWalkOrder.Count : world.CompleteNeighborSlotPrefix;
-        for (var i = 0; i < limit; i++)
-        {
-            if (world.NeighborWalkOrder[i] is null && !world.Neighbors.ContainsKey(checked((short)(i + 1))))
-            {
-                slot = i;
-                break;
-            }
-        }
-        if (slot < 0)
-        {
-            slot = world.NeighborWalkOrder.Count;
-            world.NeighborWalkOrder.Add(null);
-        }
-        while (world.Neighbors.ContainsKey(checked((short)(slot + 1))))
-        {
-            slot = world.NeighborWalkOrder.Count;
-            world.NeighborWalkOrder.Add(null);
-        }
-
+        var slot = world.AllocateNeighborSlot();
+        if (slot < 0) return 0;
         var neighborId = checked((short)(slot + 1));
         registry.RegisterFile(clonedFile, $"User{neighborId:D5}.iff", ObjectScan.People);
         registry.DirtyPeopleGuids.Add(newGuid);

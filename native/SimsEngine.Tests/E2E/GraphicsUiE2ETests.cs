@@ -369,8 +369,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T1_F08_01_CheatConsoleOpenClose_LiveAndPausedModes()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -396,8 +395,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T1_F08_02_MoneyCheats_RosebudKlapauciusAndChainedRepeat()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -435,8 +433,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T1_F08_03_MoveObjectsAndAutonomyCheatToggle()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -460,8 +457,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T1_F08_04_HelpAndHelpPartialCheatCommands()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -483,8 +479,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T1_F08_05_AdditionalClassicCheats_SetHourWaterToolMapEdit()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -505,8 +500,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T2_F08_01_UnknownCheatCommand_ShowsSorryNoSuchCheatDialog()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -522,8 +516,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T2_F08_02_RepeatBangWithNoHistory_ShowsNoPreviousCheat()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -541,8 +534,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T2_F08_03_InvalidCheatArguments_ShowsCheatErrorUsage()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -561,8 +553,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T2_F08_04_EmptyWhitespaceAndSemicolonOnlyCheatInput_NoOpsCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -586,8 +577,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F08")]
     public void T2_F08_05_LongCheatInputOver400Chars_HandledSafelyWithoutCrash()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -609,8 +599,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T1_F09_01_CurrencyOverheadText_PositiveAndNegativeMoneyDelta()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -637,8 +626,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T1_F09_02_SkillUpOverheadText_GoldenFloaterAndStingCharWinner()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -669,8 +657,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T1_F09_03_MagentaOverheadText_SpecialThresholdValue()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -701,8 +688,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T1_F09_04_PositiveRelationshipChange_EmitsDoublePlusOverheadIndicator()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -742,8 +728,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T1_F09_05_NegativeRelationshipChange_EmitsDoubleMinusOverheadIndicator()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -779,8 +764,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T2_F09_01_ZeroMoneyAndZeroRelationshipDelta_SuppressesOverheadClutter()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -815,8 +799,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T2_F09_02_ExactOverheadThresholdBoundaries_10000_10001_20000_20001()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -860,8 +843,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T2_F09_03_SimultaneousBurstOfOverheadFloaters_StacksAndExpiresCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -892,8 +874,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T2_F09_04_OverheadFloaterAtZoom3_ProjectsCleanlyWithoutCrash()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -914,8 +895,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F09")]
     public void T2_F09_05_SaveAndReloadMidOverheadFloater_ClearsWithoutStuckArtifact()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -945,8 +925,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T1_F10_01_ThoughtBalloonFrameAndIconSprite_ExportsValidRuntimeSlotSprite()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -987,8 +966,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T1_F10_02_SocialConversationSpeechBalloons_BothSimsEmitSpeechSprites()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1027,8 +1005,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T1_F10_03_NegativeOverlayBalloonIcon_SetsLabelOverlay103()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1056,8 +1033,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T1_F10_04_SkillGainProgressMeter_ExportsAboveLearningSim()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1099,8 +1075,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T1_F10_05_BalloonPriorityReplacementAndDurationExpiration()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1131,8 +1106,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_01_ShortOrEmptyBalloonText_SuppressedCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1158,8 +1132,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_02_InvalidBalloonType_RaisesMappedError0x1d()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1180,8 +1153,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_03_SkillMeterAtMaxLevel10_DoesNotOverflow()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1219,8 +1191,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_04_CancelLearningInteractionMidSkillBar_ClearsMeterAndPreservesPartialProgress()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1286,8 +1257,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_04b_CancelActiveAction_MarksOnlyThatActionInQueue()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1331,8 +1301,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F10")]
     public void T2_F10_05_MultiStoryBalloonVisibility_Level2RespectsViewLevel()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1416,8 +1385,7 @@ public sealed class GraphicsUiE2ETests
         var toggled = OriginalOptionsPanelOverlay.PlayOption.EdgeScrolling.Toggled(defaults);
         Assert.False(toggled.EdgeScrolling);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return;
+        var gameDir = E2EHarness.RequireGameDir();
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -1436,8 +1404,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F11")]
     public void T1_F11_04_EdgeScrollingDisabled_PreservesManualCameraRotationAndZoom()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var options = new OriginalOptionsPanelOverlay.PlayOptionsState { EdgeScrolling = false };
         Assert.False(options.EdgeScrolling);
@@ -1462,8 +1429,7 @@ public sealed class GraphicsUiE2ETests
         Assert.True(defaults.AutoCenter);
         Assert.False(OriginalOptionsPanelOverlay.PlayOption.AutoCenter.Toggled(defaults).AutoCenter);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1487,8 +1453,7 @@ public sealed class GraphicsUiE2ETests
         Assert.Equal(-100, new OriginalGameplayLayout.MotiveBarState(-500).Value);
         Assert.Equal(100, new OriginalGameplayLayout.MotiveBarState(500).Value);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1516,8 +1481,7 @@ public sealed class GraphicsUiE2ETests
         Assert.False(recovered.IsAnimating);
         Assert.Equal(OriginalGameplayLayout.MotiveColorRamp.PackRgb(OriginalGameplayLayout.BarColors(60).Green), recovered.GreenRgb);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1537,8 +1501,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F11")]
     public void T2_F11_03_OptionsAndModalDialogLayout_PreventOverlapAndSolveBounds()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return;
+        var gameDir = E2EHarness.RequireGameDir();
 
         var content = new GameContent(gameDir);
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -1622,8 +1585,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T1_F12_01_FourRotationsThreeZoomsTwoStories_Validates3DGeometryAndProjection()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1677,8 +1639,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T1_F12_02_WallModesAndRoofsVisibility_ToggleCutawayDownUpAndRoofGrid()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1715,8 +1676,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T1_F12_03_DayNightLightingRoomLightsWindowBleedAndShadows()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1755,8 +1715,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T1_F12_04_CensorMosaicPoolWaterAndVacationSnow_Validates3DMeshesAndBounds()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 2, 40))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 2, 40);
 
         using (var p5 = E2EHarness.CreateIsolatedProfile(gameDir, 5))
         using (var s5 = E2EHarness.StartServer(p5, house: 5))
@@ -1799,8 +1758,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T1_F12_05_ClassicPanelsPieHeadPreviewLivePipActionQueueAndPhotoAlbum()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var liveBtn = OriginalUniversalControl.All.First(c => c.Kind == OriginalUniversalControl.Action.Live);
         var btnCenter = new CGPoint(
@@ -1874,8 +1832,7 @@ public sealed class GraphicsUiE2ETests
         var emptyLayout = OriginalPieNode.Build([]);
         Assert.Empty(emptyLayout);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1899,8 +1856,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T2_F12_02_MissingResourceOrSpriteFallback_LoadsSceneWithoutCrash()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1925,8 +1881,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T2_F12_03_ActionQueueSaturation_EnforcesMax8QueuedCap()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1958,8 +1913,7 @@ public sealed class GraphicsUiE2ETests
     [Trait("Feature", "F12")]
     public void T2_F12_04_CensorMosaicClearsImmediately_OnFlagReset()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1987,8 +1941,7 @@ public sealed class GraphicsUiE2ETests
         Assert.InRange(OriginalUIScalingLayout.LivePopupOriginX(300, 1920), 220, 1920 - 559 - 8);
         Assert.Equal(2.3, OriginalUIScalingLayout.FullscreenOverlayScale(new CGSize(2560, 1600), 2.0f), 4);
 
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);

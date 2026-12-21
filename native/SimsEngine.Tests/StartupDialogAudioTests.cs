@@ -45,7 +45,7 @@ public sealed class StartupDialogAudioTests
         title.Equals("Old Town Shuttle", StringComparison.OrdinalIgnoreCase) ||
         title.Equals("Feeling Down?", StringComparison.OrdinalIgnoreCase);
 
-    [Fact]
+    [InstalledFact]
     public void FreshLotStartup_StepMode_PlaysEachIntroDialogSoundOnlyWhenShown_AndStopsOnDismiss()
     {
         var gameDir = TestGameLocator.Locate();
@@ -153,7 +153,7 @@ public sealed class StartupDialogAudioTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void FreshLotStartup_LiveSpeedOne_AdvancesThroughQueuedIntroDialogsOneSoundAtATime()
     {
         var gameDir = TestGameLocator.Locate();

@@ -6,16 +6,17 @@ namespace SimsNative.Plugins;
 public static class PluginApi
 {
     /// <summary>The contract version implemented by this assembly.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     /// <summary>
     /// Contract versions the host can load. A plugin declares exactly one in its pack manifest. Version 2 added lot
     /// objects, pie menus, queued interactions and motive changes; version 4 adds reciprocal social roles, recipient
     /// response and per-role lifecycle status; version 5 adds Buy Mode catalog browser and filtering hooks; version 6
     /// adds rich Sim/object profiles, relationship queries, safe autonomous queuing/cancellation, and full-lot autonomy directors.
+    /// Version 7 adds native windows, panel portraits, object sounds, the selected Sim and the game language.
     /// Older plugins keep the version-specific throwing defaults.
     /// </summary>
-    public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6];
+    public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6, 7];
 }
 
 /// <summary>
@@ -147,8 +148,7 @@ public interface IPluginContext
     void SetPanelValue(string panelId, string binding, string value);
 
     /// <summary>
-    /// API version 2: opens one of this pack's declared panels for the player. Only allowed from
-    /// <see cref="ISimsPlugin.OnMenuEntry"/>, so a panel opens only when the player asked for it; set its values first.
+    /// Opens a declared panel from a menu, client command or panel callback. Set its values first.
     /// </summary>
     void ShowPanel(string panelId) => throw new NotSupportedException("ShowPanel needs plugin API version 2");
 
@@ -189,6 +189,19 @@ public interface IPluginContext
     /// <summary>Sets or clears a transient Sim body appearance override, optionally playing the classic clothes-change spin.</summary>
     void SetSimAppearanceOverride(short simId, string? bodySuitSpec, bool animateSpin = true) =>
         throw new NotSupportedException("Sim appearance overrides need API 4");
+
+    /// <summary>API version 7: the installed game's language code, 1 (US English) to 20 (Korean).</summary>
+    int LanguageCode => throw new NotSupportedException("The game language needs API 7");
+
+    bool RegisterObjectSound(uint guid, string source, string cue, params string[] resources) => false;
+
+    /// <summary>
+    /// API version 7: shows the face of any Sim in the neighborhood, by character GUID, in a <c>portrait</c> panel
+    /// element bound to <paramref name="binding"/>, with <paramref name="tooltip"/> as its hover text. A GUID of 0 empties
+    /// the element.
+    /// </summary>
+    void SetPanelPortrait(string panelId, string binding, uint simGuid, string? tooltip = null) =>
+        throw new NotSupportedException("Panel portraits need API 7");
 
     /// <summary>Publishes an opaque state snapshot to this pack's client plugin (<see cref="ISimsClientPlugin.OnServerState"/>).</summary>
     void PublishClientState(byte[] data) { }
@@ -288,6 +301,8 @@ public sealed record PluginObject(short ObjectId, uint Guid, string Name, int X,
 /// <summary>A pie menu entry a Sim is offered on an object (API version 2), as the player would see it.</summary>
 public sealed record PluginInteraction(int Id, string Name, short Param0, bool Global)
 {
+    public bool FromPlayerMenu { get; init; }
+
     /// <summary>API version 6: language-invariant US English interaction label when available.</summary>
     public string? EnglishName { get; init; }
     /// <summary>API version 6: TTAB autonomy threshold (0..100; 100 means player-only in classic autonomy).</summary>
@@ -481,6 +496,9 @@ public interface IPluginSimulation
     /// </summary>
     bool TryCancelAutonomousAction(short simId) =>
         throw new NotSupportedException("Autonomous cancellation needs plugin API version 6");
+
+    /// <summary>API version 7: the object id of the Sim the player has selected, or 0.</summary>
+    short SelectedSimId => throw new NotSupportedException("The selected Sim needs plugin API version 7");
 
     /// <summary>
     /// API version 6: displays a native overhead thought, scream, or speech balloon on a Sim using either a lot object/Sim
@@ -919,6 +937,7 @@ public sealed record PluginLotRenderState(
     public long PreviousDynamicSpriteSequence { get; init; }
     public IReadOnlyList<Vector4>? AnimationDirtySceneBoxes { get; init; }
     public ulong HostRenderSignature { get; init; }
+    public bool IsZoomInterpolating { get; init; }
     public bool HasBuildOverlay { get; init; }
     public bool VanillaLightingSuppressed { get; init; }
     public Vector3 OutdoorLightTint { get; init; } = Vector3.One;

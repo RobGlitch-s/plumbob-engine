@@ -102,6 +102,7 @@ public sealed class AppLogTests
             Directory.CreateDirectory(fakeShaders);
             File.WriteAllBytes(Path.Combine(fakeShaders, "sprite.vert.spv"), [1, 2, 3, 4]);
             File.WriteAllBytes(Path.Combine(fakeShaders, "sprite.frag.spv"), [1, 2, 3, 4]);
+            File.WriteAllBytes(Path.Combine(fakeShaders, "sprite.vert.dxbc"), [1, 2]);
             File.WriteAllBytes(Path.Combine(fakeShaders, "sprite.vert.dxil"), [1, 2]);
 
             try
@@ -120,7 +121,7 @@ public sealed class AppLogTests
             Assert.Contains("=== Plumbob Engine Startup ===", logText, StringComparison.Ordinal);
             Assert.Contains("Sims.exe=present (1234 bytes)", logText, StringComparison.Ordinal);
             Assert.Contains("GameData, UIGraphics, ExpansionPack7", logText, StringComparison.Ordinal);
-            Assert.Contains(".spv=2, .dxil=1, .msl=0", logText, StringComparison.Ordinal);
+            Assert.Contains(".spv=2, .dxil=1, .dxbc=1, .msl=0", logText, StringComparison.Ordinal);
         }
         finally
         {

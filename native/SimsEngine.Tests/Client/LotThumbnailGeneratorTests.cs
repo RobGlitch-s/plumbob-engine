@@ -64,17 +64,18 @@ public sealed class LotThumbnailGeneratorTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void LotThumbnailExportSkipsFlatTerrainPreservesStudioTownSlabsAndExcludesHouse99FromMagicTown()
     {
-        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-        string gameRoot = Path.Combine(root, "runtime", "game");
+        var gameRoot = E2E.E2EHarness.RequireGameDir();
         string house01Path = Path.Combine(gameRoot, "UserData", "Houses", "House01.iff");
         string house24Path = Path.Combine(gameRoot, "UserData", "Houses", "House24.iff");
         string house28Path = Path.Combine(gameRoot, "UserData", "Houses", "House28.iff");
         string house82Path = Path.Combine(gameRoot, "UserData", "Houses", "House82.iff");
-        if (!File.Exists(house01Path) || !File.Exists(house24Path) || !File.Exists(house28Path) || !File.Exists(house82Path))
-            return;
+        TestGameLocator.RequireFile(house01Path);
+        TestGameLocator.RequireFile(house24Path);
+        TestGameLocator.RequireFile(house28Path);
+        TestGameLocator.RequireFile(house82Path);
 
         string charactersPath = Path.Combine(gameRoot, "UserData", "Characters");
         var registry = ObjectRegistry.Scan(gameRoot, charactersPath);

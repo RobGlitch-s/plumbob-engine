@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.9.9",
+    [string]$Version = "0.9.10",
     [string]$SdlDir = $env:SDL3_DIR,
     [string]$GameDir = $env:SIMS_GAME_DIR
 )
@@ -42,30 +42,31 @@ if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }
 New-Item -ItemType Directory -Path $Dist -Force | Out-Null
 New-Item -ItemType Directory -Path $Stage -Force | Out-Null
 
-$ShadersDir = Join-Path $Root "native\SimsSDL\Shaders"
-$HlslDir = Join-Path $ShadersDir "hlsl"
-if (Test-Path $HlslDir) {
-    $DxcExe = (Get-Command dxc.exe -ErrorAction SilentlyContinue)?.Source
-    if (-not $DxcExe) {
-        $KitsBin = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
-        if (Test-Path $KitsBin) {
-            $DxcExe = Get-ChildItem -Path $KitsBin -Filter "dxc.exe" -Recurse -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -match '\\x64\\dxc\.exe$' } |
-                Sort-Object FullName -Descending |
-                Select-Object -First 1 -ExpandProperty FullName
-        }
-    }
-    if ($DxcExe) {
-        Write-Host "Compiling HLSL shaders to signed DXIL using $DxcExe..."
-        foreach ($HlslFile in Get-ChildItem -Path $HlslDir -Filter "*.hlsl" -File) {
-            $Stem = $HlslFile.Name.Substring(0, $HlslFile.Name.Length - 5)
-            $Profile = if ($Stem.EndsWith(".vert")) { "vs_6_0" } else { "ps_6_0" }
-            $DxilOut = Join-Path $ShadersDir "$Stem.dxil"
-            & $DxcExe -T $Profile -E main -O3 -Fo $DxilOut $HlslFile.FullName
-            if ($LASTEXITCODE -ne 0) {
-                throw "dxc.exe failed compiling $($HlslFile.Name) with exit code $LASTEXITCODE"
-            }
-        }
+$NativeBuild = Join-Path $StageRoot "Direct3D11"
+& cmake -S (Join-Path $Root "native\Direct3D11") -B $NativeBuild -A x64 "-DSDL3_DIR=$SdlDir"
+if ($LASTEXITCODE -ne 0) { throw "Direct3D 11 configuration failed. Use the SDL3 VC development package." }
+& cmake --build $NativeBuild --config Release
+if ($LASTEXITCODE -ne 0) { throw "Direct3D 11 build failed." }
+
+$DxcExe = (Get-Command dxc.exe -ErrorAction SilentlyContinue)?.Source
+if (-not $DxcExe) {
+    $KitsBin = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+    $DxcExe = Get-ChildItem -Path $KitsBin -Filter "dxc.exe" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\dxc\.exe$' } |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $DxcExe) { throw "Could not find dxc.exe in the Windows SDK." }
+
+function Build-Direct3DShaders([string]$Source, [string]$Output) {
+    Write-Host "Compiling Direct3D 11 and 12 shaders in $Source"
+    & (Join-Path $Stage "SimsSDL.exe") --compile-dxbc $Source $Output | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "DXBC compilation failed for $Source" }
+    foreach ($File in Get-ChildItem -Path $Source -Filter "*.hlsl" -File) {
+        $Profile = if ($File.BaseName.EndsWith(".vert")) { "vs_6_0" } else { "ps_6_0" }
+        $DxilOut = Join-Path $Output "$($File.BaseName).dxil"
+        & $DxcExe -T $Profile -E main -O3 -Fo $DxilOut $File.FullName
+        if ($LASTEXITCODE -ne 0) { throw "DXIL compilation failed for $($File.Name)" }
     }
 }
 
@@ -99,6 +100,9 @@ Get-ChildItem -Path $Stage -Recurse -File -Filter "*.pdb" -ErrorAction SilentlyC
 
 Copy-Item $SdlDll (Join-Path $Stage "SDL3.dll") -Force
 
+Copy-Item (Join-Path $NativeBuild "Release\PlumbobD3D11.dll") $Stage -Force
+Build-Direct3DShaders (Join-Path $Root "native\SimsSDL\Shaders\hlsl") (Join-Path $Stage "Shaders")
+
 $IconPng = Join-Path $Root "dist\sims1-icon.png"
 if (Test-Path $IconPng) {
     Copy-Item $IconPng (Join-Path $Stage "sims1-icon.png") -Force
@@ -116,23 +120,12 @@ foreach ($PackName in @("lighting", "seasons", "cc-browser", "smart-free-will"))
     Get-ChildItem -Path $PackDst -Recurse -Force -Filter ".DS_Store" -ErrorAction SilentlyContinue | Remove-Item -Force
     $PackHlsl = Join-Path $PackDst "shaders-hlsl"
     $PackShadersOut = Join-Path $PackDst "files\Downloads\local.$PackName\shaders"
-    if ((Test-Path $PackHlsl) -and $DxcExe) {
-        Write-Host "Compiling $PackName pack HLSL shaders to signed DXIL..."
-        foreach ($HlslFile in Get-ChildItem -Path $PackHlsl -Filter "*.hlsl" -File) {
-            $Stem = $HlslFile.Name.Substring(0, $HlslFile.Name.Length - 5)
-            $Profile = if ($Stem.EndsWith(".vert")) { "vs_6_0" } else { "ps_6_0" }
-            $DxilOut = Join-Path $PackShadersOut "$Stem.dxil"
-            & $DxcExe -T $Profile -E main -O3 -Fo $DxilOut $HlslFile.FullName
-            if ($LASTEXITCODE -ne 0) {
-                throw "dxc.exe failed compiling $PackName/$($HlslFile.Name) with exit code $LASTEXITCODE"
-            }
-        }
+    if (Test-Path $PackHlsl) {
+        Build-Direct3DShaders $PackHlsl $PackShadersOut
         & python (Join-Path $Root "tools\seal_pack_resources.py") $PackDst
         if ($LASTEXITCODE -ne 0) {
             throw "seal_pack_resources.py failed for $PackName with exit code $LASTEXITCODE"
         }
-    }
-    if (Test-Path $PackHlsl) {
         Remove-Item $PackHlsl -Recurse -Force
     }
 }

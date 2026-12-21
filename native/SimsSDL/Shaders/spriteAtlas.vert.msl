@@ -70,7 +70,7 @@ constant spvUnsafeArray<float2, 6> _54 = spvUnsafeArray<float2, 6>({ float2(0.0)
 
 struct main0_out
 {
-    float2 outUV [[user(locn0)]];
+    float4 outRect [[user(locn0)]];
     float4 outTint [[user(locn1)]];
     float4 outDepthInterval [[user(locn2)]];
     float4 outAtlas [[user(locn3)]];
@@ -90,19 +90,9 @@ vertex main0_out main0(constant SpriteAtlasBatch& batch [[buffer(0)]], uint gl_V
     float2 uv = _54[idx % 6u];
     float2 pixel = inst.rect.xy + (uv * inst.rect.zw);
     out.gl_Position = float4(((pixel.x / batch.canvas.x) * 2.0) - 1.0, 1.0 - ((pixel.y / batch.canvas.y) * 2.0), 0.0, 1.0);
-    float _103;
-    if (inst.atlas.z < 0.0)
-    {
-        _103 = 1.0 - uv.x;
-    }
-    else
-    {
-        _103 = uv.x;
-    }
-    float2 source = float2(_103, uv.y);
-    out.outUV = source;
+    out.outRect = float4(inst.rect.xy, float2(1.0) / inst.rect.zw);
     out.outTint = inst.tint;
     out.outDepthInterval = inst.depthInterval;
-    out.outAtlas = float4(inst.atlas.xy, abs(inst.atlas.z), inst.atlas.w);
+    out.outAtlas = inst.atlas;
     return out;
 }

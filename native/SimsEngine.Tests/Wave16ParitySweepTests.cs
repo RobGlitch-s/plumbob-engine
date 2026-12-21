@@ -94,13 +94,13 @@ public sealed class Wave16ParitySweepTests
         return (world, person, anchor);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SavedLotSerialization_PersistsClockManagerFlagsOnNewlyCreatedObjects()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var sample = boot.World.WalkOrder.First(o =>
@@ -276,13 +276,13 @@ public sealed class Wave16ParitySweepTests
         Assert.True(sdlLighting.Multiplier(SdlSceneLighting.PoolAttachmentRoom).X > sdlLighting.Multiplier(enclosedRoom).X);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SceneExporter_TintsGhostSimUnlitAndSuppressesShadowAndFarZoomRuntimeSprites()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var bella = Assert.IsType<XPerson>(boot.World.ObjectById(18));
@@ -321,13 +321,13 @@ public sealed class Wave16ParitySweepTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void AvatarSceneGeometry_ResolvesCareerSkeletonCostumeTrunkAndMagicSuits()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var people = boot.World.WalkOrder.OfType<XPerson>().ToArray();

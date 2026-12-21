@@ -383,10 +383,7 @@ public sealed partial class LotRenderer
         _groundDepthCacheKey = default;
     }
 
-    private SimsSDL.Core.SceneViewport? Viewport(Vector2 canvas) =>
-        _frameUpscale is { } upscale ? DownscaledViewport(FullViewport(upscale.Canvas)) : FullViewport(canvas);
-
-    private SimsSDL.Core.SceneViewport? FullViewport(Vector2 canvas)
+    private SimsSDL.Core.SceneViewport? Viewport(Vector2 canvas)
     {
         if (Scene is null)
         {
@@ -1488,11 +1485,6 @@ public sealed partial class LotRenderer
         UploadSpriteAtlas(command);
         var canvas = new Vector2(color.Width, color.Height);
         bool previewing = PreviewPlacement is { } pp && pp.Rects.Keys.Any(k => _previews.ContainsKey(k));
-        if (TryEncodeUpscaledFrame(command, color, depth, msaaColor, msaaDepth, canvas, previewing))
-        {
-            return;
-        }
-
         UpdateAmbientMaps(canvas, command);
 
         int split = previewing ? Math.Min(Overlay.Count, Math.Max(0, PreviewPlacement!.Value.Index + 1)) : Overlay.Count;
@@ -1568,7 +1560,6 @@ public sealed partial class LotRenderer
                         loadDepth: needOverlayDepth);
                     activePassSamples = SDL_GPU_SAMPLECOUNT_1;
                 }
-                EncodePostAmbientOverlaySprites(pass, command, viewport, canvas, activePassSamples);
             }
             else if (needsCensor && Scene?.CensorRects is { Count: > 0 } censors && Viewport(canvas) is { } censorViewport)
             {
@@ -1593,6 +1584,10 @@ public sealed partial class LotRenderer
                 activePassSamples = SDL_GPU_SAMPLECOUNT_1;
             }
 
+            if (DrawsLot && Viewport(canvas) is { } overlayViewport)
+            {
+                EncodePostAmbientOverlaySprites(pass, command, overlayViewport, canvas, activePassSamples, includeIndicators: needsPluginPasses);
+            }
             EncodeOverlayRuns(0, overlayBatchBuffer, pass, command, canvas, activePassSamples);
             if (previewing && PreviewPlacement is { } placement)
             {

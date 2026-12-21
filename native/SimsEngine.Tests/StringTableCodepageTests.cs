@@ -61,26 +61,9 @@ public class StringTableCodepageTests
     [Fact]
     public void PreservesByteFidelityForTraditionalChineseStrings()
     {
-        var encoding = ResourceReader.EncodingForLanguage(17);
-        var originalText = "模擬市民";
-        var encodedBytes = encoding.GetBytes(originalText);
-
-        var builder = new ChunkBuilder().S16(-3).S16(1)
-            .U8(17).Raw(encodedBytes).Raw([(byte)0]).CString("");
-        var (file, iff) = builder.InFile("STR#");
-
-        var table = StringTable.Read(file, iff);
-        var strings = table.ForLanguage(17);
-
-        Assert.Single(strings);
-        Assert.Equal(originalText, strings[0]);
-    }
-
-    [Fact]
-    public void PreservesByteFidelityForSimplifiedChineseStrings()
-    {
         var encoding = ResourceReader.EncodingForLanguage(18);
-        var originalText = "模拟人生";
+        Assert.Equal(950, encoding.CodePage);
+        var originalText = "模擬市民";
         var encodedBytes = encoding.GetBytes(originalText);
 
         var builder = new ChunkBuilder().S16(-3).S16(1)
@@ -89,6 +72,25 @@ public class StringTableCodepageTests
 
         var table = StringTable.Read(file, iff);
         var strings = table.ForLanguage(18);
+
+        Assert.Single(strings);
+        Assert.Equal(originalText, strings[0]);
+    }
+
+    [Fact]
+    public void PreservesByteFidelityForSimplifiedChineseStrings()
+    {
+        var encoding = ResourceReader.EncodingForLanguage(17);
+        Assert.Equal(936, encoding.CodePage);
+        var originalText = "模拟人生";
+        var encodedBytes = encoding.GetBytes(originalText);
+
+        var builder = new ChunkBuilder().S16(-3).S16(1)
+            .U8(17).Raw(encodedBytes).Raw([(byte)0]).CString("");
+        var (file, iff) = builder.InFile("STR#");
+
+        var table = StringTable.Read(file, iff);
+        var strings = table.ForLanguage(17);
 
         Assert.Single(strings);
         Assert.Equal(originalText, strings[0]);
