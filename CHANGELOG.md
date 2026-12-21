@@ -4,46 +4,45 @@ All notable changes to **Plumbob Engine** are documented in this file.
 
 ## [0.9.10] - 2026-12-22
 
-### 🛋️ Find it, copy it, place it
+### Build and Buy
 
-- **Search Buy and Build Mode together.** Click the magnifying glass and try `Hot Date energy` for a bed or `EP2 wallpaper` for a wall covering. Search by need to see the highest ratings first. Your results stay open while you place items.
-- **Find custom content** by name or filename. Try `cc chair` or `custom wallpaper`. Search for `maxis` to see official bonus downloads.
-- **Match a room with the eyedropper.** Press `E` in Buy or Build Mode and point at an object, floor or wall covering. Hold the mouse button to see its name and price, then release to pick it up from the catalog.
+- Added a shared catalog search for objects, floors and wall coverings. Filter by expansion, need, name or filename. Searches by need rank items by rating. Results stay open during placement.
+- Use `cc` to filter for custom content and `maxis` for official bonus downloads. Filters can be combined with search terms, such as `cc chair` or `Hot Date energy`.
+- Press `E` to sample an object, floor or wall covering with the eyedropper. Hold the mouse button to see the name and price, then release to select the matching catalog item.
+- Doors, windows and wall decorations can now be placed on diagonal walls. Wide objects can span multiple wall sections.
+- Sims can use diagonal doors on flat lots and raised foundations. If a door moves while a Sim approaches, the Sim follows the new route. Doors stay in place while a Sim crosses the threshold.
 
-### 🏠 Diagonal walls
+### Neighborhoods and saves
 
-- Place doors, windows and wall decorations on diagonal walls. Wide pieces span adjoining sections, and Sims can walk through diagonal doors on level ground and raised foundations.
-- You can move a door while a Sim is walking toward it. They’ll follow it to its new spot. Once they reach the threshold, the door stays put until they’ve passed through.
+- Drag a complete `UserData` folder, an Old Town `.nhood` project (v1) or a ZIP containing either into the game window to import it as a separate save.
+- Imported projects retain terrain, roads, lot sizes and zoning. Scenery can differ if external models are missing.
+- On Windows and Steam Proton, the first time you open a neighborhood, the game checks for a matching Legacy Collection save. Existing Plumbob Engine saves are preserved.
+- Older neighborhoods now include missing expansion visitors with names and portraits. Old Town houses are added only to unchanged vacant lots.
 
-### 🏘️ Bring your neighborhoods along
+### Interface and settings
 
-- Drop a complete `UserData` folder, a version 1 Old Town `.nhood` project or a ZIP containing either into the game window. Each import gets its own save. Open **Choose Neighborhood**, select the town and click **Play**.
-- Project maps keep their terrain, roads, lot sizes and zoning. Some scenery may look different if the creator’s external models are missing.
-- On Windows and Steam Proton, Plumbob Engine looks for a matching Legacy Collection save the first time you open a neighborhood. Existing Plumbob Engine saves stay intact.
-- Older neighborhoods now get missing expansion visitors with names and portraits. Old Town houses only fill unchanged vacant lots.
+- Updated the neighborhood picker, Create a Family, catalogs and dialogs. The neighborhood picker groups New, Rename, Copy, Reset and Delete under **Manage**.
+- Sharp UI now renders portraits at four times the resolution in the control panel, relationships and action queue.
+- `Ctrl`-click a household portrait to edit the Sim’s biography.
+- Added a language selector and a 24-hour clock on page 2 of **Play Options** (`F5`). The selector offers 20 language options and uses the translations in your installation. Language changes require a restart. Clock changes apply immediately.
 
-### 🖼️ Menus, portraits and language
+### Graphics
 
-- The neighborhood picker, Create a Family, catalogs and dialogs have updated layouts and sharper controls. In the neighborhood picker, **Manage** brings together New, Rename, Copy, Reset and Delete.
-- **Sharp UI** draws Sim portraits at four times the resolution in the control panel, relationships and action queue. Hold `Ctrl` and click a household portrait to edit that Sim’s biography.
-- Press `F5`, open **Play Options** and turn to the second page to choose from 20 language slots. Restart to apply the language. Translations come from your installation. You can switch to a 24-hour clock immediately in any language.
+- Increased the Lighting pack’s limit from 16 to 64 lamps. Zoom levels now share lighting calculations.
+- Windows now tries Direct3D 12, Vulkan and Direct3D 11 in that order and remembers which fallback worked. Direct3D 11 requires feature level 11_0.
+- Removed FSR Upscaling. Smooth Edges remains available under **Options → Graphics → Sprite Quality**.
 
-### 💡 Graphics and compatibility
+### Fixes
 
-- The Lighting pack now handles up to 64 lamps at once, up from 16, and reuses lighting between zoom levels for smoother transitions.
-- On Windows, Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. Direct3D 11 requires feature level 11_0.
-- FSR Upscaling has been removed. **Smooth Edges** is still available under **Options → Graphics → Sprite Quality**.
+- Deleting a household Sim with `move_objects on` resets the Sim and refills their needs. Household membership and funds stay unchanged.
+- Ungreeted strays now stay outside. Strays stuck indoors leave the lot and remain in the neighborhood.
+- Menus and contacts now show Sim names instead of character filenames.
+- Fixed missing lenses on glasses in portraits.
 
-### 🔧 Fixes
+### Plugins and tools
 
-- With `move_objects on`, deleting a household Sim resets them and fills their needs without removing them from the family or changing household funds.
-- Ungreeted stray pets stay outside homes. Strays stuck indoors leave the lot and remain in the neighborhood.
-- Sim names appear in menus and contacts in place of internal character filenames. Glasses keep their lenses in portraits.
-
-### 🛠️ For creators
-
-- Plugin API 7 adds classic windows in C# or JSON, panel portraits and custom object sounds. The UI guide and sample packs show how to build and test a window in UI Studio.
-- Animation Studio can preview installed adult and child motions from two angles, measure how far a hand or foot moves and record a clip.
+- Plugin API 7 adds support for classic windows in C# or JSON, panel portraits and custom object sounds. The UI guide and sample packs cover testing windows in UI Studio.
+- Animation Studio can preview installed adult and child animations from two angles, measure hand and foot movement and record clips.
 
 ## [0.9.9] - 2026-12-13
 
