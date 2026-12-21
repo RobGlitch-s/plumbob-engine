@@ -84,6 +84,9 @@ internal static class NeighborhoodEdits
         {
             var lot = IffFile.Open(target);
             if (lot.Find(ResourceType.Parse("SIMI"), 1) is not { } simiChunk) return false;
+            // Leftover foundations, basements or drawn roofs (lots demolished before these were
+            // cleared) still count as something to bulldoze.
+            if (HasEngineArchitecture(lot)) return false;
             var simi = SimulationState.Read(lot, simiChunk);
             if (simi.Field0xA4 == 0 && simi.Field0xA0 == 0) return true;
             var tiles = LotTiles.Read(lot);
@@ -483,6 +486,7 @@ internal static class NeighborhoodEdits
             }
             lot = floors.WriteTo(walls.WriteTo(lot));
         }
+        lot = WithoutEngineArchitecture(lot);
         lot = LotTiles.RefreshStructuralFlags(lot);
 
         var arryType = ResourceType.Parse("Arry");
@@ -569,6 +573,39 @@ internal static class NeighborhoodEdits
         AtomicSaveCommitter.Commit(userPath, stagedWrites, stagedDeletes);
         ClearLotDescriptionStrings(userPath, game, house, language);
         return new { bulldozed = house, deletedObjects = deleted };
+    }
+
+    // Foundations, basements and drawn roofs are Plumbob Engine additions the original game never
+    // stored, so the classic bulldoze above leaves them behind. Removing their chunks returns the lot
+    // to the flat, empty state of an original demolished lot.
+    private static bool HasEngineArchitecture(IffFile lot) =>
+        LotTiles.HasBasement(lot) ||
+        LotFoundation.Read(lot).Any ||
+        LotRoofPlan.Read(lot).Roofs.Count > 0;
+
+    private static IffFile WithoutEngineArchitecture(IffFile lot)
+    {
+        var arryType = ResourceType.Parse("Arry");
+        const int basement = LotGeometry.BasementLevel;
+        foreach (var id in new[]
+                 {
+                     LotTiles.FlagsChunkId(basement),
+                     LotFloors.LegacyChunkId(basement), LotFloors.AdvancedChunkId(basement),
+                     LotWalls.LegacyChunkId(basement), LotWalls.AdvancedChunkId(basement),
+                 })
+        {
+            if (lot.Find(arryType, id) is not null) lot = lot.WithoutChunk(arryType, id);
+        }
+
+        if (lot.Find(LotFoundation.ChunkType, LotFoundation.ChunkId) is not null)
+            lot = lot.WithoutChunk(LotFoundation.ChunkType, LotFoundation.ChunkId);
+
+        foreach (var code in new[] { "PBRf", "PBRs", "PBRe", "PBRg" })
+        {
+            var type = ResourceType.Parse(code);
+            if (lot.Find(type, LotRoofPlan.ChunkId) is not null) lot = lot.WithoutChunk(type, LotRoofPlan.ChunkId);
+        }
+        return lot;
     }
 
     private static object Delete(string userPath, string game, int familyId)
