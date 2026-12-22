@@ -2,6 +2,13 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.12] - 2026-12-22
+
+### Visitor hotfix
+
+- Fixed repeated resets that could make walking stutter when visiting Sims, cats or dogs arrived on a lot with the fan-made Seasons expansion installed.
+- Plumbob Engine now uses standard visitor behavior when it recognizes the Visit Lots scripts. You can keep your custom content installed. The Windows-only Visit Lots feature remains unavailable.
+
 ## [0.9.11] - 2026-12-22
 
 ### Seasonbrooke hotfix

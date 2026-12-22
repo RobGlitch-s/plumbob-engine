@@ -91,7 +91,7 @@ public sealed record BehaviorScope(IffFile Global, IffFile Private, IffFile? Sem
         }
         try
         {
-            var decoded = UpgradeVanillaBehavior(file, uid, Bhav.Read(file, chunk));
+            var decoded = AdaptBehavior(file, uid, Bhav.Read(file, chunk));
             cache.TryAdd(uid, decoded);
             return decoded;
         }
@@ -185,8 +185,31 @@ public sealed record BehaviorScope(IffFile Global, IffFile Private, IffFile? Sem
         file.Find(ResourceType.Objd, 16807) is { Data.Length: >= 32 } objd &&
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(objd.Data.Span.Slice(28, 4)) == 0x4415A98Eu;
 
-    private static Bhav UpgradeVanillaBehavior(IffFile file, ushort id, Bhav decoded)
+    private static Bhav AdaptVisitLotsQuery(IffFile file, ushort id, Bhav tree)
     {
+        var index = id == 8679 ? 1 : 0;
+        var name = Path.GetFileName(file.Source);
+        if (id == 8256
+            ? !name.Equals("CatGlobals.iff", StringComparison.OrdinalIgnoreCase) && !name.Equals("DogGlobals.iff", StringComparison.OrdinalIgnoreCase)
+            : !name.Equals("PersonGlobals.iff", StringComparison.OrdinalIgnoreCase)) return tree;
+
+        var steps = tree.Instructions;
+        if (index >= steps.Count ||
+            steps[index] is not { Opcode: 1, Operand: [0x2c, 0, 0, 0, 0, 0, 0, 0] } query ||
+            query.TrueTarget >= steps.Count || query.TrueTarget >= BhavInstruction.Error ||
+            steps[query.TrueTarget] is not { Opcode: 2, Operand: [0, 0, 1, 0, 0, 2, 8, 7] }) return tree;
+
+        // Visit Lots asks its Windows module whether the player is visiting. Without it, Temp 0 is false.
+        var adapted = steps.ToArray();
+        adapted[index] = query with { Opcode = 2, Operand = [0, 0, 0, 0, 0, 5, 8, 7] };
+        Console.Error.WriteLine($"Plumbob Engine: using standard visitor behavior for {name} BHAV {id} (Visit Lots).");
+        return new Bhav(tree.Signature, tree.Type, tree.StoredArgumentCount, tree.StoredLocalCount,
+            tree.TreeVersion, adapted, tree.TrailingBytes);
+    }
+
+    private static Bhav AdaptBehavior(IffFile file, ushort id, Bhav decoded)
+    {
+        if (id is 8256 or 8320 or 8679) return AdaptVisitLotsQuery(file, id, decoded);
         if (id is not (4097 or 4098) || !IsVanillaRoachesFile(file)) return decoded;
 
         if (id == 4098 &&

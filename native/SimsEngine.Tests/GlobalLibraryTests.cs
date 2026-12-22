@@ -19,6 +19,32 @@ public sealed class GlobalLibraryTests
     }
 
     [Theory]
+    [InlineData("PersonGlobals.iff", 8320, 0, 44, 1, true)]
+    [InlineData("PersonGlobals.iff", 8679, 1, 44, 1, true)]
+    [InlineData("CATGLOBALS.IFF", 8256, 0, 44, 1, true)]
+    [InlineData("DogGlobals.iff", 8256, 0, 44, 1, true)]
+    [InlineData("ChairGlobals.iff", 8320, 0, 44, 1, false)]
+    [InlineData("PersonGlobals.iff", 8321, 0, 44, 1, false)]
+    [InlineData("PersonGlobals.iff", 8320, 0, 45, 1, false)]
+    [InlineData("PersonGlobals.iff", 8320, 0, 44, 2, false)]
+    public void OnlyVisitLotsQueriesUseStandardVisitorBehavior(string name, short id, int index, ushort call, ushort expected, bool adapt)
+    {
+        var data = new ChunkBuilder().U16(0x8002).S16(3).U32(0).U32(0);
+        for (int i = 0; i < 2; i++)
+            data.U16(i == index ? (ushort)1 : (ushort)2).U8(2).U8(BhavInstruction.Error).U16(call).U32(0).U16(0);
+        data.U16(2).U8(BhavInstruction.ReturnTrue).U8(BhavInstruction.ReturnFalse).U16(0).U16(expected).Raw([0, 2, 8, 7]);
+        var file = new IffFile(ChunkBuilder.File(("BHAV", (ushort)id, data.ToArray())), name);
+        var scope = new BehaviorScope(file, file, file);
+        var tree = scope.Find(id)!;
+        Assert.Same(tree, scope.Find(id));
+        var query = tree.Instructions[index];
+        Assert.Equal(adapt ? 2 : 1, query.Opcode);
+        Assert.Equal(2, query.TrueTarget);
+        if (adapt) Assert.Equal(new byte[] { 0, 0, 0, 0, 0, 5, 8, 7 }, query.Operand);
+        Assert.Equal(1, Bhav.Read(file, file.Find(ResourceType.Bhav, (ushort)id)!).Instructions[index].Opcode);
+    }
+
+    [Theory]
     [InlineData(0, TreeScope.Primitive)]
     [InlineData(255, TreeScope.Primitive)]
     [InlineData(256, TreeScope.Global)]
