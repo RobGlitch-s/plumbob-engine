@@ -1,5 +1,6 @@
 using System.Numerics;
 using SimsSDL;
+using static SimsNative.Plugins.PlumbobUI;
 
 namespace SimsSDL.UI;
 
@@ -41,7 +42,7 @@ public sealed class OriginalBudgetReportOverlay
     private CGPoint? _hoverPoint;
     private CGRect _lastPanelRect = new(136, 15, 528, 396);
     private CGRect _lastOKRect = new(291, 345, 217, 52);
-    private List<CGRect> _lastRowRects = [];
+    private readonly List<CGRect> _lastRowRects = [];
 
     private static readonly int[] RowIndents =
     [
@@ -75,7 +76,7 @@ public sealed class OriginalBudgetReportOverlay
         }
         else
         {
-            var bmp = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+            var bmp = new SimsBitmap(content.Read(ClassicUi.PopupResource));
             _background = OriginalGameplayOverlay.CreateImage(device, bmp.Width, bmp.Height, bmp.Rgba, magenta: true);
         }
 
@@ -87,7 +88,7 @@ public sealed class OriginalBudgetReportOverlay
             _okButton = OriginalGameplayOverlay.CreateImage(device, bmp.Width, bmp.Height, bmp.Rgba, magenta: true);
             _usesTileButtonFallback = false;
         }
-        else if (TryRead(content, "UIGraphics/Shared/Sys/WinBtn.bmp") is { } winBtnData)
+        else if (TryRead(content, ClassicUi.DialogButtonResource) is { } winBtnData)
         {
             var bmp = new SimsBitmap(winBtnData);
             _okButton = OriginalGameplayOverlay.CreateImage(device, bmp.Width, bmp.Height, bmp.Rgba, magenta: true);
@@ -219,13 +220,18 @@ public sealed class OriginalBudgetReportOverlay
     public List<(string Label, CGRect Rect)> Controls() =>
         [(_strings.BudgetLabel(2, "OK"), _lastOKRect)];
 
-    public List<OriginalGameplayOverlay.Part> DrawItems(
-        ReportValues values,
-        int budget,
-        CGSize canvas,
-        bool quickTips = true)
+    private sealed record Report(ReportValues Values, int Funds, bool Sharp, ClassicMenuLayout Layout,
+        List<CGRect> Rows, List<OriginalGameplayOverlay.Part> Text, string Caption, SimsBitmapFont CaptionFont);
+    private Report? _report;
+
+    internal ClassicMenuLayout Layout(ReportValues values, int budget) => Measure(values, budget).Layout;
+
+    private Report Measure(ReportValues values, int budget)
     {
-        var parts = new List<OriginalGameplayOverlay.Part>();
+        if (_report is { } previous && previous.Funds == budget && previous.Sharp == SimsBitmapFont.SharpTextEnabled &&
+            previous.Values.DaysSinceMoveIn == values.DaysSinceMoveIn && previous.Values.NetWorth == values.NetWorth &&
+            previous.Values.Today.SequenceEqual(values.Today) && previous.Values.ThreeDay.SequenceEqual(values.ThreeDay))
+            return previous;
 
         var rows = new RowData[20];
         for (var r = 0; r < 20; r++)
@@ -331,91 +337,68 @@ public sealed class OriginalBudgetReportOverlay
         var dialogWidth = _marginLeft + rowWidth + _marginRight;
         var dialogHeight = _marginTop + totalRowsHeight + _marginBottom;
 
-        var viewportHeight = Math.Max(dialogHeight, canvas.Height - 100);
-        var panelX = Math.Floor((canvas.Width - dialogWidth) / 2);
-        var panelY = Math.Max(8, Math.Floor((viewportHeight - dialogHeight) / 2));
-        var panel = new CGRect(panelX, panelY, dialogWidth, dialogHeight);
-        _lastPanelRect = panel;
-
-        var sliceW = Math.Floor(_background.Size.Width / 3);
-        var sliceH = Math.Floor(_background.Size.Height / 3);
-        var edgeW = Math.Min(sliceW, Math.Floor(panel.Width / 3));
-        var edgeH = Math.Min(sliceH, Math.Floor(panel.Height / 3));
-        double[] xs = [panel.MinX, panel.MinX + edgeW, panel.MaxX - edgeW, panel.MaxX];
-        double[] ys = [panel.MinY, panel.MinY + edgeH, panel.MaxY - edgeH, panel.MaxY];
-        float[] uxs = [0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f];
-        float[] uys = [0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f];
-        for (var r = 0; r < 3; r++)
+        var layout = new ClassicMenuLayout("budget", rows[0].Col0, dialogWidth, dialogHeight);
+        var text = new List<OriginalGameplayOverlay.Part>();
+        var areas = new List<CGRect>(rows.Length);
+        double y = _marginTop;
+        for (int i = 0; i < rows.Length; i++)
         {
-            for (var c = 0; c < 3; c++)
-            {
-                var w = xs[c + 1] - xs[c];
-                var h = ys[r + 1] - ys[r];
-                if (w <= 0 || h <= 0) continue;
-                parts.Add(new OriginalGameplayOverlay.Part(
-                    _background,
-                    new CGRect(xs[c], ys[r], w, h),
-                    new Vector4(uxs[c], uys[r], uxs[c + 1] - uxs[c], uys[r + 1] - uys[r])));
-            }
-        }
-
-        (byte R, byte G, byte B) textColor = (195, 205, 205);
-        (byte R, byte G, byte B) pressedTextColor = (0, 255, 255);
-        (byte R, byte G, byte B) hoverTextColor = (255, 255, 255);
-        (byte R, byte G, byte B) negativeRed = (209, 0, 0);
-
-        var rowRects = new List<CGRect>(20);
-        var currentY = panel.MinY + _marginTop;
-        foreach (var row in rows)
-        {
+            var row = rows[i];
             double h = row.Font.LineHeight;
-            var rowRect = new CGRect(panel.MinX + _marginLeft, currentY, rowWidth, h);
-            rowRects.Add(rowRect);
-            var y = currentY;
-            currentY += h;
+            areas.Add(new(_marginLeft, y, rowWidth, h));
+            int size = row.Font == Font9 ? 9 : row.Font == _font12 ? 12 : row.Font == _font18 ? 18 : 10;
+            void Cell(string id, string value, double offset, double width, bool negative = false)
+            {
+                if (string.IsNullOrEmpty(value)) return;
+                var color = negative ? ((byte)209, (byte)0, (byte)0) : SimsVectorUiKit.TextNormal;
+                var image = OriginalGameplayOverlay.Text(value, row.Font, _device, color);
+                var rect = new CGRect(_marginLeft + offset, y, width, h);
+                layout.Place(Label(id, value, size, row.Centered ? "center" : "left", "top"), rect);
+                double x = row.Centered ? Math.Floor(rect.MidX - image.Size.Width / 2) : rect.X;
+                text.Add(new(image, new CGRect(new CGPoint(x, rect.Y), image.Size)));
+            }
 
-            if (row.Centered)
-            {
-                if (string.IsNullOrEmpty(row.Col0)) continue;
-                var img = OriginalGameplayOverlay.Text(row.Col0, row.Font, _device, textColor);
-                var x = Math.Floor(rowRect.MinX + (rowRect.Width - img.Size.Width) / 2);
-                parts.Add(new OriginalGameplayOverlay.Part(img, new CGRect(x, y, img.Size.Width, img.Size.Height)));
-            }
-            else
-            {
-                if (!string.IsNullOrEmpty(row.Col0))
-                {
-                    var img = OriginalGameplayOverlay.Text(row.Col0, row.Font, _device, textColor);
-                    var x = rowRect.MinX + 30 + row.Indent * 12;
-                    parts.Add(new OriginalGameplayOverlay.Part(img, new CGRect(x, y, img.Size.Width, img.Size.Height)));
-                }
-                if (!string.IsNullOrEmpty(row.Col1))
-                {
-                    var color = row.Raw1 < 0 ? negativeRed : textColor;
-                    var img = OriginalGameplayOverlay.Text(row.Col1, row.Font, _device, color);
-                    var x = rowRect.MinX + maxCol0 + 60;
-                    parts.Add(new OriginalGameplayOverlay.Part(img, new CGRect(x, y, img.Size.Width, img.Size.Height)));
-                }
-                if (!string.IsNullOrEmpty(row.Col2))
-                {
-                    var color = row.Raw2 < 0 ? negativeRed : textColor;
-                    var img = OriginalGameplayOverlay.Text(row.Col2, row.Font, _device, color);
-                    var x = rowRect.MinX + maxCol0 + maxCol1 + 90;
-                    parts.Add(new OriginalGameplayOverlay.Part(img, new CGRect(x, y, img.Size.Width, img.Size.Height)));
-                }
-            }
+            Cell("row" + i, row.Col0, row.Centered ? 0 : 30 + row.Indent * 12,
+                row.Centered ? rowWidth : maxCol0 - row.Indent * 12 + 12);
+            Cell("threeday" + i, row.Col1, maxCol0 + 60, maxCol1 + 12, row.Raw1 < 0);
+            Cell("today" + i, row.Col2, maxCol0 + maxCol1 + 90, maxCol2 + 12, row.Raw2 < 0);
+            y += h;
         }
-        _lastRowRects = rowRects;
 
-        var okCaption = _strings.BudgetLabel(2, "OK");
-        var captionFont = _usesTileButtonFallback ? _font12 : _font20;
-        var btnW = _usesTileButtonFallback
-            ? Math.Max(100, captionFont.TextWidth(okCaption) + 24)
-            : Math.Floor(_okButton.Size.Width / 4);
-        var btnH = _okButton.Size.Height;
-        var btnX = Math.Floor(panel.MinX + (panel.Width - btnW) / 2);
-        var btnY = Math.Floor(panel.MaxY - _marginBottom + (_marginBottom - btnH) / 2);
-        var okRect = new CGRect(btnX, btnY, btnW, btnH);
+        string caption = _strings.BudgetLabel(2, "OK");
+        var font = _usesTileButtonFallback ? _font12 : _font20;
+        var button = _usesTileButtonFallback
+            ? ClassicUi.DialogButtonSize(font.TextWidth(caption), _okButton.Size.Height, 12)
+            : new CGSize(Math.Floor(_okButton.Size.Width / 4), _okButton.Size.Height);
+        layout.Action("ok", caption, Math.Floor((dialogWidth - button.Width) / 2),
+            Math.Floor(y + (_marginBottom - button.Height) / 2), button);
+        var snapshot = values with { Today = values.Today.ToArray(), ThreeDay = values.ThreeDay.ToArray() };
+        return _report = new(snapshot, budget, SimsBitmapFont.SharpTextEnabled, layout, areas, text, caption, font);
+    }
+
+    public List<OriginalGameplayOverlay.Part> DrawItems(
+        ReportValues values,
+        int budget,
+        CGSize canvas,
+        bool quickTips = true)
+    {
+        var report = Measure(values, budget);
+        var layout = report.Layout;
+        var parts = new List<OriginalGameplayOverlay.Part>();
+        var panel = layout.Frame(new(canvas.Width, canvas.Height - 100));
+        panel = panel with { Y = Math.Max(8, panel.Y) };
+        _lastPanelRect = panel;
+        ClassicUi.DrawTiles(_background, panel,
+            new(Math.Floor(_background.Size.Width / 3), Math.Floor(_background.Size.Height / 3)), parts.Add);
+        foreach (var part in report.Text)
+            parts.Add(new(part.Image, part.Rect.OffsetBy(panel.X, panel.Y)));
+        var rowRects = _lastRowRects;
+        rowRects.Clear();
+        foreach (var row in report.Rows) rowRects.Add(row.OffsetBy(panel.X, panel.Y));
+
+        var okCaption = report.Caption;
+        var captionFont = report.CaptionFont;
+        var okRect = layout.At("ok", panel);
         _lastOKRect = okRect;
 
         if (_hoverPoint is { } hoverPoint)
@@ -425,47 +408,17 @@ public sealed class OriginalBudgetReportOverlay
             HoveredRow = FindHoveredRow(rowRects, hoverPoint);
         }
 
-        var frameIndex = PressedOK ? 1.0f : (HoveredOK ? 2.0f : 0.0f);
-        var uvBase = frameIndex * 0.25f;
+        int state = ClassicUi.ButtonState(HoveredOK, PressedOK);
         if (_usesTileButtonFallback)
-        {
-            var rawFrameW = Math.Max(4, Math.Floor(_okButton.Size.Width / 4));
-            var cap = Math.Min(Math.Floor(okRect.Width / 2), Math.Max(1, Math.Floor((rawFrameW - 1) / 2)));
-            var uCap = (float)(cap / _okButton.Size.Width);
-            var uMid = Math.Max(0f, 0.25f - uCap * 2f);
-            var midW = Math.Max(0, okRect.Width - cap * 2);
-            parts.Add(new OriginalGameplayOverlay.Part(
-                _okButton,
-                new CGRect(okRect.MinX, okRect.MinY, cap, okRect.Height),
-                new Vector4(uvBase, 0f, uCap, 1f)));
-            if (midW > 0)
-            {
-                parts.Add(new OriginalGameplayOverlay.Part(
-                    _okButton,
-                    new CGRect(okRect.MinX + cap, okRect.MinY, midW, okRect.Height),
-                    new Vector4(uvBase + uCap, 0f, uMid, 1f)));
-            }
-            parts.Add(new OriginalGameplayOverlay.Part(
-                _okButton,
-                new CGRect(okRect.MaxX - cap, okRect.MinY, cap, okRect.Height),
-                new Vector4(uvBase + 0.25f - uCap, 0f, uCap, 1f)));
-        }
+            ClassicUi.DrawDialogButton(okRect, state, _okButton, parts.Add);
         else
-        {
-            parts.Add(new OriginalGameplayOverlay.Part(
-                _okButton,
-                okRect,
-                new Vector4(uvBase, 0f, 0.25f, 1f)));
-        }
+            parts.Add(ClassicUi.Frame(_okButton, okRect, state));
 
         if (!string.IsNullOrEmpty(okCaption))
         {
-            var captionColor = PressedOK ? pressedTextColor : (HoveredOK ? hoverTextColor : textColor);
+            var captionColor = PressedOK ? SimsVectorUiKit.TextSelected : HoveredOK ? SimsVectorUiKit.TextHover : SimsVectorUiKit.TextNormal;
             var okText = OriginalGameplayOverlay.Text(okCaption, captionFont, _device, captionColor);
-            var shift = PressedOK ? 2.0 : 0.0;
-            var tx = Math.Floor(okRect.MinX + (okRect.Width - okText.Size.Width) / 2) + shift;
-            var ty = Math.Floor(okRect.MinY + (okRect.Height - okText.Size.Height) / 2) + shift;
-            parts.Add(new OriginalGameplayOverlay.Part(okText, new CGRect(tx, ty, okText.Size.Width, okText.Size.Height)));
+            parts.Add(ClassicUi.Centered(okText, okRect, PressedOK ? 2 : 0));
         }
 
         if (quickTips && HoveredRow is { } hoveredRow &&

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "tools",
+  "title": "Shortcuts",
+  "hud": true,
+  "width": 214,
+  "padding": 5,
+  "gap": 3,
+  "layout": [
+    {
+      "kind": "row",
+      "children": [
+        { "kind": "icon", "id": "edit", "text": "Set savings goal", "tooltip": "Set savings goal", "resource": "UIGraphics/CPanel/Buttons/House.bmp", "width": 27, "height": 30 },
+        { "kind": "icon", "id": "check", "text": "Check progress", "tooltip": "Check progress", "resource": "UIGraphics/CPanel/Buttons/Job.bmp", "width": 27, "height": 30 },
+        { "kind": "icon", "id": "pin", "text": "Track savings", "tooltip": "Track savings", "resource": "UIGraphics/CPanel/Buttons/Gift.bmp", "width": 27, "height": 30 },
+        { "kind": "checkbox", "id": "funds", "text": "Show funds" }
+      ]
+    }
+  ]
+}

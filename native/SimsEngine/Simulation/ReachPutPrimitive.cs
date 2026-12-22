@@ -42,6 +42,10 @@ public static class ReachPutPrimitive
         if (reach is null) return PrimitiveResult.False;
         if (host.StartReachAnimation(me, reach.Scale))
         {
+            if (Mode(operand) == ModeGrab && Flag(operand) != 0 && reach.Held == null &&
+                reach.Target is { } item && item.Position.Height == me.Position.Height &&
+                me.AnimationPlayback is { } playback)
+                playback.TargetFloorObject(item);
             me.ReachAnimationActive = true;
             context.Frame.WaitState = PhaseReaching;
             return PrimitiveResult.Stop;

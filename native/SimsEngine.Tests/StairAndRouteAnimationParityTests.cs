@@ -43,12 +43,12 @@ public sealed class StairAndRouteAnimationParityTests
         Assert.Equal(expected, AvatarDirection.ToObjectDirection(direction));
     }
 
-    [Fact]
+    [InstalledFact]
     public void ResetPerson_StopsActiveOwnerSounds()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var bootstrap = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         var world = bootstrap.World;
@@ -61,12 +61,12 @@ public sealed class StairAndRouteAnimationParityTests
         Assert.Contains(bella.Id, stoppedIds);
     }
 
-    [Fact]
+    [InstalledFact]
     public void House05_Walking180TurnAndArrival_NeverSpins360OrFlipsHeadingOnOvershoot()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var bootstrap = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         var world = bootstrap.World;
@@ -155,12 +155,12 @@ public sealed class StairAndRouteAnimationParityTests
         Assert.True(cumulativeRootTurn < 6.5f, $"AnimatorRootDirection accumulated {cumulativeRootTurn:F2} octants (>= 292 deg): {string.Join(" | ", turnLog)}");
     }
 
-    [Fact]
+    [InstalledFact]
     public void House05_LiveSimRoutesUpstairsAndDownstairsWithStairClimbAndDescendAnimations()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var bootstrap = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         var world = bootstrap.World;
@@ -274,12 +274,12 @@ public sealed class StairAndRouteAnimationParityTests
         Assert.Equal(0, bella[PersonData.RouteResult]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SubTileOffCenterGoHere_StartsWithStandingTurn_HasSmoothSubTickRoot_AndNeverOvershootsOrFlipsBack()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var boot = WorldBootstrap.Load(gameDir, Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
         var world = boot.World;

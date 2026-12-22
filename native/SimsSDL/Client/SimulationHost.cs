@@ -83,7 +83,8 @@ public static class SimulationHost
         string installRoot,
         string dataRoot,
         string profileId,
-        int neighborhood)
+        int neighborhood,
+        byte? language = null)
     {
         ValidateNeighborhood(neighborhood);
         var profilePath = ProfileDirectory(dataRoot, profileId);
@@ -95,6 +96,8 @@ public static class SimulationHost
             throw new ContentError($"Neighborhood {neighborhood} is not installed in this profile");
         }
 
+        if (language is { } code)
+            SimsSimulation.NeighborhoodPopulation.Ensure(profilePath, userDataPath, installRoot, code);
         return (profilePath, userDataPath);
     }
 

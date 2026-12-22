@@ -1057,6 +1057,9 @@ internal static partial class RouteExecutor
     internal static short RelativeArrivalFacing(SimulationWorld world, XPerson person, XObject anchor,
         RoutingSlotRequest slot, ObjectPosition destination, short? routeSearchDirection)
     {
+        if (person.NativeRouteParents.Count > 0 && person.NativeRouteParents[^1].PendingPortalId == anchor.Id &&
+            world.DiagonalDoorSide(anchor, anchor.Position, 16) is { } start)
+            return DirectionToWaypoint((start.X, start.Y), (anchor.Position.X, anchor.Position.Y));
         var anchorDirection = (slot.Flags & 0x200) != 0 ? (short)0 : anchor[ObjectData.Direction];
         if ((slot.Flags & 0xff) == 0)
         {

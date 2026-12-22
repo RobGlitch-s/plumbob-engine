@@ -24,6 +24,9 @@ internal static class ObjectAuthor
         public required string File { get; init; }
         public required string Template { get; init; }
         public JsonElement? TemplateObject { get; init; }
+        public bool LinkTemplate { get; init; }
+        public ushort? AllowedHeightMask { get; init; }
+        public JsonElement? DiningSlots { get; init; }
         public required JsonElement Guid { get; init; }
         public JsonElement[] TileGuids { get; init; } = [];
         public Dictionary<string, int>[] TileFields { get; init; } = [];
@@ -1263,11 +1266,105 @@ internal static class ObjectAuthor
         };
     }
 
+    private static (byte[] Data, object Summary) CompileVariant(ObjectSpec spec, Chunk lead, uint guid, string? baseDirectory)
+    {
+        if (spec.Graphics == null || spec.CatalogName == null || spec.Description == null || spec.CatalogIcon == null ||
+            spec.Price == null || ReadField(lead, "MasterID") != 0 || spec.Fields.Keys.Any(key => key is not ("NumGraphics" or "FunctionFlags" or "FunctionSubsort" or "NumAttributes")) ||
+            spec.Behaviors.Length != 0 || spec.Interactions.Length != 0 || spec.ReplaceInteractions || spec.Sprites.Length != 0 ||
+            spec.Recolor != null || spec.RoutingSlots != null || spec.Animations.Length != 0 || spec.RenameInteractions.Length != 0 ||
+            spec.InitBehavior != null || spec.NativeCapabilities.Length != 0 || spec.DropCalls.Length != 0 ||
+            spec.AnimationHooks.Length != 0 || spec.AnimationEventHooks.Length != 0)
+            throw new InvalidDataException("A linked object needs a single-tile source, complete catalog art and graphics, and uses the installed behaviors");
+        var template = ReadField(lead, "GUID1") | (uint)ReadField(lead, "GUID2") << 16;
+        var id = ReadField(lead, "CatalogStringsID");
+        var originalCount = ReadField(lead, "NumGraphics");
+        var count = spec.Fields.GetValueOrDefault("NumGraphics", originalCount);
+        if (count < originalCount || count > short.MaxValue)
+            throw new InvalidDataException("A linked object cannot lose installed graphics or exceed the signed graphics range");
+        var category = spec.Fields.GetValueOrDefault("FunctionFlags");
+        var subsort = spec.Fields.GetValueOrDefault("FunctionSubsort");
+        var changeCategory = spec.Fields.ContainsKey("FunctionFlags") || spec.Fields.ContainsKey("FunctionSubsort");
+        if (changeCategory && (category is < 1 or > 255 || subsort is < 1 or > 255 ||
+            lead.Data.Length < 2 * ((int)ObjdField.FunctionSubsort + 1)))
+            throw new InvalidDataException("A linked category needs valid Buy Mode function and subsort masks");
+        var attributes = spec.Fields.GetValueOrDefault("NumAttributes");
+        if (spec.Fields.ContainsKey("NumAttributes") && (!changeCategory || attributes is < 8 or > 64 ||
+            attributes < ReadField(lead, "NumAttributes")))
+            throw new InvalidDataException("A linked object with extra attributes needs a Buy Mode category and 8 to 64 slots covering its source");
+        var link = new byte[attributes != 0 ? 16 : changeCategory ? 14 : count == originalCount ? 10 : 12];
+        if (link.Length >= 12) BinaryPrimitives.WriteUInt16LittleEndian(link.AsSpan(10), (ushort)count);
+        if (changeCategory)
+        {
+            link[12] = (byte)category;
+            link[13] = (byte)subsort;
+            if (attributes != 0) BinaryPrimitives.WriteUInt16LittleEndian(link.AsSpan(14), (ushort)attributes);
+        }
+        BinaryPrimitives.WriteUInt32LittleEndian(link, template);
+        BinaryPrimitives.WriteUInt32LittleEndian(link.AsSpan(4), guid);
+        BinaryPrimitives.WriteUInt16LittleEndian(link.AsSpan(8), (ushort)spec.Price.Value);
+        var strings = new STR();
+        Set(strings, 0, Text(spec.CatalogName, "catalog name"));
+        Set(strings, 1, Text(spec.Description, "description"));
+        foreach (var (language, translation) in spec.Translations)
+        {
+            if (!Enum.TryParse<STRLangCode>(language, true, out var code) || (int)code is < 1 or > 20 || translation.Interactions.Count != 0)
+                throw new InvalidDataException($"Invalid linked catalog translation {language}");
+            if (translation.CatalogName != null) Set(strings, code, 0, Text(translation.CatalogName, "catalog name"));
+            if (translation.Description != null) Set(strings, code, 1, Text(translation.Description, "description"));
+        }
+        var chunks = new List<Chunk>
+        {
+            new() { Type = "PVAR", Id = 1, Flags = 16, Label = Label(spec.CatalogName), Data = link },
+            new() { Type = "CTSS", Id = id, Flags = 16, Label = "Catalog", Data = SerializeStrings(strings) },
+            new() { Type = "BMP_", Id = id, Flags = 16, Label = "Catalog icon", Data = [] }
+        };
+        ApplyCatalogIcon(spec.CatalogIcon, chunks, id, baseDirectory);
+        if (spec.AllowedHeightMask is { } mask)
+        {
+            var data = new byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(data, mask);
+            chunks.Add(new() { Type = "PHGT", Id = 1, Flags = 16, Label = "Placement heights", Data = data });
+        }
+        if (spec.DiningSlots != null)
+        {
+            if (spec.TileLayout is not { Length: 2 } || category != 2 || count < 2)
+                throw new InvalidDataException("A linked extending table needs a two-tile surface and extension graphics");
+            var donor = new byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(donor, ParseGuid(spec.DiningSlots.Value, "dining slot donor"));
+            chunks.Add(new() { Type = "PDIN", Id = 1, Flags = 16, Label = "Dining surface", Data = donor });
+        }
+        var graphics = ApplyGraphicSet(spec.Graphics, chunks, baseDirectory);
+        var start = ReadField(lead, "BaseGraphicID");
+        if (Enumerable.Range(start, count).Any(i => !chunks.Any(c => c.Type == "DGRP" && c.Id == i)))
+            throw new InvalidDataException("A linked object must supply every graphic state");
+        if (spec.TileLayout is { } tiles)
+        {
+            var layout = new byte[8 * tiles.Length];
+            for (var index = 0; index < tiles.Length; index++)
+            {
+                var part = tiles[index];
+                var first = part.Fields["BaseGraphicID"];
+                if (first < 1 || first > ushort.MaxValue - count + 1 ||
+                    Enumerable.Range(first, count).Any(i => !chunks.Any(c => c.Type == "DGRP" && c.Id == i)))
+                    throw new InvalidDataException("Missing linked tile graphics");
+                var record = layout.AsSpan(index * 8);
+                BinaryPrimitives.WriteUInt32LittleEndian(record, ParseGuid(part.Guid, "tile GUID"));
+                record[4] = (byte)part.X;
+                record[5] = (byte)part.Y;
+                BinaryPrimitives.WriteUInt16LittleEndian(record[6..], (ushort)first);
+            }
+            chunks.Add(new() { Type = "PTIL", Id = 1, Flags = 16, Label = "Tile layout", Data = layout });
+        }
+        return (WriteIff(chunks), new { template, guid, graphics });
+    }
+
     private static (byte[] Data, object Summary) CompileObject(ObjectSpec spec, byte[] template, HashSet<uint> guids, string? baseDirectory)
     {
         var chunks = ReadIff(template);
         var (lead, definitions) = SelectObject(spec, chunks);
-        if (spec.TileLayout is { } layoutParts)
+        if (spec.AllowedHeightMask != null && (!spec.LinkTemplate || spec.TileLayout != null || spec.AllowedHeightMask == 0))
+            throw new InvalidDataException("A placement height mask needs a single linked object and at least one height");
+        if (!spec.LinkTemplate && spec.TileLayout is { } layoutParts)
         {
             if (spec.TileGuids is { Length: > 0 } || spec.TileFields.Length > 0)
                 throw new InvalidDataException("tileLayout cannot be combined with tileGuids or tileFields");
@@ -1276,6 +1373,16 @@ internal static class ObjectAuthor
         var tileGuids = spec.TileLayout is { } tileLayout
             ? tileLayout.Select(part => ParseGuid(part.Guid, "tile GUID")).ToArray()
             : (spec.TileGuids ?? []).Select(value => ParseGuid(value, "tile GUID")).ToArray();
+        if (spec.LinkTemplate && spec.TileLayout is { } tiles)
+        {
+            if (tiles.Length is < 2 or > 64 || spec.TileGuids is { Length: > 0 } || spec.TileFields.Length > 0 ||
+                tiles[0].X != 0 || tiles[0].Y != 0 || tiles.Select(t => (t.X,t.Y)).Distinct().Count() != tiles.Length ||
+                tiles.Any(t => t.X is < 0 or > 127 || t.Y is < 0 or > 127 || t.Fields.Count != 1 || !t.Fields.ContainsKey("BaseGraphicID")))
+                throw new InvalidDataException("A linked layout needs distinct nonnegative tiles with BaseGraphicID and a lead at the origin");
+            foreach (var partGuid in tileGuids)
+                if (partGuid == 0 || !guids.Add(partGuid)) throw new InvalidDataException("Invalid or repeated linked tile GUID");
+            tileGuids = [];
+        }
         if (tileGuids.Length != definitions.Count - 1)
             throw new InvalidDataException($"Template {spec.Template} has {definitions.Count} definitions; give tileGuids for the {definitions.Count - 1} besides the lead");
         if (spec.TileFields.Length > 0 && spec.TileFields.Length != tileGuids.Length)
@@ -1287,6 +1394,7 @@ internal static class ObjectAuthor
 
         var price = spec.Price;
         if (price is < 0 or > ushort.MaxValue) throw new InvalidDataException("Object price must be between 0 and 65535");
+        if (spec.LinkTemplate) return CompileVariant(spec, lead, assigned[lead], baseDirectory);
         foreach (var name in spec.Fields.Keys.Concat(spec.TileFields.SelectMany(fields => fields.Keys))
                      .Concat(spec.TileLayout?.SelectMany(part => part.Fields.Keys) ?? []))
             if (name is "GUID1" or "GUID2" or "Price" or "TreeTableID" or "CatalogStringsID" or "MasterID" or "SubIndex" || FieldIndex(name) < 0)
@@ -3144,7 +3252,7 @@ internal static class ObjectAuthor
     private static bool Identifier(string value) => value != null && value.Length is >= 1 and <= 120 && char.IsAsciiLetterOrDigit(value[0]) &&
         value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '.' or '_') && value is not ("." or "..");
 
-    private sealed class Templates(string game)
+    internal sealed class Templates(string game)
     {
         private readonly string objects = Path.Combine(game, "GameData", "Objects");
 

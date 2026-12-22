@@ -20,7 +20,7 @@ struct Ambient
     float4 weather;
     float4 tone;
     float4 season;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 prints[16];
     float4 seasonExtra;
     float4 seasonExtra2;
@@ -60,17 +60,17 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     int2 ip = int2(floor(gl_FragCoord.xy));
     float4 origFull = origMap.read(uint2(ip), 0);
     float2 pixel = float2(ip) + float2(0.5);
-    bool _112 = pixel.x >= ambient.extent.x;
-    bool _122;
-    if (!_112)
+    bool _113 = pixel.x >= ambient.extent.x;
+    bool _123;
+    if (!_113)
     {
-        _122 = pixel.y >= ambient.extent.y;
+        _123 = pixel.y >= ambient.extent.y;
     }
     else
     {
-        _122 = _112;
+        _123 = _113;
     }
-    if (_122)
+    if (_123)
     {
         out.color = origFull;
         return out;
@@ -79,27 +79,27 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float4 cM = resolvedMap.read(uint2(ip), 0);
     float3 origM = origFull.xyz;
     bool hasSim = int2(simMap.get_width(), simMap.get_height()).x > 1;
-    bool _165;
+    bool _166;
     if (hasSim)
     {
-        _165 = simMap.read(uint2(ip), 0).x > 0.5;
+        _166 = simMap.read(uint2(ip), 0).x > 0.5;
     }
     else
     {
-        _165 = hasSim;
+        _166 = hasSim;
     }
-    if (_165)
+    if (_166)
     {
-        float4 _178;
+        float4 _179;
         if (all(abs(cM.xyz - origM) < float3(9.9999997473787516355514526367188e-05)))
         {
-            _178 = origFull;
+            _179 = origFull;
         }
         else
         {
-            _178 = float4(cM.xyz, 1.0);
+            _179 = float4(cM.xyz, 1.0);
         }
-        out.color = _178;
+        out.color = _179;
         return out;
     }
     float4 cN = resolvedMap.read(uint2(clamp(ip + int2(0, -1), int2(0), maxI)), 0);
@@ -113,16 +113,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float sMax = fast::max(cM.w, fast::max(fast::max(fast::max(cN.w, cS.w), fast::max(cE.w, cW.w)), fast::max(fast::max(cNW.w, cNE.w), fast::max(cSW.w, cSE.w))));
     if (sMax < 0.02999999932944774627685546875)
     {
-        float4 _304;
+        float4 _305;
         if (all(abs(cM.xyz - origM) < float3(9.9999997473787516355514526367188e-05)))
         {
-            _304 = origFull;
+            _305 = origFull;
         }
         else
         {
-            _304 = float4(cM.xyz, 1.0);
+            _305 = float4(cM.xyz, 1.0);
         }
-        out.color = _304;
+        out.color = _305;
         return out;
     }
     float3 param = cM.xyz;
@@ -160,16 +160,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float g2 = abs(l2 - lM);
     bool is1Steeper = g1 >= g2;
     float gradScaled = 0.25 * fast::max(g1, g2);
-    int2 _494;
+    int2 _495;
     if (isHorz)
     {
-        _494 = int2(0, is1Steeper ? (-1) : 1);
+        _495 = int2(0, is1Steeper ? (-1) : 1);
     }
     else
     {
-        _494 = int2(is1Steeper ? (-1) : 1, 0);
+        _495 = int2(is1Steeper ? (-1) : 1, 0);
     }
-    int2 stepPerp = _494;
+    int2 stepPerp = _495;
     int2 stepTan = select(int2(0, 1), int2(1, 0), bool2(isHorz));
     float lAvg = 0.5 * (lM + (is1Steeper ? l1 : l2));
     float lEndN = lAvg;
@@ -214,69 +214,69 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float dMin = float(min(distN, distP));
     float spanLen = float(distN + distP);
     bool goodSpan = (((distN <= distP) ? lEndN : lEndP) < 0.0) != (lM < lAvg);
-    float _659;
+    float _660;
     if (goodSpan)
     {
-        _659 = fast::max(0.0, 0.5 - (dMin / spanLen));
+        _660 = fast::max(0.0, 0.5 - (dMin / spanLen));
     }
     else
     {
-        _659 = 0.0;
+        _660 = 0.0;
     }
-    float edgeBlend = _659;
+    float edgeBlend = _660;
     float avg9 = (((((2.0 * (((lN + lS) + lE) + lW)) + lNW) + lNE) + lSW) + lSE) / 12.0;
     float subpix = fast::clamp(abs(avg9 - lM) / fast::max(lRange, 9.9999997473787516355514526367188e-05), 0.0, 1.0);
     subpix = smoothstep(0.0, 1.0, subpix);
     float subpixAA = (0.64999997615814208984375 * subpix) * subpix;
     int2 perpPx = clamp(ip + stepPerp, int2(0), maxI);
-    bool _721;
+    bool _722;
     if (hasSim)
     {
-        _721 = simMap.read(uint2(perpPx), 0).x > 0.5;
+        _722 = simMap.read(uint2(perpPx), 0).x > 0.5;
     }
     else
     {
-        _721 = hasSim;
+        _722 = hasSim;
     }
-    bool perpSim = _721;
-    float _724;
+    bool perpSim = _722;
+    float _725;
     if (perpSim)
     {
-        _724 = 0.0;
+        _725 = 0.0;
     }
     else
     {
-        _724 = fast::max(edgeBlend, subpixAA) * smoothstep(0.039999999105930328369140625, 0.180000007152557373046875, sMax);
+        _725 = fast::max(edgeBlend, subpixAA) * smoothstep(0.039999999105930328369140625, 0.180000007152557373046875, sMax);
     }
-    float finalBlend = _724;
-    float3 _740;
+    float finalBlend = _725;
+    float3 _741;
     if (stepPerp.y < 0)
     {
-        _740 = cN.xyz;
+        _741 = cN.xyz;
     }
     else
     {
-        float3 _749;
+        float3 _750;
         if (stepPerp.y > 0)
         {
-            _749 = cS.xyz;
+            _750 = cS.xyz;
         }
         else
         {
-            float3 _758;
+            float3 _759;
             if (stepPerp.x < 0)
             {
-                _758 = cW.xyz;
+                _759 = cW.xyz;
             }
             else
             {
-                _758 = cE.xyz;
+                _759 = cE.xyz;
             }
-            _749 = _758;
+            _750 = _759;
         }
-        _740 = _749;
+        _741 = _750;
     }
-    float3 perpCol = _740;
+    float3 perpCol = _741;
     float3 param_13 = cM.xyz;
     float3 param_14 = perpCol;
     float param_15 = fast::clamp(finalBlend, 0.0, 0.7200000286102294921875);

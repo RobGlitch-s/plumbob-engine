@@ -137,6 +137,15 @@ public sealed record GameDialog
     public bool HasProgressBar { get; init; }
 
     [JsonIgnore]
+    internal bool CustomChoices { get; init; }
+
+    [JsonIgnore]
+    internal bool Biography { get; init; }
+
+    [JsonIgnore]
+    internal bool PlaceholderPortrait { get; init; }
+
+    [JsonIgnore]
     public bool IsBookScreen => (Kind == 12 || Kind == 15) && BookMode is not null;
 
     [JsonIgnore]

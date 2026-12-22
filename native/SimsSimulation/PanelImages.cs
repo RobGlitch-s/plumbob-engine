@@ -11,6 +11,47 @@ namespace SimsSimulation;
 internal sealed class PanelImages(string directory, ObjectRegistry registry)
 {
     public void SetRegistry(ObjectRegistry updated) => registry = updated;
+
+    public bool SharpPortraits { get; set; }
+    public Func<ObjectEntry, IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh>?>? HeadMeshes { get; set; }
+    private readonly Dictionary<(IffFile File, ushort Id), object?> sharp = new();
+
+    private object? Sharp(ObjectEntry entry, ushort id)
+    {
+        if (!SharpPortraits || HeadMeshes is null) return null;
+        var key = (entry.File, id);
+        if (sharp.TryGetValue(key, out var cached)) return cached;
+        if (sharp.Count > 512) sharp.Clear();
+        object? result = null;
+        try
+        {
+            if (HeadMeshes(entry) is { Count: > 0 } meshes)
+            {
+                var sheet = id == 2003 ? SimPortrait.SharpRelationshipFaces(meshes) : SimPortrait.SharpFaces(meshes);
+                if (StoreRawBmpBytes(sheet, id == 2003 ? 5 : 3, 1) is { } plain)
+                {
+                    var reference = System.Text.Json.JsonSerializer.SerializeToElement(plain);
+                    result = new
+                    {
+                        file = reference.GetProperty("file").GetString(),
+                        columns = reference.GetProperty("columns").GetInt32(),
+                        rows = 1,
+                        scale = SimPortrait.SharpScale,
+                    };
+                }
+            }
+        }
+        catch (Exception error) when (error is InvalidDataException or ResourceFormatException or ArgumentException or IOException)
+        {
+        }
+        return sharp[key] = result;
+    }
+
+    public object? SharpPortrait(SimulationWorld world, XPerson person)
+    {
+        var key = person.TypeRecord?.Key ?? (world.Neighbors.TryGetValue(person[PersonData.NeighborId], out var neighbor) ? neighbor.TypeRecordKey : 0);
+        return (key != 0 && registry.Find((uint)key) is { } entry ? Sharp(entry, 2002) : null) ?? Portrait(world, person);
+    }
     private static readonly ResourceType Bmp = ResourceType.Parse("BMP_");
     private static readonly ResourceType Spr2 = ResourceType.Spr2;
     private static readonly ResourceType Spr = ResourceType.Spr1;
@@ -61,12 +102,23 @@ internal sealed class PanelImages(string directory, ObjectRegistry registry)
             ?? Store(entry.File, 2005, 1);
     }
 
-    public object? NeighborPortrait(uint guid) => registry.Find(guid) is { } entry ? Store(entry.File, 2003, 5) : null;
+    public (string File, int Columns, int Rows)? PortraitFile(uint guid)
+    {
+        var stored = (registry.Find(guid) is { } entry ? Sharp(entry, 2002) : null) ?? Portrait(guid) ?? StoreUiBitmapById(107, 4, 3);
+        if (stored is null) return null;
+        var reference = System.Text.Json.JsonSerializer.SerializeToElement(stored);
+        return reference.GetProperty("file").GetString() is { Length: > 0 } file
+            ? (file, reference.GetProperty("columns").GetInt32(),
+                reference.TryGetProperty("rows", out var rows) ? Math.Max(1, rows.GetInt32()) : 1)
+            : null;
+    }
+
+    public object? NeighborPortrait(uint guid) => registry.Find(guid) is { } entry ? Sharp(entry, 2003) ?? Store(entry.File, 2003, 5) : null;
 
     public object? Icon(SimulationWorld world, XObject? owner)
     {
         if (owner is null) return null;
-        if (owner is XPerson person) return Portrait(world, person);
+        if (owner is XPerson person) return SharpPortrait(world, person);
 
         var guid = (uint)(owner.TypeRecord?.Key ?? 0);
         if (guid == 0 && owner.Definition.Length > (int)ObjdField.Guid2)
@@ -762,7 +814,7 @@ internal sealed class PanelImages(string directory, ObjectRegistry registry)
             var width = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(18));
             var height = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(22));
             var frames = columns != 0 ? columns : width >= 46 ? 2 : 1;
-            if (width >= frames && width <= 512 && height != 0 && Math.Abs(height) <= 512
+            if (width >= frames && width <= 1024 && height != 0 && Math.Abs(height) <= 512
                 && width % frames == 0 && Math.Abs(height) % rows == 0)
             {
                 var name = "ui-" + Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant() + ".bmp";

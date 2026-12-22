@@ -14,7 +14,7 @@ using Xunit;
 
 namespace SimsEngine.Tests;
 
-[Collection("Neighborhoods")]
+[Collection("UI rendering")]
 public sealed class Wave17UserFeedbackRegressionTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();
@@ -205,7 +205,7 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void CutawayAndDownWallModes_EmitLoweredWallCrossSectionCapsExcludingDoorways()
     {
         var gameDir = LocateGameDirectory();
@@ -323,7 +323,7 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimulationServer_IncludesOperationInResponses_AndPreviewsDoorsAndWindowsOnCutawayWalls()
     {
         var gameDir = LocateGameDirectory();
@@ -543,14 +543,10 @@ public sealed class Wave17UserFeedbackRegressionTests
         Assert.Equal(0.5, OriginalUIScalingLayout.FullscreenOverlayScale(new CGSize(400, 300), 1.0f), 4);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimsBitmapFont_RasterizeHiDpi_Produces4xCrispPixelsWhilePreservingLogicalMetrics()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null)
-        {
-            return;
-        }
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var content = new GameContent(gameDir, LocatePackDirectories(gameDir));
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -600,7 +596,7 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void NeighborhoodOverlay_RolloverAndBannerTooltip_AreOpaqueAndHiDpi()
     {
         var gameDir = LocateGameDirectory();
@@ -931,7 +927,7 @@ public sealed class Wave17UserFeedbackRegressionTests
         Assert.Equal(0, SimsSDL.UI.BannerAction.Internet.Position(1).Y);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ModManager_SupportsPriorityOverrides_AndPersistsSettings()
     {
         var gameDir = LocateGameDirectory();
@@ -1016,7 +1012,7 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void UpscaledNeighborhood4K_FitsFourByThreeWithClassicBlueSurroundAndAnimatedWater()
     {
         var gameDir = LocateGameDirectory();
@@ -1183,11 +1179,10 @@ public sealed class Wave17UserFeedbackRegressionTests
         Assert.Equal(7, AwayLotLocks.ReturnNeighborhoodMode(96, homeHouse: 5, simlessBuildMode: true, lastNeighborhoodMode: 7));
     }
 
-    [Fact]
+    [InstalledFact]
     public void OriginalUIStrings_AwayLeaveWithoutSavingConfirmation_ReadsLiveIffStringsForAllAwayZones()
     {
-        if (LocateGameDirectory() is not { } gameDir)
-            return;
+        var gameDir = E2E.E2EHarness.RequireGameDir();
 
         var content = new GameContent(gameDir);
         var strings = new OriginalUIStrings(content);
@@ -1220,15 +1215,16 @@ public sealed class Wave17UserFeedbackRegressionTests
         Assert.Contains("Hole in the Ground", mtHoleMessage);
     }
 
-    [Fact]
+    [InstalledFact]
     public void FireplaceAgainstCutawayOrLoweredWall_NeverShowsLoweredJunctionCapInFront()
     {
         var gameDir = LocateGameDirectory();
         var house07 = gameDir is null ? null : Path.Combine(gameDir, "TemplateUserData", "UserData", "Houses", "House07.iff");
         if (house07 is not null && !File.Exists(house07))
             house07 = Path.Combine(gameDir!, "UserData", "Houses", "House07.iff");
-        if (gameDir is null || house07 is null || !File.Exists(house07))
-            return;
+        Assert.NotNull(gameDir);
+        Assert.NotNull(house07);
+        TestGameLocator.RequireFile(house07);
 
         var boot = WorldBootstrap.Load(gameDir, house07);
         var group = boot.World.ObjectGroupFactory!(unchecked((int)0x5D6B538Au));
@@ -1350,15 +1346,16 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void DoorsAndWindowsOnWalls_NeverShowSameWallBleedOrBackSidePunchThrough()
     {
         var gameDir = LocateGameDirectory();
         var house07 = gameDir is null ? null : Path.Combine(gameDir, "TemplateUserData", "UserData", "Houses", "House07.iff");
         if (house07 is not null && !File.Exists(house07))
             house07 = Path.Combine(gameDir!, "UserData", "Houses", "House07.iff");
-        if (gameDir is null || house07 is null || !File.Exists(house07))
-            return;
+        Assert.NotNull(gameDir);
+        Assert.NotNull(house07);
+        TestGameLocator.RequireFile(house07);
 
         var boot = WorldBootstrap.Load(gameDir, house07);
         var portalsByTile = new Dictionary<(int X, int Y), List<(int Id, bool IsDoor)>>();
@@ -1757,18 +1754,15 @@ public sealed class Wave17UserFeedbackRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SavedLotLoader_RecoversMissingMultiTileObjectsInFieldCodedObjm0x49_OnEmptyLotEditAndEvict()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null)
-            return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var house07Src = Path.Combine(gameDir, "TemplateUserData", "Houses", "House07.iff");
         if (!File.Exists(house07Src))
             house07Src = Path.Combine(gameDir, "UserData", "Houses", "House07.iff");
-        if (!File.Exists(house07Src))
-            return;
+        TestGameLocator.RequireFile(house07Src);
 
         var (tempRoot, profile, _) = CreateIsolatedProfile(gameDir, 7);
         try

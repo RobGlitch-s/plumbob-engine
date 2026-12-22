@@ -9,7 +9,7 @@ namespace SimsSimulation;
 internal sealed class PluginHost : IDisposable
 {
     internal sealed record PluginDescriptor(string PackId, string Version, string Assembly, string Sha256, string EntryType, int ApiVersion, int StateVersion);
-    internal sealed record PanelDescriptor(string PackId, string Id, string Path, string Sha256 = "");
+    internal sealed record PanelDescriptor(string PackId, string Id, string Path, string Sha256 = "", bool Biography = false);
     internal sealed record ObjectMigration(uint From, uint To);
     internal sealed record PackDescriptor(string Id, string Version, string[] MigratesFrom, ObjectMigration[]? Objects = null);
     internal sealed record PluginSaveRecord(string PackVersion, int StateVersion, string? Data, Dictionary<string, string> Values, Dictionary<string, string>? NeighborhoodValues = null);
@@ -28,6 +28,8 @@ internal sealed class PluginHost : IDisposable
         bool TryRemoveOwnedObject(string packId, short objectId) => false;
         string? ResolveSimSuit(short simId, char categoryPrefix, int bodyStringIndex) => null;
         void SetSimAppearanceOverride(short simId, string? bodySuitSpec, bool animateSpin = true) { }
+        int LanguageCode => 1;
+        (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => null;
     }
 
     private sealed class LoadedPlugin(PluginDescriptor descriptor, ISimsPlugin instance, PluginContext context, PluginLoadContext loadContext)
@@ -42,6 +44,7 @@ internal sealed class PluginHost : IDisposable
     private const int MaxValues = 256;
     private const int MaxKeyLength = 64;
     private const int MaxValueLength = 4096;
+    private const string PortraitTipSuffix = ".tip";
     private const int MaxStateBytes = 1 << 20;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly List<LoadedPlugin> loaded = [];
@@ -53,7 +56,9 @@ internal sealed class PluginHost : IDisposable
     private readonly Func<PluginHost, IPluginSimulation> simulation;
     private IPluginWorld? world;
     private readonly Dictionary<(string Pack, string Panel), Dictionary<string, string>> panelValues = [];
+    private readonly HashSet<(string Pack, string Panel)> biographyPanels = [];
     private readonly HashSet<(string Pack, string Panel)> declaredPanels = [];
+    private readonly Dictionary<(string Pack, string Panel), string> windowLayouts = [];
     private bool panelValuesChanged;
     private readonly Dictionary<string, byte[]> clientStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, float> sharedBlackboard = new(StringComparer.Ordinal);
@@ -137,7 +142,11 @@ internal sealed class PluginHost : IDisposable
         this.simulation = simulation ?? (_ => throw new InvalidOperationException("No plugin simulation is available"));
         MigratedPacks = packs;
         Panels = panels;
-        foreach (var panel in panels) declaredPanels.Add((panel.PackId, panel.Id));
+        foreach (var panel in panels)
+        {
+            declaredPanels.Add((panel.PackId, panel.Id));
+            if (panel.Biography) biographyPanels.Add((panel.PackId, panel.Id));
+        }
     }
 
     private static PackDescriptor ParsePackLabel(string label)
@@ -262,6 +271,21 @@ internal sealed class PluginHost : IDisposable
             var instance = (ISimsPlugin)Activator.CreateInstance(type)!;
             var context = new PluginContext(this, descriptor);
             var loadedPlugin = new LoadedPlugin(descriptor, instance, context, loadContext);
+            if (instance is IPluginWindows provider)
+            {
+                var layouts = provider.Windows.Take(33).ToArray();
+                if (layouts.Length + declaredPanels.Count(p => p.Pack == descriptor.PackId) > 32)
+                    throw new InvalidDataException("A pack can declare at most 32 windows");
+                foreach (var window in layouts)
+                {
+                    var json = window.ToJson();
+                    if (System.Text.Encoding.UTF8.GetByteCount(json) > 262144 ||
+                        !declaredPanels.Add((descriptor.PackId, window.Id)))
+                        throw new InvalidDataException($"Oversized or duplicate panel {window.Id}");
+                    windowLayouts.Add((descriptor.PackId, window.Id), json);
+                    if (window.Biography != null) biographyPanels.Add((descriptor.PackId, window.Id));
+                }
+            }
             instance.Initialize(context);
             loaded.Add(loadedPlugin);
             statuses.Add(new PluginStatus(descriptor.PackId, descriptor.Version, "loaded", null));
@@ -373,8 +397,18 @@ internal sealed class PluginHost : IDisposable
         }
     }
 
+    private readonly Dictionary<(SimsEngine.Formats.IffFile File, string Source), string> objectSounds = [];
+    private readonly Dictionary<string, string[]> soundResources = new(StringComparer.OrdinalIgnoreCase);
+
+    public string ResolveObjectSound(SimsEngine.Formats.IffFile file, string source) =>
+        objectSounds.GetValueOrDefault((file, source), source);
+
+    public string[]? SoundResources(string name) => soundResources.GetValueOrDefault(name);
+
     public void NotifyWorldLoaded()
     {
+        objectSounds.Clear();
+        soundResources.Clear();
         foreach (var plugin in loaded)
             Guard(plugin, "OnWorldLoaded", () => plugin.Instance.OnWorldLoaded());
         FlushPanels();
@@ -522,8 +556,9 @@ internal sealed class PluginHost : IDisposable
         foreach (var plugin in menuPlugins)
             Guard(plugin, "GetMenuEntries", () =>
             {
-                var offered = (plugin.Instance.GetMenuEntries(simId, target) ?? []).Take(MaxMenuEntries + 1).ToArray();
-                if (offered.Length > MaxMenuEntries) throw new InvalidDataException($"GetMenuEntries returned more than {MaxMenuEntries} entries");
+                var limit = target.IsPerson && plugin.Descriptor.ApiVersion >= 7 ? 16 : MaxMenuEntries;
+                var offered = (plugin.Instance.GetMenuEntries(simId, target) ?? []).Take(limit + 1).ToArray();
+                if (offered.Length > limit) throw new InvalidDataException($"GetMenuEntries returned more than {limit} entries");
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var entry in offered)
                 {
@@ -548,7 +583,7 @@ internal sealed class PluginHost : IDisposable
         FlushClientStates();
         var panel = plugin.Failed ? null : shownPanel;
         var anchorId = panel == null ? null : shownPanelAnchor;
-        if (panel != null) write(new { type = "pluginPanelShow", packId, panelId = panel, anchorId });
+        if (panel != null) ShowWindow(packId, panel, anchorId);
         return new { accepted = !plugin.Failed, panel, anchorId };
     }
 
@@ -584,7 +619,7 @@ internal sealed class PluginHost : IDisposable
         FlushClientStates();
         var panel = plugin.Failed ? null : shownPanel;
         var anchorId = panel == null ? null : shownPanelAnchor;
-        if (panel != null) write(new { type = "pluginPanelShow", packId, panelId = panel, anchorId });
+        if (panel != null) ShowWindow(packId, panel, anchorId);
         return new { accepted = !plugin.Failed, panel, anchorId };
     }
 
@@ -594,15 +629,37 @@ internal sealed class PluginHost : IDisposable
     private static bool ValidMenuName(string? name) =>
         name is { Length: > 0 and <= MaxKeyLength } && !name.Any(char.IsControl) && name.Split('/').All(part => part.Length > 0);
 
-    public object PanelAction(string packId, string panelId, string action)
+    private void ShowWindow(string packId, string panelId, short? anchorId)
+    {
+        windowLayouts.TryGetValue((packId, panelId), out string? layout);
+        write(new { type = "pluginPanelShow", packId, panelId, anchorId, layout });
+    }
+
+    public object PanelAction(string packId, string panelId, string action, string? value = null)
     {
         if (!declaredPanels.Contains((packId, panelId))) throw new ArgumentException("Unknown plugin panel");
         if (string.IsNullOrEmpty(action) || action.Length > MaxKeyLength) throw new ArgumentException("Invalid plugin panel action");
         var plugin = loaded.FirstOrDefault(candidate => candidate.Descriptor.PackId == packId && !candidate.Failed)
             ?? throw new InvalidOperationException("The panel's plugin is not running");
-        Guard(plugin, "OnPanelAction", () => plugin.Instance.OnPanelAction(panelId, action));
+        (choosingPack, shownPanel, shownPanelAnchor) = (packId, null, null);
+        try
+        {
+            if (value is null)
+                Guard(plugin, "OnPanelAction", () => plugin.Instance.OnPanelAction(panelId, action));
+            else
+            {
+                bool valid = biographyPanels.Contains((packId, panelId))
+                    ? action == "submit" && PluginBiography.ValidText(value)
+                    : value.Length <= 256 && !value.Any(char.IsControl);
+                if (!valid || plugin.Instance is not IPluginPanelInput input)
+                    throw new ArgumentException("Invalid or unsupported panel input");
+                Guard(plugin, "OnPanelInput", () => input.OnPanelInput(panelId, action, value));
+            }
+        }
+        finally { choosingPack = null; }
         FlushPanels();
         FlushClientStates();
+        if (!plugin.Failed && shownPanel is { } panel) ShowWindow(packId, panel, shownPanelAnchor);
         return new { accepted = !plugin.Failed };
     }
 
@@ -619,7 +676,7 @@ internal sealed class PluginHost : IDisposable
         FlushClientStates();
         var panel = plugin.Failed ? null : shownPanel;
         var anchorId = panel == null ? null : shownPanelAnchor;
-        if (panel != null) write(new { type = "pluginPanelShow", packId, panelId = panel, anchorId });
+        if (panel != null) ShowWindow(packId, panel, anchorId);
         return new { accepted = !plugin.Failed, panel, anchorId };
     }
 
@@ -957,7 +1014,8 @@ internal sealed class PluginHost : IDisposable
         public int StateVersion => descriptor.StateVersion;
         public IPluginSimulation Simulation { get; } = descriptor.ApiVersion switch
         {
-            >= 6 => host.simulation(host),
+            >= 7 => host.simulation(host),
+            6 => new VersionSixSimulation(host.simulation(host)),
             >= 4 => new VersionFourOrFiveSimulation(host.simulation(host)),
             3 => new VersionThreeSimulation(host.simulation(host)),
             2 => new VersionThreeSimulation(host.simulation(host)),
@@ -1052,6 +1110,32 @@ internal sealed class PluginHost : IDisposable
             world.SetSimAppearanceOverride(simId, bodySuitSpec, animateSpin);
         }
 
+        private IPluginWorld WorldForApi7(string feature)
+        {
+            if (descriptor.ApiVersion < 7) throw new NotSupportedException($"{feature} needs API 7");
+            return host.world ?? throw new InvalidOperationException("No plugin world is available");
+        }
+
+        public int LanguageCode => WorldForApi7("The game language").LanguageCode;
+
+        public bool RegisterObjectSound(uint guid, string source, string cue, params string[] resources)
+        {
+            if (WorldForApi7("Object sounds") is not PluginWorld { ObjectRegistry: { } registry } ||
+                registry.Find(guid) is not { Scan: SimsEngine.Content.ObjectScan.Downloads } entry ||
+                !entry.File.Chunks.Any(chunk => chunk.Type == SimsEngine.Formats.ResourceType.Fwav &&
+                    entry.File.Reader(chunk).CString() == source)) return false;
+            if (cue.Length is 0 or > MaxKeyLength || cue.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '-' && ch != '_'))
+                throw new ArgumentException("Invalid sound cue key");
+            if (resources.Length > 0)
+            {
+                if (resources.Length > 16) throw new ArgumentException("Too many sound variations");
+                cue = descriptor.PackId + ":" + cue;
+                host.soundResources[cue] = resources.Select(path => host.ResourcePath(descriptor, path)).ToArray();
+            }
+            host.objectSounds[(entry.File, source)] = cue;
+            return true;
+        }
+
         public void PublishClientState(byte[] data)
         {
             ArgumentNullException.ThrowIfNull(data);
@@ -1077,13 +1161,25 @@ internal sealed class PluginHost : IDisposable
             host.panelValuesChanged = true;
         }
 
+        public void SetPanelPortrait(string panelId, string binding, uint simGuid, string? tooltip = null)
+        {
+            var world = WorldForApi7("Panel portraits");
+            var value = simGuid != 0 && world.PortraitFile(simGuid) is { } face
+                ? face.Rows > 1
+                    ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{face.Columns}x{face.Rows}:{face.File}")
+                    : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{face.Columns}:{face.File}")
+                : string.Empty;
+            SetPanelValue(panelId, binding, value);
+            SetPanelValue(panelId, binding + PortraitTipSuffix, value.Length == 0 ? string.Empty : tooltip ?? string.Empty);
+        }
+
         public void ShowPanel(string panelId) => ShowPanel(panelId, null);
         public void ShowPanel(string panelId, short anchorObjectId) => ShowPanel(panelId, (short?)anchorObjectId);
 
         public void ShowPanel(string panelId, short? anchorObjectId = null)
         {
             if (!host.declaredPanels.Contains((descriptor.PackId, panelId))) throw new ArgumentException($"Panel {panelId} is not declared by pack {descriptor.PackId}");
-            if (host.choosingPack != descriptor.PackId) throw new InvalidOperationException("ShowPanel may only be called from OnMenuEntry");
+            if (host.choosingPack != descriptor.PackId) throw new InvalidOperationException("ShowPanel requires a menu, client command or panel callback");
             if (anchorObjectId is { } id &&
                 !host.simulation(host).Objects.Any(item => item.ObjectId == id) &&
                 !host.simulation(host).HouseholdSims.Any(sim => sim.ObjectId == id))
@@ -1234,5 +1330,45 @@ internal sealed class PluginHost : IDisposable
             inner.TryQueuePairedSocialAction(first, second, out actionId);
         public PluginPairedSocialActionStatus? GetPairedSocialActionStatus(long actionId) =>
             inner.GetPairedSocialActionStatus(actionId);
+    }
+
+    private sealed class VersionSixSimulation(IPluginSimulation inner) : IPluginSimulation
+    {
+        public short House => inner.House;
+        public int Hours => inner.Hours;
+        public int Minutes => inner.Minutes;
+        public bool Paused => inner.Paused;
+        public bool SimlessBuildMode => inner.SimlessBuildMode;
+        public int HouseholdFunds => inner.HouseholdFunds;
+        public IReadOnlyList<PluginSim> HouseholdSims => inner.HouseholdSims;
+        public short GetMotive(short objectId, int motive) => inner.GetMotive(objectId, motive);
+        public bool TryCharge(int amount) => inner.TryCharge(amount);
+        public bool TryPay(int amount) => inner.TryPay(amount);
+        public IReadOnlyList<PluginObject> Objects => inner.Objects;
+        public IReadOnlyList<PluginInteraction> GetInteractions(short simId, short objectId) => inner.GetInteractions(simId, objectId);
+        public IReadOnlyList<string> GetDefinedInteractions(short objectId) => inner.GetDefinedInteractions(objectId);
+        public bool TryQueueInteraction(short simId, short objectId, int interactionId, short param0 = 0, bool global = false) =>
+            inner.TryQueueInteraction(simId, objectId, interactionId, param0, global);
+        public IReadOnlyList<string> GetQueuedActions(short simId) => inner.GetQueuedActions(simId);
+        public short ChangeMotive(short simId, int motive, int delta) => inner.ChangeMotive(simId, motive, delta);
+        public bool TryQueuePairedSocialAction(PluginPairedSocialRole first, PluginPairedSocialRole second, out long actionId) =>
+            inner.TryQueuePairedSocialAction(first, second, out actionId);
+        public PluginPairedSocialActionStatus? GetPairedSocialActionStatus(long actionId) =>
+            inner.GetPairedSocialActionStatus(actionId);
+        public PluginExternalSeasons? ExternalSeasons => inner.ExternalSeasons;
+        public PluginExternalCalendar? ExternalCalendar => inner.ExternalCalendar;
+        public int Month => inner.Month;
+        public int DayOfMonth => inner.DayOfMonth;
+        public IReadOnlyList<PluginActor> Actors => inner.Actors;
+        public bool FreeWill => inner.FreeWill;
+        public bool AwayLot => inner.AwayLot;
+        public IReadOnlyList<PluginSimProfile> AllSims => inner.AllSims;
+        public IReadOnlyList<PluginSimRelationship> GetRelationships(short simId) => inner.GetRelationships(simId);
+        public bool TryQueueAutonomousInteraction(short simId, short objectId, int interactionId, short param0 = 0) =>
+            inner.TryQueueAutonomousInteraction(simId, objectId, interactionId, param0);
+        public bool TryCancelAutonomousAction(short simId) => inner.TryCancelAutonomousAction(simId);
+        public bool TryShowSimBalloon(short simId, PluginBalloonStyle style, short? targetObjectId = null, int? spriteId = null,
+            bool crossedOut = false, int durationTicks = 90) =>
+            inner.TryShowSimBalloon(simId, style, targetObjectId, spriteId, crossedOut, durationTicks);
     }
 }

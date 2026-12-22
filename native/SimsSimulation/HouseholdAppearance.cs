@@ -74,7 +74,8 @@ internal static class HouseholdAppearance
         bool isFemale,
         string? bodyChoice,
         string? headChoice,
-        string skin)
+        string skin,
+        AppearanceCatalog? catalog = null)
     {
         var normalizedSkin = (skin ?? string.Empty).Trim().ToLowerInvariant() switch
         {
@@ -84,8 +85,7 @@ internal static class HouseholdAppearance
         };
         var genderCode = isFemale ? "f" : "m";
         var ageCode = isChild ? "child" : "adult";
-        AppearanceCatalog? catalog = null;
-        if (!string.IsNullOrWhiteSpace(game) && Directory.Exists(game))
+        if (catalog is null && !string.IsNullOrWhiteSpace(game) && Directory.Exists(game))
         {
             try { catalog = Catalog(game, registry, genderCode, ageCode, normalizedSkin); }
             catch (Exception error) when (error is InvalidOperationException or DirectoryNotFoundException or IOException) { }

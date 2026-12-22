@@ -1,4 +1,5 @@
 using System.Numerics;
+using static SimsSDL.UI.ClassicScrollbar;
 using SimsSDL;
 
 namespace SimsSDL.UI;
@@ -54,14 +55,14 @@ public sealed class OriginalDialogOverlay
         public sealed record Cancel : PhoneBookAction;
     }
 
-    private const double ScrollbarWidth = 17;
-    private const double ScrollbarButtonHeight = 20;
-    private const double ScrollbarReservedWidth = 20;
-    private const int PhoneBookVisibleRows = 10;
-    private static readonly (byte R, byte G, byte B) DefaultTextColor = (195, 205, 205);
-    private static readonly (byte R, byte G, byte B) SelectedTextColor = (0, 255, 255);
-    private static readonly (byte R, byte G, byte B) HoverTextColor = (255, 255, 255);
-    private static readonly (byte R, byte G, byte B) DisabledTextColor = (64, 93, 95);
+    internal const int PhoneBookVisibleRows = 10;
+    internal int PhoneBookFamilyIndex => _selectedFamily;
+    internal int FirstFamily => _familyScroll;
+    internal int FirstContact => _contactScroll;
+    private static readonly (byte R, byte G, byte B) DefaultTextColor = SimsVectorUiKit.TextNormal;
+    private static readonly (byte R, byte G, byte B) SelectedTextColor = SimsVectorUiKit.TextSelected;
+    private static readonly (byte R, byte G, byte B) HoverTextColor = SimsVectorUiKit.TextHover;
+    private static readonly (byte R, byte G, byte B) DisabledTextColor = SimsVectorUiKit.TextDialogDisabled;
 
     public GameDialog Dialog { get; }
     public SimsBitmapFont Font { get; }
@@ -76,9 +77,7 @@ public sealed class OriginalDialogOverlay
     public (UITexture Texture, double Edge) NeighborhoodFrame { get; }
     public (UITexture Texture, double Edge) LotFrame { get; }
     public UITexture ButtonTexture { get; }
-    public float ButtonSheetWidth { get; }
-    public double ButtonCapWidth { get; }
-    public UITexture ScrollbarTexture { get; }
+    private readonly ClassicScrollbar _scrollbar;
     public Image? PeopleTemplate { get; }
     public Image? PictureDialogStub { get; }
     public Image? UnknownFace { get; }
@@ -94,8 +93,6 @@ public sealed class OriginalDialogOverlay
     public bool HasProgressBar => Dialog.HasProgressBar;
     public float Progress { get; private set; }
 
-    // magicbookbkg.bmp exceeds the 600x382 content area so decorative borders overhang.
-    public Image? BookBackground { get; }
     public Image? BookRowBackground { get; }
     public Image? BookCatalogButton { get; }
     public IReadOnlyList<Image?> BookStationImages { get; }
@@ -143,7 +140,10 @@ public sealed class OriginalDialogOverlay
     public CGRect TutorialCloseBoxRect { get; private set; }
     public bool TutorialCloseBoxHovered { get; private set; }
     public Image? Input { get; private set; }
-    public string Text { get; private set; } = string.Empty;
+    private string _text = string.Empty;
+    public string Text => Editor?.Text ?? _text;
+    internal BiographyEditor? Editor { get; }
+    internal CGPoint? EditorPointer => _lastHoverLocal;
     public int? Hovered { get; private set; }
     public int? Pressed { get; private set; }
 
@@ -154,6 +154,7 @@ public sealed class OriginalDialogOverlay
     private int _scroll;
     private int _familyScroll;
     private int _contactScroll;
+    private (bool Family, double Grab)? _scrollbarDrag;
     private int _selectedFamily;
     private int? _selectedContact;
 
@@ -178,6 +179,10 @@ public sealed class OriginalDialogOverlay
     public Image? BookDetailTitle { get; private set; }
     private List<Image> _bookDetail = [];
     public IReadOnlyList<Image> BookDetail => _bookDetail;
+    internal int BookDetailFirst => _scroll;
+    internal int BookDetailLines => Math.Max(1, (int)BookDetailRect.Height / Math.Max(1, Font.LineHeight));
+    internal int BookDetailMaximum => Math.Max(0, _bookDetail.Count - BookDetailLines);
+    internal CGRect BookDetailBar => _messageScrollbarRect;
     public CGRect BookDetailRect { get; private set; }
     public CGRect BookListRect { get; private set; }
     public CGRect BookStationRect { get; private set; }
@@ -194,6 +199,8 @@ public sealed class OriginalDialogOverlay
     public bool BookNextHovered { get; private set; }
     public bool BookBackPressed { get; private set; }
     public bool BookNextPressed { get; private set; }
+    internal string BookBackText => _bookCatalog?.Back ?? "Back";
+    internal string BookNextText => _bookCatalog?.Next ?? "Next";
     public bool CanBookBack => BookPage > 0;
     public bool CanBookNext
     {
@@ -216,7 +223,9 @@ public sealed class OriginalDialogOverlay
         SimsBitmapFont font,
         UIDevice device,
         GameContent content,
-        string? sceneDirectory = null)
+        string? sceneDirectory = null,
+        SimsBitmap? illustration = null,
+        IReadOnlyList<SimsNative.Plugins.PluginRecipe>? recipes = null)
     {
         ArgumentNullException.ThrowIfNull(dialog);
         ArgumentNullException.ThrowIfNull(font);
@@ -262,7 +271,7 @@ public sealed class OriginalDialogOverlay
         SimsBitmap? illustrationBitmap = null;
         try
         {
-            illustrationBitmap = dialog.ReadImage(sceneDirectory);
+            illustrationBitmap = illustration ?? dialog.ReadImage(sceneDirectory);
         }
         catch
         {
@@ -308,11 +317,12 @@ public sealed class OriginalDialogOverlay
                 }
             }
 
+            int scale = dialog.Image?.Scale ?? 1;
             var loadedIllustration = new Image(
                 Texture(device, iw, ih, SpritePixels.PremultipliedSRGB(illRgba, removeMagenta: true)),
-                new CGSize(iw, ih),
-                dialog.Image?.Columns ?? 1,
-                dialog.Image?.Rows ?? 1);
+                new CGSize((double)iw / scale, (double)ih / scale),
+                dialog.PlaceholderPortrait ? 4 : dialog.Image?.Columns ?? 1,
+                dialog.PlaceholderPortrait ? 3 : dialog.Image?.Rows ?? 1);
             Illustration = loadedIllustration;
             double frameW = loadedIllustration.FrameSize.Width;
             double frameH = loadedIllustration.FrameSize.Height;
@@ -322,8 +332,7 @@ public sealed class OriginalDialogOverlay
             FramesIllustrationInPeopleTemplate = frameW > 0 && frameW <= 41 && frameH > 0 && frameH <= 43
                 && (loadedIllustration.Columns == 3 || (rFrameW == 35 && rFrameH == 41));
             IsPrecompositedPeoplePortrait = !FramesIllustrationInPeopleTemplate
-                && loadedIllustration.Columns == 1
-                && loadedIllustration.Rows == 1
+                && loadedIllustration is { Columns: 1, Rows: 1 } or { Columns: 4, Rows: 3 }
                 && rFrameW == 45
                 && rFrameH == 45;
         }
@@ -334,16 +343,16 @@ public sealed class OriginalDialogOverlay
             IsPrecompositedPeoplePortrait = false;
         }
 
-        var popup = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+        var popup = new SimsBitmap(content.Read(ClassicUi.PopupResource));
         LotFrame = (Upload(popup, transparent: false), popup.Width / 3.0);
         NeighborhoodFrame = LotFrame;
 
-        var winBtnBitmap = new SimsBitmap(content.Read("UIGraphics/Shared/Sys/WinBtn.bmp"));
+        var winBtnBitmap = new SimsBitmap(content.Read(ClassicUi.DialogButtonResource));
         ButtonTexture = Upload(winBtnBitmap, transparent: true);
-        ButtonSheetWidth = Math.Max(1, winBtnBitmap.Width);
-        ButtonCapWidth = Math.Max(1, (winBtnBitmap.Width / 4 - 1) / 2);
 
-        ScrollbarTexture = Upload(new SimsBitmap(content.Read("UIGraphics/Shared/Sys/WinScrol.bmp")), transparent: false);
+        _scrollbar = new(new SimsBitmap(content.Read(ClassicScrollbar.Resource)));
+        if (dialog.Biography)
+            Editor = new(InputFont, device, _scrollbar, Upload(new SimsBitmap(content.Read("UIGraphics/CPanel/DialogEditBioDisplay.bmp")), false));
 
         PeopleTemplate = SimsBitmapFont.SharpTextEnabled
             ? new Image(
@@ -358,7 +367,7 @@ public sealed class OriginalDialogOverlay
                 new CGSize(133, 103))
             : TryUploadSheet(content, "UIGraphics/CPanel/SimStub.BMP", columns: 1, rows: 1, transparent: false, Upload)
               ?? TryUploadSheet(content, "UIGraphics/cpanel/SimStub.BMP", columns: 1, rows: 1, transparent: false, Upload);
-        UnknownFace = TryUploadSheet(content, "UIGraphics/cpanel/Buttons/UnknownFace.bmp", columns: 3, rows: 1, transparent: true, Upload);
+        UnknownFace = TryUploadSheet(content, "UIGraphics/cpanel/Buttons/UnknownFace.bmp", columns: 4, rows: 3, transparent: true, Upload);
 
         if (!dialog.Blocking && (dialog.Tutorial == true || dialog.Buttons.Count == 0))
         {
@@ -393,10 +402,19 @@ public sealed class OriginalDialogOverlay
 
         if (dialog.IsBookScreen)
         {
-            var bookBmp = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/magicbookbkg.bmp"));
-            BookBackground = new Image(Upload(bookBmp, transparent: false), new CGSize(bookBmp.Width, bookBmp.Height));
-            BookRowBackground = TryUploadSheet(content, "UIGraphics/Nbhd/SpellPickItemBkg.bmp", columns: 1, rows: 1, transparent: false, Upload);
-            BookCatalogButton = TryUploadSheet(content, "UIGraphics/cpanel/Buttons/CatalogBtn.bmp", columns: 1, rows: 1, transparent: true, Upload);
+            Image BookArt(string path, Func<VectorBannerRenderer.RasterImage> draw, int rows = 1)
+            {
+                if (SimsBitmapFont.SharpTextEnabled)
+                {
+                    var sheet = draw();
+                    return new(SimsVectorUiKit.ToTexture(sheet), sheet.LogicalSize, Rows: rows);
+                }
+                var bmp = new SimsBitmap(content.Read(path));
+                return new(Upload(bmp, false), new(bmp.Width, bmp.Height), Rows: rows);
+            }
+
+            BookRowBackground = BookArt("UIGraphics/Nbhd/SpellPickItemBkg.bmp", SimsVectorUiKit.RenderRecipeRows, rows: 3);
+            BookCatalogButton = BookArt("UIGraphics/CPanel/Catalog/ThumbTemplate1Frame.bmp", SimsVectorUiKit.RenderIngredientFrame);
 
             string[] stationPaths =
             [
@@ -413,7 +431,6 @@ public sealed class OriginalDialogOverlay
         }
         else
         {
-            BookBackground = null;
             BookRowBackground = null;
             BookCatalogButton = null;
             BookStationImages = [];
@@ -428,33 +445,39 @@ public sealed class OriginalDialogOverlay
                 ? doesNotKnow
                 : $"{dialog.Title} {doesNotKnow}";
 
-            var phoneBgBmp = new SimsBitmap(content.Read("UIGraphics/cpanel/Backgrounds/phonebookbkg.bmp"));
-            PhoneBookBackground = new Image(
-                Texture(device, phoneBgBmp.Width, phoneBgBmp.Height, SpritePixels.PremultipliedSRGB(phoneBgBmp.Rgba, removeMagenta: false)),
-                new CGSize(phoneBgBmp.Width, phoneBgBmp.Height));
-
-            PhoneIcon = TryUploadSheet(content, "UIGraphics/cpanel/Backgrounds/phoneicon.bmp", columns: 1, rows: 1, transparent: false, Upload);
+            if (SimsBitmapFont.SharpTextEnabled)
+            {
+                var background = SimsVectorUiKit.RenderPhoneBook();
+                var handset = SimsVectorUiKit.RenderPhoneIcon();
+                PhoneBookBackground = new(SimsVectorUiKit.ToTexture(background), background.LogicalSize);
+                PhoneIcon = new(SimsVectorUiKit.ToTexture(handset), handset.LogicalSize);
+            }
+            else
+            {
+                var phoneBgBmp = new SimsBitmap(content.Read("UIGraphics/cpanel/Backgrounds/phonebookbkg.bmp"));
+                PhoneBookBackground = new(Upload(phoneBgBmp, false), new(phoneBgBmp.Width, phoneBgBmp.Height));
+                PhoneIcon = TryUploadSheet(content, "UIGraphics/cpanel/Backgrounds/phoneicon.bmp", 1, 1, false, Upload);
+            }
 
             var families = dialog.PhoneBook ?? [];
             _phoneBookFamilyLabels = new List<(Image, Image, Image)>(families.Count);
             _phoneBookContactLabels = new List<List<(Image, Image, Image)>>(families.Count);
             _phoneBookContactPortraits = new List<List<Image?>>(families.Count);
 
+            (Image, Image, Image) PhoneLabel(string text, int count)
+            {
+                string line = ClassicUi.FitLine(font, text, 280 - (count > PhoneBookVisibleRows ? ScrollbarReservedWidth : 4) - 8);
+                return (Label(line, font, device, DefaultTextColor), Label(line, font, device, SelectedTextColor),
+                    Label(line, font, device, HoverTextColor));
+            }
             foreach (var family in families)
             {
-                _phoneBookFamilyLabels.Add((
-                    Label(family.Name, font, device, DefaultTextColor),
-                    Label(family.Name, font, device, SelectedTextColor),
-                    Label(family.Name, font, device, HoverTextColor)));
-
+                _phoneBookFamilyLabels.Add(PhoneLabel(family.Name, families.Count));
                 var contactLabels = new List<(Image, Image, Image)>(family.Contacts.Count);
                 var contactPortraits = new List<Image?>(family.Contacts.Count);
                 foreach (var contact in family.Contacts)
                 {
-                    contactLabels.Add((
-                        Label(contact.Name, font, device, DefaultTextColor),
-                        Label(contact.Name, font, device, SelectedTextColor),
-                        Label(contact.Name, font, device, HoverTextColor)));
+                    contactLabels.Add(PhoneLabel(contact.Name, family.Contacts.Count));
 
                     SimsBitmap? portraitBmp = null;
                     try
@@ -466,10 +489,12 @@ public sealed class OriginalDialogOverlay
                         portraitBmp = null;
                     }
 
+                    int portraitScale = GameContent.PortraitScale(contact.Portrait, portraitBmp);
                     contactPortraits.Add(portraitBmp is not null
                         ? new Image(
                             Upload(portraitBmp, transparent: true),
-                            new CGSize(portraitBmp.Width, portraitBmp.Height),
+                            new CGSize((double)portraitBmp.Width / portraitScale,
+                                (double)portraitBmp.Height / portraitScale),
                             contact.Portrait?.Columns ?? 1,
                             contact.Portrait?.Rows ?? 1)
                         : null);
@@ -498,7 +523,7 @@ public sealed class OriginalDialogOverlay
                 dialog.BookMode,
                 dialog.BookAvailability,
                 dialog.HideBookItem9,
-                dialog.HideBookItem4);
+                dialog.HideBookItem4, recipes);
             _bookCatalog = catalog;
             var backStates = MakeButtonLabels(catalog.Back);
             var nextStates = MakeButtonLabels(catalog.Next);
@@ -508,9 +533,9 @@ public sealed class OriginalDialogOverlay
             BookNext = nextStates.Normal;
 
             var icons = new Dictionary<int, Image>();
-            foreach (var (id, ingredient) in catalog.Ingredients)
+            foreach (int id in catalog.Entries.SelectMany(entry => entry.IngredientIDs).Distinct())
             {
-                if (ingredient.BitmapData is not { } bmpData)
+                if (!catalog.Ingredients.TryGetValue(id, out var ingredient) || ingredient.BitmapData is not { } bmpData)
                     continue;
                 try
                 {
@@ -550,8 +575,9 @@ public sealed class OriginalDialogOverlay
                 wrappedTitle = [bookTitle];
             }
 
-            foreach (string line in wrappedTitle.Take(2))
-                _bookTitleLines.Add(Label(line, loaded12, device, DefaultTextColor));
+            for (int i = 0; i < Math.Min(2, wrappedTitle.Count); i++)
+                _bookTitleLines.Add(Label(ClassicUi.FitLine(loaded12, wrappedTitle[i], 240, more: i == 1 && wrappedTitle.Count > 2),
+                    loaded12, device, DefaultTextColor));
 
             Title = _bookTitleLines.Count > 0
                 ? _bookTitleLines[0]
@@ -571,6 +597,12 @@ public sealed class OriginalDialogOverlay
         foreach (var button in dialog.Buttons)
         {
             string buttonText = dialog.IsBookScreen ? (bookOK ?? button.Label) : button.Label;
+            if (dialog.CustomChoices)
+            {
+                double span = PanelDescription.LogicalWidth - 32 - OriginalMessageDialogLayout.Pad * 2;
+                double available = Math.Floor(span / dialog.Buttons.Count) - OriginalMessageDialogLayout.ButtonLabelPadding - 9;
+                buttonText = ClassicUi.FitLine(ButtonFont, buttonText, available);
+            }
             loadedButtonStates.Add(MakeButtonLabels(buttonText));
         }
         ButtonLabelStates = loadedButtonStates;
@@ -632,79 +664,9 @@ public sealed class OriginalDialogOverlay
             new CGSize(raster.LogicalWidth, raster.LogicalHeight));
     }
 
-    private static CGRect ScrollbarThumbRect(CGRect bar, int scroll, int maxScroll)
-    {
-        const double btnH = ScrollbarButtonHeight;
-        double minY = bar.MinY + btnH;
-        double maxY = Math.Max(minY, bar.MaxY - btnH * 2);
-        double fraction = maxScroll > 0 ? Math.Clamp(scroll, 0, maxScroll) / (double)maxScroll : 0;
-        double thumbY = minY + Math.Round(fraction * (maxY - minY), MidpointRounding.AwayFromZero);
-        return new CGRect(bar.MinX, thumbY, bar.Width, btnH);
-    }
-
-    private static bool ApplyScrollbarClick(CGPoint point, CGRect bar, ref int scroll, int maxScroll, int pageStep)
-    {
-        if (maxScroll <= 0 || bar.Width <= 0 || !bar.Contains(point))
-            return false;
-
-        const double btnH = ScrollbarButtonHeight;
-        if (point.Y < bar.MinY + btnH)
-        {
-            scroll = Math.Max(0, scroll - 1);
-            return true;
-        }
-        if (point.Y >= bar.MaxY - btnH)
-        {
-            scroll = Math.Min(maxScroll, scroll + 1);
-            return true;
-        }
-
-        var thumb = ScrollbarThumbRect(bar, scroll, maxScroll);
-        if (point.Y < thumb.MinY)
-            scroll = Math.Max(0, scroll - pageStep);
-        else if (point.Y >= thumb.MaxY)
-            scroll = Math.Min(maxScroll, scroll + pageStep);
-        return true;
-    }
-
-    private void AppendVerticalScrollbar(CGRect bar, int scroll, int maxScroll)
-    {
-        const float cellW = 1.0f / 12.0f;
-        const double btnH = ScrollbarButtonHeight;
-        var upRect = new CGRect(bar.MinX, bar.MinY, bar.Width, btnH);
-        var downRect = new CGRect(bar.MinX, bar.MaxY - btnH, bar.Width, btnH);
-        var trackRect = new CGRect(bar.MinX, bar.MinY + btnH, bar.Width, Math.Max(0, bar.Height - btnH * 2));
-        bool upActive = scroll > 0 && _lastHoverLocal is { } hoverUp && upRect.Contains(hoverUp);
-        bool downActive = scroll < maxScroll && _lastHoverLocal is { } hoverDown && downRect.Contains(hoverDown);
-
-        if (SimsBitmapFont.SharpTextEnabled)
-        {
-            var whole = new Vector4(0f, 0f, 1f, 1f);
-            int sw = Math.Max(12, (int)Math.Round(bar.Width));
-            int sh = Math.Max(14, (int)Math.Round(btnH));
-            _scrollButtonDraws.Add((SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 1, hovered: upActive, scale: 4)), upRect, whole));
-            if (trackRect.Height > 0)
-                _scrollButtonDraws.Add((SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 3, scale: 4)), trackRect, whole));
-            _scrollButtonDraws.Add((SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 2, hovered: downActive, scale: 4)), downRect, whole));
-            if (maxScroll > 0 && trackRect.Height >= btnH)
-            {
-                var thumbRect = ScrollbarThumbRect(bar, scroll, maxScroll);
-                int th = Math.Max(14, (int)Math.Round(thumbRect.Height));
-                _scrollButtonDraws.Add((SimsVectorUiKit.ToTexture(SimsVectorUiKit.RenderScrollbarCap(sw, th, kind: 0, scale: 4)), thumbRect, whole));
-            }
-            return;
-        }
-
-        _scrollButtonDraws.Add((ScrollbarTexture, upRect, new Vector4((upActive ? 1f : 0f) * cellW, 0f, cellW, 1f)));
-        if (trackRect.Height > 0)
-            _scrollButtonDraws.Add((ScrollbarTexture, trackRect, new Vector4(3f * cellW, 0f, cellW, 1f)));
-        _scrollButtonDraws.Add((ScrollbarTexture, downRect, new Vector4((downActive ? 5f : 4f) * cellW, 0f, cellW, 1f)));
-        if (maxScroll > 0 && trackRect.Height >= btnH)
-        {
-            var thumbRect = ScrollbarThumbRect(bar, scroll, maxScroll);
-            _scrollButtonDraws.Add((ScrollbarTexture, thumbRect, new Vector4(2f * cellW, 0f, cellW, 1f)));
-        }
-    }
+    private void AppendVerticalScrollbar(CGRect bar, int scroll, int maxScroll) =>
+        _scrollbar.Draw(bar, scroll, maxScroll, _lastHoverLocal,
+            (image, rect) => _scrollButtonDraws.Add((image.Texture, rect, ClassicScrollbar.Whole)));
 
     public void Prepare(CGSize canvas, double scale)
     {
@@ -715,6 +677,16 @@ public sealed class OriginalDialogOverlay
         InputRect = CGRect.Zero;
 
         var viewport = new CGSize(canvas.Width / scale, canvas.Height / scale);
+        if (Editor is { } editor)
+        {
+            const int w = BiographyEditor.Width + 32, h = BiographyEditor.Height + 48 + 33;
+            Rect = new(Math.Floor((viewport.Width - w) / 2), Math.Floor((viewport.Height - h) / 2), w, h);
+            editor.Bounds = InputRect = new(Rect.X + 16, Rect.Y + 16, BiographyEditor.Width, BiographyEditor.Height);
+            int ButtonWidth(int i) => Math.Clamp(ButtonFont.TextWidth(Dialog.Buttons[i].Label) + 44, 100, (w - 48) / 2);
+            int ok = ButtonWidth(0), cancel = ButtonWidth(1), gap = (w - ok - cancel) / 3;
+            _buttonRects = [new(Rect.X + gap, Rect.MaxY - 49, ok, 33), new(Rect.X + gap * 2 + ok, Rect.MaxY - 49, cancel, 33)];
+            return;
+        }
         if (Dialog.IsBookScreen)
         {
             PrepareBook(viewport);
@@ -870,7 +842,7 @@ public sealed class OriginalDialogOverlay
                     ? foundInfo
                     : null;
                 Image? icon = BookIngredientIcons.TryGetValue(ingID, out var foundIcon) ? foundIcon : null;
-                var iconRect = new CGRect(rowRect.MinX + 29 + slotIdx * 68, rowRect.MinY + 6, 45, 45);
+                var iconRect = new CGRect(rowRect.MinX + 32 + slotIdx * 68, rowRect.MinY + 12, 45, 45);
                 slots.Add(new BookIngredientSlot(ingID, info?.Name ?? $"Ingredient {ingID}", icon, iconRect));
             }
             rows.Add(new BookRow(index, entry.Title, rowRect, slots));
@@ -890,13 +862,16 @@ public sealed class OriginalDialogOverlay
                 var entry = catalog[BookSelectedIndex];
                 string resolvedTitle = _bookCatalog?.DetailTitle(entry, _bookAvailabilityContextItemID) ?? entry.Title;
                 string resolvedDesc = _bookCatalog?.DetailDescription(entry, _bookAvailabilityContextItemID) ?? entry.Description;
-                BookDetailTitle = Label(resolvedTitle, TitleFont, Device, DefaultTextColor);
-                int maxLines = Math.Max(1, (int)BookDetailRect.Height / Math.Max(1, Font.LineHeight));
-                var wrapped = Font.WrappedLines(resolvedDesc, (int)BookDetailRect.Width);
-                var detailLines = new List<Image>();
-                foreach (string line in wrapped.Take(maxLines))
-                    detailLines.Add(Label(line, Font, Device, DefaultTextColor));
-                _bookDetail = detailLines;
+                BookDetailTitle = Label(ClassicUi.FitLine(TitleFont, resolvedTitle, BookDetailRect.Width), TitleFont, Device, DefaultTextColor);
+                int detailWidth = (int)BookDetailRect.Width;
+                var wrapped = Font.WrappedLines(resolvedDesc, detailWidth);
+                if (wrapped.Count > BookDetailLines)
+                {
+                    detailWidth -= (int)ScrollbarReservedWidth;
+                    wrapped = Font.WrappedLines(resolvedDesc, detailWidth);
+                }
+                _bookDetail = wrapped.Select(line =>
+                    Label(ClassicUi.FitLine(Font, line, detailWidth), Font, Device, DefaultTextColor)).ToList();
 
                 int stationIdx = entry.StationIndex;
                 BookStationImage = stationIdx >= 0 && stationIdx < BookStationImages.Count
@@ -909,24 +884,31 @@ public sealed class OriginalDialogOverlay
                 _bookDetail = [];
                 BookStationImage = null;
             }
+            _scroll = 0;
             _cachedBookDetailKey = detailKey;
         }
+        if (BookDetailMaximum > 0)
+        {
+            _messageScrollbarRect = new(BookDetailRect.MaxX - ScrollbarWidth, BookDetailRect.Y, ScrollbarWidth, BookDetailRect.Height);
+            AppendVerticalScrollbar(_messageScrollbarRect, _scroll, BookDetailMaximum);
+        }
 
-        const double buttonH = 33;
+        var compact = SimsNative.Plugins.PlumbobUI.ButtonMetrics(SimsNative.Plugins.ButtonSize.Compact);
+        double buttonH = compact.Height;
         double buttonY = Rect.MaxY - Math.Floor(buttonH * 3.0 / 2.0);
-        double backW = Math.Max(65, Math.Ceiling((BookBack?.Size.Width ?? 0) + 20));
-        double pageW = Math.Max(65, Math.Ceiling((BookPageLabel?.Size.Width ?? 0) + 12));
-        double nextW = Math.Max(65, Math.Ceiling((BookNext?.Size.Width ?? 0) + 20));
+        double backW = compact.Fit(Math.Max(BookBack?.Size.Width ?? 0, BookNext?.Size.Width ?? 0), inset: 16);
+        double pageW = compact.Fit(BookPageLabel?.Size.Width ?? 0, inset: 6);
+        double nextW = backW;
         BookBackRect = new CGRect(Rect.MinX + 49, buttonY, backW, buttonH);
-        double pageX = Math.Max(Rect.MinX + 130, BookBackRect.MaxX + 8);
+        double pageX = Math.Max(Rect.MinX + backW * 2, BookBackRect.MaxX + 8);
         BookPageRect = new CGRect(pageX, buttonY, pageW, buttonH);
-        double nextX = Math.Max(Rect.MinX + 195, BookPageRect.MaxX + 8);
+        double nextX = Math.Max(Rect.MinX + nextW * 3, BookPageRect.MaxX + 8);
         BookNextRect = new CGRect(nextX, buttonY, nextW, buttonH);
 
         var buttonRects = new List<CGRect>(Labels.Count);
         foreach (var label in Labels)
         {
-            double okW = Math.Max(65, Math.Ceiling(label.Size.Width) + 20);
+            double okW = compact.Fit(label.Size.Width);
             buttonRects.Add(new CGRect(Rect.MaxX - okW - 20, buttonY, okW, buttonH));
         }
         _buttonRects = buttonRects;
@@ -1062,16 +1044,16 @@ public sealed class OriginalDialogOverlay
 
         if (!string.Equals(_cachedPhoneBookBannerText, bannerText, StringComparison.Ordinal))
         {
-            PhoneBookBannerLabel = Label(bannerText, TitleFont, Device, DefaultTextColor);
+            PhoneBookBannerLabel = Label(ClassicUi.FitLine(TitleFont, bannerText, 540), TitleFont, Device, DefaultTextColor);
             _cachedPhoneBookBannerText = bannerText;
         }
 
-        const double buttonHeight = 33;
+        const double buttonHeight = SimsNative.Plugins.PlumbobUI.ButtonHeight;
         double buttonY = Rect.MaxY - Math.Floor(buttonHeight * 3.0 / 2.0);
         var buttonRects = new List<CGRect>(Labels.Count);
         for (int index = 0; index < Labels.Count; index++)
         {
-            double buttonWidth = Math.Max(100, Math.Ceiling(Labels[index].Size.Width) + 20);
+            double buttonWidth = ClassicUi.DialogButtonSize(Labels[index].Size.Width, buttonHeight).Width;
             double x = index == 0 ? Rect.MinX + 20 : Rect.MaxX - buttonWidth - 20;
             buttonRects.Add(new CGRect(x, buttonY, buttonWidth, buttonHeight));
         }
@@ -1079,7 +1061,7 @@ public sealed class OriginalDialogOverlay
 
         CGSize iconSize = PhoneIcon?.Size ?? new CGSize(33, 23);
         PhoneIconRect = new CGRect(
-            Rect.MinX + Math.Floor((Rect.Width - 23) / 2.0),
+            Rect.MinX + Math.Floor((Rect.Width - iconSize.Width) / 2.0),
             buttonY + 5,
             iconSize.Width,
             iconSize.Height);
@@ -1172,7 +1154,9 @@ public sealed class OriginalDialogOverlay
 
     public bool EndButtonPress()
     {
-        bool wasPressed = Pressed is not null || BookBackPressed || BookNextPressed;
+        bool wasPressed = Dialog.IsBookScreen
+            ? Pressed != null && Pressed == Hovered || BookBackPressed && BookBackHovered || BookNextPressed && BookNextHovered
+            : Pressed is not null;
         Pressed = null;
         BookBackPressed = false;
         BookNextPressed = false;
@@ -1181,6 +1165,7 @@ public sealed class OriginalDialogOverlay
 
     public void ClearHover()
     {
+        _scrollbarDrag = null;
         _lastHoverLocal = null;
         Hovered = null;
         TutorialCloseBoxHovered = false;
@@ -1240,7 +1225,7 @@ public sealed class OriginalDialogOverlay
                 {
                     try
                     {
-                        var tipImage = Label(foundSlot.Name, TooltipFont, Device, (0, 0, 0));
+                        var tipImage = Label(ClassicUi.FitLine(TooltipFont, foundSlot.Name, 190), TooltipFont, Device, (0, 0, 0));
                         double width = tipImage.Size.Width + 8;
                         double height = tipImage.Size.Height + 6;
                         var tipRect = new CGRect(
@@ -1289,7 +1274,7 @@ public sealed class OriginalDialogOverlay
         if (!Submitting && TutorialCloseBoxRect.Contains(local))
             return 0;
 
-        if (Dialog.Kind == 3)
+        if (Dialog.Kind == 3 && Editor is null)
         {
             bool wasFocused = InputFocused;
             InputFocused = InputRect.Contains(local);
@@ -1299,7 +1284,8 @@ public sealed class OriginalDialogOverlay
 
         int visibleCount = Math.Max(1, (int)BodyRect.Height / Math.Max(1, MessageBodyFont.LineHeight));
         int maxMsgScroll = Math.Max(0, _message.Count - visibleCount);
-        if (ApplyScrollbarClick(local, _messageScrollbarRect, ref _scroll, maxMsgScroll, visibleCount))
+        if (ApplyScrollbarClick(local, _messageScrollbarRect, ref _scroll,
+            Dialog.IsBookScreen ? BookDetailMaximum : maxMsgScroll, Dialog.IsBookScreen ? BookDetailLines : visibleCount))
             return null;
 
         if (Dialog.IsBookScreen)
@@ -1315,14 +1301,12 @@ public sealed class OriginalDialogOverlay
             }
             if (BookBackRect.Contains(local) && BookPage > 0)
             {
-                BookPage -= 1;
-                SelectBook(BookPage * 4);
+                MoveBookPage(-1);
                 return null;
             }
             if (BookNextRect.Contains(local) && BookPage + 1 < pageCount)
             {
-                BookPage += 1;
-                SelectBook(BookPage * 4);
+                MoveBookPage(1);
                 return null;
             }
         }
@@ -1351,8 +1335,11 @@ public sealed class OriginalDialogOverlay
 
     private void SelectBook(int index)
     {
-        if (index == BookSelectedIndex
-            || _bookCatalog?.Entries is not { } entries
+        if (index == BookSelectedIndex) return;
+        BookIngredientTooltip = null;
+        BookHoveredRowIndex = null;
+        _scrollbarDrag = null;
+        if (_bookCatalog?.Entries is not { } entries
             || BookSelectedIndex < 0 || BookSelectedIndex >= entries.Count
             || index < 0 || index >= entries.Count)
         {
@@ -1374,7 +1361,9 @@ public sealed class OriginalDialogOverlay
             return;
 
         int pageCount = Math.Max(1, ((_bookCatalog?.Entries.Count ?? 0) + 3) / 4);
-        BookPage = Math.Clamp(BookPage + delta, 0, pageCount - 1);
+        int next = Math.Clamp(BookPage + delta, 0, pageCount - 1);
+        if (next == BookPage) return;
+        BookPage = next;
         SelectBook(BookPage * 4);
     }
 
@@ -1382,11 +1371,11 @@ public sealed class OriginalDialogOverlay
     {
         var local = new CGPoint(point.X / scale, point.Y / scale);
         const int visibleCount = PhoneBookVisibleRows;
-        int maxFamilyScroll = Math.Max(0, (Dialog.PhoneBook?.Count ?? 0) - visibleCount);
+        int maxFamilyScroll = PhoneScrollMaximum(true);
         if (ApplyScrollbarClick(local, _phoneBookFamilyScrollbarRect, ref _familyScroll, maxFamilyScroll, visibleCount))
             return new PhoneBookAction.ChangedSelection();
 
-        int maxContactScroll = Math.Max(0, (PhoneBookFamilyAt(_selectedFamily)?.Contacts.Count ?? 0) - visibleCount);
+        int maxContactScroll = PhoneScrollMaximum(false);
         if (ApplyScrollbarClick(local, _phoneBookContactScrollbarRect, ref _contactScroll, maxContactScroll, visibleCount))
             return new PhoneBookAction.ChangedSelection();
 
@@ -1477,9 +1466,47 @@ public sealed class OriginalDialogOverlay
         return family.Contacts[idx].NeighborId;
     }
 
+    private int PhoneScrollMaximum(bool family)
+    {
+        int count = (family ? Dialog.PhoneBook?.Count : PhoneBookFamilyAt(_selectedFamily)?.Contacts.Count) ?? 0;
+        return Math.Max(0, count - PhoneBookVisibleRows);
+    }
+
+    internal bool BeginScrollbarDrag(CGPoint point, double scale)
+    {
+        _scrollbarDrag = null;
+        var local = new CGPoint(point.X / scale, point.Y / scale);
+        bool family = _phoneBookFamilyScrollbarRect.Contains(local);
+        var bar = Dialog.IsBookScreen ? BookDetailBar : family ? _phoneBookFamilyScrollbarRect : _phoneBookContactScrollbarRect;
+        if (bar.Width == 0 || !bar.Contains(local)) return false;
+        var thumb = Dialog.IsBookScreen
+            ? ScrollbarThumbRect(bar, _scroll, BookDetailMaximum)
+            : ScrollbarThumbRect(bar, family ? _familyScroll : _contactScroll, PhoneScrollMaximum(family));
+        if (!thumb.Contains(local)) return false;
+        _scrollbarDrag = (family, local.Y - thumb.Y);
+        return true;
+    }
+
+    internal bool DragScrollbar(CGPoint point, double scale, bool release)
+    {
+        if (_scrollbarDrag is not { } drag) return false;
+        if (release) _scrollbarDrag = null;
+        if (Dialog.IsBookScreen)
+        {
+            _scroll = DragOffset(_messageScrollbarRect, point.Y / scale - drag.Grab, ScrollbarButtonHeight, BookDetailMaximum);
+            return true;
+        }
+        var bar = drag.Family ? _phoneBookFamilyScrollbarRect : _phoneBookContactScrollbarRect;
+        int index = DragOffset(bar, point.Y / scale - drag.Grab, ScrollbarButtonHeight, PhoneScrollMaximum(drag.Family));
+        if (drag.Family) _familyScroll = index;
+        else _contactScroll = index;
+        return true;
+    }
+
     public void ScrollPhoneBook(float delta, CGPoint point, double scale)
     {
         var local = new CGPoint(point.X / scale, point.Y / scale);
+        if (delta == 0) return;
         int amount = Math.Max(1, Math.Abs((int)Math.Round(delta, MidpointRounding.AwayFromZero)));
         const int visibleCount = PhoneBookVisibleRows;
         if (PhoneBookFamilyRect.Contains(local))
@@ -1488,7 +1515,7 @@ public sealed class OriginalDialogOverlay
             int step = delta > 0 ? -amount : amount;
             _familyScroll = Math.Clamp(_familyScroll + step, 0, Math.Max(0, count - visibleCount));
         }
-        else
+        else if (PhoneBookContactRect.Contains(local))
         {
             int count = PhoneBookFamilyAt(_selectedFamily)?.Contacts.Count ?? 0;
             int step = delta > 0 ? -amount : amount;
@@ -1552,6 +1579,7 @@ public sealed class OriginalDialogOverlay
             return PhoneBookAccessibilityControls;
 
         var result = new List<(string Label, CGRect Rect)>();
+        if (Editor != null) result.Add(("Biography", InputRect));
         if (Dialog.IsBookScreen)
         {
             foreach (var row in _bookRows)
@@ -1608,7 +1636,7 @@ public sealed class OriginalDialogOverlay
     {
         int visibleCount = Math.Max(1, (int)BodyRect.Height / Math.Max(1, MessageBodyFont.LineHeight));
         int rounded = (int)Math.Round(delta, MidpointRounding.AwayFromZero);
-        _scroll = Math.Clamp(_scroll + rounded, 0, Math.Max(0, _message.Count - visibleCount));
+        _scroll = Math.Clamp(_scroll + rounded, 0, Dialog.IsBookScreen ? BookDetailMaximum : Math.Max(0, _message.Count - visibleCount));
     }
 
     private void RefreshInputLabel()
@@ -1620,6 +1648,11 @@ public sealed class OriginalDialogOverlay
     public void UpdateText(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (Editor is { } editor)
+        {
+            editor.Reset(value);
+            return;
+        }
         const int maxInputLength = 64;
         if (value.Length > maxInputLength)
             return;
@@ -1628,7 +1661,7 @@ public sealed class OriginalDialogOverlay
             if (c is '\n' or '\r' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029' or '\0')
                 return;
         }
-        Text = value;
+        _text = value;
         RefreshInputLabel();
     }
 }

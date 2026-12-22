@@ -7,7 +7,11 @@
 #endif
 layout(set = 2, binding = 0) uniform sampler2D art;
 layout(set = 2, binding = 1) uniform sampler2D depthMap;
+#ifdef SPRITE_ATLAS
+layout(location = 0) flat in vec4 inRect;
+#else
 layout(location = 0) in vec2 inUV;
+#endif
 layout(location = 1) flat in vec4 inTint;
 layout(location = 2) flat in vec4 inDepthInterval;
 #ifdef SPRITE_ATLAS
@@ -171,8 +175,10 @@ vec4 reshapeEdge(
 
 void main() {
 #ifdef SPRITE_ATLAS
-    ivec2 artDims = ivec2(inAtlas.zw);
+    ivec2 artDims = ivec2(abs(inAtlas.zw));
     ivec2 depthDims = artDims;
+    vec2 inUV = (gl_FragCoord.xy - inRect.xy) * inRect.zw;
+    if (inAtlas.z < 0.0) inUV.x = 1.0 - inUV.x;
 #else
     ivec2 artDims = textureSize(art, 0);
     ivec2 depthDims = textureSize(depthMap, 0);
@@ -181,7 +187,11 @@ void main() {
     vec2 halfTexel = 0.5 / texSize;
     vec2 clampedUV = clamp(inUV, halfTexel, 1.0 - halfTexel);
     vec2 texel = clampedUV * texSize;
+#ifdef SPRITE_ATLAS
+    vec2 fw = max(texSize * inRect.zw, vec2(1e-4));
+#else
     vec2 fw = max(fwidth(texel), vec2(1e-4));
+#endif
     // inDepthInterval.z: alpha cutoff; edge pass below 0 draws only the mostly covered band, above 1 only the rest.
     float cutoff = inDepthInterval.z < 0.0 ? -inDepthInterval.z : (inDepthInterval.z > 1.0 ? inDepthInterval.z - 1.0 : inDepthInterval.z);
 

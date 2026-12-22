@@ -110,7 +110,8 @@ public sealed class ObjectRegistry
     public IReadOnlyDictionary<uint, ObjectEntry> ByGuid => _byGuid;
     public IReadOnlyList<(ObjectScan Scan, string Folder)> Folders { get; }
     public IReadOnlyList<(ObjectScan Scan, string Archive)> Archives { get; }
-    public IReadOnlyList<(string Source, string Error)> Unreadable { get; }
+    private readonly List<(string Source, string Error)> _unreadable;
+    public IReadOnlyList<(string Source, string Error)> Unreadable => _unreadable;
     public List<string> TuningIssues { get; } = new();
     public byte GameEditionMask { get; }
     public IffFile? UiText { get; }
@@ -129,7 +130,7 @@ public sealed class ObjectRegistry
         _byGuid = byGuid;
         Folders = folders;
         Archives = archives;
-        Unreadable = unreadable;
+        _unreadable = unreadable;
         GameEditionMask = gameEditionMask;
         UiText = uiText;
         GameRoot = gameRoot;
@@ -244,6 +245,24 @@ public sealed class ObjectRegistry
             candidate.Definition[ObjdField.SubIndex] == ushort.MaxValue);
     }
 
+    public void RegisterLinkedObjects(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            try
+            {
+                var file = IffFile.OpenLazyReadOnly(path);
+                if (file.Find(ResourceType.Parse("PVAR"), 1) is { } link &&
+                    ObjectVariant.Resolve(file, link, _byGuid) is { } variant)
+                    RegisterFile(variant, file.Source, ObjectScan.Downloads);
+            }
+            catch (Exception error) when (error is ResourceFormatException or IOException or UnauthorizedAccessException)
+            {
+                _unreadable.Add((path, error.Message));
+            }
+        }
+    }
+
     public static ObjectRegistry ScanPeopleOnly(string game, string? people = null) =>
         ScanCore(game, people, skipDisabled: false, peopleOnly: true);
 
@@ -323,6 +342,7 @@ public sealed class ObjectRegistry
         var seen = new HashSet<(string, ushort)>(EqualityComparer<(string, ushort)>.Default);
         var pins = new List<CachedArchiveIff[]>();
         var overrideGuids = new HashSet<uint>();
+        var variants = new List<(IffFile File, IffChunk Link)>();
 
         void RegisterFile(ObjectScan scan, string source, IffFile file, bool overridesArchives = false)
         {
@@ -363,7 +383,9 @@ public sealed class ObjectRegistry
             IffFile file;
             try { file = IffFile.OpenLazyReadOnly(path); }
             catch (ResourceFormatException error) { unreadable.Add((path, error.Message)); return; }
-            RegisterFile(scan, path, file, overridesArchives);
+            if (scan == ObjectScan.Downloads && file.Find(ResourceType.Parse("PVAR"), 1) is { } link)
+                variants.Add((file, link));
+            else RegisterFile(scan, path, file, overridesArchives);
         }
 
         void ReplayCachedArchive(ObjectScan scan, string archivePath, CachedArchiveIff[] files, (string ItemName, string Error)[] bad)
@@ -524,6 +546,12 @@ public sealed class ObjectRegistry
             ScanPackage(ObjectScan.Spellbound, ["ExpansionPack7"], ["ExpansionPack7.far"]);
             foreach (var fanExpansion in FanExpansionFolders(game))
                 ScanPackage(ObjectScan.FanExpansion, [fanExpansion], []);
+        }
+        foreach (var (file, link) in variants)
+        {
+            if (ObjectVariant.Resolve(file, link, byGuid) is { } variant)
+                RegisterFile(ObjectScan.Downloads, file.Source, variant);
+            else unreadable.Add((file.Source, "Missing or incompatible object template"));
         }
         IffFile? uiText = null;
         foreach (var folder in new[] { Resolve(game, "GameData"), game })

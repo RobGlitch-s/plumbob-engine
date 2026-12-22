@@ -58,6 +58,7 @@ __pycache__/
 !/tools/package_release.command
 !/tools/package_windows.ps1
 !/tools/play_sdl.command
+!/tools/ui_studio.command
 !/tools/seal_pack_resources.py
 !/tools/checks/
 /tools/checks/*
@@ -78,7 +79,17 @@ __pycache__/
 *.rgba
 *.depth8
 *.dxil
+*.dxbc
 
 /tools/rea/node_modules/
 /.codex/config.toml
 /.mcp.json
+
+!/tools/dev
+!/tools/workflow/
+!/tools/test_native.command
+!/tools/checks/check_sdl_script.py
+!/tools/checks/check_sdl_shadow_pixels.py
+!/tools/checks/check_sdl_road_markings.py
+!/tools/checks/check_sdl_contact_shadows.py
+!/tools/checks/check_sdl_metal_bindings.py

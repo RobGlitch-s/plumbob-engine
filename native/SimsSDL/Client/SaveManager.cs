@@ -9,7 +9,7 @@ using SimsEngine.Simulation;
 
 namespace SimsSDL.Client;
 
-public static class SaveManager
+public static partial class SaveManager
 {
     public const int MaxAutomaticBackups = 5;
     public const int MaxDisplayNameLength = 36;
@@ -137,7 +137,7 @@ public static class SaveManager
         {
             string? profileUserDir = ResolveExistingUserDataDirectory(profileDir, number);
             bool isImported = profileUserDir is not null;
-            string? userDir = profileUserDir ?? ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), number);
+            string? userDir = profileUserDir ?? ResolveGameNeighborhood(gameRoot, number);
             if (userDir is null)
                 continue;
 
@@ -207,7 +207,7 @@ public static class SaveManager
 
         var profileDir = ProfileDirectory(dataRoot, profileId);
         string? sourceDir = ResolveExistingUserDataDirectory(profileDir, sourceNeighborhood);
-        if (sourceDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), sourceNeighborhood) is not null)
+        if (sourceDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveGameNeighborhood(gameRoot, sourceNeighborhood) is not null)
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, sourceNeighborhood);
             sourceDir = ResolveExistingUserDataDirectory(profileDir, sourceNeighborhood);
@@ -255,7 +255,7 @@ public static class SaveManager
 
         var profileDir = ProfileDirectory(dataRoot, profileId);
         string? userDir = ResolveExistingUserDataDirectory(profileDir, neighborhood);
-        if (userDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveExistingUserDataDirectory(OriginalSavesRoot(gameRoot), neighborhood) is not null)
+        if (userDir is null && !string.IsNullOrWhiteSpace(gameRoot) && ResolveGameNeighborhood(gameRoot, neighborhood) is not null)
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, neighborhood);
             userDir = ResolveExistingUserDataDirectory(profileDir, neighborhood);
@@ -374,17 +374,13 @@ public static class SaveManager
 
         try
         {
-            bool unleashed = Directory.Exists(Path.Combine(gameRoot, "ExpansionPack5"));
+            bool unleashed = Directory.Exists(Path.Combine(gameRoot, "ExpansionPack5")) &&
+                SimsSimulation.Neighborhoods.ImportedLayout(userDataDir) != "classic";
             float houseScale = unleashed ? 2f : 1f;
             ushort locationsId = unleashed ? (ushort)4 : (ushort)1;
 
             SimsBitmap? mapBmp = null;
-            string? mapDir = Directory.EnumerateDirectories(userDataDir)
-                .FirstOrDefault(d => string.Equals(Path.GetFileName(d), "Map", StringComparison.OrdinalIgnoreCase));
-            string? customMap = mapDir is null
-                ? null
-                : Directory.EnumerateFiles(mapDir)
-                    .FirstOrDefault(f => string.Equals(Path.GetFileName(f), "NScreen.bmp", StringComparison.OrdinalIgnoreCase));
+            string? customMap = SimsSimulation.Neighborhoods.CustomMap(userDataDir);
             if (customMap is not null)
             {
                 try { mapBmp = new SimsBitmap(File.ReadAllBytes(customMap)); } catch { }
@@ -525,7 +521,7 @@ public static class SaveManager
             int cropW;
             int cropH;
             double aspect = targetWidth / (double)Math.Max(1, targetHeight);
-            if (unleashed && canvasW >= 800 && canvasH >= 600)
+            if (customMap is null && unleashed && canvasW >= 800 && canvasH >= 600)
             {
                 double minW = 396.0;
                 double minH = minW / aspect;
@@ -614,7 +610,7 @@ public static class SaveManager
                 try
                 {
                     var fam = Family.Read(ngh, famChunk);
-                    if (fam.Members.Count == 0 || (fam.Flags & 0x18) == 0x18)
+                    if (fam.Members.Count == 0 || SimsSimulation.NeighborhoodPopulation.IsVisitorFamily(famChunk.Id) || (fam.Flags & 0x18) == 0x18)
                         continue;
                     if (fam.HouseNumber > 0)
                         housed.Add(fam);
@@ -711,18 +707,20 @@ public static class SaveManager
     private static int AllocateNextNeighborhoodNumber(string gameRoot, string profileDir)
     {
         var used = SimsSimulation.Neighborhoods.Visible(profileDir, gameRoot).ToHashSet();
+        used.UnionWith(SimsSimulation.Neighborhoods.Installed(profileDir));
         for (int n = 1; n <= SimsSimulation.Neighborhoods.Maximum; n++)
         {
-            if (!used.Contains(n))
+            if (!used.Contains(n) && !File.Exists(Path.Combine(profileDir, SimsSimulation.Neighborhoods.DirectoryName(n))))
                 return n;
         }
 
         throw new InvalidOperationException($"Maximum of {SimsSimulation.Neighborhoods.Maximum} neighborhoods reached.");
     }
 
-    // Pasta com os saves originais do jogador (na Legacy Collection, a pasta "Jogos Salvos").
-    private static string? OriginalSavesRoot(string? gameRoot) =>
-        string.IsNullOrWhiteSpace(gameRoot) ? gameRoot : SimsSimulation.OriginalSaves.Root(gameRoot);
+    private static string? ResolveGameNeighborhood(string? gameRoot, int neighborhood) =>
+        string.IsNullOrWhiteSpace(gameRoot) ? null :
+        SimsSimulation.ProfileBootstrap.LegacyNeighborhoods(SimsSimulation.ProfileBootstrap.LegacyRoot(gameRoot))
+            .GetValueOrDefault(neighborhood) ?? ResolveExistingUserDataDirectory(gameRoot, neighborhood);
 
     private static string? ResolveExistingUserDataDirectory(string? root, int neighborhood)
     {
@@ -784,7 +782,7 @@ public static class SaveManager
         return null;
     }
 
-    private static void WriteTownName(string userDir, string name)
+    private static void WriteTownName(string userDir, string name, string? layout = null)
     {
         Directory.CreateDirectory(userDir);
         var existingFile = Directory.EnumerateFiles(userDir, "*.json", SearchOption.TopDirectoryOnly)
@@ -805,6 +803,7 @@ public static class SaveManager
         }
 
         rootObj["name"] = name;
+        if (layout != null) rootObj["layout"] = layout;
         WriteBytesAtomically(targetPath, Encoding.UTF8.GetBytes(rootObj.ToJsonString(JsonOptions)));
     }
 
@@ -869,7 +868,7 @@ public static class SaveManager
                 try
                 {
                     var fam = Family.Read(ngh, famChunk);
-                    if (fam.Members.Count == 0 || (fam.Flags & 0x18) == 0x18)
+                    if (fam.Members.Count == 0 || SimsSimulation.NeighborhoodPopulation.IsVisitorFamily(famChunk.Id) || (fam.Flags & 0x18) == 0x18)
                         continue;
 
                     householdCount++;

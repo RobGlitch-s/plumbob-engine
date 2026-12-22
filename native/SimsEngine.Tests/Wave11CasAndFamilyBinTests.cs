@@ -184,11 +184,10 @@ public sealed class Wave11CasAndFamilyBinTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void Catalog_AgainstInstalledGame_IncludesCmxItemsAndUnisexChildBodies()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var childCatalog = HouseholdAppearance.Catalog(gameDir, null, "f", "child", "lgt");
         Assert.NotEmpty(childCatalog.Heads);

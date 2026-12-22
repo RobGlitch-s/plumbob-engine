@@ -22,13 +22,13 @@ public sealed class Wave6ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void IsInsideLotEdge_ExcludesOuterBorderTilesPerFun00433136()
     {
         var gameDir = LocateGameDirectory();
         var housePath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(housePath))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(housePath);
 
         var bootstrap = WorldBootstrap.Load(gameDir, housePath!);
         var bella = Assert.IsType<XPerson>(bootstrap.World.ObjectById(18));
@@ -52,14 +52,15 @@ public sealed class Wave6ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void EvictAndWriteSavedSimulationState_PreserveVersion1EightCategoryBudgetDaysPerFun0046d38c()
     {
         var gameDir = LocateGameDirectory();
         var housePath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var nghPath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (gameDir is null || !File.Exists(housePath) || !File.Exists(nghPath))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(housePath);
+        TestGameLocator.RequireFile(nghPath);
 
         var tempProfile = Path.Combine(Path.GetTempPath(), $"sims-wave6-evict-{Guid.NewGuid():N}");
         try

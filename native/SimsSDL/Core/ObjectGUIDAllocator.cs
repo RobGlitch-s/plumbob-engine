@@ -177,7 +177,7 @@ public sealed partial class GameContent
             return existing;
         }
 
-        var used = Packs.ValidateBaseObjects(Root, collectAll: true);
+        var used = Packs.ValidateBaseObjects(new BaseGameResources(Root), collectAll: true);
         foreach (var obj in Packs.Objects)
         {
             used.Add(obj.Guid);

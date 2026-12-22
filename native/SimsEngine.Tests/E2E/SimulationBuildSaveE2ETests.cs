@@ -213,8 +213,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T1_F18_01_ProductionLotValuationAndNgbhSync_Calls00_08_09()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -260,8 +259,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T1_F18_02_GenericSimsCall03_DismissesActiveProductionDialog()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -289,8 +287,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T1_F18_03_GenericSimsCall05_CalculatesProductionNetWorthOrUpkeepWithoutThrow()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -317,8 +314,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T1_F18_04_GenericSimsCall2A_RefreshesSelectionAcrossStateClassesWithoutThrow()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -355,8 +351,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T1_F18_05_GenericSimsCall1AAnd2B_ExecuteProductionStateUpdates()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -398,8 +393,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T2_F18_01_InvalidGenericSimsCallSubcall_RaisesError2AAndContainedInThread()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -444,8 +438,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T2_F18_02_GenericSimsCall05_OnEmptyOrCommunityLot_ReturnsFalseSafely()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var simlessLot = E2EHarness.FindHouseSource(gameDir, 1, 21) is not null ? (short)21 : (short)5;
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, simlessLot);
@@ -475,8 +468,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T2_F18_03_GenericSimsCall2A_ZeroSlotOrNonPerson_NoOpsCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -503,8 +495,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T2_F18_04_GenericSimsCall03_WithNoDialogsOpen_IsIdempotentNoOp()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -525,8 +516,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F18")]
     public void T2_F18_05_GenericSimsCallInitialization_OnFreshMoveInBeforeSave()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 9))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 9);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 9);
         using var server = E2EHarness.StartServer(profile, house: 0);
@@ -561,8 +551,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T1_F19_01_FireAndFirefighterEmergentLoop_SpreadsAndRunsCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -617,8 +606,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T1_F19_02_BurglarAndAlarmEmergentLoop_ExecutesWithoutErrors()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -664,8 +652,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T1_F19_03_EmergentNpcsAndControllers_SpawnAndTickWithoutThreadErrors()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -734,8 +721,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T1_F19_04_CareerCatalogAndSpecialEffectPrimitive_ExecuteCleanly()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -779,8 +765,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T1_F19_05_MultiStoryRoutingMoveOutOfWayAndFreeWillAutonomy()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -881,8 +866,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T2_F19_01_WalledInUnreachableTarget_FailsRouteWithoutCrossingWalls()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -938,8 +922,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T2_F19_02_VmStepLimitAndEmptyTree_ContainedCleanlyWithoutHang()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -985,8 +968,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T2_F19_03_FireOnPoolBoundaryAndOutOfBounds_ContainedSafely()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1035,8 +1017,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T2_F19_04_MissedCarpoolAndSchoolGradeBoundaries_HandledWithoutCrash()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1095,8 +1076,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F19")]
     public void T2_F19_05_FreeWillOff_SuppressesAutonomousObjectQueuing()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1129,8 +1109,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T1_F20_01_BuildModeToolsWallsFloorsPoolRoofAndUndoRedo()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1192,8 +1171,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T1_F20_02_TerrainToolsRaiseFlattenAndWaterTool()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1275,8 +1253,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T1_F20_03_BuyModeCatalogPagesRotationAndDepreciationSell()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1338,8 +1315,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T1_F20_04_SaveAndLoadHouseAndNeighborhoodRoundTrip()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         int expectedBudget;
@@ -1409,12 +1385,42 @@ public sealed class SimulationBuildSaveE2ETests
     }
 
     [Fact]
+    public void HouseholdBiographyPersistsAfterSaveAndReload()
+    {
+        var gameDir = E2EHarness.RequireGameDir(5);
+        using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
+        var text = "Café\n\n" + new string('x', 500);
+        uint guid;
+        string? name;
+        using (var server = E2EHarness.StartServer(profile, house: 5))
+        {
+            var sim = FirstHouseholdSim(server.World!);
+            var objectID = sim.Id;
+            name = sim.Name;
+            var read = server.HandleJson("biography", new { objectID }).GetProperty("result");
+            guid = read.GetProperty("guid").GetUInt32();
+            Assert.False(server.HandleJson("biography", new { objectID, guid = guid ^ 1, text }).GetProperty("ok").GetBoolean());
+            Assert.False(server.HandleJson("biography", new { objectID, guid, text = "bad\0" }).GetProperty("ok").GetBoolean());
+            Assert.False(server.HandleJson("biography", new { objectID, guid, text = "👋" }).GetProperty("ok").GetBoolean());
+            Assert.Equal(read.GetProperty("text").GetString(), server.HandleJson("biography", new { objectID }).GetProperty("result").GetProperty("text").GetString());
+            var edit = server.HandleJson("biography", new { objectID, guid, text });
+            Assert.True(edit.GetProperty("ok").GetBoolean(), edit.ToString());
+            var save = server.HandleJson("save", new { slot = "classic", canonical = true });
+            Assert.True(save.GetProperty("ok").GetBoolean(), save.ToString());
+        }
+        using var reopened = E2EHarness.StartServer(profile, house: 5);
+        var person = reopened.World!.WalkOrder.OfType<XPerson>().Single(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == guid);
+        Assert.Equal(name, person.Name);
+        var result = reopened.HandleJson("biography", new { objectID = person.Id });
+        Assert.Equal(text, result.GetProperty("result").GetProperty("text").GetString());
+    }
+
+    [Fact]
     [Trait("Tier", "Tier1")]
     [Trait("Feature", "F20")]
     public void T1_F20_05_ClassicSaveCompatibility_WithoutNeighborhoodStubs()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         var housePath = Path.Combine(profile.UserData, "Houses", "House05.iff");
@@ -1447,8 +1453,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T2_F20_01_InvalidPlacementAndInsufficientFunds_RejectedWithoutMutation()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1494,8 +1499,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T2_F20_02_InUseObjectBlockedUnlessMoveObjectsOn()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1543,8 +1547,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T2_F20_03_UndoRedoStackBoundariesAndRedoClearance()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1580,8 +1583,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T2_F20_04_SaveFailurePreservesExistingSaveAndBackups()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1633,8 +1635,7 @@ public sealed class SimulationBuildSaveE2ETests
     [Trait("Feature", "F20")]
     public void T2_F20_05_MissingPackAndUnknownObjectGuid_HandledGracefullyOnLoad()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         var missingPack = new SaveCompatibility.PackRecord("local.missing-pack", "1.0.0");
         Assert.Throws<SaveCompatibility.MissingPacksException>(() =>

@@ -10,7 +10,7 @@ public sealed partial class LotRenderer : IDisposable
 {
     public static readonly float OriginalUIBlue = (float)Math.Pow((82.0 / 255.0 + 0.055) / 1.055, 2.4);
 
-    private const int MaxLamps = 16;
+    private const int MaxLamps = 64;
 
     private const int MaxCachedDynamicTextures = 256;
 
@@ -749,11 +749,6 @@ public sealed partial class LotRenderer : IDisposable
         Collect(all, _surfaceInfoTexture);
         Collect(all, _drawnDepth);
         Collect(all, _surfaceSourceTexture);
-        Collect(all, _frameUpscaleColor);
-        Collect(all, _frameUpscaleDepth);
-        Collect(all, _frameUpscaleFace);
-        Collect(all, _frameUpscaleEasu);
-        Collect(all, _frameUpscaleLayer);
         Collect(all, _depthSpritePrepassDepth);
         Collect(all, _depthSpriteColorTexture);
         Collect(all, _emptyTransparent);
@@ -1032,7 +1027,7 @@ public sealed partial class LotRenderer : IDisposable
             image.Width,
             image.Height,
             depth8,
-            depth8 ? data : SpritePixels.PremultipliedSRGB(data, decontaminateEdges: true, width: image.Width, height: image.Height));
+            depth8 ? data : SpritePixels.PremultipliedSRGB(data, decontaminateEdges: !image.ProjectedArt, width: image.Width, height: image.Height));
     }
 
     private string? _animationTexturePathRoot;
@@ -2744,6 +2739,9 @@ public sealed partial class LotRenderer : IDisposable
         _pickerDirty = false;
         return built;
     }
+
+    internal ScenePicker.HitResult? SampleAt(Vector2 point, Vector2 canvas) =>
+        PickScenePoint(point, canvas) is { } location ? EnsurePicker()?.Hit(location, EffectiveVisualZoom) : null;
 
     private Vector2? PickScenePoint(Vector2 point, Vector2 canvas)
     {

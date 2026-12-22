@@ -2,6 +2,9 @@
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.dotnet:$PATH"
 task_root="${0:A:h:h}"
+if [[ -z "${PLUMBOB_JOB:-}" ]]; then
+  exec python3 "$task_root/tools/workflow/guard.py" "${0:A}" "$@"
+fi
 export DOTNET_CLI_HOME="${DOTNET_CLI_HOME:-$task_root/runtime/dotnet}"
 export NUGET_PACKAGES="${NUGET_PACKAGES:-$task_root/runtime/nuget}"
 mkdir -p "$DOTNET_CLI_HOME" "$NUGET_PACKAGES"

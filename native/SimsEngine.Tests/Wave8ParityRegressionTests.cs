@@ -94,13 +94,13 @@ public sealed class Wave8ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void PersonBalloonAndFireSpeechIcon_FloatAboveHeadAndColorKeyGraySquareUnlit()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-wave8-balloon-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -161,11 +161,10 @@ public sealed class Wave8ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void FireAudio_ResolvesAllFireCuesAndStingFireSurvivesStopOwnerSounds()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-wave8-audio-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);

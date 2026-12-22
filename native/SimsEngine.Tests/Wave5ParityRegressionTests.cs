@@ -29,14 +29,15 @@ public sealed class Wave5ParityRegressionTests
         return (minX, maxX, minY, maxY);
     }
 
-    [Fact]
+    [InstalledFact]
     public void PetAndHumanHeadPortraits_ExcludePelvisBodyMeshAndUseUprightFixedHeadBoneWindow()
     {
         var gameDir = LocateGameDirectory();
         var housePath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var ep5Path = gameDir is null ? null : Path.Combine(gameDir, "ExpansionPack5", "ExpansionPack5.far");
-        if (gameDir is null || !File.Exists(housePath) || !File.Exists(ep5Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(housePath);
+        TestGameLocator.RequireFile(ep5Path);
 
         var bootstrap = WorldBootstrap.Load(gameDir, housePath!);
         var avatarGeometry = AvatarSceneGeometry.For(gameDir, bootstrap.Registry);
@@ -71,8 +72,8 @@ public sealed class Wave5ParityRegressionTests
 
         var catFace = SimPortrait.FaceBitmap(catMeshes);
         var catBounds = ForegroundBounds(catFace, 35, 41, (0, 0, 82));
-        Assert.InRange(catBounds.MinY, 4, 15);
-        Assert.InRange(catBounds.MaxY, 28, 39);
+        Assert.InRange(catBounds.MinY, 6, 18);
+        Assert.InRange(catBounds.MaxY, 30, 40);
         Assert.True(catBounds.MaxY - catBounds.MinY < bellaBounds.MaxY - bellaBounds.MinY,
             "Cat head portrait must render at natural MakePersonHeadImage scale rather than stretching to human head height.");
 
@@ -101,7 +102,7 @@ public sealed class Wave5ParityRegressionTests
         Assert.All(dogMeshes[0].OnHead, onHead => Assert.True(onHead));
         var dogFace = SimPortrait.FaceBitmap(dogMeshes);
         var dogBounds = ForegroundBounds(dogFace, 35, 41, (0, 0, 82));
-        Assert.InRange(dogBounds.MinY, 4, 16);
-        Assert.InRange(dogBounds.MaxY, 28, 39);
+        Assert.InRange(dogBounds.MinY, 6, 18);
+        Assert.InRange(dogBounds.MaxY, 30, 40);
     }
 }

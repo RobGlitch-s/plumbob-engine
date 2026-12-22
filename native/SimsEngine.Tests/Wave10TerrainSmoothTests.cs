@@ -151,12 +151,12 @@ public sealed class Wave10TerrainSmoothTests
         Assert.Equal((byte)2, terrain.Height(30, 30));
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSimulationServer_ArchitectureBatchSmoothTerrain_SupportsUndoRedoAndSingleArchitectureCommand()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "sims-wave10-terrain-" + Guid.NewGuid().ToString("N"));
         try

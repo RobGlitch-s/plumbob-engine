@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Serialization;
 using SimsSDL;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
@@ -100,7 +101,6 @@ public sealed class OriginalFamilyPickerOverlay
         }
     }
 
-    public readonly record struct DrawItem(OriginalGameplayOverlay.Image Image, CGRect Rect, Vector4 UV);
 
     public abstract record Action
     {
@@ -169,7 +169,7 @@ public sealed class OriginalFamilyPickerOverlay
         [Control.Add] = OriginalFamilyPickerLayout.AddRect,
         [Control.Delete] = OriginalFamilyPickerLayout.DeleteRect,
         [Control.MoveIn] = OriginalFamilyPickerLayout.MoveInRect,
-        [Control.Cancel] = new CGRect(143, 529, 114, 62)
+        [Control.Cancel] = OriginalFamilyPickerLayout.Bounds("cancel")
     };
 
     private const double FontPaddingPx = 3.0;
@@ -183,12 +183,12 @@ public sealed class OriginalFamilyPickerOverlay
     private readonly OriginalGameplayOverlay.Image _background;
     private readonly OriginalGameplayOverlay.Image _row;
     private readonly OriginalGameplayOverlay.Image _peopleTemplate;
-    private readonly OriginalGameplayOverlay.Image? _scrollBar;
-    private readonly Dictionary<Control, (OriginalGameplayOverlay.Image Image, int Frames)> _buttons;
-    private readonly OriginalGameplayOverlay.Image _tileButton;
+    private readonly ClassicScrollbar? _scrollBar;
+    private readonly Dictionary<Control, (OriginalGameplayOverlay.Image Bitmap, OriginalGameplayOverlay.Image Sharp)> _buttons = [];
+    private readonly SimsVectorUiKit.CreationButton _cancelButton;
+    private Control? _pressed;
+    private int? _pressedFamily;
     private readonly CGRect _cancelRect;
-    private readonly OriginalGameplayOverlay.Image _cancelCaptionNormal;
-    private readonly OriginalGameplayOverlay.Image _cancelCaptionHover;
     private readonly OriginalGameplayOverlay.Image _title;
     private readonly RowAssets[] _rowAssets;
     private readonly double _netWorthBoxWidth;
@@ -203,7 +203,8 @@ public sealed class OriginalFamilyPickerOverlay
     private double? _tooltipStartedAt;
 
     private (int Row, int Member)? _hoveredMember;
-    private int? _hoveredScrollArrow;
+    private CGPoint? _pointer;
+    private double? _thumbGrab;
     private int _scroll;
 
     public int House { get; }
@@ -297,20 +298,20 @@ public sealed class OriginalFamilyPickerOverlay
         _peopleTemplate = Upload("UIGraphics/cpanel/People/PeopleTemplate.bmp");
         try
         {
-            _scrollBar = Upload("UIGraphics/Nbhd/ScrollBar.bmp");
+            _scrollBar = new(new SimsBitmap(content.Read(ClassicScrollbar.PickerResource)), picker: true);
         }
         catch
         {
             _scrollBar = null;
         }
 
-        _buttons = new Dictionary<Control, (OriginalGameplayOverlay.Image Image, int Frames)>
+        foreach (var (control, id) in new[] { (Control.Add, "add"), (Control.Delete, "delete"), (Control.MoveIn, "move") })
         {
-            [Control.Add] = (Upload("UIGraphics/Nbhd/PAFAddFamily.bmp"), 4),
-            [Control.Delete] = (Upload("UIGraphics/Nbhd/PAFDeleteFamily.bmp"), 4),
-            [Control.MoveIn] = (Upload("UIGraphics/Nbhd/PAFMoveIn.bmp"), 4)
-        };
-        _tileButton = Upload("UIGraphics/Nbhd/NbhdTileBtn.bmp");
+            string shape = OriginalFamilyPickerLayout.Shape(id);
+            _buttons[control] = (SimsVectorUiKit.SelectorStrip(content, device, shape, null, false),
+                SimsVectorUiKit.SelectorStrip(content, device, shape, null, true));
+        }
+        _cancelButton = new(content, device, font12);
 
         _title = Render(strings.PickFamily(8, "SELECT A FAMILY"), font16, NormalTextColor);
 
@@ -388,10 +389,7 @@ public sealed class OriginalFamilyPickerOverlay
             [Control.Cancel] = strings.PickFamily(15, "Back to Neighborhood")
         };
 
-        double cancelWidth = Math.Max(91.0, font12.TextWidth(cancelLabel) + 70.0);
-        _cancelRect = new CGRect(Math.Floor(200.0 - cancelWidth / 2.0), 529.0, cancelWidth, 62.0);
-        _cancelCaptionNormal = Render(cancelLabel, font12, NormalTextColor);
-        _cancelCaptionHover = Render(cancelLabel, font12, HoverTextColor);
+        _cancelRect = OriginalFamilyPickerLayout.CancelButtonRect(font12.TextWidth(cancelLabel));
 
         var tips = new List<(CGRect Rect, string Text)>(3)
         {
@@ -427,18 +425,8 @@ public sealed class OriginalFamilyPickerOverlay
     private static CGRect DownArrowRect =>
         new(ScrollbarRect.MinX, ScrollbarRect.MaxY - ScrollArrowHeight, ScrollbarRect.Width, ScrollArrowHeight);
 
-    private CGRect ThumbRect
-    {
-        get
-        {
-            double minY = ScrollbarRect.MinY + ScrollArrowHeight;
-            double maxY = ScrollbarRect.MaxY - ScrollArrowHeight - ScrollThumbHeight;
-            int maxScroll = Math.Max(1, Families.Count - RowsPerPage);
-            double fraction = _scroll / (double)maxScroll;
-            double y = Math.Round(minY + fraction * (maxY - minY), MidpointRounding.AwayFromZero);
-            return new CGRect(ScrollbarRect.MinX, y, ScrollbarRect.Width, ScrollThumbHeight);
-        }
-    }
+    private int MaxScroll => Math.Max(0, Families.Count - RowsPerPage);
+    private CGRect ThumbRect => ClassicScrollbar.ScrollbarThumbRect(ScrollbarRect, _scroll, MaxScroll, ScrollArrowHeight);
 
     private static (double Left, double Top, double Factor) Transform(CGSize canvas, float uiScale = 1f)
     {
@@ -459,7 +447,7 @@ public sealed class OriginalFamilyPickerOverlay
         new(RowOrigin.X, RowOrigin.Y + visibleIndex * RowPitch, RowSize.Width, RowSize.Height);
 
     private int MemberSlotCount(int index) =>
-        Math.Min(8, Math.Max(Families[index].Members.Count, _memberPortraits[index].Length));
+        Math.Min(SimsNative.Plugins.PlumbobUI.FamilyMemberLimit, Math.Max(Families[index].Members.Count, _memberPortraits[index].Length));
 
     private bool HasMemberSlot(int rowIndex, int member)
     {
@@ -469,7 +457,7 @@ public sealed class OriginalFamilyPickerOverlay
     }
 
     private static CGRect MemberFrameRect(CGRect rowRect, int member) =>
-        new(rowRect.MinX + 110.0 + member * 48.0, rowRect.MinY + 20.0, 45.0, 45.0);
+        OriginalFamilyPickerLayout.MemberFrameRect(new(rowRect.MinX, rowRect.MinY), member);
 
     private int VisibleEnd => Math.Min(Families.Count, _scroll + RowsPerPage);
 
@@ -490,18 +478,74 @@ public sealed class OriginalFamilyPickerOverlay
         _activeTooltip = tip;
     }
 
+    private Control? ControlAt(CGPoint local)
+    {
+        foreach (var control in AllControls)
+        {
+            var rect = RectFor(control);
+            if (control == Control.Cancel ? _cancelButton.Contains(rect, local)
+                : SimsVectorUiKit.SelectorContains(_buttons[control].Sharp, rect, local))
+                return control;
+        }
+        return null;
+    }
+
+    internal bool BeginPress(CGPoint point, CGSize canvas, float scale)
+    {
+        Hover(point, canvas, scale);
+        if (HasScrollbar && _pointer is { } local && ContainsRect(ThumbRect, local))
+        {
+            _thumbGrab = local.Y - ThumbRect.Y;
+            return true;
+        }
+        _pressed = HoveredControl;
+        _pressedFamily = _pressed is Control.Delete or Control.MoveIn ? SelectedFamily?.Id : null;
+        return _pressed != null;
+    }
+
+    private bool Pressed(Control control) => _pressed == control && HoveredControl == control &&
+        (_pressedFamily == null || _pressedFamily == SelectedFamily?.Id);
+
+    internal bool EndPress(CGPoint point, CGSize canvas, float scale)
+    {
+        Hover(point, canvas, scale);
+        if (_thumbGrab != null && _pointer is { } local)
+        {
+            _thumbGrab = null;
+            RefreshHover(local);
+            return false;
+        }
+        bool accept = _pressed is { } control && Pressed(control);
+        _pressed = null;
+        _pressedFamily = null;
+        return accept;
+    }
+
+    internal void CancelPress()
+    {
+        _thumbGrab = null;
+        _pointer = null;
+        _pressed = null;
+        _pressedFamily = null;
+        HoveredControl = null;
+        SetActiveTooltip(null);
+    }
+
     public void Hover(CGPoint point, CGSize canvas, float uiScale = 1f)
     {
         var local = Logical(point, canvas, uiScale);
-        Control? hitControl = null;
-        foreach (var control in AllControls)
+        _pointer = local;
+        if (_thumbGrab is { } grab)
         {
-            if (ContainsRect(RectFor(control), local))
-            {
-                hitControl = control;
-                break;
-            }
+            _scroll = ClassicScrollbar.DragOffset(ScrollbarRect, local.Y - grab, ScrollArrowHeight, MaxScroll);
+            return;
         }
+        RefreshHover(local);
+    }
+
+    private void RefreshHover(CGPoint local)
+    {
+        Control? hitControl = ControlAt(local);
 
         HoveredControl = hitControl is { } hc && IsEnabled(hc) ? hc : null;
 
@@ -516,26 +560,6 @@ public sealed class OriginalFamilyPickerOverlay
         }
 
         HoveredRow = hitRow;
-
-        if (HasScrollbar)
-        {
-            if (ContainsRect(UpArrowRect, local))
-            {
-                _hoveredScrollArrow = -1;
-            }
-            else if (ContainsRect(DownArrowRect, local))
-            {
-                _hoveredScrollArrow = 1;
-            }
-            else
-            {
-                _hoveredScrollArrow = null;
-            }
-        }
-        else
-        {
-            _hoveredScrollArrow = null;
-        }
 
         _hoveredMember = null;
         if (HoveredRow is { } rowIndex)
@@ -605,40 +629,10 @@ public sealed class OriginalFamilyPickerOverlay
     public Action? Click(CGPoint point, CGSize canvas, float uiScale = 1f)
     {
         var local = Logical(point, canvas, uiScale);
-        if (HasScrollbar && ContainsRect(ScrollbarRect, local))
+        if (HasScrollbar && ClassicScrollbar.ApplyScrollbarClick(local, ScrollbarRect, ref _scroll, MaxScroll, RowsPerPage, ScrollArrowHeight))
         {
-            if (ContainsRect(UpArrowRect, local))
-            {
-                Scroll(-1);
-            }
-            else if (ContainsRect(DownArrowRect, local))
-            {
-                Scroll(1);
-            }
-            else
-            {
-                var currentThumb = ThumbRect;
-                if (local.Y < currentThumb.MinY)
-                {
-                    Scroll(-RowsPerPage);
-                }
-                else if (local.Y > currentThumb.MaxY)
-                {
-                    Scroll(RowsPerPage);
-                }
-                else
-                {
-                    double minY = ScrollbarRect.MinY + ScrollArrowHeight;
-                    double maxY = ScrollbarRect.MaxY - ScrollArrowHeight - ScrollThumbHeight;
-                    int maxScroll = Math.Max(0, Families.Count - RowsPerPage);
-                    if (maxY > minY && maxScroll > 0)
-                    {
-                        double ratio = Math.Min(1.0, Math.Max(0.0, (local.Y - ScrollThumbHeight / 2.0 - minY) / (maxY - minY)));
-                        _scroll = (int)Math.Round(ratio * maxScroll, MidpointRounding.AwayFromZero);
-                    }
-                }
-            }
-
+            _pointer = local;
+            RefreshHover(local);
             return null;
         }
 
@@ -651,17 +645,7 @@ public sealed class OriginalFamilyPickerOverlay
             }
         }
 
-        Control? hit = null;
-        foreach (var control in AllControls)
-        {
-            if (ContainsRect(RectFor(control), local))
-            {
-                hit = control;
-                break;
-            }
-        }
-
-        if (hit is not { } clicked || !IsEnabled(clicked))
+        if (ControlAt(local) is not { } clicked || !IsEnabled(clicked))
         {
             return null;
         }
@@ -678,12 +662,14 @@ public sealed class OriginalFamilyPickerOverlay
 
     public void Scroll(int delta)
     {
-        _scroll = Math.Min(Math.Max(0, _scroll + delta), Math.Max(0, Families.Count - RowsPerPage));
+        if (_thumbGrab != null) return;
+        _scroll = Math.Clamp(_scroll + delta, 0, MaxScroll);
+        if (_pointer is { } pointer) RefreshHover(pointer);
     }
 
     public void MoveSelection(int delta)
     {
-        if (Families.Count == 0)
+        if (Families.Count == 0 || _thumbGrab != null)
         {
             return;
         }
@@ -701,6 +687,7 @@ public sealed class OriginalFamilyPickerOverlay
         {
             _scroll = next - RowsPerPage + 1;
         }
+        if (_pointer is { } pointer) RefreshHover(pointer);
     }
 
     public IReadOnlyList<(string Label, CGRect Rect)> Controls(CGSize canvas, float uiScale = 1f)
@@ -733,6 +720,7 @@ public sealed class OriginalFamilyPickerOverlay
         {
             result.Add(("Scroll Up", Screen(UpArrowRect)));
             result.Add(("Scroll Down", Screen(DownArrowRect)));
+            result.Add(("Scroll Thumb", Screen(ThumbRect)));
         }
 
         return result;
@@ -749,15 +737,8 @@ public sealed class OriginalFamilyPickerOverlay
         var bgImg = sharp
             ? SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFamilyPickerBackground(IsMagicTown, scale: 3))
             : _background;
-        var rowImg = sharp
-            ? SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderListRowStrip(
-                Math.Max(64, (int)Math.Round(RowSize.Width)),
-                Math.Max(24, (int)Math.Round(RowSize.Height)),
-                scale: 3))
-            : _row;
-        var peopleImg = sharp
-            ? SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderPeopleTemplateStrip(45, scale: 4))
-            : _peopleTemplate;
+        var rowImg = ClassicUi.FamilyRowStrip(_row, (int)RowSize.Width);
+        var peopleImg = ClassicUi.PortraitStrip(_peopleTemplate);
 
         var items = new List<DrawItem>
         {
@@ -765,10 +746,8 @@ public sealed class OriginalFamilyPickerOverlay
             new(bgImg, Screen(new CGRect(0.0, 0.0, 800.0, 600.0)), whole)
         };
 
-        items.Add(new DrawItem(
-            _title,
-            Screen(new CGRect((800.0 - _title.Size.Width) / 2.0, 6.0 - FontPaddingPx, _title.Size.Width, _title.Size.Height)),
-            whole));
+        var heading = OriginalFamilyPickerLayout.Bounds("heading");
+        items.Add(new(_title, Screen(new CGRect(heading.MidX - _title.Size.Width / 2, heading.Y, _title.Size.Width, _title.Size.Height))));
 
         for (int slot = 0; slot < RowsPerPage; slot++)
         {
@@ -812,13 +791,7 @@ public sealed class OriginalFamilyPickerOverlay
 
                 if (member < _memberPortraits[index].Length && _memberPortraits[index][member] is { } portrait)
                 {
-                    double pw = portrait.Size.Width;
-                    double ph = portrait.Size.Height;
-                    var portraitRect = new CGRect(
-                        frameRect.MinX + Math.Floor((frameRect.Width - pw) / 2.0),
-                        frameRect.MinY + Math.Floor((frameRect.Height - ph) / 2.0),
-                        pw,
-                        ph);
+                    var portraitRect = OriginalFamilyPickerLayout.MemberPortraitRect(frameRect, portrait.Size);
                     items.Add(new DrawItem(portrait, Screen(portraitRect), whole));
                 }
             }
@@ -853,113 +826,22 @@ public sealed class OriginalFamilyPickerOverlay
             }
         }
 
-        if (HasScrollbar && sharp)
-        {
-            int sw = Math.Max(16, (int)Math.Round(ScrollbarRect.Width));
-            int sh = Math.Max(20, (int)Math.Round(ScrollArrowHeight));
-            var upImg = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 1, hovered: _hoveredScrollArrow == -1, scale: 4));
-            var trackImg = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 3, scale: 4));
-            var downImg = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollbarCap(sw, sh, kind: 2, hovered: _hoveredScrollArrow == 1, scale: 4));
-            var thumbRect = ThumbRect;
-            int th = Math.Max(20, (int)Math.Round(thumbRect.Height));
-            var thumbImg = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderScrollbarCap(sw, th, kind: 0, scale: 4));
-
-            items.Add(new DrawItem(upImg, Screen(UpArrowRect), whole));
-            double trackH = Math.Max(0.0, DownArrowRect.MinY - UpArrowRect.MaxY);
-            if (trackH > 0.0)
-                items.Add(new DrawItem(trackImg, Screen(new CGRect(ScrollbarRect.MinX, UpArrowRect.MaxY, ScrollbarRect.Width, trackH)), whole));
-            items.Add(new DrawItem(downImg, Screen(DownArrowRect), whole));
-            items.Add(new DrawItem(thumbImg, Screen(thumbRect), whole));
-        }
-        else if (HasScrollbar && _scrollBar is { } scrollBar)
-        {
-            const float tileU = 25f / 300f;
-            float upFrame = _hoveredScrollArrow == -1 ? 1f : 0f;
-            items.Add(new DrawItem(scrollBar, Screen(UpArrowRect), new Vector4(upFrame * tileU, 0f, tileU, 1f)));
-
-            double trackY = UpArrowRect.MaxY;
-            double trackEndY = DownArrowRect.MinY;
-            while (trackY < trackEndY)
-            {
-                double segH = Math.Min(ScrollArrowHeight, trackEndY - trackY);
-                float dv = (float)(segH / ScrollArrowHeight);
-                items.Add(new DrawItem(
-                    scrollBar,
-                    Screen(new CGRect(ScrollbarRect.MinX, trackY, ScrollbarRect.Width, segH)),
-                    new Vector4(3f * tileU, 0f, tileU, dv)));
-                trackY += segH;
-            }
-
-            float downFrame = _hoveredScrollArrow == 1 ? 5f : 4f;
-            items.Add(new DrawItem(scrollBar, Screen(DownArrowRect), new Vector4(downFrame * tileU, 0f, tileU, 1f)));
-
-            items.Add(new DrawItem(scrollBar, Screen(ThumbRect), new Vector4(2f * tileU, 0f, tileU, 1f)));
-        }
+        if (HasScrollbar)
+            _scrollBar!.Draw(ScrollbarRect, _scroll, MaxScroll, _thumbGrab == null ? _pointer : null,
+                (image, rect) => items.Add(new(image, Screen(rect), whole)));
 
         foreach (var control in AllControls)
         {
-            if (!_buttons.TryGetValue(control, out var sheet))
+            int state = ClassicUi.ButtonState(HoveredControl == control, Pressed(control), !IsEnabled(control));
+            if (control == Control.Cancel)
             {
+                var parts = _cancelButton.Draw(_cancelRect, _labels[control], state);
+                items.Add(new(parts.Face.Image, Screen(parts.Face.Rect), parts.Face.UV));
+                items.Add(new(parts.Label.Image, Screen(parts.Label.Rect), parts.Label.UV));
                 continue;
             }
-
-            var cRect = RectFor(control);
-            int frame = !IsEnabled(control) ? 3 : HoveredControl == control ? 2 : 0;
-            items.Add(new DrawItem(
-                sheet.Image,
-                Screen(cRect),
-                new Vector4(frame / (float)sheet.Frames, 0f, 1f / sheet.Frames, 1f)));
-        }
-
-        {
-            var cRect = _cancelRect;
-            bool isHovered = HoveredControl == Control.Cancel;
-            float frame = isHovered ? 2f : 0f;
-            if (sharp)
-            {
-                var vecCancel = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderSlantedButtonStrip(
-                    Math.Max(32, (int)Math.Round(cRect.Width)),
-                    Math.Max(24, (int)Math.Round(cRect.Height)),
-                    scale: 4));
-                items.Add(new DrawItem(
-                    vecCancel,
-                    Screen(cRect),
-                    new Vector4(frame * 0.25f, 0f, 0.25f, 1f)));
-            }
-            else
-            {
-                double cap = Math.Min(45.0, cRect.Width / 2.0);
-                float u = (float)(cap / _tileButton.Size.Width);
-                const float quarter = 0.25f;
-                (double X, double Width, float U0, float Du)[] slices =
-                [
-                    (cRect.MinX, cap, frame * quarter, u),
-                    (cRect.MinX + cap, cRect.Width - cap * 2.0, frame * quarter + u, quarter - u * 2f),
-                    (cRect.MaxX - cap, cap, (frame + 1f) * quarter - u, u)
-                ];
-                foreach (var (x, width, u0, du) in slices)
-                {
-                    if (width <= 0.0)
-                    {
-                        continue;
-                    }
-
-                    items.Add(new DrawItem(
-                        _tileButton,
-                        Screen(new CGRect(x, cRect.MinY, width, cRect.Height)),
-                        new Vector4(u0, 0f, du, 1f)));
-                }
-            }
-
-            var caption = isHovered ? _cancelCaptionHover : _cancelCaptionNormal;
-            items.Add(new DrawItem(
-                caption,
-                Screen(new CGRect(
-                    cRect.MidX - caption.Size.Width / 2.0,
-                    cRect.MidY - caption.Size.Height / 2.0,
-                    caption.Size.Width,
-                    caption.Size.Height)),
-                whole));
+            var strip = _buttons[control];
+            items.Add(ClassicUi.Frame(sharp ? strip.Sharp : strip.Bitmap, Screen(RectFor(control)), state));
         }
 
         if (_activeTooltip is { } activeTip &&

@@ -41,7 +41,7 @@ internal static partial class SceneExporter
                 var diagonal = rooms.HasRoomDividingDiagonal(x, y);
                 if (!diagonal) continue;
                 var vertical = (rooms.DiagonalKind(x, y) & 0x20) != 0;
-                var points = vertical ? new[] { (14, 1), (1, 14) } : new[] { (1, 1), (14, 14) };
+                var points = vertical ? new[] { (12, 4), (4, 12) } : new[] { (4, 4), (12, 12) };
                 var rooms2 = new[] { pair.First, pair.Second };
                 var centre = camera.CameraPoint(x + 0.5f, y + 0.5f);
                 for (var i = 0; i < 2; i++)
@@ -49,14 +49,14 @@ internal static partial class SceneExporter
                     if (!selected.Contains(rooms2[i]) || rooms.IsOutside(rooms2[i])) continue;
                     var p = camera.CameraPoint(x + points[i].Item1 / 16f, y + points[i].Item2 / 16f);
                     var left = (p.X - p.Y) < (centre.X - centre.Y);
-                    Walk(x, y, left ? 0 : 1, left ? 1 : 0);
+                    Walk(x, y, left ? 0 : 1, left ? 1 : 0, p.X + p.Y <= centre.X + centre.Y);
                 }
             }
         }
 
-        void Walk(int x, int y, int raiseMin, int cutMax)
+        void Walk(int x, int y, int raiseMin, int cutMax, bool lowerOrigin = true)
         {
-            mask[y * lotSize + x] = true;
+            if (lowerOrigin) mask[y * lotSize + x] = true;
             var origin = camera.CameraPoint(x + 0.5f, y + 0.5f);
             int originX = (int)MathF.Floor(origin.X), originY = (int)MathF.Floor(origin.Y);
             var originAltitude = Altitude(x, y);
@@ -307,9 +307,9 @@ internal static partial class SceneExporter
         public int? StoriesOverride;
         public string? FanGroundKey;
         public string? StairwellKey;
-        public Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int> WallTextures = [];
-        public Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> WallJunctionTextures = [];
-        public Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> WallJunctionDepthTextures = [];
+        public Dictionary<(ushort Pattern, WallStyleArt Style, int Frame, bool Down, int Zoom, bool SealTop), int> WallTextures = [];
+        public Dictionary<(int Zoom, int Frame, bool LoweredSheet, ulong Trim), int> WallJunctionTextures = [];
+        public Dictionary<(int Zoom, int Frame, bool LoweredSheet, ulong Trim), int> WallJunctionDepthTextures = [];
         public Dictionary<(int Configuration, int Width, int Height), int> WallDepthTextures = [];
         public Dictionary<(int Texture, int Width, bool Right), int> WallStripTextures = [];
         public Dictionary<(int Left, int Right), int> WallSplitTextures = [];
@@ -735,9 +735,9 @@ internal static partial class SceneExporter
         (int X, int Y)? cutawaySim,
         int cutawayZoom,
         bool raiseHoveredWalls,
-        Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int> wallTextures,
-        Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> wallJunctionTextures,
-        Dictionary<(int Zoom, int Frame, bool LoweredSheet), int> wallJunctionDepthTextures,
+        Dictionary<(ushort Pattern, WallStyleArt Style, int Frame, bool Down, int Zoom, bool SealTop), int> wallTextures,
+        Dictionary<(int Zoom, int Frame, bool LoweredSheet, ulong Trim), int> wallJunctionTextures,
+        Dictionary<(int Zoom, int Frame, bool LoweredSheet, ulong Trim), int> wallJunctionDepthTextures,
         Dictionary<(int Configuration, int Width, int Height), int> wallDepthTextures,
         Dictionary<(int Texture, int Width, bool Right), int> wallStripTextures,
         Dictionary<(int Left, int Right), int> wallSplitTextures,

@@ -104,11 +104,10 @@ public sealed class OffLotTransitTests
         Assert.Empty(world.OffLotTransit.DepartingPeople);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SchoolBus_EntersFromOffScreenAndDrivesOutPastScreenOnHouse05()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);

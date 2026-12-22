@@ -35,12 +35,6 @@ public sealed class OriginalBuyOverlay
 
     private readonly SimsBitmapFont _clockFont;
     private readonly SimsBitmapFont _tooltipFont;
-    private readonly OriginalGameplayOverlay.Image _universal;
-    private readonly OriginalGameplayOverlay.Image _vectorUniversal;
-    private OriginalGameplayOverlay.Image ActiveUniversal => SimsBitmapFont.SharpTextEnabled ? _vectorUniversal : _universal;
-    private readonly OriginalGameplayOverlay.Image _patch;
-    private readonly OriginalGameplayOverlay.Image _vectorPatch;
-    private OriginalGameplayOverlay.Image ActivePatch => SimsBitmapFont.SharpTextEnabled ? _vectorPatch : _patch;
     private readonly OriginalGameplayOverlay.Image[] _buttons;
     private readonly OriginalGameplayOverlay.Image[] _roomButtons;
     private readonly OriginalGameplayOverlay.Image[] _subSortButtons;
@@ -50,7 +44,7 @@ public sealed class OriginalBuyOverlay
     private readonly OriginalUIStrings _strings;
     private readonly OriginalGameplayOverlay.Image _frame;
     private readonly OriginalGameplayOverlay.Image _vectorFrame;
-    private OriginalGameplayOverlay.Image ActiveFrame => SimsBitmapFont.SharpTextEnabled ? _vectorFrame : _frame;
+    internal OriginalGameplayOverlay.Image ActiveFrame => SimsBitmapFont.SharpTextEnabled ? _vectorFrame : _frame;
     private readonly OriginalGameplayOverlay.Image _unknown;
     private readonly OriginalGameplayOverlay.Image _previous;
     private readonly OriginalGameplayOverlay.Image _next;
@@ -110,8 +104,23 @@ public sealed class OriginalBuyOverlay
     public BuyCatalogPage.Item? SelectedItem =>
         Selected is { } guid ? Page?.Items.FirstOrDefault(item => item.Guid == guid) : null;
 
+    private readonly ClassicControlPanel _panel;
+
+    private PanelIcon FunctionIcon(int index) => PanelIcon.Strip(OriginalBuyLayout.Positions[index], _buttons[index].Size, 33);
+
+    internal SimsNative.Plugins.PluginWindow Definition() => _panel.Definition(layout =>
+    {
+        for (int i = 0; i < _buttons.Length; i++)
+        {
+            string category = OriginalBuyLayout.Categories[i];
+            FunctionIcon(i).Place(layout, "category." + category.ToLowerInvariant(), category, "UIGraphics/cpanel/Catalog/BuyF" + category + ".bmp");
+        }
+        _panel.PlaceCatalog(layout, OriginalBuyLayout.Grid(layout.Size), _previous, _next);
+    });
+
     public OriginalBuyOverlay(GameContent content, SimsBitmapFont font, UIDevice device, OriginalUIStrings strings)
     {
+        _panel = new(content, device, SimsVectorUiKit.ModePatchKind.Buy);
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(strings);
 
@@ -127,38 +136,21 @@ public sealed class OriginalBuyOverlay
             return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
         }
 
-        var targa = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
-        _universal = OriginalGameplayOverlay.CreateImage(device, targa.Width, targa.Height, targa.Rgba);
-        _patch = LoadBitmap("Backgrounds/BuyPatch.bmp");
-        try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Buy, scale: 8)); } catch { _vectorPatch = _patch; }
-
-        OriginalGameplayOverlay.Image LoadCategoryButton(string path, string vectorKey)
-        {
-            var pixels = new SimsBitmap(content.Read("UIGraphics/cpanel/" + path));
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                int w1x = Math.Max(1, pixels.Width / 4);
-                int h1x = Math.Max(1, pixels.Height);
-                if (SimsVectorUiKit.TryRenderBuyCategoryStrip(vectorKey, w1x, h1x, scale: 4) is { } vec)
-                    return SimsVectorUiKit.ToOverlayImage(vec);
-            }
-            return OriginalGameplayOverlay.CreateImage(device, pixels.Width, pixels.Height, pixels.Rgba, magenta: true);
-        }
 
         _buttons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.Categories.Count];
         for (int i = 0; i < OriginalBuyLayout.Categories.Count; i++)
-            _buttons[i] = LoadCategoryButton("Catalog/BuyF" + OriginalBuyLayout.Categories[i] + ".bmp", "BuyF" + OriginalBuyLayout.Categories[i]);
+            _buttons[i] = _panel.LoadIcon(device, "Catalog/BuyF" + OriginalBuyLayout.Categories[i] + ".bmp", "BuyF" + OriginalBuyLayout.Categories[i]);
 
         _roomButtons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.RoomNames.Count];
         for (int i = 0; i < OriginalBuyLayout.RoomNames.Count; i++)
-            _roomButtons[i] = LoadCategoryButton("Catalog/BuyR" + OriginalBuyLayout.RoomNames[i] + ".bmp", "BuyR" + OriginalBuyLayout.RoomNames[i]);
+            _roomButtons[i] = _panel.LoadIcon(device, "Catalog/BuyR" + OriginalBuyLayout.RoomNames[i] + ".bmp", "BuyR" + OriginalBuyLayout.RoomNames[i]);
 
         _subSortButtons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.RoomSubSortNames.Count];
         for (int i = 0; i < OriginalBuyLayout.RoomSubSortNames.Count; i++)
         {
             string name = OriginalBuyLayout.RoomSubSortNames[i];
             string path = "Catalog/SubSortIcons/RoomSubsort/BuySubSortRoom" + name + ".bmp";
-            _subSortButtons[i] = LoadCategoryButton(path, "BuySub_Room_" + name);
+            _subSortButtons[i] = _panel.LoadIcon(device, path, "BuySub_Room_" + name);
         }
 
         OriginalGameplayOverlay.Image LoadBackButton(string path, string glyphStem)
@@ -173,8 +165,8 @@ public sealed class OriginalBuyOverlay
         for (int i = 0; i < OriginalBuyLayout.RoomNames.Count; i++)
             _backButtons[i] = LoadBackButton("Catalog/BackButtons/BackR" + OriginalBuyLayout.RoomNames[i] + ".bmp", "CPanel.Buy.buyr_" + OriginalBuyLayout.RoomNames[i].ToLowerInvariant());
 
-        var otherButton = LoadCategoryButton("Catalog/SubSortIcons/BuySubSortOther.bmp", "BuySub_Other");
-        var allButton = LoadCategoryButton("Catalog/SubSortIcons/BuySubSortAll.bmp", "BuySub_All");
+        var otherButton = _panel.LoadIcon(device, "Catalog/SubSortIcons/BuySubSortOther.bmp", "BuySub_Other");
+        var allButton = _panel.LoadIcon(device, "Catalog/SubSortIcons/BuySubSortAll.bmp", "BuySub_All");
 
         _functionBackButtons = new OriginalGameplayOverlay.Image[OriginalBuyLayout.Categories.Count];
         for (int i = 0; i < OriginalBuyLayout.Categories.Count; i++)
@@ -188,12 +180,12 @@ public sealed class OriginalBuyOverlay
             string folder = index == 7 ? "Miscellaneous" : name;
             var images = new OriginalGameplayOverlay.Image[8];
             for (int sortIdx = 0; sortIdx < baseSortNames.Length; sortIdx++)
-                images[sortIdx] = LoadCategoryButton($"Catalog/SubSortIcons/{folder}/BuySubSort{baseSortNames[sortIdx]}.bmp", $"BuySub_{folder}_{baseSortNames[sortIdx]}");
+                images[sortIdx] = _panel.LoadIcon(device, $"Catalog/SubSortIcons/{folder}/BuySubSort{baseSortNames[sortIdx]}.bmp", $"BuySub_{folder}_{baseSortNames[sortIdx]}");
 
             if (index == 7)
             {
-                images[4] = LoadCategoryButton("Catalog/SubSortIcons/Miscellaneous/BuySubSortPets.bmp", "BuySubSortPets");
-                images[5] = LoadCategoryButton("Catalog/SubSortIcons/Miscellaneous/BuySubSortMagic.bmp", "BuySub_Miscellaneous_Magic");
+                images[4] = _panel.LoadIcon(device, "Catalog/SubSortIcons/Miscellaneous/BuySubSortPets.bmp", "BuySubSortPets");
+                images[5] = _panel.LoadIcon(device, "Catalog/SubSortIcons/Miscellaneous/BuySubSortMagic.bmp", "BuySub_Miscellaneous_Magic");
             }
             else
             {
@@ -231,7 +223,6 @@ public sealed class OriginalBuyOverlay
         {
             _pluginCategoryIcon = null;
         }
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     private static SimsBitmapFont? TryLoadFont(GameContent content, string path)
@@ -455,7 +446,7 @@ public sealed class OriginalBuyOverlay
             Selection.Cancel();
     }
 
-    private OriginalGameplayOverlay.Image? LoadThumbnail(GameplayPanelState.Image? image, string resolvedRoot)
+    internal OriginalGameplayOverlay.Image? LoadThumbnail(GameplayPanelState.Image? image, string resolvedRoot)
     {
         if (image is null)
             return null;
@@ -520,9 +511,7 @@ public sealed class OriginalBuyOverlay
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        int hour = state.Hours % 12 == 0 ? 12 : state.Hours % 12;
-        string meridiem = _strings.PanelTip(state.Hours < 12 ? 21 : 22, state.Hours < 12 ? "AM" : "PM");
-        string clock = string.Create(CultureInfo.InvariantCulture, $"{hour}:{state.Minutes:D2} {meridiem}");
+        string clock = _strings.ClockText(state.Hours, state.Minutes);
         string money = state.Budget is { } budget ? "§" + OriginalGameplayOverlay.Grouped(budget) : string.Empty;
         string key = clock + money;
         if (string.Equals(key, _statusKey, StringComparison.Ordinal))
@@ -643,24 +632,17 @@ public sealed class OriginalBuyOverlay
         return result;
     }
 
-    private CGRect CategoryRect(int index, CGSize canvas)
+    private CGRect CategoryRect(int index, CGSize canvas) => CategoryIcon(index).Rect(canvas.Height);
+
+    private PanelIcon CategoryIcon(int index)
     {
-        var image = FunctionSubSorting
-            ? _functionSubSortButtons[FunctionCategory][index]
-            : SubSorting
-                ? _subSortButtons[index]
-                : RoomMode
-                    ? _roomButtons[index]
-                    : _buttons[index];
-        var positions = FunctionSubSorting
-            ? OriginalBuyLayout.FunctionSubsortPositions
-            : SubSorting
-                ? OriginalBuyLayout.RoomSubSortPositions
-                : RoomMode
-                    ? OriginalBuyLayout.RoomPositions
-                    : OriginalBuyLayout.Positions;
-        return new CGRect(positions[index], new CGSize(image.Size.Width / 4.0, image.Size.Height))
-            .OffsetBy(0, canvas.Height - 150);
+        if (FunctionSubSorting)
+            return PanelIcon.Strip(OriginalBuyLayout.FunctionSubsortPositions[index], _functionSubSortButtons[FunctionCategory][index].Size, 33);
+        if (SubSorting)
+            return PanelIcon.Strip(OriginalBuyLayout.RoomSubSortPositions[index], _subSortButtons[index].Size, 33);
+        return RoomMode
+            ? PanelIcon.Strip(OriginalBuyLayout.RoomPositions[index], _roomButtons[index].Size, 33)
+            : FunctionIcon(index);
     }
 
     private CGRect BackRect(CGSize canvas)
@@ -963,7 +945,7 @@ public sealed class OriginalBuyOverlay
 
     public void ClearHover() => HoveredPoint = null;
 
-    private OriginalGameplayOverlay.Image? PriceTooltip(int price, bool unaffordable)
+    internal OriginalGameplayOverlay.Image? PriceTooltip(int price, bool unaffordable)
     {
         string key = $"{price}:{(unaffordable ? 1 : 0)}";
         if (_priceTips.TryGetValue(key, out var cached))
@@ -1009,14 +991,17 @@ public sealed class OriginalBuyOverlay
         return null;
     }
 
-    public List<OriginalGameplayOverlay.Part> Parts(CGSize canvas, int? budget = null)
+    internal OriginalGameplayOverlay.Image PageArrow(bool forward) => forward ? _next : _previous;
+
+    internal OriginalGameplayOverlay.Part ThumbnailIcon(OriginalGameplayOverlay.Image? image, GameplayPanelState.Image? spec, bool highlighted) =>
+        OriginalBuildOverlay.Icon(image, spec, _unknown, highlighted);
+
+    public List<OriginalGameplayOverlay.Part> Parts(CGSize canvas, int? budget = null, bool searching = false)
     {
         double top = canvas.Height - 150;
-        var parts = new List<OriginalGameplayOverlay.Part>
-        {
-            new(ActiveUniversal, new CGRect(0, top - 33, _universal.Size.Width, _universal.Size.Height)),
-            new(ActivePatch, new CGRect(64, top - 33 + 35, _patch.Size.Width, _patch.Size.Height))
-        };
+        var parts = new List<OriginalGameplayOverlay.Part>();
+        _panel.AddBase(parts, canvas.Height);
+        if (searching) return parts;
 
         int pluginCount = DisplayedPluginViewCount;
         if (ActivePluginView is { } activePluginView)
@@ -1117,17 +1102,12 @@ public sealed class OriginalBuyOverlay
                 if (FunctionSubSorting && !FunctionSubsortVisible(index))
                     continue;
 
-                var rect = CategoryRect(index, canvas);
-                bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float frame = FunctionSubSorting
-                    ? (!FunctionSubsortEnabled(index) ? 0.75f : index == FunctionSubsort ? 0.25f : hovered ? 0.50f : 0f)
-                    : SubSorting
-                        ? (!SubSortEnabled(index) ? 0.75f : index == SubSort ? 0.25f : hovered ? 0.50f : 0f)
-                        : (RoomMode ? index == Room && Page is not null : OriginalBuyLayout.EngineCategories[index] == Category)
-                            ? 0.25f
-                            : hovered ? 0.50f : 0f;
-
-                parts.Add(new OriginalGameplayOverlay.Part(displayedButtons[index], rect, new Vector4(frame, 0f, 0.25f, 1f)));
+                var icon = CategoryIcon(index);
+                bool hovered = HoveredPoint is { } hp && Contains(icon.Rect(canvas.Height), hp);
+                bool disabled = FunctionSubSorting ? !FunctionSubsortEnabled(index) : SubSorting && !SubSortEnabled(index);
+                bool selected = FunctionSubSorting ? index == FunctionSubsort : SubSorting ? index == SubSort
+                    : RoomMode ? index == Room && Page is not null : OriginalBuyLayout.EngineCategories[index] == Category;
+                parts.Add(icon.Draw(displayedButtons[index], canvas.Height, hovered, selected, disabled));
             }
 
             for (int vi = 0; vi < pluginCount; vi++)
@@ -1136,8 +1116,7 @@ public sealed class OriginalBuyOverlay
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
                 if (_pluginCategoryIcon is { } folderIcon)
                 {
-                    float frame = hovered ? 0.50f : 0f;
-                    parts.Add(new OriginalGameplayOverlay.Part(folderIcon, rect, new Vector4(frame, 0f, 0.25f, 1f)));
+                    parts.Add(ClassicUi.Icon(folderIcon, rect, hovered));
                 }
                 else
                 {
@@ -1152,7 +1131,7 @@ public sealed class OriginalBuyOverlay
                 var back = FunctionSubSorting ? _functionBackButtons[FunctionCategory] : _backButtons[Room];
                 var rect = BackRect(canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                parts.Add(new OriginalGameplayOverlay.Part(back, rect, new Vector4(hovered ? 0.50f : 0f, 0f, 0.25f, 1f)));
+                parts.Add(ClassicUi.Icon(back, rect, hovered));
             }
         }
 
@@ -1168,8 +1147,7 @@ public sealed class OriginalBuyOverlay
                 var rect = OriginalBuyLayout.Thumbnail(index, canvas, pluginCount);
                 bool chosen = Selected is { } selGuid && item.Guid == selGuid;
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float state = chosen ? 1f : hovered ? 2f : 0f;
-                parts.Add(new OriginalGameplayOverlay.Part(ActiveFrame, rect, new Vector4(state / 4f, 0f, 0.25f, 1f)));
+                parts.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, chosen));
                 OriginalGameplayOverlay.Part thumbPart = SimsBitmapFont.SharpTextEnabled
                     && index < _previews.Count
                     && _previews[index] is { } hdPreview
@@ -1194,8 +1172,7 @@ public sealed class OriginalBuyOverlay
                 bool enabled = forward ? currentPage.NextOffset(capacity) is not null : currentPage.Offset > 0;
                 var rect = ArrowRect(forward, canvas);
                 bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-                float uvX = !enabled ? 0.75f : hovered ? 0.50f : 0f;
-                parts.Add(new OriginalGameplayOverlay.Part(forward ? _next : _previous, rect, new Vector4(uvX, 0f, 0.25f, 1f)));
+                parts.Add(ClassicUi.Icon(forward ? _next : _previous, rect, hovered, disabled: !enabled));
             }
         }
 

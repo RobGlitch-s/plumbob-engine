@@ -5,7 +5,7 @@
     <TargetFramework>net9.0</TargetFramework>
     <AssemblyName>SimsSDL</AssemblyName>
     <RootNamespace>SimsSDL</RootNamespace>
-    <Version>0.9.9</Version>
+    <Version>0.9.10</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>..\..\dist\sims1-icon.ico</ApplicationIcon>
@@ -17,6 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../StudioSession.cs" Link="StudioSession.cs" />
     <PackageReference Include="NLayer" Version="3.0.1" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
@@ -33,13 +34,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="UI/Studio/index.html" />
     <EmbeddedResource Include="VectorUI\**\*.svg" />
     <EmbeddedResource Include="VectorUI\**\*.json" />
     <EmbeddedResource Include="ExtendedMaps\**\*.jpg" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Shaders\*.msl;Shaders\*.metallib;Shaders\*.spv;Shaders\*.dxil">
+    <Content Include="Shaders\*.msl;Shaders\*.metallib;Shaders\*.spv;Shaders\*.dxil;Shaders\*.dxbc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>Shaders\%(Filename)%(Extension)</Link>

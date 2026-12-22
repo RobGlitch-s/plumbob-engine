@@ -16,8 +16,6 @@ internal static class E2EHarness
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public static string? TryLocateGameDir() => TestGameLocator.Locate();
-
     public static bool TryLocateGameDir(out string gameDir)
     {
         var located = TestGameLocator.Locate();
@@ -31,9 +29,18 @@ internal static class E2EHarness
         return false;
     }
 
-    public static string RequireGameDir() =>
-        TestGameLocator.Locate()
-        ?? throw new InvalidOperationException("Unable to locate The Sims 1 game directory (set SIMS_GAME_DIR or place runtime/game or The Sims 1 in repo).");
+    public static string RequireGameDir(params short[] houses)
+    {
+        var game = TestGameLocator.Locate() ?? throw new DirectoryNotFoundException(
+            $"No game installation found. Check SIMS_GAME_DIR ({Environment.GetEnvironmentVariable("SIMS_GAME_DIR") ?? "unset"}) or runtime/game.");
+        if (houses.Length == 0) return game;
+        var neighborhood = Path.Combine(game, "UserData", "Neighborhood.iff");
+        if (!File.Exists(neighborhood)) throw new FileNotFoundException($"Missing neighborhood at {neighborhood}.");
+        foreach (var house in houses)
+            if (FindHouseSource(game, 1, house) == null)
+                throw new FileNotFoundException($"Missing House{house:D2}.iff under {game}.");
+        return game;
+    }
 
     public static bool HasHouses(string gameDir, params short[] houses)
     {
@@ -155,10 +162,11 @@ internal static class E2EHarness
         short house = 0,
         byte language = 1,
         string? installRoot = null,
-        bool ownsProfile = false)
+        bool ownsProfile = false,
+        SimsSimulation.DirectPackOverlay? packOverlay = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        return new ServerSession(profile, house, language, installRoot, ownsProfile);
+        return new ServerSession(profile, house, language, installRoot, ownsProfile, packOverlay);
     }
 
     public static AudioSession CreateAudioSession(
@@ -339,7 +347,8 @@ internal sealed class ServerSession : IDisposable
         short house = 0,
         byte language = 1,
         string? installRoot = null,
-        bool ownsProfile = false)
+        bool ownsProfile = false,
+        SimsSimulation.DirectPackOverlay? packOverlay = null)
     {
         Profile = profile;
         _ownsProfile = ownsProfile;
@@ -347,7 +356,7 @@ internal sealed class ServerSession : IDisposable
         _writer = new StreamWriter(_outputStream, new UTF8Encoding(false)) { AutoFlush = true };
         try
         {
-            Server = SimulationServer.Load(profile.GameDir, profile.Session, profile.Profile, house, _writer, language, installRoot);
+            Server = SimulationServer.Load(profile.GameDir, profile.Session, profile.Profile, house, _writer, language, installRoot, packOverlay);
             var initial = DrainEvents();
             LastEvents = initial;
             _allEvents.AddRange(initial);

@@ -121,11 +121,11 @@ public sealed partial class OriginalGameplayOverlay
                                       (int)Math.Round(height, MidpointRounding.AwayFromZero) == 41);
                 if (isSimPortrait)
                 {
-                    parts.Add(new Part(ActivePeople, actionRect, new Vector4(0f, 0f, 0.25f, 1f)));
+                    parts.Add(ClassicUi.Frame(ActivePeople, actionRect, 0));
                 }
                 else if (width * scale < 45.0 || height * scale < 45.0)
                 {
-                    parts.Add(new Part(_thumbTemplate, actionRect, new Vector4(0f, 0f, 0.25f, 1f)));
+                    parts.Add(ClassicUi.Frame(_thumbTemplate, actionRect, 0));
                 }
 
                 // 1x3 portrait sheets store the neutral face in row 1; 4x3 fallback sheets use row 0.
@@ -168,37 +168,12 @@ public sealed partial class OriginalGameplayOverlay
                 canvas.Width,
                 PersonalityPopup.Width);
             var rect = new CGRect(popupX, canvas.Height - bottomOffset - height, PersonalityPopup.Width, height);
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                var vecPopup = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderPopupInfoFrame(
-                    Math.Max(32, (int)Math.Round(rect.Width)),
-                    Math.Max(32, (int)Math.Round(rect.Height)),
-                    scale: 4));
-                parts.Add(new Part(vecPopup, rect));
-            }
-            else
-            {
-                const double edge = 12.0;
-                double[] xs = [rect.X, rect.X + edge, rect.X + rect.Width - edge, rect.X + rect.Width];
-                double[] ys = [rect.Y, rect.Y + edge, rect.Y + rect.Height - edge, rect.Y + rect.Height];
-                float[] uv = [0f, 1f / 3f, 2f / 3f, 1f];
-
-                for (int row = 0; row < 3; row++)
-                {
-                    for (int column = 0; column < 3; column++)
-                    {
-                        parts.Add(new Part(
-                            _livePopupBackground,
-                            new CGRect(xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row]),
-                            new Vector4(uv[column], uv[row], uv[column + 1] - uv[column], uv[row + 1] - uv[row])));
-                    }
-                }
-            }
+            ClassicUi.DrawPopupFrame(_livePopupBackground, rect, parts.Add, edge: 12);
 
             if (_personalityPopupPortrait is (var portrait, var reference))
             {
                 var frameRect = new CGRect(Math.Floor(rect.X + (168.0 - 45.0) / 2.0), Math.Floor(MidY(rect) - 22.5), 45, 45);
-                parts.Add(new Part(ActivePeople, frameRect, new Vector4(0f, 0f, 0.25f, 1f)));
+                parts.Add(ClassicUi.Frame(ActivePeople, frameRect, 0));
                 var faceSize = new CGSize(portrait.Size.Width / reference.Columns, portrait.Size.Height / reference.Rows);
                 int mood = State?.Selected?.Mood ?? 0;
                 int expression = reference.Columns >= 3 ? (mood > 30 ? 1 : mood < -30 ? 2 : 0) : 0;
@@ -828,7 +803,7 @@ public sealed partial class OriginalGameplayOverlay
         return null;
     }
 
-    private static CGRect ResolvePluginWidgetRect(SimsSDL.Client.ClientPluginHost.HudWidget widget, CGSize canvas, double panelTop) =>
+    internal static CGRect ResolvePluginWidgetRect(SimsSDL.Client.ClientPluginHost.HudWidget widget, CGSize canvas, double panelTop) =>
         widget.Anchor switch
         {
             SimsNative.Plugins.PluginHudAnchor.ControlPanel => Offset(widget.Rect, 0, panelTop),
@@ -893,7 +868,7 @@ public sealed partial class OriginalGameplayOverlay
     private CGRect InventoryArrowRect(bool next) => OriginalGameplayLayout.InventoryArrow(next, _grid.Width, _asianInventoryLayout);
     private CGRect InterestSlotRect(int index) => _grid.Interest(index);
     private CGRect InterestArrowRect(bool next) => _grid.InterestArrow(next);
-    private CGRect ButtonRect(int index) => new(_buttonPositions[index].X, _buttonPositions[index].Y, _buttons[index].Size.Width / 4.0, _buttons[index].Size.Height);
+    private CGRect ButtonRect(int index) => _tabs[index].Rect(150);
 
     private bool IsActionCancelRequested(GameplayPanelState.Action action) =>
         action.CancelRequested || _optimisticCancelledTokens.Contains(action.Token);
@@ -1181,6 +1156,25 @@ public sealed partial class OriginalGameplayOverlay
         }
     }
 
+    internal static Image CreateNeedBar(UIDevice device, int width, (byte X, byte Y, byte Z) green, (byte X, byte Y, byte Z) red)
+    {
+        var pixels = new byte[60 * 5 * 4];
+        for (int y = 0; y < 5; y++)
+        {
+            for (int x = 0; x < 60; x++)
+            {
+                var color = x < width ? green : red;
+                bool isDivider = (60 - width > 1) && (x == width - 1);
+                int offset = (y * 60 + x) * 4;
+                pixels[offset] = isDivider ? (byte)0 : color.X;
+                pixels[offset + 1] = isDivider ? (byte)0 : color.Y;
+                pixels[offset + 2] = isDivider ? (byte)0 : color.Z;
+                pixels[offset + 3] = 255;
+            }
+        }
+        return CreateImage(device, 60, 5, pixels);
+    }
+
     private void AppendNeedsDynamicParts(double top, ulong nowMs, List<Part> dynamic)
     {
         const ulong pulseCacheIntervalMs = 33UL;
@@ -1201,24 +1195,9 @@ public sealed partial class OriginalGameplayOverlay
             {
                 var green = OriginalGameplayLayout.MotiveColorRamp.UnpackRgb(barEval.GreenRgb);
                 var red = OriginalGameplayLayout.MotiveColorRamp.UnpackRgb(barEval.RedRgb);
-                var pixels = new byte[60 * 5 * 4];
-                for (int y = 0; y < 5; y++)
-                {
-                    for (int x = 0; x < 60; x++)
-                    {
-                        var color = x < width ? green : red;
-                        bool isDivider = (60 - width > 1) && (x == width - 1);
-                        int offset = (y * 60 + x) * 4;
-                        pixels[offset] = isDivider ? (byte)0 : color.X;
-                        pixels[offset + 1] = isDivider ? (byte)0 : color.Y;
-                        pixels[offset + 2] = isDivider ? (byte)0 : color.Z;
-                        pixels[offset + 3] = 255;
-                    }
-                }
-
                 try
                 {
-                    var created = CreateImage(Device, 60, 5, pixels);
+                    var created = CreateNeedBar(Device, width, green, red);
                     _cachedMotiveBars[index] = (barKey, created);
                     barImage = created;
                 }
@@ -1230,7 +1209,7 @@ public sealed partial class OriginalGameplayOverlay
 
             if (barImage is { } resolvedBar)
             {
-                dynamic.Add(new Part(resolvedBar, new CGRect(needRect.X + 20.0, needRect.Y + 12.0 + top, 60.0, 5.0)));
+                dynamic.Add(new Part(resolvedBar, NeedBar(needRect).OffsetBy(0, top)));
             }
 
             var arrowEval = _motiveArrowsStates[index].Evaluate(sampledMs);

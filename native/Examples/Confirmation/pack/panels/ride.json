@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "ride-json",
+  "title": "",
+  "confirmation": { "message": "" },
+  "resource": { "expansion": 5, "file": "NeighborhoodPhonePlugin.iff", "message": 5, "title": 4, "bitmap": 5000 }
+}

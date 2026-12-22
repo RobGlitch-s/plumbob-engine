@@ -68,6 +68,40 @@ internal sealed partial class SimulationServer
                 if (world is not null) world[SimulationGlobal.LastGZButtonID] = (short)(lastButtonImage ?? 0);
                 result = new { recorded = true };
                 break;
+            case "biography":
+            {
+                short objectId = request.GetProperty("objectID").GetInt16();
+                if (world?.ObjectById(objectId) is not XPerson subject || !IsHouseholdPerson(subject) ||
+                    registry?.Find(PersonGuid(subject)) is not { Scan: ObjectScan.People } entry)
+                    throw new ArgumentException("Only a household Sim can edit a biography");
+                var chunk = entry.File.Find(ResourceType.Ctss, entry.Definition[ObjdField.CatalogStringsId])
+                    ?? throw new InvalidOperationException("Missing character description");
+                var table = StringTable.Read(entry.File, chunk);
+                var values = table.ForLanguage(language).ToList();
+                string text = (values.ElementAtOrDefault(1) ?? "").ReplaceLineEndings("\n");
+                if (request.TryGetProperty("text", out var draft))
+                {
+                    if (request.GetProperty("guid").GetUInt32() != entry.Guid)
+                        throw new InvalidOperationException("The selected Sim has changed");
+                    var updated = draft.GetString();
+                    if (updated == null || !SimsNative.Plugins.PluginBiography.ValidText(updated))
+                        throw new ArgumentException("Invalid biography");
+                    if (updated != text)
+                    {
+                        if (values.Count == 0) throw new InvalidOperationException("Missing character name");
+                        if (values.Count == 1) values.Add(updated);
+                        else values[1] = updated;
+                        var file = entry.File.WithChunkDataResized(chunk.Type, chunk.Id, table.WriteLanguageValues(values, language));
+                        if (StringTable.Read(file, file.Find(chunk.Type, chunk.Id)!).ForLanguage(language).ElementAtOrDefault(1) != updated)
+                            throw new ArgumentException("Unsupported characters in biography");
+                        registry.ReplaceEntryFile(entry.Guid, file, markDirty: true);
+                        saveDirty = true;
+                        text = updated;
+                    }
+                }
+                result = new { objectID = objectId, guid = entry.Guid, text };
+                break;
+            }
             case "relationshipPopup":
             {
                 var current = world ?? throw new InvalidOperationException("No lot is loaded");
@@ -78,7 +112,7 @@ internal sealed partial class SimulationServer
                     !owner.Relationships.Snapshot().ContainsKey(neighborId)) throw new ArgumentException("Neighbor is not in the selected Sim's relationships");
                 var selector = registry?.Find(unchecked((uint)neighbor.TypeRecordKey));
                 var liveTarget = current.WalkOrder.OfType<XPerson>().FirstOrDefault(person => person[PersonData.NeighborId] == neighbor.Id);
-                var name = !string.IsNullOrWhiteSpace(liveTarget?.Name) ? liveTarget.Name
+                var name = liveTarget is not null ? current.SimDisplayName(liveTarget)
                     : !IsInternalUserLabel(neighbor.Name) ? neighbor.Name!
                     : selector?.CatalogString(0, language) ?? neighbor.Name ?? "";
                 var zodiac = current.InitializeRelationshipZodiac(neighbor, !string.IsNullOrEmpty(name),
@@ -487,7 +521,7 @@ internal sealed partial class SimulationServer
                 var nativeEntries = InteractionMenus.Read(world!, actor, clicked)
                     .Select(choice => (choice, interaction: MenuIndex(choice)))
                     .Where(item => plugins is null || describedTarget is null ||
-                        plugins.AllowInteraction(actor.Id, describedTarget, new(item.interaction, item.choice.ActionText ?? "", item.choice.Parameters[0], false)))
+                        plugins.AllowInteraction(actor.Id, describedTarget, new(item.interaction, item.choice.ActionText ?? "", item.choice.Parameters[0], false) { FromPlayerMenu = true }))
                     .Select(item => (object)new
                     {
                         name = item.choice.ActionText ?? throw new NotSupportedException("Native interaction name is unavailable."),
@@ -632,7 +666,7 @@ internal sealed partial class SimulationServer
                 var choice = InteractionMenus.Read(world!, actor, clicked).FirstOrDefault(candidate =>
                     MenuIndex(candidate) == interactionId && candidate.Parameters[0] == param0 &&
                     (plugins is null || pluginWorld is null || plugins.AllowInteraction(actor.Id, pluginWorld.Describe(target),
-                        new(interactionId, candidate.ActionText ?? "", candidate.Parameters[0], false))));
+                        new(interactionId, candidate.ActionText ?? "", candidate.Parameters[0], false) { FromPlayerMenu = true })));
                 if (choice is null) throw new ArgumentException("Interaction is not currently available");
                 if (world!.IsImmediateMenuInteraction(choice))
                 {
@@ -645,8 +679,19 @@ internal sealed partial class SimulationServer
                 result = State();
                 break;
             }
+            case "sampleCatalog": result = SampleCatalog(request); break;
             case "catalog":
                 if (registry is null) throw new InvalidOperationException("There is no loaded native object catalog.");
+                if (request.TryGetProperty("searchThumbnails", out var thumbnails))
+                {
+                    result = SearchThumbnails(thumbnails, request.TryGetProperty("sharp", out var sharp) && sharp.ValueKind == JsonValueKind.True);
+                    break;
+                }
+                if (request.TryGetProperty("forSearch", out var search) && search.ValueKind == JsonValueKind.True)
+                {
+                    result = CatalogSearchIndex();
+                    break;
+                }
                 result = new
                 {
                     floors = FloorCatalogPage.All(game, language),
@@ -720,8 +765,24 @@ internal sealed partial class SimulationServer
                 if (request.TryGetProperty("subsort", out var subsortValue))
                     subsort = subsortValue.TryGetInt32(out var parsedSubsort)
                         ? parsedSubsort : throw new ArgumentException("subsort must be an integer from 0 through 7");
-                var hiddenGuids = ResolveHiddenCatalogGuids();
-                result = ObjectCatalog.Page(registry, language, category, offset, count, SceneDirectory, room, subsort, game, CurrentCatalogLotType(), hiddenGuids);
+                var viewsForPage = ResolveBuyCatalogViews();
+                var hiddenGuids = ResolveHiddenCatalogGuids(viewsForPage);
+                var focus = CatalogFocus.Read(request);
+                if (focus.Guid is uint guid && hiddenGuids?.Contains(guid) == true)
+                {
+                    var view = viewsForPage.First(v => v.View.HideMatchedFromStandardCatalog &&
+                        v.View.Collections.Any(c => c.Guids.Contains(guid)));
+                    var collection = view.View.Collections.First(c => c.Guids.Contains(guid));
+                    result = new
+                    {
+                        view.PackId, view.View.TabId, collectionId = collection.Id,
+                        page = ObjectCatalog.PageByGuids(registry, language, collection.Guids, offset, count, SceneDirectory, game, CurrentCatalogLotType(), focus),
+                    };
+                }
+                else
+                {
+                    result = ObjectCatalog.Page(registry, language, category, offset, count, SceneDirectory, room, subsort, game, CurrentCatalogLotType(), hiddenGuids, focus);
+                }
                 var requestedDoorWindowTool = editingView && category is 8 or 9;
                 var previousBuyWt = wallpaperBuildToolActive;
                 wallpaperBuildToolActive = false;
@@ -760,18 +821,19 @@ internal sealed partial class SimulationServer
                     ? parsedOffset : throw new ArgumentException("offset must be an integer");
                 var count = request.TryGetProperty("count", out var countValue) && countValue.TryGetInt32(out var parsedCount)
                     ? parsedCount : throw new ArgumentException("count must be an integer");
+                var focus = CatalogFocus.Read(request);
                 result = kind switch
                 {
-                    "floor" => FloorCatalogPage.Page(game, language, offset, count, SceneDirectory),
+                    "floor" => FloorCatalogPage.Page(game, language, offset, count, SceneDirectory, focus: focus),
                     "water" => registry is null
                         ? throw new InvalidOperationException("There is no loaded native object catalog.")
-                        : FloorCatalogPage.WaterPage(game, registry, language, offset, count, SceneDirectory),
+                        : FloorCatalogPage.WaterPage(game, registry, language, offset, count, SceneDirectory, focus: focus),
                     "wallStyle" => registry is null
                         ? throw new InvalidOperationException("There is no loaded native object catalog.")
-                        : SpecialBuildCatalogPage.WallStyles(game, registry, language, offset, count, SceneDirectory),
+                        : SpecialBuildCatalogPage.WallStyles(game, registry, language, offset, count, SceneDirectory, focus: focus),
                     "roof" => SpecialBuildCatalogPage.Roofs(game, offset, count, SceneDirectory),
                     "foundation" => WallCatalogPage.Page(game, language, offset, count, SceneDirectory, foundation: true),
-                    _ => WallCatalogPage.Page(game, language, offset, count, SceneDirectory),
+                    _ => WallCatalogPage.Page(game, language, offset, count, SceneDirectory, focus: focus),
                 };
                 break;
             }
@@ -1058,6 +1120,7 @@ internal sealed partial class SimulationServer
                         var nghDir = Neighborhoods.UserData(profile);
                         if (!File.Exists(Path.Combine(nghDir, "Neighborhood.iff")))
                             throw new InvalidOperationException($"Neighborhood {Neighborhoods.Current} is not installed in this profile");
+                        NeighborhoodPopulation.Ensure(profile, nghDir, installRoot, language);
                         this.neighborhood = null;
                         this.neighborhoodPath = null;
                         world?.ClearAllRemovedNeighbors();
@@ -1446,6 +1509,16 @@ internal sealed partial class SimulationServer
                 result = State();
                 break;
             }
+            case "sharpPortraits":
+            {
+                if (!request.TryGetProperty("enabled", out var sharpValue) ||
+                    sharpValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new ArgumentException("Sharp portraits require a boolean enabled value.");
+                sharpPortraits = sharpValue.GetBoolean();
+                if (images is not null) images.SharpPortraits = sharpPortraits;
+                result = State();
+                break;
+            }
             case "voxelMap":
             {
                 if (!request.TryGetProperty("enabled", out var enabledValue) ||
@@ -1680,7 +1753,8 @@ internal sealed partial class SimulationServer
             case "pluginClientStates": result = plugins?.ClientStateSnapshot() ?? new { states = Array.Empty<object>(), blackboard = new Dictionary<string, float>() }; break;
             case "pluginAction":
                 result = (plugins ?? throw new InvalidOperationException("No pack plugins are loaded.")).PanelAction(
-                    request.GetProperty("packId").GetString() ?? "", request.GetProperty("panelId").GetString() ?? "", request.GetProperty("action").GetString() ?? "");
+                    request.GetProperty("packId").GetString() ?? "", request.GetProperty("panelId").GetString() ?? "", request.GetProperty("action").GetString() ?? "",
+                    request.TryGetProperty("value", out var panelValue) ? panelValue.GetString() : null);
                 plugins.FlushClientStates();
                 break;
             case "pluginClientCommand":

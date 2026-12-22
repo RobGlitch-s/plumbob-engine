@@ -40,14 +40,16 @@ public static class InteractionTestEvaluator
             if (target[ObjectData.Category] is 4 or 7)
                 eligible = world.HasVisitorInventoryEntry(person);
         }
-        var age = person[PersonData.PersonAge];
         var gender = person[PersonData.Gender];
-        if (age != 0 && age < 18) eligible &= (interaction.Flags & 0x10) == 0;
-        else if ((gender & 2) != 0) eligible &= (interaction.Flags & 0x400) != 0;
+        if ((gender & 2) != 0) eligible &= (interaction.Flags & 0x400) != 0;
         else if ((gender & 4) != 0) eligible &= (interaction.Flags & 0x200) != 0;
+        else if (PersonAgeCategory.IsChild(person[PersonData.PersonAge])) eligible &= (interaction.Flags & 0x10) == 0;
         else eligible &= (interaction.Flags & 0x40) == 0;
         if (autonomy && personStateClass == 1 && person.SelectionWord5CC != 0 &&
             (gender & 6) != 0 && person[PersonData.GreetStatus] == 0 && target[ObjectData.Room] != 0)
+            eligible = false;
+
+        if (eligible && autonomy && world.RestrictStray(person) && world.IsInteriorRoom(target.RoomWord84))
             eligible = false;
 
         var passed = false;

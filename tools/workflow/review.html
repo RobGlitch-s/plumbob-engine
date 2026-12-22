@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@heading@ · Plumbob Engine</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e8efff;background:#101932;font:14px system-ui}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 3%;background:#213966;border-bottom:1px solid #5874a7}
+h1{font-size:21px;margin:0 auto 0 0}b,h3{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#b9cced}h2{font-size:17px;margin:24px 0 8px;color:#ffdd85}
+main{width:94%;margin:auto;padding:0 0 40px}p,small{color:#c6d5f3}small{display:block;margin-top:3px}
+section{display:flex;gap:12px;flex-wrap:wrap}article{background:#1b2a4b;border:1px solid #394f78;border-radius:12px;padding:12px;overflow:auto;flex:1 0 auto;max-width:100%;margin-top:12px}
+h3{margin:0 0 10px}.pair{display:flex;align-items:flex-end;justify-content:space-around;min-width:max-content;border-radius:6px;gap:16px;background:var(--ground,#8a8b87)}
+figure{margin:16px 0 0;text-align:center;flex:1}figcaption{background:#172240;padding:8px;font-size:12px;white-space:nowrap;margin-top:10px}
+img{image-rendering:pixelated;display:block;margin:auto;zoom:var(--zoom,1)}
+select{font:inherit;background:#152445;color:white;padding:6px;border-radius:6px;border:1px solid #5874a7}
+.shot{display:grid;width:max-content;isolation:isolate}.shot img{grid-area:1/1;margin:0}.before{opacity:0}
+.shot:hover .before,.difference .before{opacity:1}.difference .before{mix-blend-mode:difference}
+.fit .shot{width:100%}.fit .shot img{max-width:100%}
+</style>
+<header><div><b>Plumbob Engine</b><h1>@heading@</h1></div>
+<label>Size <select id="size"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+<label id="background">Backdrop <select id="colour"><option value="#8a8b87">Neutral</option><option value="#37383c">Dark</option><option value="#eee6ce">Light</option></select></label>
+<label id="mode"><input type="checkbox"> Difference</label></header>
+<main>@body@</main>
+<script>
+const find=s=>document.querySelector(s)
+if(find('.shot')){
+ find('#size').add(new Option('Fit','fit'))
+ find('#background').hidden=true
+}
+find('#mode').hidden=!find('.before')
+find('#mode input').onchange=e=>document.body.classList.toggle('difference',e.target.checked)
+find('#size').onchange=e=>{
+ document.body.classList.toggle('fit',e.target.value==='fit')
+ document.body.style.setProperty('--zoom',e.target.value==='fit'?1:e.target.value)
+}
+find('#colour').onchange=e=>document.body.style.setProperty('--ground',e.target.value)
+</script></html>

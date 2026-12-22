@@ -11,6 +11,14 @@ internal static partial class RouteExecutor
     {
         var orientation = (slot.Flags & 0x0200) != 0 ? (short)0 : anchor[ObjectData.Direction];
         var center = LotGeometry.SlotPosition(RouteAnchorOrigin(world, anchor, slot), orientation, slot.X, slot.Y);
+        if (person.NativeRoute?.PendingPortalId == anchor.Id &&
+            world.DiagonalDoorSide(anchor, anchor.Position, (slot.Flags & 0xff) == 0 ? 16 : -16) is { } landing)
+        {
+            var clear = Walkable(world, person, anchor, landing, slot, stack: stack);
+            TraceCandidate(world, person, anchor, landing, clear, slot.Flags);
+            return clear ? new SelectedRouteGoal(landing, DirectionToWaypoint((anchor.Position.X, anchor.Position.Y),
+                (landing.X, landing.Y))) : null;
+        }
         if ((slot.Flags & 0xff) == 0 || slot.SnapTargetSlot >= 0)
         {
             var exact = slot.SnapTargetSlot >= 0 ? anchor.Position : center;
@@ -1054,12 +1062,13 @@ internal static partial class RouteExecutor
 
     private static FloorPartition? TryBuildFloorPartition(SimulationWorld world, XPerson person, XObject anchor,
         bool allowCrossRoom = true, TreeStack? stack = null,
-        (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null)
+        (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null,
+        ObjectPosition? landing = null)
     {
         if (!world.LotRoomMaps.TryGetValue(person.Position.Height, out var map))
             return null;
-        var startPointX = person.Position.X;
-        var startPointY = person.Position.Y;
+        var startPointX = landing?.X ?? person.Position.X;
+        var startPointY = landing?.Y ?? person.Position.Y;
         var startTile = startTileOverride ?? (X: startPointX >> 4, Y: startPointY >> 4);
         if (startTile.X < 0 || startTile.Y < 0 || startTile.X >= map.Width || startTile.Y >= map.Height)
             return null;
@@ -1456,6 +1465,78 @@ internal static partial class RouteExecutor
             startOverlappingObjectKeys, startOverlappingBounds);
     }
 
+    private static bool DoorPath(SimulationWorld world, XPerson person, TreeStack? stack,
+        ObjectPosition center, ObjectPosition destination, List<RouteWaypoint> path, out double cost)
+    {
+        var start = person.Position;
+        var length = 0d;
+        bool Clear(ObjectPosition a, ObjectPosition b)
+        {
+            var dx = b.X - a.X;
+            var dy = b.Y - a.Y;
+            var steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            for (var k = 1; k <= steps; k++)
+            {
+                var at = new ObjectPosition(a.X + (int)Math.Round((double)k * dx / steps),
+                    a.Y + (int)Math.Round((double)k * dy / steps), a.Height);
+                if (!world.CanPlaceObject(person, at, stack)) return false;
+            }
+            return true;
+        }
+        void Add(ObjectPosition p)
+        {
+            if (path.Count != 0)
+            {
+                var dx = path[^1].X - p.X;
+                var dy = path[^1].Y - p.Y;
+                if (dx == 0 && dy == 0) return;
+                length += Math.Sqrt(dx * dx + dy * dy);
+            }
+            path.Add(new RouteWaypoint(p.X >> 4, p.Y >> 4, p.X, p.Y, p.X, p.Y, false));
+        }
+        bool Leg(ObjectPosition a, ObjectPosition b)
+        {
+            if (!Clear(a, b))
+            {
+                var dx = Math.Sign(a.X + b.X - 2 * center.X);
+                var dy = Math.Sign(a.Y + b.Y - 2 * center.Y);
+                var bend = new ObjectPosition(center.X + dx * 4, center.Y + dy * 12, center.Height);
+                if (!Clear(a, bend) || !Clear(bend, b))
+                {
+                    bend = new ObjectPosition(center.X + dx * 12, center.Y + dy * 4, center.Height);
+                    if (!Clear(a, bend) || !Clear(bend, b)) return false;
+                }
+                Add(bend);
+            }
+            Add(b);
+            return true;
+        }
+        cost = double.PositiveInfinity;
+        world.EnterPersonCollisionScope();
+        try
+        {
+            Add(start);
+            if (Clear(start, destination)) Add(destination);
+            else
+            {
+                var across = (start.X - center.X) * (destination.X - center.X) +
+                    (start.Y - center.Y) * (destination.Y - center.Y) < 0;
+                if (across && !Leg(start, center) || !Leg(across ? center : start, destination))
+                {
+                    path.Clear();
+                    return false;
+                }
+            }
+            path[^1] = path[^1] with { IsDestination = true };
+            cost = length;
+            return true;
+        }
+        finally
+        {
+            world.ExitPersonCollisionScope();
+        }
+    }
+
     internal static bool TryPath(SimulationWorld world, XPerson person, ObjectPosition destination, XObject anchor,
         out List<RouteWaypoint> path, out double pathCost, bool directPositionRequest = false,
         RoutingSlotRequest? directSlot = null, TreeStack? stack = null,
@@ -1467,6 +1548,17 @@ internal static partial class RouteExecutor
         if (destination.Height != person.Position.Height ||
             !world.LotRoomMaps.TryGetValue(person.Position.Height, out var map))
             return false;
+        if (person.NativeRoute?.OpenedPortalId == anchor.Id && person.NativeRouteParents.Count != 0 &&
+            world.DiagonalDoorSide(anchor, anchor.Position, -16) == destination)
+        {
+            var start = person.Position;
+            var center = anchor.Position;
+            var dx = start.X - center.X;
+            var dy = start.Y - center.Y;
+            if (Math.Abs(dx) > 17 || Math.Abs(dy) > 17 ||
+                Math.Abs(dx * (destination.Y - center.Y) - dy * (destination.X - center.X)) > 32) return false;
+            return DoorPath(world, person, stack, center, destination, path, out pathCost);
+        }
         var endTile = (X: destination.X >> 4, Y: destination.Y >> 4);
         if (endTile.X < 0 || endTile.Y < 0 || endTile.X >= map.Width || endTile.Y >= map.Height)
             return false;
@@ -1475,6 +1567,31 @@ internal static partial class RouteExecutor
         var startTile = startTileOverride ?? (X: person.Position.X >> 4, Y: person.Position.Y >> 4);
         if (startTile.X < 0 || startTile.Y < 0 || startTile.X >= map.Width || startTile.Y >= map.Height)
             return false;
+        if (map.DiagonalKind(startTile.X, startTile.Y) != 0)
+        {
+            var room = map.RoomAtPosition(person.Position.X, person.Position.Y);
+            foreach (var door in world.ObjectsAtTile(startTile.X, startTile.Y, destination.Height))
+            {
+                if (door.RoomWord84 != room || world.DiagonalDoorSide(door, door.Position, 16) is not { } landing ||
+                    !HasDoorLanding(world, door) || !allowCrossRoom && room != endRoom) continue;
+                if (!DoorPath(world, person, stack, door.Position, landing, path, out pathCost)) return false;
+                if (landing == destination) return true;
+                if (TryBuildFloorPartition(world, person, anchor, allowCrossRoom, stack, landing: landing) is not { } floor)
+                    return false;
+                try
+                {
+                    if (!TryPathWithPartition(floor, destination, out var rest, out var remaining)) return false;
+                    path.RemoveAt(path.Count - 1);
+                    path.AddRange(rest);
+                    pathCost += remaining;
+                    return true;
+                }
+                finally
+                {
+                    floor.Release();
+                }
+            }
+        }
         if (!allowCrossRoom && map.RoomAt(startTile.X, startTile.Y) != endRoom)
             return false;
         if (TryBuildFloorPartition(world, person, anchor, allowCrossRoom, stack, startTileOverride, startCellCenterOverride) is not { } partition)
@@ -1977,5 +2094,20 @@ internal static partial class RouteExecutor
 
     private static IEnumerable<XObject> Portals(SimulationWorld world) =>
         world.WalkOrder.Where(item => item.RuntimeClass == SimsEngine.Formats.ObjectClass.Portal &&
-            SimulationWorld.FunctionTreeId(item, 0x0f) != 0);
+            SimulationWorld.FunctionTreeId(item, 0x0f) != 0 && HasDoorLanding(world, item));
+
+    private static bool HasDoorLanding(SimulationWorld world, XObject item)
+    {
+        var at = item.Position;
+        if (world.DiagonalDoorSide(item, at, 16) is not { } landing) return true;
+        var map = world.LotRoomMaps[at.Height];
+        int x = landing.X >> 4, y = landing.Y >> 4;
+        if ((uint)x >= map.Width || (uint)y >= map.Height || map.RoomAt(x, y) != item.RoomWord84) return false;
+        if (at.Height != 1 || world.LotFoundation is not { } foundation) return true;
+        int tx = at.X >> 4, ty = at.Y >> 4;
+        var half = foundation.RaisedHalf(tx, ty);
+        if (half != 0 && !foundation.HasDiagonalSteps(tx, ty)) return false;
+        var high = SimsEngine.World.LotFoundation.InHalf(half, x - tx, y - ty);
+        return (high ? foundation.Units(tx, ty) : 0) == foundation.Units(x, y);
+    }
 }

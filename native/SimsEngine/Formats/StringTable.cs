@@ -98,7 +98,10 @@ public sealed class StringTable
     {
         if (Format != -3) return Entries.Select(entry => entry.Value).ToList();
         var chosen = Pick(language);
-        return chosen.Count == 0 && language != 1 ? PickEnglishFallback() : chosen;
+        if (chosen.Count == 0 && language != 1) chosen = PickEnglishFallback();
+        if (chosen.Count == 0 && Entries.Count > 0 && Entries.All(e => e.Language == Entries[0].Language))
+            return Entries.Select(e => e.Value).ToList();
+        return chosen;
     }
 
     public string GetString(int index, byte language)

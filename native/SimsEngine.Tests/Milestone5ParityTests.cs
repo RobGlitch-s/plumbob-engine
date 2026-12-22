@@ -678,11 +678,10 @@ public sealed class Milestone5ParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void LiveServer_FootstepPriority_EmergencyLock_WallSellOpeningUndoRedo_AndProductionWiring()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -859,11 +858,10 @@ public sealed class Milestone5ParityTests
         Assert.DoesNotContain(tickEvents, e => e.TryGetProperty("type", out var t) && t.GetString() == "error");
     }
 
-    [Fact]
+    [InstalledFact]
     public void LoadNeighborhoodData_PreservesInteractionScopeTableBacking_AndPersists0x13_0x14_ConsumptionOnDisk()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -906,11 +904,10 @@ public sealed class Milestone5ParityTests
         Assert.DoesNotContain(entries, e => e.Type == 3 && e.GUID == unchecked((uint)comp2.TypeRecordKey));
     }
 
-    [Fact]
+    [InstalledFact]
     public void TryLookupFamilyValuation_MatchesFamilyNumberExclusively_OnRealUserData()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -966,11 +963,10 @@ public sealed class Milestone5ParityTests
         Assert.Equal((short)4, sim2.PersonData[80]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ObjectCatalog_ExpansionLotTypesUseLotSubsortForCategoriesAndFunctionSubsortForSubsort_OnRealAssets()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return;
+        var gameDir = E2EHarness.RequireGameDir();
 
         var registry = ObjectRegistry.Scan(gameDir);
         var session = Path.Combine(Path.GetTempPath(), "m5-realcat-" + Guid.NewGuid().ToString("N"));
@@ -1032,11 +1028,10 @@ public sealed class Milestone5ParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void ResetObjectsWithChangedCode_StaleObjtAcrossRealHouse05_LoadsWithoutStepLimitCrash()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         var housePath = Path.Combine(profile.UserData, "Houses", "House05.iff");
@@ -1151,11 +1146,10 @@ public sealed class Milestone5ParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void GenericSimsCall11_VacationAndMultiHop_PreservesMutatedMotivesAndPersonData80_82_OnReturnHome()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 40, 41))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 40, 41);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 40, 41);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1223,11 +1217,10 @@ public sealed class Milestone5ParityTests
         Assert.Equal((short)9, homeSim.PersonData[82]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void GenericSimsCall11_DowntownAndStudioTown_PreservesMutatedMotivesAndStarPower_OnReturnHome()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5, 21))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5, 21);
 
         using (var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 21))
         using (var server = E2EHarness.StartServer(profile, house: 5))
@@ -1273,8 +1266,7 @@ public sealed class Milestone5ParityTests
             Assert.Equal((short)6, homeSim.PersonData[82]);
         }
 
-        if (!E2EHarness.HasHouses(gameDir, 81))
-            return;
+        Assert.True(E2EHarness.HasHouses(gameDir, 81));
 
         using (var stProfile = E2EHarness.CreateIsolatedProfile(gameDir, 5, 81))
         using (var stServer = E2EHarness.StartServer(stProfile, house: 5))
@@ -1554,14 +1546,13 @@ public sealed class Milestone5ParityTests
         Assert.Equal(new ObjectPosition(-16, -16, 1), part.Position);
     }
 
-    [Theory]
+    [InstalledTheory]
     [InlineData(28)]
     [InlineData(29)]
     [InlineData(30)]
     public void SimulationServer_LoadHouse28Through30_SucceedsWithoutSlotNumberOutOfRange(short house)
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, house))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(house);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, house);
         using var server = E2EHarness.StartServer(profile, house: house);
@@ -1600,16 +1591,14 @@ public sealed class Milestone5ParityTests
         Assert.Equal(1, preBind.CountValue(3));
     }
 
-    [Fact]
+    [InstalledFact]
     public void Architecture_MultiTilePortalPartialWallEraseAndOverwrite_ResetsSurvivingWallStyleAcrossUndoRedoAndSaveLoad()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         const uint windowWesternGuid = 0xD0A244E4u;
         var registry = ObjectRegistry.Scan(gameDir);
-        if (registry.Find(windowWesternGuid) is null)
-            return;
+        Assert.NotNull(registry.Find(windowWesternGuid));
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1754,15 +1743,13 @@ public sealed class Milestone5ParityTests
         Assert.Equal(1, reloadedWalls[survivingXs[^1], wy][3]);
     }
 
-    [Fact]
+    [InstalledFact]
     public void GenericSimsCall26_MagicMasterSpellsRealStrTables_ParsesRecipesAccurately()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir))
-            return;
+        var gameDir = E2EHarness.RequireGameDir();
 
         var farPath = Path.Combine(gameDir, "ExpansionPack7", "ExpansionPack7.far");
-        if (!File.Exists(farPath))
-            return;
+        TestGameLocator.RequireFile(farPath);
 
         var far = FarArchive.Open(farPath);
         var entry = far.Entries.FirstOrDefault(e => e.Name.EndsWith("MagicMasterSpells.iff", StringComparison.OrdinalIgnoreCase));
@@ -1804,11 +1791,10 @@ public sealed class Milestone5ParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimulationServer_GenericSimsCallPersonPicker_CompletesCall28RoundTrip()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1925,16 +1911,14 @@ public sealed class Milestone5ParityTests
         return (wx, wy, winId, winPartGuid, winXs);
     }
 
-    [Fact]
+    [InstalledFact]
     public void Architecture_BuyMultiTilePortal_SaveWhileLiveAndReload_PreservesPortalGroup()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         const uint windowWesternGuid = 0xD0A244E4u;
         var registry = ObjectRegistry.Scan(gameDir);
-        if (registry.Find(windowWesternGuid) is null)
-            return;
+        Assert.NotNull(registry.Find(windowWesternGuid));
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);
@@ -1974,16 +1958,14 @@ public sealed class Milestone5ParityTests
         });
     }
 
-    [Fact]
+    [InstalledFact]
     public void Architecture_MultiTilePortalPartialEraseUndo_SaveWhileRestoredAndReload_PreservesPortalAndRedoResetsWalls()
     {
-        if (!E2EHarness.TryLocateGameDir(out var gameDir) || !E2EHarness.HasHouses(gameDir, 5))
-            return;
+        var gameDir = E2EHarness.RequireGameDir(5);
 
         const uint windowWesternGuid = 0xD0A244E4u;
         var registry = ObjectRegistry.Scan(gameDir);
-        if (registry.Find(windowWesternGuid) is null)
-            return;
+        Assert.NotNull(registry.Find(windowWesternGuid));
 
         using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
         using var server = E2EHarness.StartServer(profile, house: 5);

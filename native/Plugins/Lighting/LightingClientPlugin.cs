@@ -9,12 +9,12 @@ namespace Local.Lighting;
 public sealed class LightingClientPlugin : ISimsClientPlugin
 {
     private const string Assets = "Downloads/local.lighting/shaders/";
-    private const int MaxLamps = 16;
-    private const int UniformVec4Count = 19 + MaxLamps;
-    private const int CacheSlots = 3;
-    private static readonly string[] TermSlotKeys = ["term0", "term1", "term2"];
-    private static readonly string[] SunSlotKeys = ["sun0", "sun1", "sun2"];
-    private static readonly string[] AoSlotKeys = ["ao0", "ao1", "ao2"];
+    private const int MaxLamps = 64;
+    private const int UniformVec4Count = 20 + MaxLamps;
+    private const int CacheSlots = 2;
+    private static readonly string[] TermSlotKeys = ["term0", "term1"];
+    private static readonly string[] SunSlotKeys = ["sun0", "sun1"];
+    private static readonly string[] AoSlotKeys = ["ao0", "ao1"];
     private static readonly string[] LightKeys = ["light0", "light1"];
     private static readonly PluginRenderStage[] ActiveStages = [PluginRenderStage.Lighting];
     private static readonly PluginRenderStage[] EmptyStages = [];
@@ -152,9 +152,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
     private bool _cycle = true;
     private int _minutes = 720;
 
-    private string _historyKey = string.Empty;
-    private ulong _lastStaticUniformHash;
-    private int _convergedStaticFrames;
     private (int House, long Rev, ulong HostSig, int Orient, int Level, bool Roofs, Vector2 Origin, float Scale, int W, int H, int SurfKey, int LiftVer, ulong UniformHash) _bounceCacheKey;
     private bool _hasBounceCache;
     private readonly CacheSlotState[] _ambSlots = new CacheSlotState[CacheSlots];
@@ -165,11 +162,8 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
     private int _activeAoSlot;
     private readonly long[] _termVersion = new long[CacheSlots];
     private long _termWriteClock;
-    private bool _lightValid;
-    private int _lightBuffer;
-    private int _lightSlot;
-    private long _lightVersion;
-    private CacheSlotState _lightState;
+    private readonly long[] _lightVersions = new long[CacheSlots];
+    private readonly CacheSlotState[] _lightStates = new CacheSlotState[CacheSlots];
     private long _cacheUseClock;
     private double _runningClockSeconds;
     private int _lastPanHouse;
@@ -479,11 +473,9 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         int termH = (sceneColor.Height + scaleFactor - 1) / scaleFactor;
 
         int surfaceKey = snowPack > 0.5f ? 2 : 0;
-        string historyKey = $"{scene.House}:{scene.CameraOrientation}:{scene.ViewLevel}:{scene.RoofsVisible}:{surfaceKey}:{termW}x{termH}";
-        bool historyValid = scene.DebugViewMode == 0 && string.Equals(_historyKey, historyKey, StringComparison.Ordinal);
-
         bool hasHeightFrame = scene.LotHeightFrame.HasValue;
         Span<Vector4> uniforms = stackalloc Vector4[UniformVec4Count];
+        uniforms.Clear();
         uniforms[0] = new Vector4(scene.ViewportOrigin.X, scene.ViewportOrigin.Y, scene.ViewportScale, Default("groundOffset"));
         uniforms[1] = new Vector4(Default("radius", 38f), aoVal, shadowOut, Default("thickness", 16f));
         uniforms[2] = new Vector4(sun, reach);
@@ -637,72 +629,17 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
             liftVersion,
             UniformHash: bounceUniformHash);
 
-        ulong uniformHash = HashVectors(uniforms[..(ext + 7)]);
-        bool isStationaryPaused = scene.DebugViewMode == 0
-            && scene.Speed <= 0
-            && scene.DeltaSeconds == 0.0
-            && historyValid
-            && uniformHash == _lastStaticUniformHash;
-        if (!isStationaryPaused)
+        bool TryPan(Vector2 previous, out int dx, out int dy)
         {
-            _lastStaticUniformHash = uniformHash;
-            _convergedStaticFrames = 0;
-        }
-        else
-        {
-            _convergedStaticFrames++;
-        }
+            // Match termShift in ambientUniforms.glsl, including negative origins.
+            static int Grid(float x, int scale) => (int)MathF.Floor(MathF.Floor(x + 0.5f) / scale);
 
-        static int OriginParity(Vector2 o, int sf)
-        {
-            if (sf <= 1) return 0;
-            int px = ((int)MathF.Round(o.X) % sf + sf) % sf;
-            int py = ((int)MathF.Round(o.Y) % sf + sf) % sf;
-            return (py << 4) | px;
-        }
-
-        static int PickReplacementSlot(ReadOnlySpan<CacheSlotState> slots, Vector2 targetOrigin, int sf, int forbiddenSlot = -1)
-        {
-            for (int i = 0; i < slots.Length; i++)
-            {
-                if (i != forbiddenSlot && !slots[i].Valid)
-                    return i;
-            }
-            int targetParity = OriginParity(targetOrigin, sf);
-            int sameParityBest = -1;
-            long sameParityStamp = long.MaxValue;
-            int dupParityBest = -1;
-            long dupParityStamp = long.MaxValue;
-            int bestSlot = 0;
-            long bestStamp = long.MaxValue;
-            for (int i = 0; i < slots.Length; i++)
-            {
-                if (i == forbiddenSlot)
-                    continue;
-                int p = OriginParity(slots[i].Key.ViewportOrigin, sf);
-                if (p == targetParity && slots[i].UseStamp < sameParityStamp)
-                {
-                    sameParityStamp = slots[i].UseStamp;
-                    sameParityBest = i;
-                }
-                int pCount = 0;
-                for (int j = 0; j < slots.Length; j++)
-                {
-                    if (slots[j].Valid && OriginParity(slots[j].Key.ViewportOrigin, sf) == p)
-                        pCount++;
-                }
-                if (pCount >= 2 && slots[i].UseStamp < dupParityStamp)
-                {
-                    dupParityStamp = slots[i].UseStamp;
-                    dupParityBest = i;
-                }
-                if (slots[i].UseStamp < bestStamp)
-                {
-                    bestStamp = slots[i].UseStamp;
-                    bestSlot = i;
-                }
-            }
-            return sameParityBest >= 0 ? sameParityBest : (dupParityBest >= 0 ? dupParityBest : bestSlot);
+            var current = scene.ViewportOrigin;
+            dx = Grid(current.X, scaleFactor) - Grid(previous.X, scaleFactor);
+            dy = Grid(current.Y, scaleFactor) - Grid(previous.Y, scaleFactor);
+            var delta = current - previous;
+            return delta != Vector2.Zero && delta.X == MathF.Round(delta.X) && delta.Y == MathF.Round(delta.Y)
+                && Math.Abs(dx) < termW / 2 && Math.Abs(dy) < termH / 2;
         }
 
         static void RollForwardSlotDirty(
@@ -761,6 +698,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         bool sunPoolReady = false;
         Span<PluginTextureHandle> aoPool = stackalloc PluginTextureHandle[CacheSlots];
         bool aoPoolReady = false;
+        int zoomSource = -1;
         int lightDonor = -1;
         long lightDonorVersion = 0;
         CacheSlotState lightDonorState = default;
@@ -772,17 +710,14 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
             term = scene.DebugViewMode == 1
                 ? render.GetOrCreateTarget("aoDbg0", sceneColor.Width, sceneColor.Height, PluginTextureFormat.ColorSrgb8, out _)
                 : sceneColor;
-            _historyKey = string.Empty;
-            _convergedStaticFrames = 0;
             Array.Clear(_ambSlots);
             Array.Clear(_sunSlots);
             Array.Clear(_aoSlots);
-            _lightValid = false;
+            Array.Clear(_lightStates);
         }
         else
         {
             Span<PluginTextureHandle> termPool = stackalloc PluginTextureHandle[CacheSlots];
-            bool anyTermCreated = false;
             for (int i = 0; i < CacheSlots; i++)
             {
                 termPool[i] = render.GetOrCreateTarget(TermSlotKeys[i], termW, termH, PluginTextureFormat.ColorSrgb8, out bool created);
@@ -790,16 +725,8 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 {
                     _ambSlots[i].Valid = false;
                     _termVersion[i] = ++_termWriteClock;
-                    anyTermCreated = true;
                 }
             }
-            if (anyTermCreated)
-            {
-                _historyKey = string.Empty;
-                historyValid = false;
-                _convergedStaticFrames = 0;
-            }
-
             if (shadowOut > 0.001f && hasHeightFrame)
             {
                 for (int i = 0; i < CacheSlots; i++)
@@ -859,7 +786,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     0L,
                     null);
                 RollForwardSlotDirty(
-                    new Span<CacheSlotState>(ref _lightState),
+                    _lightStates,
                     scene.PreviousAnimationSequence,
                     scene.AnimationSequence,
                     scene.PreviousDynamicSpriteSequence,
@@ -876,6 +803,20 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                         _ambSlots[i].AddDirtyBox(fireDirtyUnion);
                     }
                 }
+            }
+
+            ref var previous = ref _lightStates[_activeAmbSlot];
+            if (scene.IsZoomInterpolating && !scene.HasBuildOverlay && previous.Valid
+                && previous.Key.ViewportScale != scene.ViewportScale
+                && previous.Key == (nextAmbientStaticKey with
+                {
+                    ViewportOrigin = previous.Key.ViewportOrigin,
+                    ViewportScale = previous.Key.ViewportScale,
+                    UniformHash = previous.Key.UniformHash
+                }))
+            {
+                zoomSource = _activeAmbSlot;
+                _activeAmbSlot = 1 - zoomSource;
             }
 
             int exactAmbSlot = -1;
@@ -901,11 +842,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 _activeAmbSlot = exactAmbSlot;
                 _ambSlots[exactAmbSlot].UseStamp = ++_cacheUseClock;
                 term = termPool[exactAmbSlot];
-                skipAmbientCompute = true;
-            }
-            else if (isStationaryPaused && _convergedStaticFrames >= 4 && (_convergedStaticFrames & 7) != 0 && _ambSlots[_activeAmbSlot].Valid)
-            {
-                term = termPool[_activeAmbSlot];
                 skipAmbientCompute = true;
             }
             else
@@ -934,30 +870,15 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             break;
                         }
 
-                        if (_ambSlots[i].Key == (nextAmbientStaticKey with { ViewportOrigin = _ambSlots[i].Key.ViewportOrigin }))
+                        var origin = _ambSlots[i].Key.ViewportOrigin;
+                        if (_ambSlots[i].Key == (nextAmbientStaticKey with { ViewportOrigin = origin })
+                            && _ambSlots[i].UseStamp > panDonorBestStamp
+                            && TryPan(origin, out int dx, out int dy))
                         {
-                            float fdx = scene.ViewportOrigin.X - _ambSlots[i].Key.ViewportOrigin.X;
-                            float fdy = scene.ViewportOrigin.Y - _ambSlots[i].Key.ViewportOrigin.Y;
-                            int dxFull = (int)MathF.Round(fdx);
-                            int dyFull = (int)MathF.Round(fdy);
-                            if (MathF.Abs(fdx - dxFull) <= 1e-3f
-                                && MathF.Abs(fdy - dyFull) <= 1e-3f
-                                && (dxFull % scaleFactor == 0)
-                                && (dyFull % scaleFactor == 0))
-                            {
-                                int dxt = dxFull / scaleFactor;
-                                int dyt = dyFull / scaleFactor;
-                                if ((dxt != 0 || dyt != 0)
-                                    && Math.Abs(dxt) < termW / 2
-                                    && Math.Abs(dyt) < termH / 2
-                                    && _ambSlots[i].UseStamp > panDonorBestStamp)
-                                {
-                                    panDonorSlot = i;
-                                    panDonorBestStamp = _ambSlots[i].UseStamp;
-                                    panDxTerm = dxt;
-                                    panDyTerm = dyt;
-                                }
-                            }
+                            panDonorSlot = i;
+                            panDonorBestStamp = _ambSlots[i].UseStamp;
+                            panDxTerm = dx;
+                            panDyTerm = dy;
                         }
                     }
                 }
@@ -1009,7 +930,10 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                         if (isPanDonor)
                         {
                             int borderHalo = (int)MathF.Ceiling(MathF.Max(16f, 36f * scene.ViewportScale / ambScale));
-                            if (panDyTerm > 0)
+                            var scroll = scene.ViewportOrigin - donor.Key.ViewportOrigin;
+                            lightPanDx = (int)scroll.X;
+                            lightPanDy = (int)scroll.Y;
+                            if (lightPanDy > 0)
                             {
                                 int yh1 = Math.Min(termH, panDyTerm + borderHalo);
                                 if (yh1 > 0)
@@ -1021,7 +945,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                 }
                                 remY0 = yh1;
                             }
-                            else if (panDyTerm < 0)
+                            else if (lightPanDy < 0)
                             {
                                 int yh0 = Math.Max(0, termH + panDyTerm - borderHalo);
                                 if (termH > yh0)
@@ -1035,7 +959,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             }
                             if (remY1 > remY0)
                             {
-                                if (panDxTerm > 0)
+                                if (lightPanDx > 0)
                                 {
                                     int xw = Math.Min(termW, panDxTerm + borderHalo);
                                     if (xw > 0)
@@ -1047,7 +971,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                     }
                                     remX0 = xw;
                                 }
-                                else if (panDxTerm < 0)
+                                else if (lightPanDx < 0)
                                 {
                                     int rx0 = Math.Max(0, termW + panDxTerm - borderHalo);
                                     if (termW > rx0)
@@ -1287,28 +1211,14 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                         {
                                             continue;
                                         }
-                                        if (_aoSlots[s].Key == (nextAoStaticKey with { ViewportOrigin = _aoSlots[s].Key.ViewportOrigin }))
+                                        if (_aoSlots[s].Key == (nextAoStaticKey with { ViewportOrigin = donor.Key.ViewportOrigin })
+                                            && _aoSlots[s].UseStamp > bestAoStamp)
                                         {
-                                            float afx = scene.ViewportOrigin.X - _aoSlots[s].Key.ViewportOrigin.X;
-                                            float afy = scene.ViewportOrigin.Y - _aoSlots[s].Key.ViewportOrigin.Y;
-                                            int adxFull = (int)MathF.Round(afx);
-                                            int adyFull = (int)MathF.Round(afy);
-                                            if (MathF.Abs(afx - adxFull) <= 1e-3f
-                                                && MathF.Abs(afy - adyFull) <= 1e-3f
-                                                && (adxFull % scaleFactor == 0)
-                                                && (adyFull % scaleFactor == 0))
-                                            {
-                                                int adxt = adxFull / scaleFactor;
-                                                int adyt = adyFull / scaleFactor;
-                                                if (adxt == panDxTerm && adyt == panDyTerm && _aoSlots[s].UseStamp > bestAoStamp)
-                                                {
-                                                    bestAoStamp = _aoSlots[s].UseStamp;
-                                                    panAoDonor = s;
-                                                    panAoDx = adxt;
-                                                    panAoDy = adyt;
-                                                    useAoScissor = true;
-                                                }
-                                            }
+                                            bestAoStamp = _aoSlots[s].UseStamp;
+                                            panAoDonor = s;
+                                            panAoDx = panDxTerm;
+                                            panAoDy = panDyTerm;
+                                            useAoScissor = true;
                                         }
                                     }
                                 }
@@ -1346,28 +1256,14 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                         {
                                             continue;
                                         }
-                                        if (_sunSlots[s].Key == (nextSunStaticKey with { ViewportOrigin = _sunSlots[s].Key.ViewportOrigin }))
+                                        if (_sunSlots[s].Key == (nextSunStaticKey with { ViewportOrigin = donor.Key.ViewportOrigin })
+                                            && _sunSlots[s].UseStamp > bestSunStamp)
                                         {
-                                            float sfx = scene.ViewportOrigin.X - _sunSlots[s].Key.ViewportOrigin.X;
-                                            float sfy = scene.ViewportOrigin.Y - _sunSlots[s].Key.ViewportOrigin.Y;
-                                            int sdxFull = (int)MathF.Round(sfx);
-                                            int sdyFull = (int)MathF.Round(sfy);
-                                            if (MathF.Abs(sfx - sdxFull) <= 1e-3f
-                                                && MathF.Abs(sfy - sdyFull) <= 1e-3f
-                                                && (sdxFull % scaleFactor == 0)
-                                                && (sdyFull % scaleFactor == 0))
-                                            {
-                                                int sdxt = sdxFull / scaleFactor;
-                                                int sdyt = sdyFull / scaleFactor;
-                                                if (sdxt == panDxTerm && sdyt == panDyTerm && _sunSlots[s].UseStamp > bestSunStamp)
-                                                {
-                                                    bestSunStamp = _sunSlots[s].UseStamp;
-                                                    panSunDonor = s;
-                                                    panSunDx = sdxt;
-                                                    panSunDy = sdyt;
-                                                    useSunScissor = true;
-                                                }
-                                            }
+                                            bestSunStamp = _sunSlots[s].UseStamp;
+                                            panSunDonor = s;
+                                            panSunDx = panDxTerm;
+                                            panSunDy = panDyTerm;
+                                            useSunScissor = true;
                                         }
                                     }
                                 }
@@ -1400,12 +1296,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                 lightDonorState = _ambSlots[chosenDonor];
                                 if (isPanDonor)
                                 {
-                                    lightPanDx = panDxTerm;
-                                    lightPanDy = panDyTerm;
-                                }
-                                if (isPanDonor)
-                                {
-                                    int ambDst = PickReplacementSlot(_ambSlots, scene.ViewportOrigin, scaleFactor, forbiddenSlot: chosenDonor);
+                                    int ambDst = 1 - chosenDonor;
                                     render.CopyTextureShifted(termPool[chosenDonor], termPool[ambDst], panDxTerm, panDyTerm);
                                     _activeAmbSlot = ambDst;
                                     term = termPool[ambDst];
@@ -1418,13 +1309,11 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             }
                             else
                             {
-                                _activeAmbSlot = PickReplacementSlot(_ambSlots, scene.ViewportOrigin, scaleFactor);
                                 term = termPool[_activeAmbSlot];
                             }
                         }
                         else
                         {
-                            _activeAmbSlot = PickReplacementSlot(_ambSlots, scene.ViewportOrigin, scaleFactor);
                             term = termPool[_activeAmbSlot];
                         }
                     }
@@ -1507,31 +1396,16 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                 }
                                 break;
                             }
-                            if (_aoSlots[s].Key == (nextAoStaticKey with { ViewportOrigin = _aoSlots[s].Key.ViewportOrigin }))
+                            var origin = _aoSlots[s].Key.ViewportOrigin;
+                            if (_aoSlots[s].Key == (nextAoStaticKey with { ViewportOrigin = origin })
+                                && _aoSlots[s].UseStamp > bestAoStamp
+                                && TryPan(origin, out int dx, out int dy))
                             {
-                                float afx = scene.ViewportOrigin.X - _aoSlots[s].Key.ViewportOrigin.X;
-                                float afy = scene.ViewportOrigin.Y - _aoSlots[s].Key.ViewportOrigin.Y;
-                                int adxFull = (int)MathF.Round(afx);
-                                int adyFull = (int)MathF.Round(afy);
-                                if (MathF.Abs(afx - adxFull) <= 1e-3f
-                                    && MathF.Abs(afy - adyFull) <= 1e-3f
-                                    && (adxFull % scaleFactor == 0)
-                                    && (adyFull % scaleFactor == 0))
-                                {
-                                    int adxt = adxFull / scaleFactor;
-                                    int adyt = adyFull / scaleFactor;
-                                    if ((adxt != 0 || adyt != 0)
-                                        && Math.Abs(adxt) < termW / 2
-                                        && Math.Abs(adyt) < termH / 2
-                                        && _aoSlots[s].UseStamp > bestAoStamp)
-                                    {
-                                        bestAoStamp = _aoSlots[s].UseStamp;
-                                        bestAoSlot = s;
-                                        bestAoIsPan = true;
-                                        bestAoDx = adxt;
-                                        bestAoDy = adyt;
-                                    }
-                                }
+                                bestAoStamp = _aoSlots[s].UseStamp;
+                                bestAoSlot = s;
+                                bestAoIsPan = true;
+                                bestAoDx = dx;
+                                bestAoDy = dy;
                             }
                         }
                         if (bestAoSlot >= 0)
@@ -1540,14 +1414,15 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             if (bestAoIsPan)
                             {
                                 int borderHalo = (int)MathF.Ceiling(MathF.Max(16f, 36f * scene.ViewportScale / ambScale));
-                                if (bestAoDy > 0)
+                                var scroll = scene.ViewportOrigin - _aoSlots[bestAoSlot].Key.ViewportOrigin;
+                                if (scroll.Y > 0)
                                 {
                                     int yh1 = Math.Min(termH, bestAoDy + borderHalo);
                                     if (yh1 > 0)
                                         aoFilterScissorsBuf[aoFilterScissorCount++] = new PluginPixelRect(0, 0, termW, yh1);
                                     remY0 = yh1;
                                 }
-                                else if (bestAoDy < 0)
+                                else if (scroll.Y < 0)
                                 {
                                     int yh0 = Math.Max(0, termH + bestAoDy - borderHalo);
                                     if (termH > yh0)
@@ -1556,14 +1431,14 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                                 }
                                 if (remY1 > remY0)
                                 {
-                                    if (bestAoDx > 0)
+                                    if (scroll.X > 0)
                                     {
                                         int xw = Math.Min(termW, bestAoDx + borderHalo);
                                         if (xw > 0)
                                             aoFilterScissorsBuf[aoFilterScissorCount++] = new PluginPixelRect(0, remY0, xw, remY1 - remY0);
                                         remX0 = xw;
                                     }
-                                    else if (bestAoDx < 0)
+                                    else if (scroll.X < 0)
                                     {
                                         int rx0 = Math.Max(0, termW + bestAoDx - borderHalo);
                                         if (termW > rx0)
@@ -1619,7 +1494,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                             }
                         }
                     }
-                    _activeAmbSlot = PickReplacementSlot(_ambSlots, scene.ViewportOrigin, scaleFactor);
                     term = termPool[_activeAmbSlot];
                 }
             }
@@ -1720,7 +1594,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     {
                         if (panSunDonor >= 0)
                         {
-                            int sunDst = PickReplacementSlot(_sunSlots, scene.ViewportOrigin, scaleFactor, forbiddenSlot: panSunDonor);
+                            int sunDst = 1 - panSunDonor;
                             render.CopyTextureShifted(sunPool[panSunDonor], sunPool[sunDst], panSunDx, panSunDy);
                             _activeSunSlot = sunDst;
                         }
@@ -1732,7 +1606,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     }
                     else if (scene.DebugViewMode == 0 && sunPoolReady)
                     {
-                        _activeSunSlot = PickReplacementSlot(_sunSlots, scene.ViewportOrigin, scaleFactor);
                         sunShadowMap = sunPool[_activeSunSlot];
                     }
                     else
@@ -1863,7 +1736,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     {
                         if (panAoDonor >= 0)
                         {
-                            int aoDst = PickReplacementSlot(_aoSlots, scene.ViewportOrigin, scaleFactor, forbiddenSlot: panAoDonor);
+                            int aoDst = 1 - panAoDonor;
                             render.CopyTextureShifted(aoPool[panAoDonor], aoPool[aoDst], panAoDx, panAoDy);
                             _activeAoSlot = aoDst;
                         }
@@ -1875,7 +1748,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                     }
                     else if (scene.DebugViewMode == 0 && aoPoolReady)
                     {
-                        _activeAoSlot = PickReplacementSlot(_aoSlots, scene.ViewportOrigin, scaleFactor);
                         objectAoMap = aoPool[_activeAoSlot];
                     }
                     else
@@ -2006,7 +1878,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
         if (scene.DebugViewMode != 0)
         {
-            _lightValid = false;
             if (scene.DebugViewMode == 1)
             {
                 ReadOnlySpan<PluginTextureHandle> aaInputs = [term];
@@ -2021,42 +1892,43 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
             return;
         }
 
-        _historyKey = historyKey;
         render.ShareTexture("lighting.term", term);
 
         int lightW = sceneColor.Width;
         int lightH = sceneColor.Height;
-        var lightMap = render.GetOrCreateTarget(LightKeys[_lightBuffer], lightW, lightH, PluginTextureFormat.Float16Rgba, out bool lightCreated);
+        var lightMap = render.GetOrCreateTarget(LightKeys[_activeAmbSlot], lightW, lightH, PluginTextureFormat.Float16Rgba, out bool lightCreated);
+        int sourceSlot = lightDonor >= 0 ? lightDonor : _activeAmbSlot;
+        var sourceMap = lightMap;
+        bool sourceCreated = lightCreated;
+        if (sourceSlot != _activeAmbSlot)
+            sourceMap = render.GetOrCreateTarget(LightKeys[sourceSlot], lightW, lightH, PluginTextureFormat.Float16Rgba, out sourceCreated);
+
+        ref var sourceState = ref _lightStates[sourceSlot];
         bool lightCacheable = !scene.HasBuildOverlay;
         bool lightCurrent = false;
         Span<PluginPixelRect> lightRects = stackalloc PluginPixelRect[12];
         int lightRectCount = 0;
-        if (lightCacheable && _lightValid && !lightCreated)
+        if (lightCacheable && sourceState.Valid && !sourceCreated)
         {
             if (skipAmbientCompute)
             {
-                lightCurrent = _lightSlot == _activeAmbSlot
-                    && _lightVersion == _termVersion[_activeAmbSlot]
-                    && _lightState.Key == nextAmbientStaticKey
-                    && _lightState.AnimSeq == scene.AnimationSequence
-                    && _lightState.DynSpriteSeq == scene.DynamicSpriteSequence
-                    && _lightState.PrintSeq == printDirtySeq;
+                lightCurrent = _lightVersions[sourceSlot] == _termVersion[_activeAmbSlot]
+                    && sourceState.Key == nextAmbientStaticKey
+                    && sourceState.AnimSeq == scene.AnimationSequence
+                    && sourceState.DynSpriteSeq == scene.DynamicSpriteSequence
+                    && sourceState.PrintSeq == printDirtySeq;
             }
             else if (lightDonor >= 0
-                && _lightSlot == lightDonor
-                && _lightVersion == lightDonorVersion
-                && _lightState.Key == lightDonorState.Key
-                && _lightState.AnimSeq == lightDonorState.AnimSeq
-                && _lightState.DynSpriteSeq == lightDonorState.DynSpriteSeq
-                && _lightState.PrintSeq == lightDonorState.PrintSeq)
+                && _lightVersions[sourceSlot] == lightDonorVersion
+                && sourceState.Key == lightDonorState.Key
+                && sourceState.AnimSeq == lightDonorState.AnimSeq
+                && sourceState.DynSpriteSeq == lightDonorState.DynSpriteSeq
+                && sourceState.PrintSeq == lightDonorState.PrintSeq)
             {
                 int margin = 5 * scaleFactor + 2 * (int)MathF.Ceiling(1.15f * MathF.Max(scene.ViewportScale, 1f)) + 8;
                 if (lightPanDx != 0 || lightPanDy != 0)
                 {
-                    var shifted = render.GetOrCreateTarget(LightKeys[1 - _lightBuffer], lightW, lightH, PluginTextureFormat.Float16Rgba, out _);
-                    render.CopyTextureShifted(lightMap, shifted, lightPanDx * scaleFactor, lightPanDy * scaleFactor);
-                    _lightBuffer = 1 - _lightBuffer;
-                    lightMap = shifted;
+                    render.CopyTextureShifted(sourceMap, lightMap, lightPanDx, lightPanDy);
                     int band = Math.Min(margin, Math.Min(lightW, lightH) / 2);
                     lightRects[lightRectCount++] = new PluginPixelRect(0, 0, lightW, band);
                     lightRects[lightRectCount++] = new PluginPixelRect(0, lightH - band, lightW, band);
@@ -2093,7 +1965,17 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
         if (!lightCurrent)
         {
-            ReadOnlySpan<PluginTextureHandle> resolveInputs = [term, sceneDepth, groundDepth, liftMap, simMask];
+            var previousLight = render.AcquireSceneBuffer(SceneBufferKind.EmptyFloat16);
+            if (zoomSource >= 0 && zoomSource != _activeAmbSlot && lightDonor < 0)
+            {
+                previousLight = render.GetOrCreateTarget(LightKeys[zoomSource], lightW, lightH, PluginTextureFormat.Float16Rgba, out bool created);
+                if (!created)
+                {
+                    var previousView = _lightStates[zoomSource].Key;
+                    uniforms[ext + 7] = new Vector4(previousView.ViewportOrigin, previousView.ViewportScale, 0f);
+                }
+            }
+            ReadOnlySpan<PluginTextureHandle> resolveInputs = [term, sceneDepth, groundDepth, liftMap, simMask, previousLight];
             render.DrawFullscreenPass(
                 Assets + "ambientBlur.frag",
                 lightMap,
@@ -2101,14 +1983,13 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 loadTarget: lightRectCount > 0,
                 resolveInputs,
                 MemoryMarshal.AsBytes(uniforms),
+                linearSamplerMask: 1u << 5,
                 scissors: lightRects[..lightRectCount]);
         }
-        _lightValid = lightCacheable;
-        _lightSlot = _activeAmbSlot;
-        _lightVersion = _termVersion[_activeAmbSlot];
-        _lightState = new CacheSlotState
+        _lightVersions[_activeAmbSlot] = _termVersion[_activeAmbSlot];
+        _lightStates[_activeAmbSlot] = new CacheSlotState
         {
-            Valid = true,
+            Valid = lightCacheable,
             Key = nextAmbientStaticKey,
             AnimSeq = scene.AnimationSequence,
             DynSpriteSeq = scene.DynamicSpriteSequence,

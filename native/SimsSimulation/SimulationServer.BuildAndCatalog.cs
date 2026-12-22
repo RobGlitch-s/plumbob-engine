@@ -143,6 +143,12 @@ internal sealed partial class SimulationServer
         }
     }
 
+    private bool CanEditSim(XPerson sim) =>
+        world is not null && IsHouseholdPerson(sim) && !IsVisitingAwayLot &&
+        sim[PersonData.IsPersonAtWorkSchool] == 0 && sim[PersonData.JobData] == 0 &&
+        sim[ObjectData.Hidden] == 0 && sim.Position.X >= 0 && sim.Position.Y >= 0 &&
+        !world.OffLotTransit.ShouldHoldObjectTick(sim) && !sim.NativeOutfitTransitionActive;
+
     private object SellObject(JsonElement request)
     {
         var current = world ?? throw new InvalidOperationException("There is no loaded native lot.");
@@ -155,6 +161,18 @@ internal sealed partial class SimulationServer
         var item = current.ObjectById(id);
         if (item is null || (item is XPerson && !current.CanSellObject(item))) throw new ArgumentException("Object cannot be sold");
         if (!current.CanSellObject(item)) throw new InvalidOperationException("Object cannot be sold");
+        if (item is XPerson sim)
+        {
+            if (!CanEditSim(sim)) throw new InvalidOperationException("This Sim cannot be reset right now.");
+            current.ResetPersonState(sim);
+            foreach (var motive in new[] { Motive.Mood, Motive.Energy, Motive.Comfort, Motive.Hunger,
+                         Motive.Hygiene, Motive.Bladder, Motive.Room, Motive.Social, Motive.Fun })
+                sim[motive] = 100;
+            sim[Motive.SleepState] = 0;
+            ClearBuildHistory();
+            return new { sold = true, reset = true, objectID = (int)id, guid = PersonGuid(sim), refund = 0,
+                budget = budget.ReadFamilyBudget(), canUndo = false, canRedo = false };
+        }
         var soldMembers = MultiTileMembers(current, item);
         var lead = soldMembers.FirstOrDefault() ?? item;
         var spawnGuid = ResolveCatalogSpawnGuid(lead);
@@ -232,7 +250,7 @@ internal sealed partial class SimulationServer
         {
             if (member.Definition is not { Length: > (int)ObjdField.WallStyle }) continue;
             var sourceWallStyle = member.Definition[(int)ObjdField.WallStyle];
-            if (sourceWallStyle == 0) continue;
+            if (sourceWallStyle == 0 || current.DiagonalMount(member, member.Position) != 0) continue;
             var localMask = member[ObjectData.WallPlacementFlags] & 5;
             var wallBit = localMask switch { 1 => 2u, 4 => 8u, _ => 0u };
             if (wallBit == 0) continue;
@@ -454,6 +472,7 @@ internal sealed partial class SimulationServer
 
     private object? ObjectDisposePreview(SimulationWorld current, XObject item)
     {
+        if (item is XPerson sim) return images?.Portrait(current, sim);
         if (ResolveCatalogEntry(current, item) is { } masterEntry &&
             ObjectCatalog.CatalogPreview(masterEntry, SceneDirectory) is { } preview)
             return preview;
@@ -1822,7 +1841,7 @@ internal sealed partial class SimulationServer
         if (x < 0 || y < 0 || x >= LotWidth * 16 || y >= LotHeight * 16 || !LevelExists(level, Stories))
             throw new ArgumentException("Object position is outside the lot");
         var item = current.ObjectById(id);
-        if (item is null || (item is XPerson && !current.CanPickUpObject(item))) throw new ArgumentException("Object cannot be moved");
+        if (item is null || (item is XPerson sim && (!current.MoveObjects || !CanEditSim(sim)))) throw new ArgumentException("Object cannot be moved");
         if (!current.CanPickUpObject(item)) throw new InvalidOperationException("Object cannot be moved");
         var lead = MultiTileMembers(current, item).FirstOrDefault() ?? item;
         var oldPosition = lead.Position;
@@ -1853,6 +1872,7 @@ internal sealed partial class SimulationServer
             if (!movedViaUpperLanding)
                 throw new InvalidOperationException("Object cannot be placed at that position");
         }
+        if (item is XPerson moved) current.ResetPersonState(moved);
         ApplyPortalWallEdits(oldPortalEdits);
         ApplyPortalWallEdits(CapturePortalWallEdits(current, item, resetToDefault: false));
         FlushPendingLotUpdates(current);
@@ -1894,7 +1914,7 @@ internal sealed partial class SimulationServer
         if (hasObject && !cursor)
         {
             existing = RequestObject(request, "objectID");
-            if (!current.CanPickUpObject(existing)) throw new InvalidOperationException("Object cannot be moved");
+            if ((existing is XPerson sim && !CanEditSim(sim)) || !current.CanPickUpObject(existing)) throw new InvalidOperationException("Object cannot be moved");
         }
         var guid = existing is not null ? unchecked((uint)(existing.TypeRecord?.Key ?? 0))
             : hasGuid && guidValue.TryGetUInt32(out var parsedGuid)
@@ -2064,7 +2084,10 @@ internal sealed partial class SimulationServer
                         RefreshWorldRoomMaps(current, currentPreviewLot);
                     }
                 }
-                tiles = PlacementTiles(item, group, destination);
+                tiles = current.DiagonalMount(item, destination) != 0
+                    ? members.Select(member => SimulationWorld.DiagonalMemberPosition(item, member, destination))
+                        .Select(p => (object)new { x = p.X >> 4, y = p.Y >> 4, level = p.Height }).Distinct().ToArray()
+                    : PlacementTiles(item, group, destination);
             }
             PositionPreviewMembers(current, item, members, destination, previewReferenceObject, previewReferenceSlot);
             ghost = null;
@@ -2162,6 +2185,11 @@ internal sealed partial class SimulationServer
                     var ghostEntities = new List<XObject>(members.Count);
                     foreach (var member in members)
                     {
+                        if (!cursor && existing is null && member.DynamicSpriteFlags.Length > 0 &&
+                            current.DiagonalMount(member, member.Position) != 0 &&
+                            member.DynamicSpriteFlags.All(flag => flag == 0) &&
+                            member.TypeRecord is { } type && registry.Find(unchecked((uint)type.Key)) is { } mount)
+                            SceneExporter.SelectMountPreviewLayer(mount, member);
                         if (ghostIds.Add(member.Id))
                             ghostEntities.Add(member);
                     }
@@ -2271,6 +2299,7 @@ internal sealed partial class SimulationServer
         {
             schemaVersion = 1,
             valid = status == "Success",
+            wallArt = item is not null && SimulationWorld.IsWallArt(item),
             status,
             direction = (int)directionFlag,
             tiles,

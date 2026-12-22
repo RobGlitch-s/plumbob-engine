@@ -453,6 +453,8 @@ public sealed class HouseholdAppearanceSelectionCache : IEquatable<HouseholdAppe
 
 public static class HouseholdPersonalityEditor
 {
+    internal static bool Increasing(double localX, int points) => localX >= points * 6;
+
     public static int[]? Step(IReadOnlyList<int> values, int trait, bool increasing)
     {
         if (values.Count != 5 || trait < 0 || trait >= values.Count)

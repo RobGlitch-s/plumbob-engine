@@ -174,7 +174,7 @@ internal sealed partial class SimulationServer
     private bool lotValuationEdited;
     internal Action<SceneExporter.DirectAnimationFrame>? DirectAnimationSink { get; set; }
     internal Func<bool>? DirectAnimationReady { get; set; }
-    private static bool IsExplicitNativeEnv =>
+    private readonly bool IsExplicitNativeEnv =
         string.Equals(Environment.GetEnvironmentVariable("SIMS_ENGINE")?.Trim(), "native", StringComparison.OrdinalIgnoreCase);
 
     private string SceneDirectory => IsExplicitNativeEnv ? session : Path.Combine(session, "scene");
@@ -198,7 +198,7 @@ internal sealed partial class SimulationServer
         this.registry = registry;
         Directory.CreateDirectory(session);
         Directory.CreateDirectory(SceneDirectory);
-        images = registry is null ? null : new PanelImages(SceneDirectory, registry);
+        images = registry is null ? null : NewPanelImages(registry);
         this.global = global;
         this.neighborhoodPath = neighborhoodPath;
         this.neighborhood = neighborhood;
@@ -239,7 +239,10 @@ internal sealed partial class SimulationServer
             (person, prefix, bodySlot) => EnsureAppearanceTransitions()?.ResolveCategorySuit(person, prefix, bodySlot),
             (simId, suitSpec, animate) => EnsureAppearanceTransitions()?.SetAppearanceOverride(simId, suitSpec, animate),
             () => this.IsVisitingAwayLot,
-            () => this.FamilyFriends());
+            () => this.FamilyFriends(),
+            () => this.selectedSim,
+            () => this.language,
+            guid => this.images?.PortraitFile(guid));
         plugins = PluginHost.Create(game, dataRoot, Write, () => this.house,
             host => this.pluginWorld, userData: Neighborhoods.UserData(profile), world: this.pluginWorld,
             playSoundResource: (path, owner, cue, loop) => audio.PlayResource(path, owner, cue, loop),
@@ -292,8 +295,9 @@ internal sealed partial class SimulationServer
         {
             var charsDir = Path.Combine(Neighborhoods.UserData(profile), "Characters");
             registry = ObjectRegistry.Scan(game, charsDir);
+            packOverlay?.RegisterObjects(registry);
         }
-        images ??= new PanelImages(SceneDirectory, registry);
+        images ??= NewPanelImages(registry);
         global ??= WorldBootstrap.GetOrLoadGlobalLibrary(game).Global;
         return registry;
     }
@@ -377,6 +381,7 @@ internal sealed partial class SimulationServer
                 return null;
             return plugins.InterceptGlobalCall(subroutineId, pluginWorld.Describe(caller), stackObjectId);
         };
+        target.ResolveObjectSound = (file, source) => plugins?.ResolveObjectSound(file, source) ?? source;
         target.PlaySoundEvent = (name, owner, pan, zoom) =>
         {
             if (!ReferenceEquals(world, target) || audio is null) return false;
@@ -393,7 +398,7 @@ internal sealed partial class SimulationServer
                 pianoSkill = person[PersonData.CreativitySkill] / 100;
             }
 
-            var played = audio.PlayForSimulationObject(name, owner, pan, zoom, voiceCode, pianoSkill);
+            var played = audio.PlayForSimulationObject(name, owner, pan, zoom, voiceCode, pianoSkill, plugins?.SoundResources(name));
             if (played) target.PositionalSoundOwners.Add(owner);
             return played;
         };
@@ -789,7 +794,9 @@ internal sealed partial class SimulationServer
             var path = Path.Combine(userData, "Houses", $"House{house:D2}.iff");
             if (!File.Exists(path)) return new SimulationServer(output, session, profile, game, house, null, null, null, null, $"Lot {house} not found.", language, installRoot: installRoot, packOverlay: packOverlay);
             var runtime = ReadSavedRuntimeMetadata(CanonicalRuntimePath(path), File.ReadAllBytes(path));
-            var setup = WorldBootstrap.Load(game, path, language, () => false, house,
+            var initialRegistry = ObjectRegistry.Scan(game, Path.Combine(userData, "Characters"));
+            packOverlay?.RegisterObjects(initialRegistry);
+            var setup = WorldBootstrap.Load(game, path, language, () => false, house, existingRegistry: initialRegistry,
                 userDataPath: userData, activeFamilyChunkId: redirectedFamilyChunkId);
             HydrateTypeAttributesFromNeighborhood(setup.World, setup.Lot, setup.Neighborhood);
             if (setup.ActiveFamilyChunkId is null && !WorldBootstrap.HasResidentHouseholdSim(setup.World))
@@ -904,7 +911,7 @@ internal sealed partial class SimulationServer
             engine = "native-simsengine-v0",
             packFingerprint,
             packWarnings = Array.Empty<object>(),
-            languageCode = (byte)1,
+            languageCode = language,
             saveSchemaVersion = 2,
             plugins = plugins?.Statuses ?? [],
             pluginPanels = plugins?.Panels.Select(panel => new { panel.PackId, panel.Id, panel.Path }).ToArray() ?? [],
@@ -914,7 +921,7 @@ internal sealed partial class SimulationServer
             away = IsVisitingAwayLot,
             simless = world is not null && world[SimulationGlobal.SimlessBuildMode] != 0,
             loadError,
-            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "eyedropper", "lightingPreview", "busTravel", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit" }
+            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "biography", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "sampleCatalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "sharpPortraits", "eyedropper", "lightingPreview", "busTravel", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit" }
                 .Concat(testFixtureEnabled ? ["setTestPersonTile", "testTileContents"] : []).ToArray(),
         });
         if (world is not null)
@@ -1779,13 +1786,12 @@ internal sealed partial class SimulationServer
     {
         if (plugins is null || registry is null)
             return [];
-        var catalogObjects = ObjectCatalog.BuildPluginCatalogObjects(registry, language, CurrentCatalogLotType(), game);
+        var catalogObjects = ObjectCatalog.BuildPluginCatalogObjects(registry, language, CurrentCatalogLotType(), game, Origins);
         return plugins.BuyCatalogViews(catalogObjects);
     }
 
-    private HashSet<uint>? ResolveHiddenCatalogGuids()
+    private static HashSet<uint>? ResolveHiddenCatalogGuids(IReadOnlyList<PluginHost.BuyCatalogViewEntry> views)
     {
-        var views = ResolveBuyCatalogViews();
         if (views.Count == 0)
             return null;
         HashSet<uint>? hidden = null;

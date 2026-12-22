@@ -51,6 +51,7 @@ internal sealed class Options
     public bool? ShaderHotReload { get; set; }
     public bool MuteCapture { get; set; }
 
+    public bool UiStudio { get; set; }
     public bool HelpRequested { get; set; }
 
     public Options()
@@ -82,6 +83,9 @@ internal sealed class Options
             string argument = args[index++];
             switch (argument)
             {
+                case "--ui-studio":
+                    UiStudio = true;
+                    break;
                 case "--scene":
                     Scene = Path.GetFullPath(ReadValue(argument));
                     break;
@@ -408,8 +412,9 @@ internal static unsafe partial class Program
                     [--scale 2] [--no-lighting] [--no-ambient]
             SimsSDL [--house <1-100>] [--game <game dir> | --choose-game] [--workspace <repo>] [--data-root <dir>] [--profile player]
                     [--neighborhood 1] [--speed 0|1|3|10] [--answer-dialogs] [--no-audio] [--packs <dir>] [--script <file>]
-                    [--log <file>] [--gpu-driver <direct3d12|vulkan|metal>] [--hot-reload-shaders | --no-hot-reload-shaders]
+                    [--log <file>] [--gpu-driver <direct3d12|vulkan|direct3d11|metal>] [--hot-reload-shaders | --no-hot-reload-shaders]
                     [--language <1-20|pt-BR|en>]
+            SimsSDL --ui-studio [--game <game dir>]
             SimsSDL [--packs <dir>] --pack-report | --validate-packs | --list-plugins | --trust-plugin <pack> | --revoke-plugin <pack>
                     | --allocate-object-guid <name> --pack-id <pack> | --reserve-object-guid <name> --pack-id <pack> | --mount <dir>
 
@@ -427,6 +432,9 @@ internal static unsafe partial class Program
         {
             _ = AttachConsole(unchecked((uint)-1));
         }
+
+        if (OperatingSystem.IsWindows() && args is ["--compile-dxbc", var input, var output])
+            return DxbcCompiler.CompileDirectory(input, output);
 
         MainThreadDispatcher.InitializeMainThread();
 
@@ -474,6 +482,14 @@ internal static unsafe partial class Program
             SimsSDL.Core.InstalledGameLanguage.Override =
                 SimsSDL.Core.InstalledGameLanguage.FromSetting(options.Language)
                 ?? SimsSDL.Core.InstalledGameLanguage.FromSettingFile(Path.Combine(dataRoot, "language.txt"));
+
+            if (options.UiStudio)
+            {
+                _interactiveCrashDialogEnabled = false;
+                string game = InstallLocator.ResolveGameDirectory(options.Game, workspace, dataRoot)
+                    ?? Path.Combine(workspace, "runtime", "game");
+                return UiStudio.Run(new GameContent(game));
+            }
 
             if (options.PackCommand is { } command)
             {
@@ -1313,6 +1329,7 @@ internal static unsafe partial class Program
                 renderer.BeginFrame();
                 if (renderer.Scene is null || renderer.IsLoadingScene)
                     renderer.GPU.PrewarmPipelines(TimeSpan.FromMilliseconds(4));
+                profiler.Mark("prepare");
                 nint command = SDL_AcquireGPUCommandBuffer(device);
                 if (command == nint.Zero)
                 {
@@ -1322,6 +1339,7 @@ internal static unsafe partial class Program
                 bool commandSubmitted = false;
                 try
                 {
+                    profiler.Mark("command");
                     if (!SDL_WaitAndAcquireGPUSwapchainTexture(command, window, out nint swapchain, out uint width, out uint height))
                     {
                         throw new SDLError("SDL_WaitAndAcquireGPUSwapchainTexture");
@@ -2532,6 +2550,7 @@ internal static unsafe partial class Program
                 case "--pack-report":
                 case "--validate-packs":
                 case "--list-plugins":
+                case "--ui-studio":
                     packCommand = true;
                     automated = true;
                     break;

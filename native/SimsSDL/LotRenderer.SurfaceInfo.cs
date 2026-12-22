@@ -15,11 +15,13 @@ public sealed partial class LotRenderer
     private static Vector4 SurfaceInfoTint(Vector3 normal, float kind) =>
         new(normal.X * 0.5f + 0.5f, normal.Y * 0.5f + 0.5f, normal.Z * 0.5f + 0.5f, kind);
 
-    private static Vector4? WallSurfaceTint(LotScene.Sprite sprite)
+    private static Vector4? WallSurfaceTint(LotScene.Sprite sprite, bool diagonalOpening)
     {
+        const float diagonal = 0.70710678f;
+        if (diagonalOpening)
+            return SurfaceInfoTint(new Vector3(diagonal, diagonal, 0f), SurfaceVertical);
         if (sprite.Wall is null || sprite.ArchitectureDepth is not { } plane)
             return null;
-        const float diagonal = 0.70710678f;
         return (plane.Configuration - 4) switch
         {
             0 => SurfaceInfoTint(Vector3.UnitX, SurfaceVertical),
@@ -148,7 +150,7 @@ public sealed partial class LotRenderer
                 if ((uint)item.Index >= (uint)scene.Sprites.Count)
                     continue;
                 LotScene.Sprite sprite = scene.Sprites[item.Index];
-                if (WallSurfaceTint(sprite) is not { } tint || (EffectiveVisualZoom == LotZoom.Far && sprite.HideAtFarZoom == true))
+                if (EffectiveVisualZoom == LotZoom.Far && sprite.HideAtFarZoom == true)
                     continue;
                 int texture = sprite.Texture;
                 int? depthTexture = sprite.DepthTexture;
@@ -161,6 +163,8 @@ public sealed partial class LotRenderer
                 }
                 if (depthTexture is not int dt || (uint)texture >= (uint)_sceneTextures.Count || (uint)dt >= (uint)_sceneTextures.Count)
                     continue;
+                bool opening = scene.Textures[texture].DiagonalOpening;
+                if (WallSurfaceTint(sprite, opening) is not { } tint) continue;
                 var screenRect = new Vector4(origin.X + rect.X * scale, origin.Y + rect.Y * scale, rect.Z * scale, rect.W * scale);
                 if (screenRect.X + screenRect.Z < 0f || screenRect.Y + screenRect.W < 0f || screenRect.X >= canvas.X || screenRect.Y >= canvas.Y)
                     continue;
@@ -180,6 +184,12 @@ public sealed partial class LotRenderer
                 };
                 SDL_PushGPUVertexUniformData(command, 0, (nint)(&quad), (uint)sizeof(Quad));
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+                if (opening && scale >= 0.14f)
+                {
+                    quad.DepthInterval = quad.DepthInterval with { Z = -0.985f, W = SpriteFringeModeFlag };
+                    SDL_PushGPUVertexUniformData(command, 0, (nint)(&quad), (uint)sizeof(Quad));
+                    SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+                }
                 continue;
             }
 
@@ -212,6 +222,37 @@ public sealed partial class LotRenderer
             };
             SDL_PushGPUVertexUniformData(command, 0, (nint)(&transform), (uint)sizeof(Quad));
             SDL_DrawGPUPrimitives(pass, slice.VertexCount, 1, 0, 0);
+        }
+    }
+
+    private unsafe void EncodeDepthCopy(nint command, GPUTexture source, GPUTexture target)
+    {
+        string shaderBase = Path.Combine(GPUContext.ResolvedShaderDirectory ?? string.Empty, "frameDepthCopy.frag");
+        nint pipeline = GPU.FullscreenDepthCopyPipeline(shaderBase, target.SampleCount);
+        var depthTarget = new SDL_GPUDepthStencilTargetInfo
+        {
+            texture = target.Handle,
+            load_op = SDL_GPU_LOADOP_DONT_CARE,
+            store_op = SDL_GPU_STOREOP_STORE,
+            stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+            stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+        };
+        nint pass = SDL_BeginGPURenderPass(command, null, 0, &depthTarget);
+        if (pass == 0)
+        {
+            throw new SDLError("SDL_BeginGPURenderPass");
+        }
+
+        try
+        {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            var binding = new SDL_GPUTextureSamplerBinding { texture = source.Handle, sampler = GPU.PixelSampler };
+            SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+        finally
+        {
+            SDL_EndGPURenderPass(pass);
         }
     }
 

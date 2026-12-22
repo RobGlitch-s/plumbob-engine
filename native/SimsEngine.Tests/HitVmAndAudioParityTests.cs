@@ -387,11 +387,10 @@ public class HitVmAndAudioParityTests
         Assert.Equal([1L], mixer.TakeEnded());
     }
 
-    [Fact]
+    [InstalledFact]
     public void HitAudioRuntime_ModeTransitionsPlaylistsTvAndPersistence_RealAssets()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-m1-parity-{Guid.NewGuid():N}");
         var profileDir = Path.Combine(tempDir, "profile");
@@ -515,11 +514,10 @@ public class HitVmAndAudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SoundBank_TvSuperstarPrefixMatching_ResolvesNonLoopingPlaylists()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-tv-ss-{Guid.NewGuid():N}");
         try
@@ -631,11 +629,10 @@ public class HitVmAndAudioParityTests
         Assert.Single(list.Available);
     }
 
-    [Fact]
+    [InstalledFact]
     public void SoundBank_RealAssets_IsolatesPlantCarnivoreVsSc4Drinks_VoxHitLists_AndCrossModuleGenericTracks()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-m1-r2-assets-{Guid.NewGuid():N}");
         var profileDir = Path.Combine(tempDir, "profile");
@@ -713,11 +710,10 @@ public class HitVmAndAudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void HitAudioRuntime_DirectTurnOnTv_ModeDuckingOnStart_MultiSyllableVox_AndSpeed3Vox()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-m1-r2-rt-{Guid.NewGuid():N}");
         var profileDir = Path.Combine(tempDir, "profile");
@@ -1039,11 +1035,10 @@ public class HitVmAndAudioParityTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void HitAudioRuntime_KillAll_ClearsOrphanedThreadStateAndDuckPriority()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-m1-r3-killall-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);

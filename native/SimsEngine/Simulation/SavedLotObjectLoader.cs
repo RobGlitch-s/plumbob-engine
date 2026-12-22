@@ -392,7 +392,7 @@ public static class SavedLotObjectLoader
             if (!typesByIndex.TryAdd(type.TypeIndex, type))
                 throw new InvalidDataException($"Lot object type index {type.TypeIndex} appears more than once.");
 
-        var world = new SimulationWorld();
+        var world = new SimulationWorld { Language = language };
         var maxSavedHeight = 2;
         foreach (var savedObj in savedObjects)
         {
@@ -999,8 +999,10 @@ public static class SavedLotObjectLoader
             }
 
             var entry = registry?.Find(saved.Guid);
-            if (registry is not null && entry is null)
+            if (LotObjects.IsPlaceholder(saved.Guid) || entry?.Scan == ObjectScan.NpcDate || (registry is not null && entry is null))
             {
+                world.UnavailableNeighborIds.Add(saved.NeighborId);
+                world.UnavailableNeighborIds.Add(slot + 1);
                 world.NeighborWalkOrder.Add(null);
                 continue;
             }
@@ -1040,6 +1042,7 @@ public static class SavedLotObjectLoader
     {
         foreach (var entry in registry.Entries)
         {
+            if (LotObjects.IsPlaceholder(entry.Guid) || entry.Scan == ObjectScan.NpcDate) continue;
             var objectType = unchecked((short)entry.Definition[ObjdField.Type]);
             if (!GenericSimsCallPersonRecordTypes.Contains(objectType)) continue;
             if (entry.Definition[ObjdField.MasterId] != 0 && entry.Definition[ObjdField.SubIndex] != ushort.MaxValue) continue;
@@ -1048,23 +1051,7 @@ public static class SavedLotObjectLoader
             var key = unchecked((int)entry.Guid);
             if (world.NeighborWalkOrder.Any(existing => existing is not null && existing.TypeRecordKey == key)) continue;
 
-            var slot = -1;
-            for (var i = 0; i < world.NeighborWalkOrder.Count; i++)
-            {
-                if (world.NeighborWalkOrder[i] is null && !world.Neighbors.ContainsKey(checked((short)(i + 1))))
-                    slot = i;
-            }
-            if (slot < 0)
-            {
-                slot = world.NeighborWalkOrder.Count;
-                world.NeighborWalkOrder.Add(null);
-            }
-            while (world.Neighbors.ContainsKey(checked((short)(slot + 1))))
-            {
-                slot = world.NeighborWalkOrder.Count;
-                world.NeighborWalkOrder.Add(null);
-            }
-
+            var slot = world.AllocateNeighborSlot(preferLast: true);
             var neighborId = checked((short)(slot + 1));
             var definition = entry.Definition.Fields.Select(value => unchecked((short)value)).ToArray();
             var neighbor = new NeighborState(neighborId, definition)

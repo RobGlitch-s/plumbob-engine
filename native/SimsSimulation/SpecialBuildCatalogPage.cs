@@ -7,7 +7,7 @@ namespace SimsSimulation;
 
 internal static class SpecialBuildCatalogPage
 {
-    private static readonly int[] WallStyleIds = [1, 2, 13, 12, 14];
+    internal static readonly int[] WallStyleIds = [1, 2, 13, 12, 14];
     private static readonly int[] WallStylePatterns = [0, 248, 250, 249, 251];
     public const int FoundationId = 900;
     public const int FoundationStepsId = 901;
@@ -18,7 +18,7 @@ internal static class SpecialBuildCatalogPage
             "A raised stone base that lifts a house above the yard. Drag across level ground to lay it out, even under rooms that are already built. Pick a height and a stone or siding for the sides first. Hold Ctrl and drag to take it away.",
             FoundationTool.TilePrice),
         ("Foundation Steps",
-            "A short flight of steps up to a foundation. Click a tile right beside a foundation to build steps leading onto it, or drag along the edge for a wider flight. Click the steps again to turn them. Hold Ctrl and click to remove them.",
+            "A short flight of steps up to a foundation. Click a tile right beside a foundation to build steps leading onto it, or drag along the edge for a wider flight. At a diagonal entrance, click the foundation under the door. Click straight steps again to turn them. Hold Ctrl and click to remove them.",
             FoundationTool.StepsPrice),
         ("Raise House",
             "Sets a whole house on a foundation in one go, with steps outside each door. Click inside any room of the house. Pick a height and a stone or siding for the sides first. Hold Ctrl and click to lower the house back to the ground.",
@@ -35,7 +35,15 @@ internal static class SpecialBuildCatalogPage
         ("Tall Foundation", "Lifts the house well above the yard, with a longer flight of steps."),
     ];
 
-    public static object WallStyles(string game, ObjectRegistry registry, byte language, int offset, int count, string session)
+    internal static (string Name, int Price)? WallStyleInfo(string game, byte language, int id)
+    {
+        int index = Array.IndexOf(WallStyleIds, id);
+        if (index < 0 || FloorCatalog.TryOpenCoreIff(game, "Build.iff") is not { } build ||
+            build.Find(ResourceType.Str, 129) is not { } chunk) return null;
+        return (StringTable.Read(build, chunk).GetString(index * 3 + 1, language), WallCatalog.Read(build, language).Price(id));
+    }
+
+    public static object WallStyles(string game, ObjectRegistry registry, byte language, int offset, int count, string session, CatalogFocus focus = default)
     {
         Validate(offset, count);
         var build = FloorCatalog.TryOpenCoreIff(game, "Build.iff")
@@ -100,6 +108,7 @@ internal static class SpecialBuildCatalogPage
             .ThenBy(item => item.guid.HasValue)
             .ThenBy(item => item.guid ?? (uint)item.id)
             .ToArray();
+        offset = focus.Offset(ordered, offset, count, i => i.guid, i => i.id);
 
         return new
         {

@@ -15,7 +15,7 @@ public sealed class SmartFreeWillPluginTests
     [Fact]
     public void PluginApiVersion6_IsSupportedAndPackIsOptInByDefault()
     {
-        Assert.Equal(6, PluginApi.Version);
+        Assert.Equal(7, PluginApi.Version);
         Assert.Contains(6, PluginApi.SupportedVersions);
         Assert.True(PluginDeclaration.IsSupportedAPIVersion(6));
 
@@ -421,13 +421,11 @@ public sealed class SmartFreeWillPluginTests
         Assert.False(director.DirectsAutonomy(1, household: true));
     }
 
-    [Fact]
+    [InstalledFact]
     public void PluginWorld_TryShowSimBalloon_WritesNativeRuntimeSlot_AndRespectsSkillMetersAndPriorityTwo()
     {
-        var repoRoot = FindRepoRoot();
-        var spritesPath = Path.Combine(repoRoot, "runtime", "game", "GameData", "Sprites.iff");
-        if (!File.Exists(spritesPath))
-            return;
+        var spritesPath = Path.Combine(E2E.E2EHarness.RequireGameDir(), "GameData", "Sprites.iff");
+        TestGameLocator.RequireFile(spritesPath);
 
         var (context, person, _) = PrimitiveTestWorld.Create();
         context.World.GlobalSprites = IffFile.Open(spritesPath);

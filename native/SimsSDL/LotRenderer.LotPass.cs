@@ -289,10 +289,6 @@ public sealed partial class LotRenderer
         mesh.ObjectID > 0 && mesh.Unlit != true && mesh.Roof is null &&
         mesh.Tint is { Count: 4 } tint && tint[3] < 0.999f;
 
-    private static bool IsOpaqueCharacterMesh(LotScene.Mesh mesh) =>
-        mesh.ObjectID > 0 && mesh.Unlit != true && mesh.Roof is null && mesh.Floor is null &&
-        mesh.Indicator != true && !IsTranslucentAvatarMesh(mesh);
-
     private static float SrgbChannelToLinear(float c)
     {
         c = Math.Clamp(c, 0f, 1f);
@@ -498,15 +494,13 @@ public sealed partial class LotRenderer
         bool shadowDepthOnly = false,
         bool shadowBackLayer = false,
         ShadowItemFilter shadowFilter = ShadowItemFilter.All,
-        bool skipRoofs = false,
-        bool depthOnly = false)
+        bool skipRoofs = false)
     {
         if (Scene is not { } scene || (viewportOverride ?? Viewport(canvas)) is not { } viewport)
         {
             return;
         }
 
-        bool hidePostAmbientOverlays = HasActiveRenderPasses || _excludeFrameUpscaleLayer;
         float scale = scaleOverride ?? viewport.Scale;
         Vector2 origin = originOverride ?? viewport.Origin;
 
@@ -551,7 +545,6 @@ public sealed partial class LotRenderer
         (nint Tex, nint Sampler)? currentSingleSampler = null;
         (nint T0, nint S0, nint T1, nint S1)? currentDualSamplers = null;
         nint currentVertexBuffer = 0;
-        bool drawsSuppressed = false;
         bool atlasBatching = !AntiAliasedSprites || !spriteMinified;
         int atlasCount = 0;
         int atlasPage = 0;
@@ -564,21 +557,6 @@ public sealed partial class LotRenderer
             if (atlasCount > 0)
             {
                 FlushAtlas();
-            }
-
-            if (depthOnly)
-            {
-                depth = depth switch
-                {
-                    GPUContext.DepthMode.Mesh => GPUContext.DepthMode.MeshDepthPrepass,
-                    GPUContext.DepthMode.MeshDepthPrepass or GPUContext.DepthMode.MeshDepthBack or GPUContext.DepthMode.DepthReset => depth,
-                    _ => GPUContext.DepthMode.Flat,
-                };
-                drawsSuppressed = depth == GPUContext.DepthMode.Flat;
-                if (drawsSuppressed)
-                {
-                    return;
-                }
             }
 
             if (currentPipeline is { } current && current.Program == program && current.Depth == depth)
@@ -684,11 +662,6 @@ public sealed partial class LotRenderer
                 FlushAtlas();
             }
 
-            if (drawsSuppressed)
-            {
-                return;
-            }
-
             Quad copy = quad;
             SDL_PushGPUVertexUniformData(command, 0, (nint)(&copy), (uint)sizeof(Quad));
         }
@@ -700,16 +673,13 @@ public sealed partial class LotRenderer
                 FlushAtlas();
             }
 
-            if (!drawsSuppressed)
-            {
-                SDL_DrawGPUPrimitives(pass, vertexCount, 1, 0, 0);
-            }
+            SDL_DrawGPUPrimitives(pass, vertexCount, 1, 0, 0);
         }
 
         void DrawAtlasBatch(Vector4[] batch, int count, GPUContext.DepthMode mode, SpriteAtlasPage page)
         {
             Bind(GPUContext.Program.SpriteDepthAtlas, mode);
-            if (drawsSuppressed || !BindTextures(page.Color, colorSpriteSampler, page.Depth, GPU.PixelSampler))
+            if (!BindTextures(page.Color, colorSpriteSampler, page.Depth, GPU.PixelSampler))
             {
                 return;
             }
@@ -912,7 +882,7 @@ public sealed partial class LotRenderer
                 return;
             }
 
-            if (zoom == LotZoom.Far && sourceSprite.HideAtFarZoom == true)
+            if (IsPostAmbientOverlaySprite(sourceSprite) || (zoom == LotZoom.Far && sourceSprite.HideAtFarZoom == true))
             {
                 return;
             }
@@ -945,11 +915,6 @@ public sealed partial class LotRenderer
                 sprite = candidate;
                 useWallPaint = true;
                 offset = new Vector2(preview.X, preview.Y);
-            }
-
-            if (hidePostAmbientOverlays && IsPostAmbientOverlaySprite(sprite))
-            {
-                return;
             }
 
             int texture = sprite.Texture;
@@ -1412,9 +1377,7 @@ public sealed partial class LotRenderer
                     {
                         continue;
                     }
-                    if (IsTranslucentAvatarMesh(mesh)
-                        || (deferTranslucentAvatars && mesh.Indicator == true)
-                        || (_excludeFrameUpscaleLayer && IsOpaqueCharacterMesh(mesh)))
+                    if (IsTranslucentAvatarMesh(mesh) || (deferTranslucentAvatars && mesh.Indicator == true))
                     {
                         continue;
                     }
@@ -1596,7 +1559,7 @@ public sealed partial class LotRenderer
             FlushAtlas();
         }
 
-        if (shadowDepthOnly || depthOnly)
+        if (shadowDepthOnly)
         {
             return;
         }
@@ -1756,7 +1719,8 @@ public sealed partial class LotRenderer
         nint command,
         SimsSDL.Core.SceneViewport viewport,
         Vector2 canvas,
-        int sampleCount)
+        int sampleCount,
+        bool includeIndicators = true)
     {
         if (Scene is not { } scene || _drawItems.Count == 0)
         {
@@ -1765,9 +1729,9 @@ public sealed partial class LotRenderer
 
         Vector2 origin = viewport.Origin;
         float scale = viewport.Scale;
-        LotZoom zoom = Zoom;
+        LotZoom zoom = EffectiveVisualZoom;
 
-        if (scene.Meshes is { Count: > 0 } meshes)
+        if (includeIndicators && scene.Meshes is { Count: > 0 } meshes)
         {
             nint meshPipeline = 0;
             nint meshTex = 0;

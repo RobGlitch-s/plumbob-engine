@@ -863,7 +863,6 @@ public sealed partial class LotRenderer
             (nint T0, nint T1)? lastBound = null;
             SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[2];
 
-            bool hidePostAmbientOverlays = HasActiveRenderPasses;
             for (int k = 0; k < _dynamicShadowSpriteIndices.Count; k++)
             {
                 int spIdx = _dynamicShadowSpriteIndices[k];
@@ -871,8 +870,7 @@ public sealed partial class LotRenderer
                     continue;
                 LotScene.Sprite sprite = scene.Sprites[spIdx];
                 if (scene.Buried(sprite.Level ?? 1) || sprite.HideAtFarZoom == true ||
-                    (scene.RoofsVisible == true && sprite.Junction is { Down: false, Roofed: true }) ||
-                    (hidePostAmbientOverlays && IsPostAmbientOverlaySprite(sprite)))
+                    (scene.RoofsVisible == true && sprite.Junction is { Down: false, Roofed: true }))
                     continue;
 
                 int texture = sprite.Texture;
@@ -2309,8 +2307,8 @@ public sealed partial class LotRenderer
             if (src.Width != dst.Width || src.Height != dst.Height || src.Format != dst.Format)
                 throw new ArgumentException("CopyTexture requires matching dimensions and texture format");
 
-            // D3D12 forbids non-null pSrcBox on depth-stencil CopyTextureRegion.
-            bool fullCopy = regions.IsEmpty || (src.Format == GPUContext.DepthFormat && renderer.GPU.UsesDxilShaders);
+            // Direct3D requires whole depth subresource copies.
+            bool fullCopy = regions.IsEmpty || (src.Format == GPUContext.DepthFormat && renderer.GPU.UsesDirect3D);
             nint copy = 0;
             try
             {
@@ -2678,7 +2676,13 @@ public sealed partial class LotRenderer
                 var fc = fireClusters[i];
                 lights.Add(new PluginPointLight(fc.X, fc.Y, fc.Toward, -fc.Intensity));
             }
-            lampCandidates.Sort((a, b) => Priority(b).CompareTo(Priority(a)));
+            lampCandidates.Sort((a, b) =>
+            {
+                var order = Priority(b).CompareTo(Priority(a));
+                if (order != 0) return order;
+                order = a.X.CompareTo(b.X);
+                return order != 0 ? order : a.Y.CompareTo(b.Y);
+            });
             int lampTake = Math.Min(MaxLamps - lights.Count, lampCandidates.Count);
             for (int i = 0; i < lampTake; i++)
             {
@@ -3094,6 +3098,7 @@ public sealed partial class LotRenderer
             PreviousDynamicSpriteSequence = prevDynSpriteSeq,
             AnimationDirtySceneBoxes = animDirtyBoxes,
             HostRenderSignature = hostSig,
+            IsZoomInterpolating = IsZoomInterpolating,
             HasBuildOverlay = hasBuildOverlay,
             VanillaLightingSuppressed = suppressVanilla,
             OutdoorLightTint = outdoorLightTint,

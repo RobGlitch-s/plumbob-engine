@@ -133,7 +133,7 @@ public sealed class Wave13ReleaseAndBugfixTests
         Assert.Equal(0, RouteExecutor.RelativeArrivalFacing(context.World, person, anchor, slotAway, anchor.Position, null));
     }
 
-    [Fact]
+    [InstalledFact]
     public void OldTownHouse70_GothTravel_Completes300TicksWithoutCrashOrError()
     {
         var gameDir = LocateGameDirectory();
@@ -204,7 +204,7 @@ public sealed class Wave13ReleaseAndBugfixTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void AwayLotEditingLock_BlocksBuyBuildOnHouse70_AllowsSimlessCommunityEdit_AndUnlocksOnReturnHome()
     {
         var gameDir = LocateGameDirectory();

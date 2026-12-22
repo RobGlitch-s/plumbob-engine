@@ -27,15 +27,10 @@ public sealed class OriginalCameraOverlay
         Quality
     }
 
-    private sealed record ButtonSpec(Action Action, OriginalGameplayOverlay.Image Image, CGPoint Origin, string Label);
+    private readonly ClassicControlPanel _panel;
+    private sealed record ButtonSpec(Action Action, OriginalGameplayOverlay.Image Image, PanelIcon Icon, string Asset, string Label);
 
     private readonly ButtonSpec[] _buttons;
-    private readonly OriginalGameplayOverlay.Image _universal;
-    private readonly OriginalGameplayOverlay.Image _vectorUniversal;
-    private OriginalGameplayOverlay.Image ActiveUniversal => SimsBitmapFont.SharpTextEnabled ? _vectorUniversal : _universal;
-    private readonly OriginalGameplayOverlay.Image _patch;
-    private readonly OriginalGameplayOverlay.Image _vectorPatch;
-    private OriginalGameplayOverlay.Image ActivePatch => SimsBitmapFont.SharpTextEnabled ? _vectorPatch : _patch;
     private readonly OriginalGameplayOverlay.Image _toothpickLeft;
     private readonly OriginalGameplayOverlay.Image _toothpickRight;
     private readonly OriginalGameplayOverlay.Image _popupTiles;
@@ -130,9 +125,7 @@ public sealed class OriginalCameraOverlay
         _popupTitleFont = titleFont;
         _popupBodyFont = bodyFont;
         _customSizeFont = bodyFont;
-
-        var universalTarga = new SimsTarga(content.Read("UIGraphics/cpanel/Backgrounds/UniversalBack.tga"));
-        _universal = OriginalGameplayOverlay.CreateImage(device, universalTarga.Width, universalTarga.Height, universalTarga.Rgba);
+        _panel = new(content, device, SimsVectorUiKit.ModePatchKind.Camera);
 
         OriginalGameplayOverlay.Image UploadBackground(string name)
         {
@@ -140,30 +133,13 @@ public sealed class OriginalCameraOverlay
             return OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
         }
 
-        _patch = UploadBackground("CameraPatch");
-        try { _vectorPatch = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderControlPanelModePatch(SimsVectorUiKit.ModePatchKind.Camera, scale: 8)); } catch { _vectorPatch = _patch; }
         _toothpickLeft = UploadBackground("CameraToothpkLeft");
         _toothpickRight = UploadBackground("CameraToothpkRight");
         _popupTiles = UploadBackground("PopupInfoTiles");
         _popupSizeDetail = UploadBackground("CamPopupDetail");
         _popupQualityDetail = UploadBackground("CamPopupQualDetail");
 
-        OriginalGameplayOverlay.Image UploadButton(string name)
-        {
-            var bitmap = new SimsBitmap(content.Read($"UIGraphics/CPanel/Buttons/{name}.bmp"));
-            if (SimsBitmapFont.SharpTextEnabled)
-            {
-                int w1x = Math.Max(1, bitmap.Width / 4);
-                int h1x = Math.Max(1, bitmap.Height);
-                if (string.Equals(name, "Camera", StringComparison.OrdinalIgnoreCase))
-                    return SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderCameraModeButtonStrip(w1x, h1x, scale: 4));
-                if (string.Equals(name, "CamViewAlbum", StringComparison.OrdinalIgnoreCase))
-                    return SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderCameraViewAlbumStrip(w1x, h1x, scale: 4));
-                if (SimsVectorUiKit.TryRenderCameraOptionStrip(name, w1x, h1x, scale: 4) is { } option)
-                    return SimsVectorUiKit.ToOverlayImage(option);
-            }
-            return OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
-        }
+        OriginalGameplayOverlay.Image UploadButton(string name) => _panel.LoadIcon(device, $"Buttons/{name}.bmp");
 
         ModeButton = UploadButton("Camera");
 
@@ -185,7 +161,9 @@ public sealed class OriginalCameraOverlay
         _buttons = new ButtonSpec[specs.Length];
         for (int i = 0; i < specs.Length; i++)
         {
-            _buttons[i] = new ButtonSpec(specs[i].Action, UploadButton(specs[i].Asset), specs[i].Origin, specs[i].Label);
+            var (action, asset, origin, label) = specs[i];
+            var image = UploadButton(asset);
+            _buttons[i] = new(action, image, PanelIcon.Strip(new(220 + origin.X, origin.Y), image.Size, 83), asset, label);
         }
 
         OriginalGameplayOverlay.Image MakeText(string text, SimsBitmapFont font, (byte R, byte G, byte B) color) =>
@@ -220,7 +198,6 @@ public sealed class OriginalCameraOverlay
         _popupSizeBody = MakeLines(strings.Camera(17, "Snapshots come in three sizes; small, medium and large."));
         _popupQualityTitle = MakeText(strings.Camera(18, "Quality Settings"), titleFont, (255, 255, 255));
         _popupQualityBody = MakeLines(strings.Camera(19, "Choose low, medium, or high quality settings for your photo."));
-        try { _vectorUniversal = SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderFittedPanel("universalback", scale: 8)); } catch { _vectorUniversal = _universal; }
     }
 
     public bool ConsumeWhoosh()
@@ -266,7 +243,8 @@ public sealed class OriginalCameraOverlay
 
     public CGSize CurrentFrameSize => _size == 3 ? CustomDimensions : PresetSize(_size);
 
-    public CGRect ModeRect(CGSize canvas) => new(175, canvas.Height - 183 + 95, 29, 29);
+    internal static readonly PanelIcon CameraIcon = new(new(175, 95, 29, 29));
+    public CGRect ModeRect(CGSize canvas) => CameraIcon.Rect(canvas.Height);
 
     public Action? Hit(CGPoint point, CGSize canvas)
     {
@@ -440,12 +418,10 @@ public sealed class OriginalCameraOverlay
 
     public IReadOnlyList<OriginalGameplayOverlay.Part> PanelParts(CGSize canvas)
     {
-        var top = canvas.Height - 150;
         var parts = PopupParts(canvas);
-        parts.Add(new OriginalGameplayOverlay.Part(ActiveUniversal, new CGRect(0, top - 33, _universal.Size.Width, _universal.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(ActivePatch, new CGRect(165, top - 33 + 83, _patch.Size.Width, _patch.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(_toothpickLeft, new CGRect(220 + 133, canvas.Height - 100 + 6, _toothpickLeft.Size.Width, _toothpickLeft.Size.Height)));
-        parts.Add(new OriginalGameplayOverlay.Part(_toothpickRight, new CGRect(220 + 206, canvas.Height - 100 + 6, _toothpickRight.Size.Width, _toothpickRight.Size.Height)));
+        _panel.AddBase(parts, canvas.Height);
+        parts.Add(new(_toothpickLeft, Divider(false, canvas)));
+        parts.Add(new(_toothpickRight, Divider(true, canvas)));
         return parts;
     }
 
@@ -456,10 +432,9 @@ public sealed class OriginalCameraOverlay
             ClearHover();
         }
 
-        float modeUV = _visible ? 0.25f : _modeHovered ? 0.5f : 0f;
         var parts = new List<OriginalGameplayOverlay.Part>
         {
-            new(ModeButton, ModeRect(canvas), new Vector4(modeUV, 0f, 0.25f, 1f))
+            CameraIcon.Draw(ModeButton, canvas.Height, _modeHovered, _visible)
         };
 
         CaptureRect = null;
@@ -480,9 +455,8 @@ public sealed class OriginalCameraOverlay
                 _ => false
             };
 
-            float uvX = !enabled ? 0.75f : selected ? 0.25f : _hoveredAction == button.Action ? 0.5f : 0f;
             var buttonRect = ButtonRect(button, canvas);
-            parts.Add(new OriginalGameplayOverlay.Part(button.Image, buttonRect, new Vector4(uvX, 0f, 0.25f, 1f)));
+            parts.Add(button.Icon.Draw(button.Image, canvas.Height, _hoveredAction == button.Action, selected, !enabled));
 
             if (button.Action is Action.CustomSize && _size == 3)
             {
@@ -556,32 +530,7 @@ public sealed class OriginalCameraOverlay
         double x = Math.Min(Math.Max(8.0, 220.0 + 580.0 - width), canvas.Width - width);
         double y = panelBottom - visibleHeight;
         var parts = new List<OriginalGameplayOverlay.Part>();
-        double tileW = _popupTiles.Size.Width / 3.0;
-        double tileH = _popupTiles.Size.Height / 3.0;
-        double[] xs = [x, x + tileW, x + width - tileW, x + width];
-        double[] ys = [y, y + tileH, y + height - tileH, y + height];
-
-        for (int row = 0; row < 3; row++)
-        {
-            for (int col = 0; col < 3; col++)
-            {
-                double cellX = xs[col];
-                double cellY = ys[row];
-                double cellW = xs[col + 1] - xs[col];
-                double cellH = ys[row + 1] - ys[row];
-                if (cellY >= panelBottom)
-                {
-                    continue;
-                }
-
-                double clippedH = Math.Min(cellY + cellH, panelBottom) - cellY;
-                float vScale = (float)(clippedH / Math.Max(1.0, cellH)) / 3f;
-                parts.Add(new OriginalGameplayOverlay.Part(
-                    _popupTiles,
-                    new CGRect(cellX, cellY, cellW, clippedH),
-                    new Vector4(col / 3f, row / 3f, 1f / 3f, vScale)));
-            }
-        }
+        ClassicUi.DrawPopupFrame(_popupTiles, new(x, y, width, height), parts.Add, panelBottom);
 
         double detailX = x + Math.Floor((168.0 - detail.Size.Width) / 2.0);
         double detailY = y + Math.Floor((height - detail.Size.Height) / 2.0);
@@ -627,8 +576,23 @@ public sealed class OriginalCameraOverlay
 
     private bool IsEnabled(Action action) => action is not Action.CustomSize || _size == 3;
 
-    private static CGRect ButtonRect(ButtonSpec button, CGSize canvas) =>
-        new(220.0 + button.Origin.X, canvas.Height - 100.0 + button.Origin.Y, button.Image.Size.Width / 4.0, button.Image.Size.Height);
+    private static CGRect ButtonRect(ButtonSpec button, CGSize canvas) => button.Icon.Rect(canvas.Height);
+
+    private CGRect Divider(bool right, CGSize canvas) =>
+        new(new CGPoint(220 + (right ? 206 : 133), canvas.Height - 94), (right ? _toothpickRight : _toothpickLeft).Size);
+
+    internal SimsNative.Plugins.PluginWindow Definition() => _panel.Definition(layout =>
+    {
+        foreach (bool right in new[] { false, true })
+        {
+            string side = right ? "Right" : "Left";
+            var bounds = Divider(right, layout.Size);
+            layout.Place(SimsNative.Plugins.PlumbobUI.Image("rule." + side.ToLowerInvariant(),
+                $"UIGraphics/CPanel/Backgrounds/CameraToothpk{side}.bmp", (int)bounds.Width, (int)bounds.Height), bounds);
+        }
+        foreach (var button in _buttons)
+            button.Icon.Place(layout, button.Asset.ToLowerInvariant(), button.Label, $"UIGraphics/CPanel/Buttons/{button.Asset}.bmp");
+    });
 
     private static CGSize PresetSize(int index) => Math.Max(0, Math.Min(2, index)) switch
     {

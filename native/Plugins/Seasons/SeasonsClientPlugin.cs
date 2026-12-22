@@ -13,7 +13,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
     private const float TrailMargin = 1f;
     private const float SnowFieldTexels = 24f;
     private const float SnowFieldMargin = 14f;
-    private const int MaxLamps = 16;
+    private const int MaxLamps = 64;
     private const int MaxPrints = 16;
     private const int UniformVec4Count = 18 + MaxLamps + MaxPrints;
 
@@ -281,6 +281,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         bool hasHeightFrame = scene.LotHeightFrame.HasValue;
 
         Span<Vector4> uniforms = stackalloc Vector4[UniformVec4Count];
+        uniforms.Clear();
         uniforms[0] = new Vector4(scene.ViewportOrigin.X, scene.ViewportOrigin.Y, scene.ViewportScale, s.GroundOffset);
         uniforms[1] = new Vector4(38f, lightingActive ? 1f : 0f, 0f, 16f);
         uniforms[2] = new Vector4(sun, s.SunReach);

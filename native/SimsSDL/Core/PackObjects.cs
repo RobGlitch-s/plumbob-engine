@@ -133,16 +133,12 @@ public sealed partial class PackStack
         return definitions;
     }
 
-    internal HashSet<uint> ValidateBaseObjects(string baseDir, bool collectAll = false)
+    internal HashSet<uint> ValidateBaseObjects(BaseGameResources resources, bool collectAll = false)
     {
         if (!collectAll && ObjectResources.Count == 0 && Reservations.Count == 0)
         {
             return [];
         }
-
-        var canonicalBase = PackContentPaths.ResolveSymlinksInPath(baseDir);
-        var basePrefix = PackContentPaths.TrimTrailingSeparator(canonicalBase);
-        var slashPrefix = basePrefix.EndsWith('/') ? basePrefix : basePrefix + "/";
 
         var custom = new Dictionary<uint, PackObjectDefinition>(Objects.Count);
         foreach (var obj in Objects)
@@ -188,20 +184,9 @@ public sealed partial class PackStack
             }
         }
 
-        if (!Directory.Exists(canonicalBase))
+        foreach (var resource in resources.Files)
         {
-            throw new ContentError("Cannot enumerate base object resources");
-        }
-
-        foreach (var file in PackContentPaths.EnumerateFilesRecursively(canonicalBase))
-        {
-            var resolved = PackContentPaths.ResolveSymlinksInPath(file);
-            if (!PackContentPaths.IsUnderCanonicalRoot(resolved, canonicalBase))
-            {
-                throw new ContentError("Base object resource escapes game directory");
-            }
-
-            var path = PackContentPaths.ResourceKey(PackContentPaths.NormalizeSeparators(resolved)[slashPrefix.Length..]);
+            var path = resource.Key;
             if (!collectAll && Assets.ContainsKey(path))
             {
                 continue;
@@ -210,7 +195,7 @@ public sealed partial class PackStack
             var hasOverride = Assets.ContainsKey(path);
             if (path.EndsWith(".far", StringComparison.Ordinal))
             {
-                var archive = new FARArchive(resolved);
+                var archive = resource.Archive;
                 foreach (var entry in archive.Entries.Keys.OrderBy(static k => k, StringComparer.Ordinal))
                 {
                     if (!entry.EndsWith(".iff", StringComparison.Ordinal))
@@ -228,9 +213,9 @@ public sealed partial class PackStack
             }
             else if (path.StartsWith("downloads/", StringComparison.Ordinal) &&
                      path.EndsWith(".iff", StringComparison.Ordinal) &&
-                     !Path.GetFileName(file).Contains("globals", StringComparison.OrdinalIgnoreCase))
+                     !Path.GetFileName(resource.FilePath).Contains("globals", StringComparison.OrdinalIgnoreCase))
             {
-                Check(File.ReadAllBytes(resolved), path, !hasOverride);
+                Check(File.ReadAllBytes(resource.FilePath), path, !hasOverride);
             }
         }
 

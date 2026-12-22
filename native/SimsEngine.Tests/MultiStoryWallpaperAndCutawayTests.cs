@@ -66,11 +66,10 @@ public sealed class MultiStoryWallpaperAndCutawayTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void WallpaperPreview_OnPreviousFloorWall_WhenViewingThirdFloor_AlignsInPlaceAndPreservesReferenceScene()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
         var prevNgh = Neighborhoods.Current;
         var (tempRoot, profile, session) = CreateIsolatedHouse05(gameDir);
         InMemorySessionAssets.EnableRoot(session);
@@ -172,11 +171,10 @@ public sealed class MultiStoryWallpaperAndCutawayTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void CutawaySweep_UsesLightweightStreamingAck_PreservesVoxelMap_AndExecutesQuickly()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
         var prevNgh = Neighborhoods.Current;
         var (tempRoot, profile, session) = CreateIsolatedHouse05(gameDir);
         InMemorySessionAssets.EnableRoot(session);

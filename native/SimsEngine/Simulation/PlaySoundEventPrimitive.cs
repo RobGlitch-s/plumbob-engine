@@ -37,6 +37,7 @@ public static class PlaySoundEventPrimitive
             {
                 var reader = file.Reader(chunk);
                 var name = reader.CString();
+                if (world.ResolveObjectSound is { } resolve) name = resolve(file, name);
                 var pan = flags == AnyOwnerFlags || (flags & 8) == 0;
                 var zoom = flags == AnyOwnerFlags || (flags & 4) == 0;
                 if (ReferenceEquals(world.DeferringDialogSoundOwner, me))

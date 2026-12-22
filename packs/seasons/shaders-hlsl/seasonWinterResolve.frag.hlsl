@@ -1,4 +1,4 @@
-static const int2 _295[8] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1), int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1) };
+static const int2 _296[8] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1), int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1) };
 
 cbuffer Ambient : register(b0, space3)
 {
@@ -15,13 +15,13 @@ cbuffer Ambient : register(b0, space3)
     float4 ambient_weather : packoffset(c10);
     float4 ambient_tone : packoffset(c11);
     float4 ambient_season : packoffset(c12);
-    float4 ambient_lamps[16] : packoffset(c13);
-    float4 ambient_prints[16] : packoffset(c29);
-    float4 ambient_seasonExtra : packoffset(c45);
-    float4 ambient_seasonExtra2 : packoffset(c46);
-    float4 ambient_shadowView : packoffset(c47);
-    float4 ambient_prevView : packoffset(c48);
-    float4 ambient_outdoorTint : packoffset(c49);
+    float4 ambient_lamps[64] : packoffset(c13);
+    float4 ambient_prints[16] : packoffset(c77);
+    float4 ambient_seasonExtra : packoffset(c93);
+    float4 ambient_seasonExtra2 : packoffset(c94);
+    float4 ambient_shadowView : packoffset(c95);
+    float4 ambient_prevView : packoffset(c96);
+    float4 ambient_outdoorTint : packoffset(c97);
 };
 
 Texture2D<float4> origMap : register(t3, space2);
@@ -82,17 +82,17 @@ void frag_main()
 {
     int2 ip = int2(floor(gl_FragCoord.xy));
     float2 pixel = float2(ip) + 0.5f.xx;
-    bool _145 = pixel.x >= ambient_extent.x;
-    bool _154;
-    if (!_145)
+    bool _146 = pixel.x >= ambient_extent.x;
+    bool _155;
+    if (!_146)
     {
-        _154 = pixel.y >= ambient_extent.y;
+        _155 = pixel.y >= ambient_extent.y;
     }
     else
     {
-        _154 = _145;
+        _155 = _146;
     }
-    if (_154)
+    if (_155)
     {
         color = float4(origMap.Load(int3(ip, 0)).xyz, 0.0f);
         return;
@@ -102,40 +102,40 @@ void frag_main()
     float3 pre = stageMap.Load(int3(ip, 0)).xyz;
     float4 stLift = stageLiftMap.Load(int3(ip, 0));
     float3 orig = origMap.Load(int3(ip, 0)).xyz;
-    float _213;
+    float _214;
     if (stLift.z < (-0.00200000009499490261077880859375f))
     {
-        _213 = -stLift.z;
+        _214 = -stLift.z;
     }
     else
     {
-        _213 = 0.0f;
+        _214 = 0.0f;
     }
-    float capCover = _213;
+    float capCover = _214;
     float snowAct = (stLift.z > 0.5f) ? 1.0f : capCover;
-    uint _233_dummy_parameter;
-    bool hasSpriteLayer = int2(spvTextureSize(spriteMap, uint(0), _233_dummy_parameter)).x > 4;
-    bool _240 = ambient_view.z >= 1.35000002384185791015625f;
-    bool _247;
-    if (_240)
+    uint _234_dummy_parameter;
+    bool hasSpriteLayer = int2(spvTextureSize(spriteMap, uint(0), _234_dummy_parameter)).x > 4;
+    bool _241 = ambient_view.z >= 1.35000002384185791015625f;
+    bool _248;
+    if (_241)
     {
-        _247 = stLift.z < (-0.0005000000237487256526947021484375f);
+        _248 = stLift.z < (-0.0005000000237487256526947021484375f);
     }
     else
     {
-        _247 = _240;
+        _248 = _241;
     }
-    if (_247)
+    if (_248)
     {
         float dC = depthMap.Load(int3(ip, 0)).x;
         float dTol = lerp(0.00179999996908009052276611328125f, 0.004999999888241291046142578125f, clamp(stLift.x, 0.0f, 1.0f));
         float3 accCol = pre * 0.4799999892711639404296875f;
         float accCov = capCover * 0.4799999892711639404296875f;
         float accW = 0.4799999892711639404296875f;
-        float _319;
+        float _320;
         for (int k = 0; k < 8; k++)
         {
-            int2 np = clamp(ip + _295[k], int2(0, 0), maxI);
+            int2 np = clamp(ip + _296[k], int2(0, 0), maxI);
             float4 nLift = stageLiftMap.Load(int3(np, 0));
             if (nLift.z >= (-0.0005000000237487256526947021484375f))
             {
@@ -143,13 +143,13 @@ void frag_main()
             }
             if (nLift.z < (-0.00200000009499490261077880859375f))
             {
-                _319 = -nLift.z;
+                _320 = -nLift.z;
             }
             else
             {
-                _319 = 0.0f;
+                _320 = 0.0f;
             }
-            float nCov = _319;
+            float nCov = _320;
             float pairSnow = max(capCover, nCov);
             if (pairSnow < 0.02999999932944774627685546875f)
             {
@@ -173,29 +173,29 @@ void frag_main()
     }
     else
     {
-        bool _422;
+        bool _423;
         if (hasSpriteLayer)
         {
-            _422 = stLift.z >= (-0.0005000000237487256526947021484375f);
+            _423 = stLift.z >= (-0.0005000000237487256526947021484375f);
         }
         else
         {
-            _422 = hasSpriteLayer;
+            _423 = hasSpriteLayer;
         }
-        if (_422)
+        if (_423)
         {
             float4 sp = spriteMap.Load(int3(ip, 0));
-            bool _434 = sp.w > 0.0040000001899898052215576171875f;
-            bool _441;
-            if (_434)
+            bool _435 = sp.w > 0.0040000001899898052215576171875f;
+            bool _442;
+            if (_435)
             {
-                _441 = sp.w < 0.9900000095367431640625f;
+                _442 = sp.w < 0.9900000095367431640625f;
             }
             else
             {
-                _441 = _434;
+                _442 = _435;
             }
-            if (_441)
+            if (_442)
             {
                 float3 F = clamp(sp.xyz / sp.w.xxx, 0.0f.xxx, 1.0f.xxx);
                 float3 param = F;
@@ -205,23 +205,23 @@ void frag_main()
                 float fBlos = smoothstep(0.07999999821186065673828125f, 0.1599999964237213134765625f, F_unlit.z) * smoothstep(0.680000007152557373046875f, 0.920000016689300537109375f, F_unlit.z / max(F_unlit.y, 0.0199999995529651641845703125f));
                 float fPlant = clamp(max(fFol, fBlos), 0.0f, 1.0f);
                 bool hasDrift = stLift.z > 0.5f;
-                float _489;
+                float _490;
                 if (hasDrift)
                 {
-                    _489 = stLift.y;
+                    _490 = stLift.y;
                 }
                 else
                 {
-                    _489 = -1.0f;
+                    _490 = -1.0f;
                 }
-                float driftH = _489;
+                float driftH = _490;
                 float coreW = 0.0f;
                 float snowCovSum = 0.0f;
                 float3 snowColSum = 0.0f.xxx;
-                float _569;
-                float _576;
-                float _592;
-                float _601;
+                float _570;
+                float _577;
+                float _593;
+                float _602;
                 for (int oy = -2; oy <= 2; oy++)
                 {
                     for (int ox = -2; ox <= 2; ox++)
@@ -237,53 +237,53 @@ void frag_main()
                         {
                             continue;
                         }
-                        bool _562;
+                        bool _563;
                         if (hasDrift)
                         {
-                            _562 = nLift_1.y <= (driftH + 0.0599999986588954925537109375f);
+                            _563 = nLift_1.y <= (driftH + 0.0599999986588954925537109375f);
                         }
                         else
                         {
-                            _562 = hasDrift;
+                            _563 = hasDrift;
                         }
-                        if (_562)
+                        if (_563)
                         {
                             continue;
                         }
                         if (r2 == 1)
                         {
-                            _569 = 2.0f;
+                            _570 = 2.0f;
                         }
                         else
                         {
                             if (r2 == 2)
                             {
-                                _576 = 1.2000000476837158203125f;
+                                _577 = 1.2000000476837158203125f;
                             }
                             else
                             {
-                                _576 = (r2 == 4) ? 0.550000011920928955078125f : 0.3499999940395355224609375f;
+                                _577 = (r2 == 4) ? 0.550000011920928955078125f : 0.3499999940395355224609375f;
                             }
-                            _569 = _576;
+                            _570 = _577;
                         }
-                        float w_1 = _569;
+                        float w_1 = _570;
                         if (nLift_1.x > 0.300000011920928955078125f)
                         {
-                            _592 = smoothstep(0.0500000007450580596923828125f, 0.25f, fPlant);
+                            _593 = smoothstep(0.0500000007450580596923828125f, 0.25f, fPlant);
                         }
                         else
                         {
                             if (r2 <= 2)
                             {
-                                _601 = 1.0f - smoothstep(0.20000000298023223876953125f, 0.5f, fFol);
+                                _602 = 1.0f - smoothstep(0.20000000298023223876953125f, 0.5f, fFol);
                             }
                             else
                             {
-                                _601 = 0.0f;
+                                _602 = 0.0f;
                             }
-                            _592 = _601;
+                            _593 = _602;
                         }
-                        float matW_1 = _592;
+                        float matW_1 = _593;
                         float cw = w_1 * matW_1;
                         if (cw <= 9.9999997473787516355514526367188e-05f)
                         {
@@ -299,73 +299,73 @@ void frag_main()
                         }
                     }
                 }
-                bool _655 = coreW > 9.9999997473787516355514526367188e-05f;
-                bool _669;
-                if (_655)
+                bool _656 = coreW > 9.9999997473787516355514526367188e-05f;
+                bool _670;
+                if (_656)
                 {
-                    bool _661 = (snowCovSum > 9.9999997473787516355514526367188e-05f) || hasDrift;
-                    bool _668;
-                    if (!_661)
+                    bool _662 = (snowCovSum > 9.9999997473787516355514526367188e-05f) || hasDrift;
+                    bool _669;
+                    if (!_662)
                     {
-                        _668 = stLift.x > 0.5f;
+                        _669 = stLift.x > 0.5f;
                     }
                     else
                     {
-                        _668 = _661;
+                        _669 = _662;
                     }
-                    _669 = _668;
+                    _670 = _669;
                 }
                 else
                 {
-                    _669 = _655;
+                    _670 = _656;
                 }
-                if (_669)
+                if (_670)
                 {
                     float avgCov = clamp(snowCovSum / coreW, 0.0f, 1.0f);
-                    bool _685;
+                    bool _686;
                     if (!hasDrift)
                     {
-                        _685 = stLift.x > 0.5f;
+                        _686 = stLift.x > 0.5f;
                     }
                     else
                     {
-                        _685 = hasDrift;
+                        _686 = hasDrift;
                     }
-                    float3 _686;
-                    if (_685)
+                    float3 _687;
+                    if (_686)
                     {
-                        _686 = pre;
+                        _687 = pre;
                     }
                     else
                     {
-                        _686 = clamp((orig - sp.xyz) / max(1.0f - sp.w, 0.0199999995529651641845703125f).xxx, 0.0f.xxx, 1.0f.xxx);
+                        _687 = clamp((orig - sp.xyz) / max(1.0f - sp.w, 0.0199999995529651641845703125f).xxx, 0.0f.xxx, 1.0f.xxx);
                     }
-                    float3 B_winter = _686;
+                    float3 B_winter = _687;
                     float3 param_2 = F;
                     float3 param_3 = float3(0.300000011920928955078125f, 0.4199999868869781494140625f, 0.36000001430511474609375f);
                     float3 param_4 = F_unlit;
                     float3 F_dull = lerp(F, recolor(param_2, param_3), ((0.37999999523162841796875f * greenOf(param_4)) * smoothstep(0.0f, 0.3499999940395355224609375f, ambient_season.y)).xxx);
-                    float3 _727;
+                    float3 _728;
                     if (avgCov > 0.004999999888241291046142578125f)
                     {
-                        _727 = lerp(F_dull, snowColSum / max(snowCovSum, 9.9999997473787516355514526367188e-05f).xxx, avgCov.xxx);
+                        _728 = lerp(F_dull, snowColSum / max(snowCovSum, 9.9999997473787516355514526367188e-05f).xxx, avgCov.xxx);
                     }
                     else
                     {
-                        _727 = F_dull;
+                        _728 = F_dull;
                     }
-                    float3 F_snow = _727;
+                    float3 F_snow = _728;
                     pre = (F_snow * sp.w) + (B_winter * (1.0f - sp.w));
-                    float _753;
+                    float _754;
                     if (hasDrift)
                     {
-                        _753 = 1.0f;
+                        _754 = 1.0f;
                     }
                     else
                     {
-                        _753 = max(snowAct, sp.w * avgCov);
+                        _754 = max(snowAct, sp.w * avgCov);
                     }
-                    snowAct = _753;
+                    snowAct = _754;
                 }
             }
         }

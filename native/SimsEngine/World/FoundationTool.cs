@@ -11,6 +11,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
 {
     public const int ExpenseCategory = 7;
     public const int TilePrice = 20;
+    private const int DiagonalSteps = 4;
     public const int StepsPrice = 60;
     private const double RefundFactor = 0.800000011920929;
     public static readonly int TileRefund = (int)(TilePrice * RefundFactor);
@@ -73,7 +74,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
             {
                 if (!tiles.Buildable(x, y, 1)) return Refused(command, "unbuildable");
                 if (leveller is null && !terrain.IsFlatAt(x, y, reference)) return Refused(command, "uneven");
-                if (foundation.IsSteps(x, y)) return Refused(command, "occupied");
+                if (foundation.StepsDirection(x, y) >= 0) return Refused(command, "occupied");
                 if (pools.Occupies(x, y, 1)) return Refused(command, "pool");
                 if (water.IsWater(x, y, 1)) return Refused(command, "water");
             }
@@ -84,7 +85,12 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         void Apply(LotFoundation target, int x, int y)
         {
             if (erase) target.SetFoundation(x, y, false);
-            else if (halves?.TryGetValue((x, y), out var half) == true) target.SetHalfFoundation(x, y, half, height, pattern);
+            else if (halves?.TryGetValue((x, y), out var half) == true)
+            {
+                var keepSteps = target.HasDiagonalSteps(x, y) && target.RaisedHalf(x, y) == half;
+                target.SetHalfFoundation(x, y, half, height, pattern);
+                if (keepSteps) target.SetDiagonalSteps(x, y, true);
+            }
             else target.SetFoundation(x, y, true, height, pattern);
         }
         var after = foundation.Clone();
@@ -104,6 +110,10 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         var steps = new List<(int X, int Y, int Direction)>();
         if (doorSteps)
         {
+            foreach (var (x, y) in changed)
+                if (after.RaisedHalf(x, y) != 0 && !after.HasDiagonalSteps(x, y) && HasDiagonalDoor(x, y) &&
+                    DiagonalStepsClear(after, x, y))
+                    steps.Add((x, y, DiagonalSteps));
             foreach (var (x, y, direction) in DoorEdges())
             {
                 var (dx, dy) = LotFoundation.Directions[direction];
@@ -117,9 +127,10 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         }
 
         var orphans = erase ? OrphanedSteps(after) : [];
+        var removed = changed.Count(t => foundation.HasDiagonalSteps(t.X, t.Y) && !after.HasDiagonalSteps(t.X, t.Y));
         var charge = erase
-            ? -checked(TileRefund * changed.Count + StepsRefund * orphans.Count)
-            : checked(TilePrice * (changed.Count - rebuilt) + (TilePrice - TileRefund) * rebuilt + StepsPrice * steps.Count);
+            ? -checked(TileRefund * changed.Count + StepsRefund * (orphans.Count + removed))
+            : checked(TilePrice * (changed.Count - rebuilt) + (TilePrice - TileRefund) * rebuilt + StepsPrice * steps.Count - StepsRefund * removed);
         if (charge > 0 && charge + levelling > budget.ReadFamilyBudget())
         {
             terrain.Restore(ground);
@@ -127,7 +138,9 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         }
 
         foreach (var (x, y) in changed) Apply(foundation, x, y);
-        foreach (var (x, y, direction) in steps) foundation.SetSteps(x, y, direction);
+        foreach (var (x, y, direction) in steps)
+            if (direction == DiagonalSteps) foundation.SetDiagonalSteps(x, y, true);
+            else foundation.SetSteps(x, y, direction);
         foreach (var (x, y) in orphans) foundation.SetSteps(x, y, -1);
         if (charge != 0) budget.AlterFamilyBudget(ExpenseCategory, charge);
         if (levelling != 0) leveller!.Commit();
@@ -190,6 +203,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
             if ((unchecked((ushort)item[ObjectData.FlagField2]) & 0x8000) == 0 || item.Definition[(int)ObjdField.WallStyle] == 0) continue;
             var x = item.Position.X >> 4;
             var y = item.Position.Y >> 4;
+            if (world.DiagonalMount(item, item.Position) != 0) continue;
             var facing = (item[ObjectData.Direction] & 7) >> 1;
             var placement = item[ObjectData.WallPlacementFlags];
             for (var bit = 0; bit < 4; bit++)
@@ -204,6 +218,22 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         return edges;
     }
 
+    private bool HasDiagonalDoor(int x, int y) => world.ObjectsAtTile(x, y, 1).Any(item =>
+        SimulationWorld.IsDoorPart(item) && world.DiagonalMount(item, item.Position) != 0);
+
+    private bool DiagonalStepsClear(LotFoundation layout, int x, int y)
+    {
+        var (dx, dy) = LotFoundation.Outward(layout.RaisedHalf(x, y));
+        var height = terrain.ReferenceHeight(x, y);
+        foreach (var (tx, ty) in new[] { (x + dx, y), (x, y + dy) })
+        {
+            if (!tiles.InsideLot(tx, ty) || !tiles.Buildable(tx, ty, 1) || layout.Occupies(tx, ty) ||
+                Occupied(tx, ty) || pools.Occupies(tx, ty, 1) || water.IsWater(tx, ty, 1) ||
+                !terrain.IsFlatAt(tx, ty, height)) return false;
+        }
+        return true;
+    }
+
     public FoundationToolResult Steps(int fromX, int fromY, int toX, int toY, bool erase)
     {
         var command = erase ? "FOUNDATION_STEPS_ERASE" : "FOUNDATION_STEPS";
@@ -216,6 +246,18 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
             if (erase)
             {
                 if (foundation.IsSteps(x, y)) changed.Add((x, y, -1));
+                continue;
+            }
+            if (foundation.RaisedHalf(x, y) != 0)
+            {
+                if (foundation.HasDiagonalSteps(x, y)) continue;
+                if ((walls[x, y][0] & 0x30) != 0 && !HasDiagonalDoor(x, y))
+                {
+                    needsDoor = true;
+                    continue;
+                }
+                if (!DiagonalStepsClear(foundation, x, y)) return Refused(command, "occupied");
+                changed.Add((x, y, DiagonalSteps));
                 continue;
             }
             if (foundation.IsFoundation(x, y)) continue;
@@ -241,7 +283,9 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         var charge = erase ? -checked(StepsRefund * changed.Count) : checked(StepsPrice * changed.Count(step => !foundation.IsSteps(step.X, step.Y)));
         if (charge > budget.ReadFamilyBudget()) return Refused(command, "insufficient-funds", insufficientFunds: true);
 
-        foreach (var (x, y, direction) in changed) foundation.SetSteps(x, y, direction);
+        foreach (var (x, y, direction) in changed)
+            if (foundation.RaisedHalf(x, y) != 0) foundation.SetDiagonalSteps(x, y, !erase);
+            else foundation.SetSteps(x, y, direction);
         if (charge != 0) budget.AlterFamilyBudget(ExpenseCategory, charge);
         return new FoundationToolResult(true, command, changed.Count, charge, null, false, budget.ReadFamilyBudget());
     }
@@ -284,7 +328,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
     {
         const string command = "FOUNDATION_PAINT";
         if (!InLot(x, y) || side is < 0 or >= LotFoundation.StepsSide + 4) return Refused(command, "not-foundation");
-        var steps = foundation.IsSteps(x, y);
+        var steps = side >= LotFoundation.StepsSide ? foundation.IsSteps(x, y) : foundation.StepsDirection(x, y) >= 0;
         if (!steps && (!foundation.IsFoundation(x, y) || side >= LotFoundation.StepsSide)) return Refused(command, "not-foundation");
         var targets = new List<(int X, int Y)> { (x, y) };
         if (wholeFoundation)
@@ -295,7 +339,9 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
                 {
                     var next = (targets[index].X + dx, targets[index].Y + dy);
                     var joins = steps
-                        ? foundation.StepsDirection(next.Item1, next.Item2) == foundation.StepsDirection(x, y)
+                        ? foundation.IsSteps(next.Item1, next.Item2) &&
+                          foundation.RaisedHalf(next.Item1, next.Item2) == foundation.RaisedHalf(x, y) &&
+                          foundation.StepsDirection(next.Item1, next.Item2) == foundation.StepsDirection(x, y)
                         : foundation.IsFoundation(next.Item1, next.Item2);
                     if (joins && seen.Add(next)) targets.Add(next);
                 }
@@ -304,7 +350,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         foreach (var (tx, ty) in targets)
             for (var s = 0; s < 4; s++)
             {
-                if (steps ? s != 0 : wholeFoundation ? !Exposed(tx, ty, s) : s != side) continue;
+                if (steps ? s != LotFoundation.StepPatternSide(foundation.RaisedHalf(tx, ty)) : wholeFoundation ? !Exposed(tx, ty, s) : s != side) continue;
                 if (foundation.SidePattern(tx, ty, s) != pattern) sides.Add((tx, ty, s));
             }
         if (sides.Count == 0) return Refused(command, "already-painted");

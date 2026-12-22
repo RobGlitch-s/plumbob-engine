@@ -5,12 +5,13 @@ namespace SimsEngine.Tests;
 
 public sealed class AvatarOutfitGenderTests
 {
-    [Fact]
+    [InstalledFact]
     public void WomanWithMaleSuitsInSavedBodyStrings_WearsHerOwnSwimsuitAndPajamas()
     {
         var gameDir = TestGameLocator.Locate();
         var house = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house)) return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house);
 
         var boot = WorldBootstrap.Load(gameDir, house);
         var bella = boot.World.WalkOrder.OfType<XPerson>()

@@ -22,6 +22,7 @@ public sealed class OriginalCursors
     {
         ArgumentNullException.ThrowIfNull(content);
         _content = content;
+        _spriteCache["Eyedropper"] = EyedropperOverlay.Cursor();
     }
 
     public void Show(string name)
@@ -38,35 +39,11 @@ public sealed class OriginalCursors
         if (_cache.TryGetValue(name, out nint cached))
             return cached;
 
-        byte[]? data = ReadCursorBytes(name);
-        nint cursor = data is not null ? MakeCursor(data)
-            : BuiltIn(name) is { } builtIn ? MakeCursor(builtIn)
-            : nint.Zero;
+        nint cursor = TryGetSprite(name, out var sprite) ? MakeCursor(sprite) : nint.Zero;
         if (cursor == nint.Zero)
             Console.Error.WriteLine($"SimsSDL: cursor {name}.cur could not be loaded");
         _cache[name] = cursor;
         return cursor;
-    }
-
-    // Cursores que não existem no jogo original (ex.: o conta-gotas), desenhados pelo próprio motor.
-    private static CursorSprite? BuiltIn(string name) =>
-        string.Equals(name, EditorToolIcons.EyedropperCursorName, StringComparison.Ordinal)
-            ? EditorToolIcons.EyedropperCursor()
-            : null;
-
-    private static unsafe nint MakeCursor(CursorSprite sprite)
-    {
-        SDL_Surface* surface = SurfaceFromRgba(sprite.Rgba, sprite.Width, sprite.Height);
-        if (surface == null)
-            return nint.Zero;
-        try
-        {
-            return SDL_CreateColorCursor(surface, sprite.HotX, sprite.HotY);
-        }
-        finally
-        {
-            SDL_DestroySurface(surface);
-        }
     }
 
     private byte[]? ReadCursorBytes(string name)
@@ -84,12 +61,18 @@ public sealed class OriginalCursors
     public static unsafe nint MakeCursor(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        SDL_Surface* surface = MakeSurface(data, out int hotX, out int hotY);
+        return DecodeRgba(data, out int w, out int h, out int hx, out int hy) is { } rgba
+            ? MakeCursor(new CursorSprite(w, h, hx, hy, rgba)) : nint.Zero;
+    }
+
+    private static unsafe nint MakeCursor(CursorSprite sprite)
+    {
+        SDL_Surface* surface = MakeSurface(sprite.Width, sprite.Height, sprite.Rgba);
         if (surface == null)
             return nint.Zero;
         try
         {
-            return SDL_CreateColorCursor(surface, hotX, hotY);
+            return SDL_CreateColorCursor(surface, sprite.HotX, sprite.HotY);
         }
         finally
         {
@@ -122,7 +105,7 @@ public sealed class OriginalCursors
             byte[]? data = ReadCursorBytes(name);
             cached = data is not null && DecodeRgba(data, out int w, out int h, out int hx, out int hy) is { } rgba
                 ? new CursorSprite(w, h, hx, hy, rgba)
-                : BuiltIn(name);
+                : null;
             _spriteCache[name] = cached;
         }
 
@@ -275,10 +258,11 @@ public sealed class OriginalCursors
         byte[]? rgba = DecodeRgba(bytes, out int width, out int height, out hotX, out hotY);
         if (rgba is null)
             return null;
-        return SurfaceFromRgba(rgba, width, height);
+
+        return MakeSurface(width, height, rgba);
     }
 
-    private static unsafe SDL_Surface* SurfaceFromRgba(byte[] rgba, int width, int height)
+    private static unsafe SDL_Surface* MakeSurface(int width, int height, byte[] rgba)
     {
         SDL_Surface* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
         if (surface == null)

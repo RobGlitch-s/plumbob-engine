@@ -82,7 +82,20 @@ def require_metallibs(path: Path, label: str) -> None:
         raise SystemExit(f"Missing precompiled .metallib shaders in {label} ({path}): {missing}")
 
 
-def require_bundled_packs(packs_dir: Path, require_dxil: bool = False, require_metallib: bool = False) -> None:
+def require_direct3d_shaders(shaders: Path) -> None:
+    sources = list(shaders.glob("*.spv"))
+    if not sources:
+        raise SystemExit(f"Missing SPIR-V shaders in {shaders}")
+    for source in sources:
+        for extension, chunk in ((".dxil", b"DXIL"), (".dxbc", b"SHEX")):
+            path = source.with_suffix(extension)
+            require_file(path, "Direct3D shader")
+            data = path.read_bytes()
+            if data[:4] != b"DXBC" or chunk not in data:
+                raise SystemExit(f"Invalid Direct3D shader: {path}")
+
+
+def require_bundled_packs(packs_dir: Path, require_direct3d: bool = False, require_metallib: bool = False) -> None:
     plugin_dlls = {
         "lighting": "LocalLighting.dll",
         "seasons": "LocalSeasons.dll",
@@ -95,13 +108,8 @@ def require_bundled_packs(packs_dir: Path, require_dxil: bool = False, require_m
         require_non_empty_shaders(shaders, f"bundled {pack_name} shaders")
         if require_metallib:
             require_metallibs(shaders, f"bundled {pack_name} pack")
-        if require_dxil:
-            spvs = sorted(item for item in shaders.iterdir() if item.is_file() and item.suffix == ".spv")
-            missing_dxil = [item.stem for item in spvs if not (shaders / f"{item.stem}.dxil").is_file()]
-            if not spvs or missing_dxil:
-                raise SystemExit(
-                    f"Missing D3D12 .dxil shaders in bundled {pack_name} pack ({shaders}): {missing_dxil}"
-                )
+        if require_direct3d:
+            require_direct3d_shaders(shaders)
 
     cc_browser_dir = packs_dir / "cc-browser"
     require_file(cc_browser_dir / "pack.json", "bundled cc-browser pack.json")
@@ -110,6 +118,7 @@ def require_bundled_packs(packs_dir: Path, require_dxil: bool = False, require_m
     smart_fw_dir = packs_dir / "smart-free-will"
     require_file(smart_fw_dir / "pack.json", "bundled smart-free-will pack.json")
     require_file(smart_fw_dir / "plugin" / "LocalSmartFreeWill.dll", "bundled smart-free-will plugin dll")
+
 
 
 def check_plugin_api_version(api_dll: Path) -> None:
@@ -167,7 +176,7 @@ def check_macos(bundle: Path) -> None:
     require_file(contents / "Resources" / "AppIcon.icns", "AppIcon.icns")
     require_non_empty_shaders(shaders_dir, "bundled Shaders directory")
     require_metallibs(shaders_dir, "bundled Shaders directory")
-    require_bundled_packs(contents / "Resources" / "Packs", require_dxil=False, require_metallib=True)
+    require_bundled_packs(contents / "Resources" / "Packs", require_direct3d=False, require_metallib=True)
     require_file(sdl_dylib, "bundled libSDL3.0.dylib")
 
     for entry in macos_dir.iterdir():
@@ -198,11 +207,9 @@ def check_windows(bundle: Path) -> None:
     require_file(bundle / "SDL3.dll", "bundled SDL3.dll")
     shaders = bundle / "Shaders"
     require_non_empty_shaders(shaders, "Windows Shaders directory")
-    spvs = sorted(item for item in shaders.iterdir() if item.is_file() and item.suffix == ".spv")
-    missing_dxil = [item.stem for item in spvs if not (shaders / f"{item.stem}.dxil").is_file()]
-    if not spvs or missing_dxil:
-        raise SystemExit(f"Missing D3D12 .dxil shaders in Windows Shaders directory ({shaders}): {missing_dxil}")
-    require_bundled_packs(bundle / "Packs", require_dxil=True)
+    require_file(bundle / "PlumbobD3D11.dll", "Direct3D 11 renderer")
+    require_direct3d_shaders(shaders)
+    require_bundled_packs(bundle / "Packs", require_direct3d=True)
 
     for name in (
         "SimsSDL.dll",
@@ -221,7 +228,7 @@ def check_linux(bundle: Path) -> None:
     require_file(bundle / "SimsSDL", "Linux executable")
     require_file(bundle / "libSDL3.so.0", "bundled libSDL3.so.0")
     require_non_empty_shaders(bundle / "Shaders", "Linux Shaders directory")
-    require_bundled_packs(bundle / "Packs", require_dxil=False)
+    require_bundled_packs(bundle / "Packs", require_direct3d=False)
 
     for name in (
         "SimsSDL.dll",

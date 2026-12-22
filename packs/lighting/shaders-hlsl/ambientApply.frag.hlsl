@@ -1,5 +1,3 @@
-static const uint _428[25] = { 7399u, 15855u, 32767u, 31710u, 29596u, 236775u, 507375u, 1048575u, 1014750u, 947100u, 7576807u, 16236015u, 33554431u, 32472030u, 30307228u, 7576800u, 16236000u, 33554400u, 32472000u, 30307200u, 7576576u, 16235520u, 33553408u, 32471040u, 30306304u };
-
 cbuffer Ambient : register(b0, space3)
 {
     float4 ambient_view : packoffset(c0);
@@ -14,14 +12,15 @@ cbuffer Ambient : register(b0, space3)
     float4 ambient_drift : packoffset(c9);
     float4 ambient_weather : packoffset(c10);
     float4 ambient_tone : packoffset(c11);
-    float4 ambient_lamps[16] : packoffset(c12);
-    float4 ambient_skyExtra : packoffset(c28);
-    float4 ambient_shadowView : packoffset(c29);
-    float4 ambient_dynShadowBounds : packoffset(c30);
-    float4 ambient_voxShadowBounds : packoffset(c31);
-    float4 ambient_roofShadowBounds : packoffset(c32);
-    float4 ambient_casterZBounds : packoffset(c33);
-    float4 ambient_sceneryShadowView : packoffset(c34);
+    float4 ambient_lamps[64] : packoffset(c12);
+    float4 ambient_skyExtra : packoffset(c76);
+    float4 ambient_shadowView : packoffset(c77);
+    float4 ambient_dynShadowBounds : packoffset(c78);
+    float4 ambient_voxShadowBounds : packoffset(c79);
+    float4 ambient_roofShadowBounds : packoffset(c80);
+    float4 ambient_casterZBounds : packoffset(c81);
+    float4 ambient_sceneryShadowView : packoffset(c82);
+    float4 ambient_previousView : packoffset(c83);
 };
 
 Texture2D<float4> depthMap : register(t1, space2);
@@ -44,200 +43,142 @@ struct SPIRV_Cross_Output
     float4 color : SV_Target0;
 };
 
-float3 edgeBlendedLight(int2 pixel, float3 light)
+float4 fringeLight(int2 pixel, int2 axis, float depth, float3 here, float3 light)
 {
     int2 limit = int2(ambient_extent.xy) - int2(1, 1);
-    float frontD = 2.0f;
-    float backD = -1.0f;
-    float depths[25];
-    for (int i = 0; i < 25; i++)
+    int reach = clamp(int(ceil(ambient_view.z * 0.75f)), 1, 4);
+    int2 stepPx = axis * reach.xx;
+    int2 a = max((pixel - stepPx), int2(0, 0));
+    int2 b = min((pixel + stepPx), limit);
+    float da = depthMap.Load(int3(a, 0)).x;
+    float db = depthMap.Load(int3(b, 0)).x;
+    if ((depth - min(da, db)) < 0.000600000028498470783233642578125f)
     {
-        int2 tap = clamp(pixel + int2((i % 5) - 2, (i / 5) - 2), int2(0, 0), limit);
-        depths[i] = depthMap.Load(int3(tap, 0)).x;
-        frontD = min(frontD, depths[i]);
-        backD = max(backD, depths[i]);
+        return 0.0f.xxxx;
     }
-    if ((backD - frontD) < 0.000600000028498470783233642578125f)
+    bool2 _394 = (da < db).xx;
+    int2 front = int2(_394.x ? a.x : b.x, _394.y ? a.y : b.y);
+    bool2 _402 = (da < db).xx;
+    int2 back = int2(_402.x ? b.x : a.x, _402.y ? b.y : a.y);
+    float3 frontLight = lightMap.Load(int3(front, 0)).xyz;
+    float ratio = dot(frontLight, float3(0.2125999927520751953125f, 0.715200006961822509765625f, 0.072200000286102294921875f)) / max(dot(light, float3(0.2125999927520751953125f, 0.715200006961822509765625f, 0.072200000286102294921875f)), 9.9999997473787516355514526367188e-05f);
+    if (ratio >= 0.85000002384185791015625f)
     {
-        return light;
+        return 0.0f.xxxx;
     }
-    float mid = 0.5f * (frontD + backD);
-    uint frontMask = 0u;
-    for (int i_1 = 0; i_1 < 25; i_1++)
+    float confidence = 1.0f - smoothstep(0.550000011920928955078125f, 0.85000002384185791015625f, ratio);
+    if ((depth - max(da, db)) >= 0.000600000028498470783233642578125f)
     {
-        if (depths[i_1] < mid)
-        {
-            frontMask |= (1u << uint(i_1));
-        }
+        float3 bound = max(frontLight, lightMap.Load(int3(back, 0)).xyz);
+        return float4(min(bound - light, 0.0f.xxx) * confidence, confidence);
     }
-    float3 front = 0.0f.xxx;
-    float3 back = 0.0f.xxx;
-    float frontCount = 0.0f;
-    float backCount = 0.0f;
-    float3 colors[25];
-    for (int i_2 = 0; i_2 < 25; i_2++)
+    float3 background = sceneColorMap.Load(int3(back, 0)).xyz;
+    float3 foreground = sceneColorMap.Load(int3(front, 0)).xyz;
+    float3 span = foreground - background;
+    float contrast = dot(span, span);
+    float coverage = clamp(dot(here - background, span) / max(contrast, 9.9999997473787516355514526367188e-06f), 0.0f, 1.0f);
+    float3 error = here - lerp(background, foreground, coverage.xxx);
+    confidence *= ((1.0f - smoothstep(0.014999999664723873138427734375f, 0.100000001490116119384765625f, dot(error, error) / max(contrast, 9.9999997473787516355514526367188e-06f))) * smoothstep(0.0199999995529651641845703125f, 0.1500000059604644775390625f, coverage));
+    float3 estimate = lerp(background, foreground, coverage.xxx);
+    float3 share = (foreground * coverage) / max(estimate, 0.001000000047497451305389404296875f.xxx);
+    float3 resolved = lerp(light, frontLight, share);
+    float3 litFront = foreground * frontLight;
+    float3 litBack = background * light;
+    float3 bounded = clamp(resolved * here, min(litFront, litBack), max(litFront, litBack));
+    float3 correction = (bounded / max(here, 0.001000000047497451305389404296875f.xxx)) - light;
+    return float4(min(correction, 0.0f.xxx) * confidence, confidence);
+}
+
+float4 edgeLightDelta(int2 pixel, int2 axis, float depth, float3 here, float3 light)
+{
+    int2 limit = int2(ambient_extent.xy) - int2(1, 1);
+    int2 a = max((pixel - axis), int2(0, 0));
+    int2 b = min((pixel + axis), limit);
+    float da = abs(depthMap.Load(int3(a, 0)).x - depth);
+    float db = abs(depthMap.Load(int3(b, 0)).x - depth);
+    bool _186 = max(da, db) < 0.000600000028498470783233642578125f;
+    bool _194;
+    if (!_186)
     {
-        colors[i_2] = sceneColorMap.Load(int3(clamp(pixel + int2((i_2 % 5) - 2, (i_2 / 5) - 2), int2(0, 0), limit), 0)).xyz;
-        if (i_2 == 12)
-        {
-            continue;
-        }
-        if (depths[i_2] < mid)
-        {
-            front += colors[i_2];
-            frontCount += 1.0f;
-        }
-        else
-        {
-            back += colors[i_2];
-            backCount += 1.0f;
-        }
-    }
-    if ((frontCount < 1.0f) || (backCount < 1.0f))
-    {
-        return light;
-    }
-    front /= frontCount.xxx;
-    back /= backCount.xxx;
-    float3 across = front - back;
-    float acrossLength = dot(across, across);
-    if (acrossLength < 9.9999997473787516355514526367188e-05f)
-    {
-        return light;
-    }
-    float minT = 1000000000.0f;
-    float maxT = -1000000000.0f;
-    int frontTap = -1;
-    int backTap = -1;
-    for (int i_3 = 0; i_3 < 25; i_3++)
-    {
-        if (i_3 == 12)
-        {
-            continue;
-        }
-        float t = dot(colors[i_3] - back, across) / acrossLength;
-        if (depths[i_3] < mid)
-        {
-            if (t > maxT)
-            {
-                maxT = t;
-                frontTap = i_3;
-            }
-        }
-        else
-        {
-            if (t < minT)
-            {
-                minT = t;
-                backTap = i_3;
-            }
-        }
-    }
-    float3 pureFront = 0.0f.xxx;
-    float3 pureBack = 0.0f.xxx;
-    float pureFrontCount = 0.0f;
-    float pureBackCount = 0.0f;
-    uint _394;
-    for (int i_4 = 0; i_4 < 25; i_4++)
-    {
-        if (i_4 == 12)
-        {
-            continue;
-        }
-        bool isFront = depths[i_4] < mid;
-        if (isFront)
-        {
-            _394 = ~frontMask;
-        }
-        else
-        {
-            _394 = frontMask;
-        }
-        if ((_394 & _428[i_4]) != 0u)
-        {
-            continue;
-        }
-        if (isFront)
-        {
-            pureFront += colors[i_4];
-            pureFrontCount += 1.0f;
-        }
-        else
-        {
-            pureBack += colors[i_4];
-            pureBackCount += 1.0f;
-        }
-    }
-    bool frontFallback = pureFrontCount < 1.0f;
-    bool backFallback = pureBackCount < 1.0f;
-    for (int i_5 = 0; i_5 < 25; i_5++)
-    {
-        if (i_5 == 12)
-        {
-            continue;
-        }
-        float t_1 = dot(colors[i_5] - back, across) / acrossLength;
-        if (depths[i_5] < mid)
-        {
-            bool _503;
-            if (frontFallback)
-            {
-                _503 = t_1 >= (maxT - 0.1500000059604644775390625f);
-            }
-            else
-            {
-                _503 = frontFallback;
-            }
-            if (_503)
-            {
-                pureFront += colors[i_5];
-                pureFrontCount += 1.0f;
-            }
-        }
-        else
-        {
-            bool _521;
-            if (backFallback)
-            {
-                _521 = t_1 <= (minT + 0.1500000059604644775390625f);
-            }
-            else
-            {
-                _521 = backFallback;
-            }
-            if (_521)
-            {
-                pureBack += colors[i_5];
-                pureBackCount += 1.0f;
-            }
-        }
-    }
-    front = pureFront / pureFrontCount.xxx;
-    back = pureBack / pureBackCount.xxx;
-    float3 here = colors[12];
-    across = front - back;
-    acrossLength = dot(across, across);
-    if (acrossLength < 9.9999997473787516355514526367188e-05f)
-    {
-        return light;
-    }
-    float coverage = clamp(dot(here - back, across) / acrossLength, 0.0f, 1.0f);
-    bool hereIsFront = depths[12] < mid;
-    int2 frontPx = clamp(pixel + int2((frontTap % 5) - 2, (frontTap / 5) - 2), int2(0, 0), limit);
-    int2 backPx = clamp(pixel + int2((backTap % 5) - 2, (backTap / 5) - 2), int2(0, 0), limit);
-    float3 frontLight = light;
-    float3 backLight = light;
-    if (hereIsFront)
-    {
-        backLight = lightMap.Load(int3(backPx, 0)).xyz;
+        _194 = min(da, db) >= 0.000600000028498470783233642578125f;
     }
     else
     {
-        frontLight = lightMap.Load(int3(frontPx, 0)).xyz;
+        _194 = _186;
     }
-    float3 lit = ((front * coverage) * frontLight) + ((back * (1.0f - coverage)) * backLight);
-    float3 blended = lit / max(here, 0.001000000047497451305389404296875f.xxx);
-    return clamp(blended, min(frontLight, backLight), max(frontLight, backLight));
+    if (_194)
+    {
+        return 0.0f.xxxx;
+    }
+    bool2 _206 = (da > db).xx;
+    int2 other = int2(_206.x ? a.x : b.x, _206.y ? a.y : b.y);
+    bool2 _216 = (da > db).xx;
+    float3 sameColor = sceneColorMap.Load(int3(int2(_216.x ? b.x : a.x, _216.y ? b.y : a.y), 0)).xyz;
+    float3 otherColor = sceneColorMap.Load(int3(other, 0)).xyz;
+    float3 span = otherColor - sameColor;
+    float contrast = dot(span, span);
+    float energy = dot(sameColor, sameColor) + dot(otherColor, otherColor);
+    float separation = contrast / max(energy, 0.001000000047497451305389404296875f);
+    if (separation <= 0.25f)
+    {
+        return 0.0f.xxxx;
+    }
+    float coverage = dot(here - sameColor, span) / contrast;
+    if ((coverage <= 0.0f) || (coverage >= 0.60000002384185791015625f))
+    {
+        return 0.0f.xxxx;
+    }
+    float3 estimate = sameColor + (span * coverage);
+    float3 error = here - estimate;
+    float residual = dot(error, error) / contrast;
+    float confidence = ((smoothstep(0.25f, 0.5f, separation) * (1.0f - smoothstep(0.001000000047497451305389404296875f, 0.00999999977648258209228515625f, residual))) * smoothstep(0.0f, 0.125f, coverage)) * (1.0f - smoothstep(0.5f, 0.60000002384185791015625f, coverage));
+    float3 otherLight = lightMap.Load(int3(other, 0)).xyz;
+    float3 share = (otherColor * coverage) / max(estimate, 0.001000000047497451305389404296875f.xxx);
+    return float4(((otherLight - light) * share) * confidence, confidence);
+}
+
+float3 edgeBlendedLight(int2 pixel, float3 light)
+{
+    float depth = depthMap.Load(int3(pixel, 0)).x;
+    float3 here = sceneColorMap.Load(int3(pixel, 0)).xyz;
+    int2 param = pixel;
+    int2 param_1 = int2(1, 0);
+    float param_2 = depth;
+    float3 param_3 = here;
+    float3 param_4 = light;
+    float4 fx = fringeLight(param, param_1, param_2, param_3, param_4);
+    int2 param_5 = pixel;
+    int2 param_6 = int2(0, 1);
+    float param_7 = depth;
+    float3 param_8 = here;
+    float3 param_9 = light;
+    float4 fy = fringeLight(param_5, param_6, param_7, param_8, param_9);
+    if (max(fx.w, fy.w) > 0.0f)
+    {
+        float3 _625;
+        if (fx.w > fy.w)
+        {
+            _625 = fx.xyz;
+        }
+        else
+        {
+            _625 = fy.xyz;
+        }
+        return light + _625;
+    }
+    int2 param_10 = pixel;
+    int2 param_11 = int2(1, 0);
+    float param_12 = depth;
+    float3 param_13 = here;
+    float3 param_14 = light;
+    float4 x = edgeLightDelta(param_10, param_11, param_12, param_13, param_14);
+    int2 param_15 = pixel;
+    int2 param_16 = int2(0, 1);
+    float param_17 = depth;
+    float3 param_18 = here;
+    float3 param_19 = light;
+    float4 y = edgeLightDelta(param_15, param_16, param_17, param_18, param_19);
+    return light + ((x.xyz + y.xyz) / max(x.w + y.w, 1.0f).xxx);
 }
 
 float ignBlur(float2 pixel)
@@ -252,7 +193,7 @@ float3 ditherOut(inout float3 c, int2 pixel, int cls)
     {
         return c;
     }
-    float2 cell = float2(pixel);
+    float2 cell = float2(pixel) - floor(ambient_view.xy + 0.5f.xx);
     float2 param = cell + float2(5.0f, 13.0f);
     float2 param_1 = cell + float2(29.0f, 47.0f);
     float tri = (ignBlur(param) + ignBlur(param_1)) - 1.0f;
@@ -269,24 +210,15 @@ void frag_main()
         color = float4(resolved.xyz, 1.0f);
         return;
     }
-    int code = int(resolved.w + 0.5f);
-    float3 _679;
-    if (code >= 4)
-    {
-        int2 param = pixel;
-        float3 param_1 = resolved.xyz;
-        _679 = edgeBlendedLight(param, param_1);
-    }
-    else
-    {
-        _679 = resolved.xyz;
-    }
-    float3 light = _679;
+    int cls = int(resolved.w + 0.5f);
+    int2 param = pixel;
+    float3 param_1 = resolved.xyz;
+    float3 light = edgeBlendedLight(param, param_1);
     float3 param_2 = light;
     int2 param_3 = pixel;
-    int param_4 = code & 3;
-    float3 _699 = ditherOut(param_2, param_3, param_4);
-    color = float4(_699, 1.0f);
+    int param_4 = cls;
+    float3 _718 = ditherOut(param_2, param_3, param_4);
+    color = float4(_718, 1.0f);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

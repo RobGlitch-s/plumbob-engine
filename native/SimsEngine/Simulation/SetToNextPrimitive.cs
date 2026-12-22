@@ -273,10 +273,15 @@ public static class SetToNextPrimitive
         var tileX = (sbyte)(current.Position.X >> 4);
         var tileY = (sbyte)(current.Position.Y >> 4);
         var level = (sbyte)current.Position.Height;
+        var opposite = me is XPerson { NativeRoute.PendingPortalId: > 0 } && SimulationWorld.IsDoorPart(current) &&
+            world.DiagonalMount(current, current.Position) != 0
+            ? world.OppositeOpening(current)?.Id ?? 0
+            : 0;
         XObject? first = null;
         var seenCurrent = false;
         foreach (var item in world.ObjectsAtTile(tileX, tileY, level))
         {
+            if (item.Id == opposite) continue;
             first ??= item;
             if (seenCurrent)
             {

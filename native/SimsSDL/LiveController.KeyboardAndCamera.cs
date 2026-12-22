@@ -115,6 +115,12 @@ internal sealed partial class LiveController
 
     public void Wheel(float notches)
     {
+        if (CanSample && (Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults && Pointer is { } cursorPoint
+            && CatalogSearchOverlay.InGrid(Local(cursorPoint), CatalogSearchOverlay.Grid(LogicalCanvas))))
+        {
+            Ui.CatalogSearch.Page(CatalogSearchOverlay.Grid(LogicalCanvas), notches > 0 ? -1 : notches < 0 ? 1 : 0);
+            return;
+        }
         if (Ui.HelpVisible)
         {
             Ui.HelpOverlay.Scroll(notches > 0f ? -3 : notches < 0f ? 3 : 0);
@@ -153,15 +159,29 @@ internal sealed partial class LiveController
                 DismissTransientMenu();
             }
 
-            if (dialog.Dialog.Kind == 10)
+            if (dialog.Editor is { } editor)
+                editor.Scroll(-Math.Sign(notches) * 3);
+            else if (dialog.Dialog.Kind == 10)
             {
-                dialog.ScrollPhoneBook(-notches * 20f, Pointer ?? CGPoint.Zero, OverlayScale);
+                dialog.ScrollPhoneBook(notches, Pointer ?? CGPoint.Zero, OverlayScale);
             }
             else
             {
-                dialog.ScrollMessage(-notches * 20f);
+                if (dialog.Dialog.IsBookScreen)
+                {
+                    if (Pointer is { } cursor && dialog.BookDetailRect.Contains(new(cursor.X / OverlayScale, cursor.Y / OverlayScale)))
+                        dialog.ScrollMessage(-Math.Sign(notches));
+                }
+                else dialog.ScrollMessage(-notches * 20f);
             }
 
+            return;
+        }
+
+        if (!Ui.SoundOptions.IsVisible && Ui.PluginPanel is { } form)
+        {
+            if (Pointer is { } point && notches != 0)
+                form.ScrollChoices(Local(point), LogicalCanvas, notches > 0 ? -1 : 1);
             return;
         }
 
@@ -319,6 +339,11 @@ internal sealed partial class LiveController
 
     public bool HandleKeyDown(Key key)
     {
+        if (Ui.OptionsMode && Ui.OptionsPanel.LanguageMenuOpen && !HasBlockingDialog)
+        {
+            if (Ui.OptionsPanel.LanguageKey(key) is { } state) SavePlayOptions(state);
+            return true;
+        }
         if (Ui.BudgetReportVisible)
         {
             if (key is Key.Escape or Key.Enter)
@@ -365,6 +390,10 @@ internal sealed partial class LiveController
         {
             return true;
         }
+
+        if (Ui.PluginPanel is { } form && !Ui.SoundOptions.IsVisible && !Ui.CheatConsole.Visible &&
+            form.EditKey(key, IsShiftHeld(), IsCtrlHeld() || (SDL_GetModState() & SDL_KMOD_GUI) != 0)) return true;
+        if (CanSample && !Ui.CheatConsole.Visible && CatalogSearchKey(key)) return true;
 
         if (key is Key.Character { Value: "c" } && IsCheatShortcutHeld())
         {
@@ -496,10 +525,6 @@ internal sealed partial class LiveController
 
         switch (key)
         {
-            case Key.Escape when _eyedropperActive:
-                CancelEyedropper();
-                break;
-
             case Key.Escape when RoofPieceSelected:
                 ClearRoofSelection(withSound: true);
                 break;
@@ -510,7 +535,7 @@ internal sealed partial class LiveController
 
             case Key.Escape:
             {
-                bool hasMenuOrSelection = Ui.PieMenu is not null
+                bool hasMenuOrSelection = Ui.Eyedropper.Active || _samplePage is not null || Ui.PieMenu is not null
                     || Ui.Buy.Selection.Target is not null
                     || Ui.Build.Selected is not null
                     || Ui.Build.SelectedObjectGUID is not null;
@@ -697,6 +722,10 @@ internal sealed partial class LiveController
                 BrowseBuildCatalog();
                 break;
 
+            case Key.Character { Value: "e" } when Ui.BuyMode || Ui.BuildMode:
+                if (!Ui.Eyedropper.Active) ToggleEyedropper();
+                break;
+
             case Key.Character { Value: "r" }:
                 if (!Ui.ObjectEditing
                     || Ui.Buy.Selection.Target is not { } rotateTarget
@@ -796,10 +825,6 @@ internal sealed partial class LiveController
                 LoadGame();
                 break;
 
-            case Key.Character { Value: "e" }:
-                ToggleEyedropper();
-                break;
-
             case Key.Character { Value: "l" } when Ui.BuyMode || Ui.BuildMode:
                 CycleTimePreview();
                 break;
@@ -855,7 +880,7 @@ internal sealed partial class LiveController
         return null;
     }
 
-    private static string DropLastCharacter(string text)
+    internal static string DropLastCharacter(string text)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -885,8 +910,46 @@ internal sealed partial class LiveController
             }
         }
 
+        if (dialog.Dialog.Kind == 10)
+        {
+            switch (key)
+            {
+                case Key.Enter:
+                    if (dialog.SelectedPhoneBookContact() is { } neighbor)
+                    {
+                        RespondDialog(dialog, code: 1, responseText: neighbor.ToString(CultureInfo.InvariantCulture));
+                    }
+                    break;
+                case Key.Escape:
+                    RespondDialog(dialog, code: 0, responseText: "-1");
+                    break;
+                case Key.Up:
+                    dialog.MovePhoneBookSelection(-1);
+                    break;
+                case Key.Down:
+                    dialog.MovePhoneBookSelection(1);
+                    break;
+                case Key.Left:
+                    dialog.MovePhoneBookFamily(-1);
+                    break;
+                case Key.Right:
+                    dialog.MovePhoneBookFamily(1);
+                    break;
+            }
+
+            return true;
+        }
+
         if (string.Equals(_localDialogToken, dialog.Dialog.Token, StringComparison.Ordinal))
         {
+            if (dialog.Editor is { } editor)
+            {
+                if (key is Key.Escape) RespondDialog(dialog, 1);
+                else if (!editor.Handle(key, IsShiftHeld(), IsCtrlHeld() || (SDL_GetModState() & SDL_KMOD_GUI) != 0))
+                    PlayUISound("ui_error");
+                return true;
+            }
+
             if (dialog.HasProgressBar)
             {
                 if (key is Key.Escape && !_updateHandoffCommitted)
@@ -921,6 +984,10 @@ internal sealed partial class LiveController
                         break;
                 }
             }
+            else if (key is Key.Backspace && dialog.AcceptsTextInput)
+            {
+                dialog.UpdateText(DropLastCharacter(dialog.Text));
+            }
             else if (key is Key.Enter && FirstButtonWithCode(dialog.Dialog.Buttons, 0) is { } firstZero)
             {
                 RespondDialog(dialog, code: firstZero.Code);
@@ -931,6 +998,10 @@ internal sealed partial class LiveController
                      && !dialog.Dialog.IsBookScreen)
             {
                 RespondDialog(dialog, code: dialog.Dialog.Buttons[0].Code);
+            }
+            else if (key is Key.Escape && dialog.Dialog.CustomChoices)
+            {
+                RespondDialog(dialog, byte.MaxValue);
             }
             else if (key is Key.Escape
                      && (FirstButtonWithCode(dialog.Dialog.Buttons, 2)
@@ -986,36 +1057,6 @@ internal sealed partial class LiveController
 
         try
         {
-            if (dialog.Dialog.Kind == 10)
-            {
-                switch (key)
-                {
-                    case Key.Enter:
-                        if (dialog.SelectedPhoneBookContact() is { } neighbor)
-                        {
-                            RespondDialog(dialog, code: 1, responseText: neighbor.ToString(CultureInfo.InvariantCulture));
-                        }
-                        break;
-                    case Key.Escape:
-                        RespondDialog(dialog, code: 0, responseText: "-1");
-                        break;
-                    case Key.Up:
-                        dialog.MovePhoneBookSelection(-1);
-                        break;
-                    case Key.Down:
-                        dialog.MovePhoneBookSelection(1);
-                        break;
-                    case Key.Left:
-                        dialog.MovePhoneBookFamily(-1);
-                        break;
-                    case Key.Right:
-                        dialog.MovePhoneBookFamily(1);
-                        break;
-                }
-
-                return true;
-            }
-
             switch (key)
             {
                 case Key.Enter:
@@ -1070,6 +1111,12 @@ internal sealed partial class LiveController
 
     public void Text(string text)
     {
+        if (Ui.CatalogSearch.Focused && CanSample && !Ui.CheatConsole.Visible)
+        {
+            Ui.CatalogSearch.Insert(text);
+            return;
+        }
+
         if (Ui.Album.Visible && Ui.Album.EditingCaption)
         {
             try
@@ -1086,6 +1133,12 @@ internal sealed partial class LiveController
         if (Ui.GameDialog is null && Ui.CheatConsole.Visible)
         {
             Ui.CheatConsole.TextInput(text);
+            return;
+        }
+
+        if (Ui.GameDialog is null && Ui.PluginPanel is { Editing: true } panel)
+        {
+            panel.Insert(text);
             return;
         }
 
@@ -1127,7 +1180,11 @@ internal sealed partial class LiveController
 
         try
         {
-            dialog.UpdateText(dialog.Text + text);
+            if (dialog.Editor is { } editor)
+            {
+                if (!editor.Insert(text)) PlayUISound("ui_error");
+            }
+            else dialog.UpdateText(dialog.Text + text);
         }
         catch (Exception error)
         {
@@ -1136,7 +1193,8 @@ internal sealed partial class LiveController
     }
 
     public bool AcceptsText =>
-        (Ui.Album.Visible && Ui.Album.EditingCaption)
+        Ui.CatalogSearch.Focused || Ui.PluginPanel?.Editing == true
+        || (Ui.Album.Visible && Ui.Album.EditingCaption)
         || (Ui.GameDialog is null && Ui.CheatConsole.Visible)
         || (Ui.ModsOverlay?.EditingOrderNumber == true)
         || (Ui.SavesOverlay?.EditingText == true)
@@ -1260,6 +1318,52 @@ internal sealed partial class LiveController
     {
         try
         {
+            Dictionary<string, string> values =
+                _pluginPanelValues.TryGetValue(packID, out var packPanels)
+                && packPanels.TryGetValue(description.Id, out var panelValues)
+                    ? panelValues
+                    : new(StringComparer.Ordinal);
+            void Respond(string action, string? value = null)
+            {
+                var args = new Dictionary<string, object?>
+                {
+                    ["packId"] = packID, ["panelId"] = description.Id, ["action"] = action
+                };
+                if (value is not null) args["value"] = value;
+                _ = Send("pluginAction", args);
+            }
+
+            if (description.NativeDialog?.Dialog is { } prompt)
+            {
+                if (Ui.GameDialog is not null) return;
+                var overlay = Content.CreatePluginDialog(description, values, Strings, Ui.Font, Ui.Device,
+                    Renderer.SceneRoot ?? (Bridge is { } source ? Path.Combine(source.Session, "scene") : null));
+                Ui.PluginPanel = null;
+                Ui.GameDialog = overlay;
+                if (overlay.Editor != null) SyncSimulatorBlock();
+                _localDialogToken = overlay.Dialog.Token;
+                _localDialogResponse = code =>
+                {
+                    if (prompt is SimsNative.Plugins.PluginPhoneBook book)
+                    {
+                        if (code == 1 && overlay.SelectedPhoneBookContact() is { } number && book.ContactId(number) is { } contactId)
+                            Respond("call", contactId);
+                        else Respond("cancel");
+                    }
+                    else if (prompt is (SimsNative.Plugins.PluginTextEntry or SimsNative.Plugins.PluginBiography) && code == 0)
+                        Respond("submit", overlay.Text);
+                    else
+                        Respond(prompt switch
+                        {
+                            SimsNative.Plugins.PluginChoice choice => code < choice.Buttons.Length ? choice.Buttons[code].Action : "cancel",
+                            SimsNative.Plugins.PluginConfirmation => code switch { 0 => "yes", 1 => "no", _ => "cancel" },
+                            SimsNative.Plugins.PluginTextEntry or SimsNative.Plugins.PluginBiography => "cancel",
+                            _ => "ok"
+                        });
+                };
+                return;
+            }
+
             var panel = new OriginalPluginPanelOverlay(
                 packId: packID,
                 description: description,
@@ -1267,15 +1371,28 @@ internal sealed partial class LiveController
                 font: Ui.Font,
                 device: Ui.Device,
                 closeLabel: Strings.OkButton(),
-                anchorId: anchorID);
-            Dictionary<string, string>? values =
-                _pluginPanelValues.TryGetValue(packID, out var packPanels)
-                && packPanels.TryGetValue(description.Id, out var panelValues)
-                    ? panelValues
-                    : null;
-            panel.Update(values ?? new Dictionary<string, string>(StringComparer.Ordinal));
-            Ui.PluginPanel = panel;
-            FollowPanelAnchor();
+                anchorId: anchorID,
+                loadSessionImage: file =>
+                    (Renderer.SceneRoot ?? (Bridge is { } bridge ? Path.Combine(bridge.Session, "scene") : null)) is { } root
+                        ? Ui.LoadSessionImage(file, root)
+                        : null);
+            panel.Changed += (action, value) =>
+            {
+                PlayUISound("ui_click");
+                Respond(action, value);
+            };
+            panel.Update(values);
+            if (description.Hud)
+            {
+                Ui.PluginPanel = null;
+                Ui.HudStrips.RemoveAll(s => s.PackId == packID && s.Description.Id == description.Id);
+                Ui.HudStrips.Insert(0, panel);
+            }
+            else
+            {
+                Ui.PluginPanel = panel;
+                FollowPanelAnchor();
+            }
             _ = Send("pluginPanels");
         }
         catch (Exception error)
@@ -1357,7 +1474,10 @@ internal sealed partial class LiveController
                 Ui.OptionsPanel.UpdatePluginPageValues(packId, panelId, values);
             }
         }
-        if (Ui.PluginPanel is { } openPanel)
+        foreach (var strip in Ui.HudStrips) Refresh(strip);
+        if (Ui.PluginPanel is { } panelOverlay) Refresh(panelOverlay);
+
+        void Refresh(OriginalPluginPanelOverlay openPanel)
         {
             Dictionary<string, string>? values =
                 updated.TryGetValue(openPanel.PackId, out var packPanels)

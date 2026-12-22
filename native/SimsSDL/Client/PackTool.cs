@@ -566,6 +566,8 @@ public static class PackTool
             string hlsl = NormalizeShaderText(RunExternalProcess("spirv-cross", [spvPath, "--hlsl", "--shader-model", "60", "--hlsl-enable-compat"]));
             File.WriteAllText(Path.Combine(hlslOutDir, name + ".hlsl"), hlsl, new UTF8Encoding(false));
             generatedHlsl[name] = hlsl;
+            if (OperatingSystem.IsWindows())
+                DxbcCompiler.Compile(name, hlsl, Path.Combine(outputDir, name + ".dxbc"));
         }
 
         ValidateStageLinkage(generatedHlsl);

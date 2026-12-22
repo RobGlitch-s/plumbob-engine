@@ -273,6 +273,7 @@ public sealed partial class SimulationWorld
     public Dictionary<int, short> PersonTypeRecordSlots { get; } = [];
     public ISimulationHost? Host { get; set; }
     public Func<string, short, bool, bool, bool>? PlaySoundEvent { get; set; }
+    public Func<IffFile, string, string>? ResolveObjectSound { get; set; }
     public Action<short>? StopOwnerSounds { get; set; }
     public event Action<short>? ObjectSoundsStopped;
     public Action<TutorialFlashKind, short, bool>? TutorialFlash { get; set; }
@@ -1260,6 +1261,9 @@ public sealed partial class SimulationWorld
         PrepareCreatedObject(item);
         InitializeObjectData(item, PreservedInitializerData(item));
         FinishObjectInitializer(item, runTick: true);
+        if (item.TypeRecord is { } type && ObjectRegistry?.Find(unchecked((uint)type.Key)) is { Scan: ObjectScan.Downloads } entry &&
+            entry.File.Find(ResourceType.Parse("PHGT"), 1) is { Data.Length: 2 } heights)
+            item[ObjectData.AllowedHeightFlags] &= System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(heights.Data.Span);
         if (item.Definition is { Length: > (int)ObjdField.Price } definition)
             item[ObjectData.CurrentValue] = definition[(int)ObjdField.Price];
         item.Flags |= 0x80u;
@@ -1374,25 +1378,34 @@ public sealed partial class SimulationWorld
         TreeRunner.RunWithParameters(this, person, scope, tree, person.ClockManagerIndex, []);
     }
 
+    internal HashSet<int> UnavailableNeighborIds { get; } = [];
+
+    internal int AllocateNeighborSlot(bool preferLast = false)
+    {
+        int limit = NeighborRosterComplete ? NeighborWalkOrder.Count : CompleteNeighborSlotPrefix;
+        for (int step = 0; step < limit; step++)
+        {
+            int slot = preferLast ? limit - 1 - step : step;
+            if (NeighborWalkOrder[slot] is null && !UnavailableNeighborIds.Contains(slot + 1) &&
+                !Neighbors.ContainsKey(checked((short)(slot + 1)))) return slot;
+        }
+        if (!NeighborRosterComplete) return -1;
+        int next;
+        do
+        {
+            next = NeighborWalkOrder.Count;
+            NeighborWalkOrder.Add(null);
+        }
+        while (UnavailableNeighborIds.Contains(next + 1) || Neighbors.ContainsKey(checked((short)(next + 1))));
+        return next;
+    }
+
     private NeighborState AddCreatedPersonNeighbor(XPerson person, int typeKey)
     {
-        var slot = NeighborWalkOrder.FindIndex(neighbor => neighbor is null);
-        if (!NeighborRosterComplete && (slot < 0 || slot >= CompleteNeighborSlotPrefix))
-            throw new InvalidOperationException("Cannot allocate a neighbor id because the loaded neighborhood roster has an unknown tail.");
+        var slot = AllocateNeighborSlot();
         if (slot < 0)
-        {
-            slot = NeighborWalkOrder.Count;
-            NeighborWalkOrder.Add(null);
-        }
+            throw new InvalidOperationException("Cannot allocate a neighbor id because the loaded neighborhood roster has an unknown tail.");
         var id = checked((short)(slot + 1));
-        while (Neighbors.ContainsKey(id))
-        {
-            if (!NeighborRosterComplete)
-                throw new InvalidOperationException("Cannot allocate a neighbor id because the loaded neighborhood roster has an unknown tail.");
-            slot = NeighborWalkOrder.Count;
-            NeighborWalkOrder.Add(null);
-            id = checked((short)(slot + 1));
-        }
         var neighbor = new NeighborState(id, person.Definition.ToArray())
         {
             TypeRecordKey = typeKey,
@@ -1491,6 +1504,29 @@ public sealed partial class SimulationWorld
         item[ObjectData.BirthMinute] = checked((short)Clock.Minute);
     }
 
+    private bool DoorOnlyHasApproachingUsers(XObject door, IReadOnlyList<XObject> members)
+    {
+        if (!IsDoorPart(door)) return false;
+        var remaining = door[ObjectData.UseCount];
+        foreach (var actor in WalkOrder)
+        {
+            if (actor is not XPerson person) continue;
+            foreach (var reference in person.SavedPersonObjectReferences)
+            {
+                if (reference.Target != door) continue;
+                if (RouteExecutor.ApproachToDoor(person, door) is null) return false;
+                foreach (var part in members)
+                {
+                    if (part.Position.Height == person.Position.Height &&
+                        part.Position.X >> 4 == person.Position.X >> 4 &&
+                        part.Position.Y >> 4 == person.Position.Y >> 4) return false;
+                }
+                remaining--;
+            }
+        }
+        return remaining == 0;
+    }
+
     public bool CanPickUpObject(XObject item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -1515,7 +1551,8 @@ public sealed partial class SimulationWorld
                     LastPlacementFailureCode = 0x25;
                     return false;
                 }
-                if (member[ObjectData.UseCount] >= 1 || (member[ObjectData.Flags] & 0x20) != 0)
+                if ((member[ObjectData.Flags] & 0x20) != 0 ||
+                    member[ObjectData.UseCount] >= 1 && !DoorOnlyHasApproachingUsers(member, members))
                 {
                     LastPlacementFailureCode = 0x26;
                     return false;

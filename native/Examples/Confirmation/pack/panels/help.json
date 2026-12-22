@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "help-json",
+  "title": "",
+  "notice": { "message": "" },
+  "resource": { "expansion": 5, "file": "NeighborhoodPhonePlugin.iff", "title": 4, "message": 3, "bitmap": 5000 }
+}

@@ -1,32 +1,28 @@
 using System.Diagnostics;
 using System.Numerics;
 using SimsSDL;
+using SimsNative.Plugins;
+using static SimsNative.Plugins.PlumbobUI;
+using DrawItem = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
 public sealed class OriginalCreditsOverlay
 {
-    public struct DrawItem
-    {
-        public OriginalGameplayOverlay.Image Image { get; init; }
-        public CGRect Rect { get; init; }
-        public Vector4 UV { get; set; }
-        public float Opacity { get; set; }
-
-        public DrawItem(OriginalGameplayOverlay.Image image, CGRect rect, Vector4 uv, float opacity = 1f)
-        {
-            Image = image;
-            Rect = rect;
-            UV = uv;
-            Opacity = opacity;
-        }
-    }
-
     private readonly record struct CreditLinePair(OriginalGameplayOverlay.Image Base, OriginalGameplayOverlay.Image White);
 
     private readonly record struct CreditItem(IReadOnlyList<CreditLinePair> Sublines, double LineHeight);
 
-    public static readonly CGRect CloseRect = new(350, 547, 100, 33);
+    public static readonly CGRect CloseRect = Arrange("OK", new(MinimumButtonWidth, ButtonHeight))["ok"];
+    internal ClassicMenuLayout Layout { get; }
+
+    internal static ClassicMenuLayout Arrange(string caption, CGSize button)
+    {
+        var layout = new ClassicMenuLayout("credits", "Credits", 800, 600);
+        layout.Place(Label("credits", "", 14, "center", binding: "credits"), new(0, 12, 800, 576));
+        layout.Action("ok", caption, (layout.Size.Width - button.Width) / 2, layout.Size.Height - button.Height - 20, button);
+        return layout;
+    }
     public const double ScrollSpeed = 35.0;
     public const double LineInterval = 0.75;
     public const double StartDelay = 1.0;
@@ -35,8 +31,8 @@ public sealed class OriginalCreditsOverlay
     public const double TopY = 100.0;
     public const string Music = "bkground_credits";
 
-    private static readonly (byte R, byte G, byte B) BaseTextColor = (195, 205, 205);
-    private static readonly (byte R, byte G, byte B) HighlightTextColor = (255, 255, 255);
+    private static readonly (byte R, byte G, byte B) BaseTextColor = SimsVectorUiKit.TextNormal;
+    private static readonly (byte R, byte G, byte B) HighlightTextColor = SimsVectorUiKit.TextHover;
 
     public static string MusicForNeighborhoodMode(int mode) =>
         OriginalCreditsLayout.Music(mode);
@@ -51,7 +47,6 @@ public sealed class OriginalCreditsOverlay
     private readonly OriginalGameplayOverlay.Image _backgroundTile;
     private readonly IReadOnlyList<CreditItem> _items;
     private readonly OriginalGameplayOverlay.Image _systemButton;
-    private readonly CGRect _okButtonRect;
     private readonly string _okLabel;
     private readonly OriginalGameplayOverlay.Image _okCaptionNormal;
     private readonly OriginalGameplayOverlay.Image _okCaptionHover;
@@ -84,7 +79,7 @@ public sealed class OriginalCreditsOverlay
         var buttonFont = LoadFont("UIGraphics/Fonts/variablesans_12.ffn");
 
         _outerFill = OriginalGameplayOverlay.CreateImage(device, 1, 1, [0, 0, 0, 255]);
-        var bgBitmap = new SimsBitmap(content.Read("UIGraphics/cpanel/Backgrounds/PopupInfoTiles.bmp"));
+        var bgBitmap = new SimsBitmap(content.Read(ClassicUi.PopupResource));
         _backgroundTile = OriginalGameplayOverlay.CreateImage(device, bgBitmap.Width, bgBitmap.Height, bgBitmap.Rgba, magenta: true);
 
         var folders = new HashSet<string>(StringComparer.Ordinal);
@@ -170,7 +165,7 @@ public sealed class OriginalCreditsOverlay
         byte[]? sysData = null;
         try
         {
-            sysData = content.Read("UIGraphics/Shared/Sys/WinBtn.bmp");
+            sysData = content.Read(ClassicUi.DialogButtonResource);
         }
         catch
         {
@@ -190,9 +185,7 @@ public sealed class OriginalCreditsOverlay
 
         string label = strings.OkButton();
         _okLabel = label;
-        double btnWidth = Math.Max(100.0, buttonFont.TextWidth(label) + 44.0);
-        double btnHeight = _systemButton.Size.Height;
-        _okButtonRect = new CGRect((800.0 - btnWidth) / 2.0, 600.0 - btnHeight - 20.0, btnWidth, btnHeight);
+        Layout = Arrange(label, new(ButtonMetrics(ButtonSize.Standard).Fit(buttonFont.TextWidth(label)), _systemButton.Size.Height));
         _okCaptionNormal = Render(label, buttonFont, BaseTextColor);
         _okCaptionHover = Render(label, buttonFont, HighlightTextColor);
     }
@@ -253,41 +246,6 @@ public sealed class OriginalCreditsOverlay
         }
     }
 
-    private static void AppendNineSlice(
-        OriginalGameplayOverlay.Image image,
-        CGRect rect,
-        double requestedEdge,
-        double sourceEdge,
-        List<DrawItem> draws)
-    {
-        double edge = Math.Min(requestedEdge, Math.Min(rect.Width / 2.0, rect.Height / 2.0));
-        float u = (float)Math.Min(1.0 / 3.0, sourceEdge / Math.Max(1.0, image.Size.Width));
-        float v = (float)Math.Min(1.0 / 3.0, sourceEdge / Math.Max(1.0, image.Size.Height));
-        double[] xs = [rect.MinX, rect.MinX + edge, rect.MaxX - edge, rect.MaxX];
-        double[] ys = [rect.MinY, rect.MinY + edge, rect.MaxY - edge, rect.MaxY];
-        float[] us = [0f, u, 1f - u, 1f];
-        float[] vs = [0f, v, 1f - v, 1f];
-
-        for (int row = 0; row < 3; row++)
-        {
-            for (int col = 0; col < 3; col++)
-            {
-                double cellW = xs[col + 1] - xs[col];
-                double cellH = ys[row + 1] - ys[row];
-                if (cellW <= 0.0 || cellH <= 0.0)
-                {
-                    continue;
-                }
-
-                draws.Add(new DrawItem(
-                    image,
-                    new CGRect(xs[col], ys[row], cellW, cellH),
-                    new Vector4(us[col], vs[row], us[col + 1] - us[col], vs[row + 1] - vs[row]),
-                    1f));
-            }
-        }
-    }
-
     public IReadOnlyList<DrawItem> DrawItems(CGSize canvas, float uiScale = 1f)
     {
         var (left, top, factor) = Transform(canvas, uiScale);
@@ -302,8 +260,9 @@ public sealed class OriginalCreditsOverlay
             draws.Add(new DrawItem(_outerFill, new CGRect(0, 0, canvas.Width, canvas.Height), whole, 1f));
         }
 
-        AppendNineSlice(_backgroundTile, Screen(new CGRect(0, 0, 800, 600)), 12.0 * factor, 12.0, draws);
+        ClassicUi.DrawTiles(_backgroundTile, Screen(new CGRect(CGPoint.Zero, Layout.Size)), new(12 * factor, 12 * factor), draws.Add);
 
+        var area = Layout["credits"];
         double elapsed = MonotonicNow() - _opened;
         for (int index = 0; index < _items.Count; index++)
         {
@@ -321,13 +280,13 @@ public sealed class OriginalCreditsOverlay
             {
                 var pair = item.Sublines[subIndex];
                 double y = state.Y + subIndex * item.LineHeight - 3.0;
-                if (y < 12.0 || y + pair.Base.Size.Height > 588.0)
+                if (y < area.MinY || y + pair.Base.Size.Height > area.MaxY)
                 {
                     continue;
                 }
 
                 var rect = Screen(new CGRect(
-                    400.0 - pair.Base.Size.Width / 2.0,
+                    area.MidX - pair.Base.Size.Width / 2.0,
                     y,
                     pair.Base.Size.Width,
                     pair.Base.Size.Height));
@@ -346,32 +305,9 @@ public sealed class OriginalCreditsOverlay
             }
         }
 
-        var okRect = _okButtonRect;
-        float frame = HoveredClose ? 2f : 0f;
-        double frameWidth = _systemButton.Size.Width / 4.0;
-        double rawCap = Math.Floor((frameWidth - 1.0) / 2.0);
-        double cap = Math.Min(rawCap, okRect.Width / 2.0);
-        float u = (float)(cap / _systemButton.Size.Width);
-        const float quarter = 0.25f;
-
-        (double X, double Width, float U0, float Du)[] slices =
-        [
-            (okRect.MinX, cap, frame * quarter, u),
-            (okRect.MinX + cap, okRect.Width - cap * 2.0, frame * quarter + u, quarter - u * 2f),
-            (okRect.MaxX - cap, cap, (frame + 1f) * quarter - u, u),
-        ];
-
-        foreach (var slice in slices)
-        {
-            if (slice.Width > 0.0)
-            {
-                draws.Add(new DrawItem(
-                    _systemButton,
-                    Screen(new CGRect(slice.X, okRect.MinY, slice.Width, okRect.Height)),
-                    new Vector4(slice.U0, 0f, slice.Du, 1f),
-                    1f));
-            }
-        }
+        var okRect = Layout["ok"];
+        ClassicUi.DrawDialogButton(okRect, ClassicUi.ButtonState(HoveredClose), _systemButton,
+            part => draws.Add(new(part.Image, Screen(part.Rect), part.UV)));
 
         var caption = HoveredClose ? _okCaptionHover : _okCaptionNormal;
         draws.Add(new DrawItem(
@@ -390,7 +326,7 @@ public sealed class OriginalCreditsOverlay
     public IReadOnlyList<(string Label, CGRect Rect)> Controls(CGSize canvas, float uiScale = 1f)
     {
         var (left, top, factor) = Transform(canvas, uiScale);
-        var rect = _okButtonRect;
+        var rect = Layout["ok"];
         return
         [
             (_okLabel, new CGRect(left + rect.MinX * factor, top + rect.MinY * factor, rect.Width * factor, rect.Height * factor))

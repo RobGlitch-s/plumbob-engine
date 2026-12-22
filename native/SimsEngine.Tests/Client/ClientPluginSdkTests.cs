@@ -79,8 +79,7 @@ public sealed class ClientPluginSdkTests
             Assert.Equal("play", sfwPage.Category);
             Assert.Equal(3, sfwPage.Items.Count);
 
-            string realGame = Path.Combine(RepoRoot, "runtime", "game");
-            if (!Directory.Exists(Path.Combine(realGame, "UIGraphics")))
+            if (TestGameLocator.Locate() is not { } realGame)
                 return;
 
             var fullContent = new GameContent(realGame, packs);
@@ -90,7 +89,7 @@ public sealed class ClientPluginSdkTests
             var canvas = new CGSize(800, 600);
 
             Assert.Equal(4, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Graphics));
-            Assert.Equal(3, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Play));
+            Assert.Equal(4, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Play));
 
             static bool Intersects(CGRect a, CGRect b) =>
                 a.MinX < b.MaxX && b.MinX < a.MaxX && a.MinY < b.MaxY && b.MinY < a.MaxY;
@@ -121,7 +120,7 @@ public sealed class ClientPluginSdkTests
                 }
             }
 
-            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 1);
+            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 2);
             Assert.Equal("Seasons", panel.CurrentSubpageTitle);
             var nextSeasonLen = Assert.Single(panel.Controls(canvas), c => c.Label == "Next Season Length");
             var hit = panel.PluginOptionAt(new CGPoint(nextSeasonLen.Rect.MidX, nextSeasonLen.Rect.MidY), canvas);
@@ -133,7 +132,7 @@ public sealed class ClientPluginSdkTests
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 2);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
-            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 2);
+            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 3);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Autonomy Style", StringComparison.Ordinal));
         }
         finally
@@ -543,7 +542,9 @@ public sealed class ClientPluginSdkTests
 
         public void CopyTexture(PluginTextureHandle source, PluginTextureHandle destination, ReadOnlySpan<PluginPixelRect> regions = default) { }
 
-        public void CopyTextureShifted(PluginTextureHandle source, PluginTextureHandle destination, int deltaX, int deltaY) { }
+        public List<(PluginTextureHandle Source, PluginTextureHandle Destination, int Dx, int Dy)> Copies { get; } = [];
+        public void CopyTextureShifted(PluginTextureHandle source, PluginTextureHandle destination, int deltaX, int deltaY)
+            => Copies.Add((source, destination, deltaX, deltaY));
 
         public void StampDepthSprites(PluginTextureHandle depthTarget, float alphaCutoff, ReadOnlySpan<PluginPixelRect> scissors = default) { }
 
@@ -558,6 +559,7 @@ public sealed class ClientPluginSdkTests
             uint linearSamplerMask = 0,
             ReadOnlySpan<PluginPixelRect> scissors = default)
         {
+            Assert.DoesNotContain(target, sampledTextures.ToArray());
             Passes.Add((fragmentShaderResource, MemoryMarshal.Cast<byte, Vector4>(uniformBytes).ToArray()));
             PassScissors.Add((fragmentShaderResource, scissors.ToArray(), loadTarget));
         }
@@ -653,13 +655,14 @@ public sealed class ClientPluginSdkTests
             var nightCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(false, nightTint, 101UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => nightCtx);
             var winterPass = Assert.Single(nightCtx.Passes, p => p.Shader.EndsWith("seasonWinter.frag", StringComparison.Ordinal));
-            Assert.Equal(50, winterPass.Uniforms.Length);
+            const int lampSlots = 64, printSlots = 16;
+            Assert.Equal(18 + lampSlots + printSlots, winterPass.Uniforms.Length);
             Assert.Equal(0f, winterPass.Uniforms[1].Y);
             Assert.True(winterPass.Uniforms[7].Z > 0.5f);
             Assert.InRange(winterPass.Uniforms[10].W, 0.95f, 1.0f);
-            Assert.Equal(nightTint.X, winterPass.Uniforms[49].X, 4);
-            Assert.Equal(nightTint.Y, winterPass.Uniforms[49].Y, 4);
-            Assert.Equal(nightTint.Z, winterPass.Uniforms[49].Z, 4);
+            Assert.Equal(nightTint.X, winterPass.Uniforms[^1].X, 4);
+            Assert.Equal(nightTint.Y, winterPass.Uniforms[^1].Y, 4);
+            Assert.Equal(nightTint.Z, winterPass.Uniforms[^1].Z, 4);
 
             var cachedNightCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(false, nightTint, 101UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => cachedNightCtx);
@@ -669,25 +672,101 @@ public sealed class ClientPluginSdkTests
             host.RenderStage(PluginRenderStage.PreLighting, _ => dayCtx);
             var dayPass = Assert.Single(dayCtx.Passes, p => p.Shader.EndsWith("seasonWinter.frag", StringComparison.Ordinal));
             Assert.Equal(0f, dayPass.Uniforms[10].W, 4);
-            Assert.Equal(1f, dayPass.Uniforms[49].X, 4);
+            Assert.Equal(1f, dayPass.Uniforms[^1].X, 4);
 
             var enhancedNightCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(true, Vector3.One, 103UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => enhancedNightCtx);
             var enhancedPass = Assert.Single(enhancedNightCtx.Passes, p => p.Shader.EndsWith("seasonWinter.frag", StringComparison.Ordinal));
             Assert.Equal(1f, enhancedPass.Uniforms[1].Y, 4);
-            Assert.Equal(1f, enhancedPass.Uniforms[49].X, 4);
+            Assert.Equal(1f, enhancedPass.Uniforms[^1].X, 4);
 
             var atmosNightCtx = new RecordingPluginRenderContext(PluginRenderStage.Atmosphere, MakeScene(false, nightTint, 101UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.Atmosphere, _ => atmosNightCtx);
             var atmosPass = Assert.Single(atmosNightCtx.Passes, p => p.Shader.EndsWith("atmosphere.frag", StringComparison.Ordinal));
             Assert.Equal(0f, atmosPass.Uniforms[1].Y, 4);
             Assert.InRange(atmosPass.Uniforms[10].W, 0.95f, 1.0f);
-            Assert.Equal(nightTint.X, atmosPass.Uniforms[49].X, 4);
+            Assert.Equal(nightTint.X, atmosPass.Uniforms[^1].X, 4);
         }
         finally
         {
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CameraLightingTracksHalfResolutionPansAndLimitsReprojectionToSmoothZoom()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var content = new GameContent(CreateMinimalGameRoot(temp.FullName), [Path.Combine(RepoRoot, "packs", "lighting")]);
+            ModManager.TrustAllPlugins(content, temp.FullName);
+            using var host = new ClientPluginHost(content, temp.FullName);
+            var targets = new Dictionary<string, PluginTextureHandle>(StringComparer.Ordinal);
+            var ids = new RefInt();
+            var scene = new PluginLotRenderState(
+                House: 5, SceneRevision: 1, CameraOrientation: 0, ViewLevel: 1, RoofsVisible: false,
+                LotWidth: 64, LotHeight: 64, ViewportOrigin: Vector2.Zero, ViewportScale: 2.5f,
+                CanvasSize: new(3456, 1930), LotHeightFrame: new(0, 0, 8, 4), IndoorBaseAltitude: 0,
+                WorldShadowViewport: new(0, 0, 1, 1), Speed: 0, DeltaSeconds: 0, DebugViewMode: 0,
+                ShadowsEnabled: true, SunDirectionOverride: null, TimeOverrideSeconds: 0, Lights: []);
+
+            for (int i = 0; i < 16; i++)
+            {
+                int x = -5 + i;
+                int y = -3 + i / 2;
+                var view = scene with { ViewportOrigin = new(x, y), SceneRevision = i < 12 ? 1 : 2 };
+                var context = new RecordingPluginRenderContext(PluginRenderStage.Lighting, view, targets, ids);
+                host.RenderStage(PluginRenderStage.Lighting, _ => context);
+                bool fullUpdate = i is 0 or 12;
+                Assert.Equal(fullUpdate ? 0 : 4, context.Copies.Count);
+                foreach (var copy in context.Copies)
+                {
+                    Assert.NotEqual(copy.Source.Id, copy.Destination.Id);
+                    int dy = i % 2 == 0 ? 1 : 0;
+                    var expected = copy.Source.Width == 3456 ? (1, dy) : (x % 2 == 0 ? 1 : 0, y % 2 == 0 ? dy : 0);
+                    Assert.Equal(expected, (copy.Dx, copy.Dy));
+                }
+                foreach (string shader in new[] { "ambient.frag", "objectAoFilter.frag", "sunFilter.frag", "ambientBlur.frag" })
+                {
+                    var pass = Assert.Single(context.PassScissors, p => p.Shader.EndsWith("/" + shader, StringComparison.Ordinal));
+                    if (!fullUpdate)
+                    {
+                        Assert.True(pass.LoadTarget);
+                        Assert.NotEmpty(pass.Scissors);
+                        int area = shader == "ambientBlur.frag" ? 3456 * 1930 : 1728 * 965;
+                        Assert.True(pass.Scissors.Sum(r => r.Width * r.Height) < area / 2);
+                    }
+                    else
+                    {
+                        Assert.Empty(pass.Scissors);
+                    }
+                }
+            }
+
+            Vector4 ZoomHistory(float scale, bool interpolating, long revision)
+            {
+                var view = scene with
+                {
+                    ViewportScale = scale, ViewportOrigin = new(-5.25f, 4.5f),
+                    IsZoomInterpolating = interpolating, SceneRevision = revision,
+                    HostRenderSignature = interpolating ? 1UL : 0UL
+                };
+                var context = new RecordingPluginRenderContext(PluginRenderStage.Lighting, view, targets, ids);
+                host.RenderStage(PluginRenderStage.Lighting, _ => context);
+                var pass = Assert.Single(context.Passes, p => p.Shader.EndsWith("/ambientBlur.frag", StringComparison.Ordinal));
+                return pass.Uniforms[^1];
+            }
+
+            Assert.Equal(Vector4.Zero, ZoomHistory(2.4f, true, 2));
+            Assert.Equal(new Vector4(-5.25f, 4.5f, 2.4f, 0), ZoomHistory(2.1f, true, 2));
+            Assert.Equal(Vector4.Zero, ZoomHistory(1.9f, true, 3));
+            Assert.Equal(Vector4.Zero, ZoomHistory(1.25f, false, 3));
+        }
+        finally
+        {
+            temp.Delete(true);
         }
     }
 

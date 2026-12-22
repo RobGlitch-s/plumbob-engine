@@ -925,6 +925,24 @@ public class RoomMapTests
             Assert.Equal((byte)1, lightMap[x * RoomLightCoordinateGrid.GridSize + y]);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(2, 0)]
+    public void RebuildingRoomsRestoresAutomaticLightingForHumanOccupants(short gender, byte enabled)
+    {
+        var world = new SimulationWorld();
+        var map = EnclosedRoomMap();
+        var person = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType))
+        {
+            Position = new ObjectPosition(24, 24, 1)
+        });
+        person[PersonData.Gender] = gender;
+        world.ReloadRoomMaps(new Dictionary<int, RoomMap> { [1] = map });
+        var roomId = map.RoomAt(1, 1);
+        Assert.Equal(roomId, person.LastObservedRoomIdAFC);
+        Assert.Equal(enabled, world.PersonRoomMotiveEntries[roomId].LightsEnabledFlag73);
+    }
+
     [Fact]
     public void RoomLightToggleRespectsManualOverrideAndLitObjectCount()
     {

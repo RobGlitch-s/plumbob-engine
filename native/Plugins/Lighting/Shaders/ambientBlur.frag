@@ -8,6 +8,7 @@ layout(set = 2, binding = 1) uniform sampler2D depthMap;
 layout(set = 2, binding = 2) uniform sampler2D groundMap;
 layout(set = 2, binding = 3) uniform sampler2D liftMap;
 layout(set = 2, binding = 4) uniform sampler2D simMaskMap;
+layout(set = 2, binding = 5) uniform sampler2D previousLightMap;
 #include "ambientUniforms.glsl"
 layout(location = 0) out vec4 color;
 
@@ -349,28 +350,16 @@ vec4 resolveLight(ivec2 pixel) {
     return vec4(outCol, float(here.cls));
 }
 
-// Same gap as ambientApply.frag, which blends light across the edges flagged here.
-const float EDGE_DEPTH_GAP = 0.0006;
-
-bool depthEdgeAt(ivec2 pixel) {
-    ivec2 limit = ivec2(ambient.extent.xy) - 1;
-    float frontD = 2.0;
-    float backD = -1.0;
-    for (int i = 0; i < 25; i++) {
-        float d = texelFetch(depthMap, clamp(pixel + ivec2(i % 5 - 2, i / 5 - 2), ivec2(0), limit), 0).r;
-        frontD = min(frontD, d);
-        backD = max(backD, d);
-    }
-    return backD - frontD >= EDGE_DEPTH_GAP;
-}
-
-// .w: -1 to write the light as is, else the dither class plus 4 where depth steps within the 5x5 edge window.
 void main() {
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
-    vec4 resolved = resolveLight(pixel);
-    if (resolved.w < 0.0) {
-        color = vec4(resolved.rgb, -1.0);
-        return;
-    }
-    color = vec4(resolved.rgb, resolved.w + (depthEdgeAt(pixel) ? 4.0 : 0.0));
+    color = resolveLight(ivec2(gl_FragCoord.xy));
+    if (ambient.previousView.z <= 0.0 || color.a < 0.0 || color.a > 1.0) return;
+    vec2 scene = (gl_FragCoord.xy - ambient.view.xy) / ambient.view.z;
+    vec2 previousPx = scene * ambient.previousView.z + ambient.previousView.xy;
+    if (any(lessThan(previousPx, vec2(0.5))) || any(greaterThan(previousPx, ambient.extent.xy - 0.5))) return;
+    if (textureSize(simMaskMap, 0).x > 1 && texelFetch(simMaskMap, ivec2(gl_FragCoord.xy), 0).r > 0.0) return;
+    vec4 history = textureLod(previousLightMap, previousPx / ambient.extent.xy, 0.0);
+    if (abs(history.a - color.a) > 0.1) return;
+    vec3 delta = history.rgb - color.rgb;
+    float difference = max(max(abs(delta.r), abs(delta.g)), abs(delta.b));
+    color.rgb += delta * (0.65 * (1.0 - smoothstep(0.025, 0.10, difference)));
 }

@@ -61,7 +61,7 @@ public sealed class Wave11TravelAndHouseholdServerTests
     private static JsonElement ResponseFor(JsonElement[] events, string id) =>
         events.Single(e => e.TryGetProperty("id", out var idEl) && idEl.GetString() == id);
 
-    [Fact]
+    [InstalledFact]
     public void CreateHousehold_MoveInFalse_WritesUnhousedZeroFlagZeroValue_AndNeighborhoodRpcReturnsIt()
     {
         var gameDir = LocateGameDirectory();
@@ -128,7 +128,7 @@ public sealed class Wave11TravelAndHouseholdServerTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void CreateHousehold_ChildAndFemaleAdult_SetsExactCharacterBodyStrings()
     {
         var gameDir = LocateGameDirectory();
@@ -216,15 +216,17 @@ public sealed class Wave11TravelAndHouseholdServerTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void LotTravel_CompanionArrivalClock99_AndReturnHomeSyncsMotivesNbrsAndNewMember()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var house21 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House21.iff");
         var nghPath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(house21) || !File.Exists(nghPath))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(house21);
+        TestGameLocator.RequireFile(nghPath);
 
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 21);
         try
@@ -337,12 +339,12 @@ public sealed class Wave11TravelAndHouseholdServerTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void ArchitectureBatch_SmoothTerrainRaise_TargetZeroOnFlatTile_IsNoOp()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: false, 5);
         try

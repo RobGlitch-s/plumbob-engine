@@ -20,7 +20,7 @@ struct Ambient
     float4 weather;
     float4 tone;
     float4 season;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 prints[16];
     float4 seasonExtra;
     float4 seasonExtra2;
@@ -61,17 +61,17 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     int2 ip = int2(floor(gl_FragCoord.xy));
     float4 origFull = origMap.read(uint2(ip), 0);
     float2 pixel = float2(ip) + float2(0.5);
-    bool _123 = pixel.x >= ambient.extent.x;
-    bool _133;
-    if (!_123)
+    bool _124 = pixel.x >= ambient.extent.x;
+    bool _134;
+    if (!_124)
     {
-        _133 = pixel.y >= ambient.extent.y;
+        _134 = pixel.y >= ambient.extent.y;
     }
     else
     {
-        _133 = _123;
+        _134 = _124;
     }
-    if (_133)
+    if (_134)
     {
         out.color = origFull;
         return out;
@@ -80,27 +80,27 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float3 cM = stageMap.read(uint2(ip), 0).xyz;
     float3 origM = origFull.xyz;
     bool hasSim = int2(simMap.get_width(), simMap.get_height()).x > 1;
-    bool _177;
+    bool _178;
     if (hasSim)
     {
-        _177 = simMap.read(uint2(ip), 0).x > 0.5;
+        _178 = simMap.read(uint2(ip), 0).x > 0.5;
     }
     else
     {
-        _177 = hasSim;
+        _178 = hasSim;
     }
-    if (_177)
+    if (_178)
     {
-        float4 _189;
+        float4 _190;
         if (all(abs(cM - origM) < float3(9.9999997473787516355514526367188e-05)))
         {
-            _189 = origFull;
+            _190 = origFull;
         }
         else
         {
-            _189 = float4(cM, 1.0);
+            _190 = float4(cM, 1.0);
         }
-        out.color = _189;
+        out.color = _190;
         return out;
     }
     float fM = folActMap.read(uint2(ip), 0).x;
@@ -115,16 +115,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float fMax = fast::max(fM, fast::max(fast::max(fast::max(fN, fS), fast::max(fE, fW)), fast::max(fast::max(fNW, fNE), fast::max(fSW, fSE))));
     if (fMax < 0.02999999932944774627685546875)
     {
-        float4 _318;
+        float4 _319;
         if (all(abs(cM - origM) < float3(9.9999997473787516355514526367188e-05)))
         {
-            _318 = origFull;
+            _319 = origFull;
         }
         else
         {
-            _318 = float4(cM, 1.0);
+            _319 = float4(cM, 1.0);
         }
-        out.color = _318;
+        out.color = _319;
         return out;
     }
     float3 cN = stageMap.read(uint2(clamp(ip + int2(0, -1), int2(0), maxI)), 0).xyz;
@@ -158,16 +158,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float lRange = lMax - lMin;
     if (lRange < fast::max(0.02999999932944774627685546875, abs(lMax) * 0.054999999701976776123046875))
     {
-        float4 _477;
+        float4 _478;
         if (all(abs(cM - origM) < float3(9.9999997473787516355514526367188e-05)))
         {
-            _477 = origFull;
+            _478 = origFull;
         }
         else
         {
-            _477 = float4(cM, 1.0);
+            _478 = float4(cM, 1.0);
         }
-        out.color = _477;
+        out.color = _478;
         return out;
     }
     float edgeHorz = (abs((((-2.0) * lW) + lNW) + lSW) + (2.0 * abs((((-2.0) * lM) + lN) + lS))) + abs((((-2.0) * lE) + lNE) + lSE);
@@ -179,16 +179,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float g2 = abs(l2 - lM);
     bool is1Steeper = g1 >= g2;
     float gradScaled = 0.23999999463558197021484375 * fast::max(g1, g2);
-    int2 _577;
+    int2 _578;
     if (isHorz)
     {
-        _577 = int2(0, is1Steeper ? (-1) : 1);
+        _578 = int2(0, is1Steeper ? (-1) : 1);
     }
     else
     {
-        _577 = int2(is1Steeper ? (-1) : 1, 0);
+        _578 = int2(is1Steeper ? (-1) : 1, 0);
     }
-    int2 stepPerp = _577;
+    int2 stepPerp = _578;
     int2 stepTan = select(int2(0, 1), int2(1, 0), bool2(isHorz));
     float lAvg = 0.5 * (lM + (is1Steeper ? l1 : l2));
     float lEndN = lAvg;
@@ -235,88 +235,88 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float dMin = float(min(distN, distP));
     float spanLen = float(distN + distP);
     bool goodSpan = (((distN <= distP) ? lEndN : lEndP) < 0.0) != (lM < lAvg);
-    float _746;
+    float _747;
     if (goodSpan)
     {
-        _746 = fast::max(0.0, 0.5 - (dMin / spanLen));
+        _747 = fast::max(0.0, 0.5 - (dMin / spanLen));
     }
     else
     {
-        _746 = 0.0;
+        _747 = 0.0;
     }
-    float edgeBlend = _746;
+    float edgeBlend = _747;
     float avg9 = (((((2.0 * (((lN + lS) + lE) + lW)) + lNW) + lNE) + lSW) + lSE) / 12.0;
     float subpix = fast::clamp(abs(avg9 - lM) / fast::max(lRange, 9.9999997473787516355514526367188e-05), 0.0, 1.0);
     subpix = smoothstep(0.0, 1.0, subpix);
     float subpixAA = (0.579999983310699462890625 * subpix) * subpix;
     int2 perpPx = clamp(ip + stepPerp, int2(0), maxI);
-    bool _808;
+    bool _809;
     if (hasSim)
     {
-        _808 = simMap.read(uint2(perpPx), 0).x > 0.5;
+        _809 = simMap.read(uint2(perpPx), 0).x > 0.5;
     }
     else
     {
-        _808 = hasSim;
+        _809 = hasSim;
     }
-    bool perpSim = _808;
-    float _811;
+    bool perpSim = _809;
+    float _812;
     if (perpSim)
     {
-        _811 = 0.0;
+        _812 = 0.0;
     }
     else
     {
-        _811 = fast::max(edgeBlend, subpixAA) * smoothstep(0.02999999932944774627685546875, 0.1599999964237213134765625, fMax);
+        _812 = fast::max(edgeBlend, subpixAA) * smoothstep(0.02999999932944774627685546875, 0.1599999964237213134765625, fMax);
     }
-    float finalBlend = _811;
-    float3 _827;
+    float finalBlend = _812;
+    float3 _828;
     if (stepPerp.y < 0)
     {
-        _827 = cN;
+        _828 = cN;
     }
     else
     {
-        float3 _835;
+        float3 _836;
         if (stepPerp.y > 0)
         {
-            _835 = cS;
+            _836 = cS;
         }
         else
         {
-            _835 = select(cE, cW, bool3(stepPerp.x < 0));
+            _836 = select(cE, cW, bool3(stepPerp.x < 0));
         }
-        _827 = _835;
+        _828 = _836;
     }
-    float3 perpCol = _827;
+    float3 perpCol = _828;
     float fMinCard = fast::min(fM, fast::min(fast::min(fN, fS), fast::min(fE, fW)));
     float3 cardSqrt = (((sqrt(fast::max(cN, float3(0.0))) + sqrt(fast::max(cS, float3(0.0)))) + sqrt(fast::max(cW, float3(0.0)))) + sqrt(fast::max(cE, float3(0.0)))) * 0.25;
-    float3 _881;
+    float3 _882;
     if (fMinCard > 0.449999988079071044921875)
     {
         float3 param_13 = cardSqrt * cardSqrt;
         float3 param_14 = perpCol;
         float param_15 = fast::clamp(edgeBlend * 2.0, 0.0, 1.0);
-        _881 = mixPerceptual(param_13, param_14, param_15);
+        _882 = mixPerceptual(param_13, param_14, param_15);
     }
     else
     {
-        _881 = perpCol;
+        _882 = perpCol;
     }
-    float3 targetCol = _881;
+    float3 targetCol = _882;
     float3 param_16 = cM;
     float3 param_17 = targetCol;
     float param_18 = fast::clamp(finalBlend, 0.0, 0.680000007152557373046875);
     float3 aaCol = mixPerceptual(param_16, param_17, param_18);
-    float4 _914;
+    float4 _915;
     if (all(abs(aaCol - origM) < float3(9.9999997473787516355514526367188e-05)))
     {
-        _914 = origFull;
+        _915 = origFull;
     }
     else
     {
-        _914 = float4(aaCol, 1.0);
+        _915 = float4(aaCol, 1.0);
     }
-    out.color = _914;
+    out.color = _915;
     return out;
 }

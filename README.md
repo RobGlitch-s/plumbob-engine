@@ -51,6 +51,9 @@ Nothing else to install. Updates are built in: the game tells you when a new ver
 
 ### Build bigger
 
+- Place doors, windows and wall decorations on diagonal walls. Wide fixtures need a continuous stretch of wall.
+- Press **E** to match furniture or finishes, or click the magnifying glass in Buy or Build Mode to search both catalogs.
+
 - Houses up to **16 floors** tall. New floors unlock as you build, and stairs work between all of them.
 - A story picker in the control panel that still shows the classic 2-story buttons when you only have 2 floors.
 
@@ -62,7 +65,9 @@ Nothing else to install. Updates are built in: the game tells you when a new ver
 ### Neighborhoods and saving
 
 - **Choose Neighborhood**: a new button on the neighborhood screen lets you switch between all 8 built-in neighborhoods and your own towns, with previews of each one and its families.
-- Rename, copy, reset (with or without Sims), or delete a neighborhood in one click.
+- Drag a **.nhood** file (version 1 Old Town project), a complete **UserData** folder, or a ZIP containing either into the Plumbob Engine window. Each drop creates a separate save. On the neighborhood screen, choose **Play** to enter it. If you drop a town while playing a lot, open **Choose Neighborhood** when you return to the map.
+- Project maps use the terrain, roads, lot sizes and zoning saved by the creator. Some scenery from external model libraries is approximated when the models are missing.
+- Choose **Manage** to create, rename, copy, reset (with or without Sims) or delete a neighborhood.
 - Automatic backups before any reset, plus rolling save backups.
 - Crash-safe saving: a crash or power cut during a save will not damage your neighborhood.
 - Fast saves, under a second on most lots.
@@ -91,6 +96,11 @@ The original controls all work. In addition:
 | Walls up, cutaway, down | `W`, or `Home` / `End` for walls and roofs |
 | Live / Buy / Build / Camera / Options | `F1` – `F5` |
 | Save / Load | `S` / `L` |
+| Copy an object or finish in Buy or Build | Press `E` or click the eyedropper. Hold the mouse button to preview the name and price, then release to select. |
+| Search the Buy and Build catalogs | Click **Search catalog** beside the eyedropper. Combine a name, category, expansion (`EP1`–`EP7`) or need. Try `Hot Date energy` or `EP2 wallpaper`. Click a thumbnail or use ↑ and ↓ with `Enter`. Browse with the arrows or mouse wheel. Results stay visible while you place items. Clear the field with × to restore the catalog. |
+| Find custom content | Type `custom`, `custom content` or `cc` to browse player-made items available on this lot. Search by catalog name or filename, or combine filters like `cc chair` and `custom wallpaper`. Type `maxis` to browse official bonus downloads separately. |
+| Find items by need | Search for `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `fun` or `room` to see the highest ratings first. Combine needs to require both. `social` finds objects with interactions that advertise a Social benefit. `mood` finds items that help any of these needs. |
+| Edit a household Sim’s biography | Hold `Ctrl` and click their portrait in Live Mode. |
 | Rotate a held object | `R` |
 | Sell a held object | `Delete` or `Backspace` |
 | Fill a room / draw a box of walls | Hold `Shift` in Build mode |
@@ -99,6 +109,12 @@ The original controls all work. In addition:
 | Open the log folder | `Ctrl+Shift+L` (`Cmd+Shift+L` on Mac) |
 
 The classic cheats (such as `rosebud`, `klapaucius`, and `motherlode`) are available too.
+
+## Language and clock
+
+Press **F5**, open **Play Options**, and turn to the next page. Choose **Automatic** to follow your installation or select any of the 20 language slots. Restart Plumbob Engine to apply a language change. **Use 24-hour time format** changes the clock immediately in any language.
+
+Translations come from your installed files. Russian and Hebrew are available for community translations. Plumbob Engine decodes the original text to Unicode, uses the installed Russian and Polish bitmap fonts when present, and can use system fonts for missing characters.
 
 ## Where Your Saves Are
 
@@ -110,6 +126,10 @@ Plumbob Engine keeps its saves, settings, and logs in its own folder, separate f
 
 Your families and houses are in `runtime/profiles`, and backups are in `Saves/backups` inside each profile.
 
+When you first open a neighborhood with Legacy Collection, Plumbob Engine looks for a matching save in `Saved Games/Electronic Arts/The Sims 25` under your Windows or Steam Proton user folder. It copies the town into your profile and leaves existing Plumbob Engine neighborhoods alone. To bring in a later save, drag its complete `UserData` or `UserData2` folder into the window to create a separate neighborhood.
+
+To import a single household and its house, put a **copy** of the exported `.FAM` file in `runtime/profiles/player/UserData/Import` inside the Plumbob Engine folder. Create the Import folder if needed. Open the destination neighborhood and choose **Import Family**. For a house saved only as `HouseXX.iff`, bring over the whole neighborhood so the game can find its Sims.
+
 ## If Something Goes Wrong
 
 1. Press **Ctrl+Shift+L** (**Cmd+Shift+L** on Mac). This works at any time, even on the loading screen, and opens the folder with `latest.log`.
@@ -117,20 +137,31 @@ Your families and houses are in `runtime/profiles`, and backups are in `Saves/ba
 
 On Windows, these can help if the game will not start:
 
-- `SimsSDL.exe --gpu-driver vulkan` or `SimsSDL.exe --gpu-driver direct3d12` tries a different graphics mode.
+- Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. Use `SimsSDL.exe --gpu-driver direct3d11` to select Direct3D 11 explicitly. The other choices are `vulkan` and `direct3d12`.
+- Direct3D 11 requires a GPU with feature level 11_0 or higher. Windows 8.1 remains unverified and is outside Microsoft's .NET 9 support.
 - `SimsSDL.exe --no-audio` starts without sound, to rule out audio problems.
 
 ---
 
 ## For Developers
 
-Plumbob Engine is written in C# (.NET 9) on SDL3 (`SDL_GPU`): Metal on macOS, Direct3D 12 or Vulkan on Windows, and Vulkan on Linux.
+On macOS, start with `./tools/dev status`. The [development workflow](tools/workflow/README.md) covers focused builds, side-by-side reviews, testing and signed verification.
+
+Use the [Plumbob Engine UI guide](native/SimsPluginApi/PlumbobUI.md) to build classic windows in C# or JSON. The [Savings Goal example](native/Examples/SavingsGoal) shows both in one pack.
+
+Plumbob Engine uses C# (.NET 9) and SDL3. SDL GPU provides Metal on macOS, Direct3D 12 and Vulkan on Windows, and Vulkan on Linux. A Windows C++ renderer implements the same rendering operations on Direct3D 11.
+
+The Windows package build needs CMake, Visual Studio with Desktop development with C++, the Windows SDK with DXC, and the SDL3 VC development archive. Point `-SdlDir` at the directory containing `include` and `lib/x64`. Packaging compiles the core and pack shaders to both DXBC and DXIL before sealing each pack.
 
 Requirements: the .NET 9 SDK and SDL3 (`brew install sdl3` on macOS; `SDL3_DIR` / `-SdlDir` on Windows; `SDL3_DIR` or `SDL3_LIB` on Linux).
 
 ```sh
-# Build the macOS app (Plumbob Engine.app) and run it
-./tools/build_native_app.command
+# Refresh the development client and run a focused check
+./tools/dev test PlumbobUiTests
+./tools/dev play catalog-search
+
+# Build the signed macOS app, check installed content and play selected flows
+./tools/dev verify
 SIMS_GAME_DIR="/path/to/The Sims 1" ./tools/play_sdl.command
 
 # Package release archives into dist/
@@ -138,8 +169,8 @@ SIMS_GAME_DIR="/path/to/The Sims 1" ./tools/play_sdl.command
 pwsh -File tools/package_windows.ps1 -Version <version> -SdlDir C:\path\to\SDL3
 ./tools/package_linux.sh <version>
 
-# Run tests (tests that need game files are skipped when none are found)
-dotnet test native/SimsEngine.Tests/SimsEngine.Tests.csproj -c Release -p:EnableWindowsTargeting=true --nologo
+# Run unit and client tests on any supported platform
+dotnet test native/SimsEngine.Tests/SimsEngine.Tests.csproj -c Release -p:EnableWindowsTargeting=true --filter "FullyQualifiedName!~E2E" --nologo
 ```
 
 | Folder | Contents |

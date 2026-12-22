@@ -13,13 +13,13 @@ cbuffer Ambient : register(b0, space3)
     float4 ambient_weather : packoffset(c10);
     float4 ambient_tone : packoffset(c11);
     float4 ambient_season : packoffset(c12);
-    float4 ambient_lamps[16] : packoffset(c13);
-    float4 ambient_prints[16] : packoffset(c29);
-    float4 ambient_seasonExtra : packoffset(c45);
-    float4 ambient_seasonExtra2 : packoffset(c46);
-    float4 ambient_shadowView : packoffset(c47);
-    float4 ambient_prevView : packoffset(c48);
-    float4 ambient_outdoorTint : packoffset(c49);
+    float4 ambient_lamps[64] : packoffset(c13);
+    float4 ambient_prints[16] : packoffset(c77);
+    float4 ambient_seasonExtra : packoffset(c93);
+    float4 ambient_seasonExtra2 : packoffset(c94);
+    float4 ambient_shadowView : packoffset(c95);
+    float4 ambient_prevView : packoffset(c96);
+    float4 ambient_outdoorTint : packoffset(c97);
 };
 
 Texture2D<float4> previous : register(t0, space2);
@@ -77,51 +77,51 @@ float print(float2 lot, float4 p)
 void frag_main()
 {
     int2 at = int2(gl_FragCoord.xy);
-    float _165;
+    float _166;
     if (ambient_prevView.x > 0.0f)
     {
-        _165 = ambient_prevView.x;
+        _166 = ambient_prevView.x;
     }
     else
     {
-        _165 = 32.0f;
+        _166 = 32.0f;
     }
-    float texels = _165;
-    float2 _176;
+    float texels = _166;
+    float2 _177;
     if (ambient_prevView.x > 0.0f)
     {
-        _176 = ambient_prevView.yz;
+        _177 = ambient_prevView.yz;
     }
     else
     {
-        _176 = 1.0f.xx;
+        _177 = 1.0f.xx;
     }
-    float2 margin = _176;
+    float2 margin = _177;
     float2 lot = (gl_FragCoord.xy / texels.xx) - margin;
     float texPad = max(0.0f, (0.64999997615814208984375f / texels) - 0.0199999995529651641845703125f);
     float4 prev = previous.Load(int3(at, 0));
     if (ambient_season.x > 1.5f)
     {
-        bool _221 = ambient_season.w < (-0.5f);
-        bool _229;
-        if (!_221)
+        bool _222 = ambient_season.w < (-0.5f);
+        bool _230;
+        if (!_222)
         {
-            _229 = prev.w < 0.75f;
+            _230 = prev.w < 0.75f;
         }
         else
         {
-            _229 = _221;
+            _230 = _222;
         }
-        float _230;
-        if (_229)
+        float _231;
+        if (_230)
         {
-            _230 = 0.0f;
+            _231 = 0.0f;
         }
         else
         {
-            _230 = max(0.0f, prev.x - ambient_season.z);
+            _231 = max(0.0f, prev.x - ambient_season.z);
         }
-        float pressed = _230;
+        float pressed = _231;
         for (int i = 0; i < 16; i++)
         {
             float foot = ambient_prints[i].w;
@@ -142,21 +142,21 @@ void frag_main()
     {
         if (ambient_season.x > 0.5f)
         {
-            bool _291 = ambient_season.w < (-0.5f);
-            bool _301;
-            if (!_291)
+            bool _292 = ambient_season.w < (-0.5f);
+            bool _302;
+            if (!_292)
             {
-                _301 = abs(prev.w - 0.5f) > 0.1500000059604644775390625f;
+                _302 = abs(prev.w - 0.5f) > 0.1500000059604644775390625f;
             }
             else
             {
-                _301 = _291;
+                _302 = _292;
             }
-            if (_301)
+            if (_302)
             {
                 prev = float4(0.0f, 0.0f, 0.0f, 0.5f);
             }
-            float2 _667;
+            float2 _668;
             for (int i_1 = 0; i_1 < 16; i_1++)
             {
                 float4 p = ambient_prints[i_1];
@@ -169,17 +169,17 @@ void frag_main()
                     prev = float4(0.0f, 0.0f, 0.0f, 0.5f);
                     continue;
                 }
-                bool _332 = p.w >= 1.0f;
-                bool _339;
-                if (_332)
+                bool _333 = p.w >= 1.0f;
+                bool _340;
+                if (_333)
                 {
-                    _339 = p.w <= 2.0499999523162841796875f;
+                    _340 = p.w <= 2.0499999523162841796875f;
                 }
                 else
                 {
-                    _339 = _332;
+                    _340 = _333;
                 }
-                if (_339)
+                if (_340)
                 {
                     float lumBin = clamp(floor(p.z * 0.100000001490116119384765625f), 0.0f, 60.0f);
                     float r = max(p.z - (lumBin * 10.0f), 0.60000002384185791015625f);
@@ -190,36 +190,36 @@ void frag_main()
                     float metaMask = 1.0f - smoothstep(max(0.300000011920928955078125f, r - 0.1500000059604644775390625f), (r + 0.449999988079071044921875f) + texPad, dist);
                     float coreClear = 1.0f - smoothstep(0.2800000011920928955078125f, 0.4799999892711639404296875f, dist);
                     prev.x *= (1.0f - coreClear);
-                    bool _417 = leafDrop > prev.y;
-                    bool _436;
-                    if (!_417)
+                    bool _418 = leafDrop > prev.y;
+                    bool _437;
+                    if (!_418)
                     {
-                        bool _423 = metaMask > 0.14000000059604644775390625f;
-                        bool _429;
-                        if (_423)
+                        bool _424 = metaMask > 0.14000000059604644775390625f;
+                        bool _430;
+                        if (_424)
                         {
-                            _429 = prev.y < 0.0500000007450580596923828125f;
+                            _430 = prev.y < 0.0500000007450580596923828125f;
                         }
                         else
                         {
-                            _429 = _423;
+                            _430 = _424;
                         }
-                        bool _435;
-                        if (_429)
+                        bool _436;
+                        if (_430)
                         {
-                            _435 = prev.z < 0.039999999105930328369140625f;
+                            _436 = prev.z < 0.039999999105930328369140625f;
                         }
                         else
                         {
-                            _435 = _429;
+                            _436 = _430;
                         }
-                        _436 = _435;
+                        _437 = _436;
                     }
                     else
                     {
-                        _436 = _417;
+                        _437 = _418;
                     }
-                    if (_436)
+                    if (_437)
                     {
                         prev.z = hue;
                         prev.w = lumEnc;
@@ -228,17 +228,17 @@ void frag_main()
                 }
                 else
                 {
-                    bool _452 = p.w >= 2.0799999237060546875f;
-                    bool _459;
-                    if (_452)
+                    bool _453 = p.w >= 2.0799999237060546875f;
+                    bool _460;
+                    if (_453)
                     {
-                        _459 = p.w <= 3.150000095367431640625f;
+                        _460 = p.w <= 3.150000095367431640625f;
                     }
                     else
                     {
-                        _459 = _452;
+                        _460 = _453;
                     }
-                    if (_459)
+                    if (_460)
                     {
                         float lumBin_1 = clamp(floor(p.z * 0.100000001490116119384765625f), 0.0f, 60.0f);
                         float r_1 = max(p.z - (lumBin_1 * 10.0f), 0.449999988079071044921875f);
@@ -248,36 +248,36 @@ void frag_main()
                         float shrubMeta = 1.0f - smoothstep(max(0.2800000011920928955078125f, r_1 - 0.07999999821186065673828125f), (r_1 + 0.4199999868869781494140625f) + texPad, dist_1);
                         float coreClear_1 = 1.0f - smoothstep(0.300000011920928955078125f, 0.4799999892711639404296875f, dist_1);
                         prev.x *= (1.0f - coreClear_1);
-                        bool _516 = coreClear_1 > 0.25f;
-                        bool _523;
-                        if (_516)
+                        bool _517 = coreClear_1 > 0.25f;
+                        bool _524;
+                        if (_517)
                         {
-                            _523 = prev.y < 0.7200000286102294921875f;
+                            _524 = prev.y < 0.7200000286102294921875f;
                         }
                         else
                         {
-                            _523 = _516;
+                            _524 = _517;
                         }
-                        bool _535;
-                        if (!_523)
+                        bool _536;
+                        if (!_524)
                         {
-                            bool _528 = shrubMeta > 0.119999997317790985107421875f;
-                            bool _534;
-                            if (_528)
+                            bool _529 = shrubMeta > 0.119999997317790985107421875f;
+                            bool _535;
+                            if (_529)
                             {
-                                _534 = prev.z < 0.039999999105930328369140625f;
+                                _535 = prev.z < 0.039999999105930328369140625f;
                             }
                             else
                             {
-                                _534 = _528;
+                                _535 = _529;
                             }
-                            _535 = _534;
+                            _536 = _535;
                         }
                         else
                         {
-                            _535 = _523;
+                            _536 = _524;
                         }
-                        if (_535)
+                        if (_536)
                         {
                             prev.z = hue_1;
                             prev.w = lumEnc_1;
@@ -287,17 +287,17 @@ void frag_main()
                     }
                     else
                     {
-                        bool _563 = p.w < (-0.75f);
-                        bool _570;
-                        if (_563)
+                        bool _564 = p.w < (-0.75f);
+                        bool _571;
+                        if (_564)
                         {
-                            _570 = p.w > (-1.25f);
+                            _571 = p.w > (-1.25f);
                         }
                         else
                         {
-                            _570 = _563;
+                            _571 = _564;
                         }
-                        if (_570)
+                        if (_571)
                         {
                             float r_2 = max(p.z, 0.60000002384185791015625f);
                             float mask = 1.0f - smoothstep(max(0.25f, (r_2 - 0.2199999988079071044921875f) + (texPad * 0.5f)), (r_2 + 0.14000000059604644775390625f) + texPad, length(lot - p.xy));
@@ -305,17 +305,17 @@ void frag_main()
                         }
                         else
                         {
-                            bool _604 = p.w <= (-1.25f);
-                            bool _611;
-                            if (_604)
+                            bool _605 = p.w <= (-1.25f);
+                            bool _612;
+                            if (_605)
                             {
-                                _611 = p.w > (-1.75f);
+                                _612 = p.w > (-1.75f);
                             }
                             else
                             {
-                                _611 = _604;
+                                _612 = _605;
                             }
-                            if (_611)
+                            if (_612)
                             {
                                 float r_3 = max(p.z, 0.4000000059604644775390625f);
                                 float mask_1 = 1.0f - smoothstep(max(0.180000007152557373046875f, (r_3 - 0.14000000059604644775390625f) + (texPad * 0.3499999940395355224609375f)), (r_3 + 0.039999999105930328369140625f) + (texPad * 0.5f), length(lot - p.xy));
@@ -323,28 +323,28 @@ void frag_main()
                             }
                             else
                             {
-                                bool _650 = p.w <= (-1.75f);
-                                bool _657;
-                                if (_650)
+                                bool _651 = p.w <= (-1.75f);
+                                bool _658;
+                                if (_651)
                                 {
-                                    _657 = p.w > (-2.75f);
+                                    _658 = p.w > (-2.75f);
                                 }
                                 else
                                 {
-                                    _657 = _650;
+                                    _658 = _651;
                                 }
-                                if (_657)
+                                if (_658)
                                 {
                                     bool horizontal = p.w > (-2.25f);
                                     if (horizontal)
                                     {
-                                        _667 = float2(max(p.z, 0.5f) + 0.039999999105930328369140625f, 0.560000002384185791015625f);
+                                        _668 = float2(max(p.z, 0.5f) + 0.039999999105930328369140625f, 0.560000002384185791015625f);
                                     }
                                     else
                                     {
-                                        _667 = float2(0.560000002384185791015625f, max(p.z, 0.5f) + 0.039999999105930328369140625f);
+                                        _668 = float2(0.560000002384185791015625f, max(p.z, 0.5f) + 0.039999999105930328369140625f);
                                     }
-                                    float2 halfSize = _667;
+                                    float2 halfSize = _668;
                                     float2 q = abs(lot - p.xy) - halfSize;
                                     float boxDist = length(max(q, 0.0f.xx)) + min(max(q.x, q.y), 0.0f);
                                     float mask_2 = 1.0f - smoothstep(-0.0199999995529651641845703125f, 0.07999999821186065673828125f, boxDist);

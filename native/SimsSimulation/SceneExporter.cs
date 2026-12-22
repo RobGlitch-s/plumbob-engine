@@ -245,9 +245,17 @@ internal static partial class SceneExporter
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     internal readonly record struct Vertex(float X, float Y, float Z, float U, float V, float Nx, float Ny, float Nz);
-    internal sealed record Texture(string File, int Width, int Height, string Encoding);
+    internal sealed record Texture(string File, int Width, int Height, string Encoding)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ProjectedArt { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool DiagonalOpening { get; init; }
+    }
     internal sealed record WallSide(int X, int Y, int Level, int Direction, int Cut = 0, int? Edge = null, int? Side = null);
-    internal sealed record WallDepth(int X, int Y, int Level, int Configuration);
+    internal sealed record WallDepth(int X, int Y, int Level, int Configuration, ushort Pattern, ushort Style = 1,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ushort? LeftPattern = null);
     internal sealed record WallJunction(int X, int Y, int Level, int Flags, int Frame, bool Down,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Roofed = false);
     internal sealed record WaterSurface(int Adjacency, ushort Sprite, ushort[] Corners);
@@ -274,7 +282,9 @@ internal static partial class SceneExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? FoundationSide = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? FoundationTop = null);
     internal readonly record struct TerrainVertex(float X, float Y, int R, int G, int B, int Dr, int Dg, int Db, int Grass);
-    internal sealed record WallStyleArt(IffFile? File, ushort SpriteBase, ushort BaseStyle)
+    internal sealed record WallStyleArt(IffFile? File, ushort SpriteBase, ushort BaseStyle,
+        ObjectEntry? DiagonalPortal = null, bool Reverse = false, PanelLayout Layout = default,
+        (int Start, int End) DoorGap = default)
     {
         public static WallStyleArt Base(ushort style) => new(null, 0, style);
     }

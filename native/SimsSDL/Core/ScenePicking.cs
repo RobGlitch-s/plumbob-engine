@@ -446,18 +446,14 @@ public sealed class ScenePicker
         return py >= top && py <= bottom;
     }
 
-    private readonly record struct HitResult(bool IsWall, int ObjectID, LotScene.WallSide? WallSide, (int X, int Y, int Side)? FoundationSide = null)
-    {
-        public static HitResult Object(int id) => new(false, id, null);
-        public static HitResult Wall(LotScene.WallSide wall) => new(true, 0, wall);
-        public static HitResult Foundation(int x, int y, int side) => new(false, 0, null, (x, y, side));
-    }
+    internal readonly record struct HitResult(int ObjectID = 0, ushort? Floor = null, ushort? Wall = null,
+        ushort? Style = null, (int X, int Y, int Side)? FoundationSide = null);
 
     public (int X, int Y, int Side)? FoundationSideAt(Vector2 point, LotZoom zoom = LotZoom.Medium) =>
         Hit(point, zoom) is { FoundationSide: { } side } ? side : null;
 
     public int? ObjectAt(Vector2 point, LotZoom zoom = LotZoom.Medium) =>
-        Hit(point, zoom) is { IsWall: false, FoundationSide: null } hit ? hit.ObjectID : null;
+        Hit(point, zoom) is { ObjectID: not 0 } hit ? hit.ObjectID : null;
 
     public LotScene.WallSide? WallAt(Vector2 point, LotZoom zoom = LotZoom.Medium)
     {
@@ -528,7 +524,7 @@ public sealed class ScenePicker
         return bestSolidWall ?? bestFallbackWall;
     }
 
-    private HitResult? Hit(Vector2 point, LotZoom zoom)
+    internal HitResult? Hit(Vector2 point, LotZoom zoom)
     {
         if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)
             || point.X < 0f || point.Y < 0f
@@ -583,12 +579,16 @@ public sealed class ScenePicker
                     continue;
                 }
 
-                if (sprite.Wall is { } wall)
-                    visibleHit = HitResult.Wall(wall);
+                if (sprite.ArchitectureDepth is { } face)
+                {
+                    ushort pattern = uv.X < 0.5f ? face.LeftPattern ?? face.Pattern : face.Pattern;
+                    visibleHit = face.Style == 1 && pattern != 0
+                        ? new HitResult(Wall: pattern) : new HitResult(Style: face.Style);
+                }
                 else
                 {
                     int id = sprite.ObjectID ?? 0;
-                    visibleHit = id == 0 ? null : HitResult.Object(id);
+                    visibleHit = id == 0 ? null : new HitResult(id);
                 }
             }
             else
@@ -634,8 +634,9 @@ public sealed class ScenePicker
 
                     if (usesDepth)
                         storedDepth = depth;
-                    visibleHit = mesh.FoundationSide is [var sideX, var sideY, var sideEdge] ? HitResult.Foundation(sideX, sideY, sideEdge)
-                        : mesh.ObjectID == 0 ? null : HitResult.Object(mesh.ObjectID);
+                    visibleHit = mesh.FoundationSide is [var sideX, var sideY, var sideEdge] ? new HitResult(FoundationSide: (sideX, sideY, sideEdge))
+                        : mesh.Floor is { } floor ? new HitResult(Floor: floor.Pattern)
+                        : mesh.ObjectID == 0 ? null : new HitResult(mesh.ObjectID);
                 }
             }
         }

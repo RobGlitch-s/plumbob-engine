@@ -476,6 +476,11 @@ public sealed record AvatarAnimationPlaybackState(string Name, int FrameCount, A
 
 public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backwards, bool loop, int? startedAtMils = null)
 {
+    public (ObjectPosition Position, uint Guid, short Direction)? FloorPickup { get; private set; }
+
+    internal void TargetFloorObject(XObject item) =>
+        FloorPickup = (item.Position, unchecked((uint)(item.TypeRecord?.Key ?? 0)), item[ObjectData.Direction]);
+
     private static long nextPracticeStartOrder;
     private int nextEventIndex = backwards ? clip.Events.Count - 1 : 0;
     private int nextSoundEventIndex = backwards ? (clip.SoundEvents?.Count ?? 0) - 1 : 0;

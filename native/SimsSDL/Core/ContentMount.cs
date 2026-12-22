@@ -794,13 +794,15 @@ public sealed partial class GameContent
         var panels = new JsonArray();
         foreach (var panel in report.Panels ?? [])
         {
-            panels.Add(new JsonObject
+            var descriptor = new JsonObject
             {
                 ["id"] = panel.Id,
                 ["packId"] = panel.PackID,
                 ["path"] = panel.Path,
                 ["sha256"] = panel.Sha256
-            });
+            };
+            if (panel.Biography) descriptor["biography"] = true;
+            panels.Add(descriptor);
         }
 
         var details = new JsonArray();

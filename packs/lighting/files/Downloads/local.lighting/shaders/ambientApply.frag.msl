@@ -1,56 +1,9 @@
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
-#pragma clang diagnostic ignored "-Wmissing-braces"
 
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
-
-template<typename T, size_t Num>
-struct spvUnsafeArray
-{
-    T elements[Num ? Num : 1];
-
-    thread T& operator [] (size_t pos) thread
-    {
-        return elements[pos];
-    }
-    constexpr const thread T& operator [] (size_t pos) const thread
-    {
-        return elements[pos];
-    }
-
-    device T& operator [] (size_t pos) device
-    {
-        return elements[pos];
-    }
-    constexpr const device T& operator [] (size_t pos) const device
-    {
-        return elements[pos];
-    }
-
-    constexpr const constant T& operator [] (size_t pos) const constant
-    {
-        return elements[pos];
-    }
-
-    threadgroup T& operator [] (size_t pos) threadgroup
-    {
-        return elements[pos];
-    }
-    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
-    {
-        return elements[pos];
-    }
-};
-
-// Implementation of signed integer mod accurate to SPIR-V specification
-template<typename Tx, typename Ty>
-inline Tx spvSMod(Tx x, Ty y)
-{
-    Tx remainder = x - y * (x / y);
-    return select(Tx(remainder + y), remainder, remainder == 0 || (x >= 0) == (y >= 0));
-}
 
 struct Ambient
 {
@@ -66,7 +19,7 @@ struct Ambient
     float4 drift;
     float4 weather;
     float4 tone;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 skyExtra;
     float4 shadowView;
     float4 dynShadowBounds;
@@ -74,9 +27,8 @@ struct Ambient
     float4 roofShadowBounds;
     float4 casterZBounds;
     float4 sceneryShadowView;
+    float4 previousView;
 };
-
-constant spvUnsafeArray<uint, 25> _428 = spvUnsafeArray<uint, 25>({ 7399u, 15855u, 32767u, 31710u, 29596u, 236775u, 507375u, 1048575u, 1014750u, 947100u, 7576807u, 16236015u, 33554431u, 32472030u, 30307228u, 7576800u, 16236000u, 33554400u, 32472000u, 30307200u, 7576576u, 16235520u, 33553408u, 32471040u, 30306304u });
 
 struct main0_out
 {
@@ -84,200 +36,140 @@ struct main0_out
 };
 
 static inline __attribute__((always_inline))
-float3 edgeBlendedLight(thread const int2& pixel, thread const float3& light, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sceneColorMap, sampler sceneColorMapSmplr, texture2d<float> lightMap, sampler lightMapSmplr)
+float4 fringeLight(thread const int2& pixel, thread const int2& axis, thread const float& depth, thread const float3& here, thread const float3& light, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sceneColorMap, sampler sceneColorMapSmplr, texture2d<float> lightMap, sampler lightMapSmplr)
 {
     int2 limit = int2(ambient.extent.xy) - int2(1);
-    float frontD = 2.0;
-    float backD = -1.0;
-    spvUnsafeArray<float, 25> depths;
-    for (int i = 0; i < 25; i++)
+    int reach = clamp(int(ceil(ambient.view.z * 0.75)), 1, 4);
+    int2 stepPx = axis * int2(reach);
+    int2 a = max((pixel - stepPx), int2(0));
+    int2 b = min((pixel + stepPx), limit);
+    float da = depthMap.read(uint2(a), 0).x;
+    float db = depthMap.read(uint2(b), 0).x;
+    if ((depth - fast::min(da, db)) < 0.000600000028498470783233642578125)
     {
-        int2 tap = clamp(pixel + int2(spvSMod(i, 5) - 2, (i / 5) - 2), int2(0), limit);
-        depths[i] = depthMap.read(uint2(tap), 0).x;
-        frontD = fast::min(frontD, depths[i]);
-        backD = fast::max(backD, depths[i]);
+        return float4(0.0);
     }
-    if ((backD - frontD) < 0.000600000028498470783233642578125)
+    int2 front = select(b, a, bool2(da < db));
+    int2 back = select(a, b, bool2(da < db));
+    float3 frontLight = lightMap.read(uint2(front), 0).xyz;
+    float ratio = dot(frontLight, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875)) / fast::max(dot(light, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875)), 9.9999997473787516355514526367188e-05);
+    if (ratio >= 0.85000002384185791015625)
     {
-        return light;
+        return float4(0.0);
     }
-    float mid = 0.5 * (frontD + backD);
-    uint frontMask = 0u;
-    for (int i_1 = 0; i_1 < 25; i_1++)
+    float confidence = 1.0 - smoothstep(0.550000011920928955078125, 0.85000002384185791015625, ratio);
+    if ((depth - fast::max(da, db)) >= 0.000600000028498470783233642578125)
     {
-        if (depths[i_1] < mid)
-        {
-            frontMask |= (1u << uint(i_1));
-        }
+        float3 bound = fast::max(frontLight, lightMap.read(uint2(back), 0).xyz);
+        return float4(fast::min(bound - light, float3(0.0)) * confidence, confidence);
     }
-    float3 front = float3(0.0);
-    float3 back = float3(0.0);
-    float frontCount = 0.0;
-    float backCount = 0.0;
-    spvUnsafeArray<float3, 25> colors;
-    for (int i_2 = 0; i_2 < 25; i_2++)
+    float3 background = sceneColorMap.read(uint2(back), 0).xyz;
+    float3 foreground = sceneColorMap.read(uint2(front), 0).xyz;
+    float3 span = foreground - background;
+    float contrast = dot(span, span);
+    float coverage = fast::clamp(dot(here - background, span) / fast::max(contrast, 9.9999997473787516355514526367188e-06), 0.0, 1.0);
+    float3 error = here - mix(background, foreground, float3(coverage));
+    confidence *= ((1.0 - smoothstep(0.014999999664723873138427734375, 0.100000001490116119384765625, dot(error, error) / fast::max(contrast, 9.9999997473787516355514526367188e-06))) * smoothstep(0.0199999995529651641845703125, 0.1500000059604644775390625, coverage));
+    float3 estimate = mix(background, foreground, float3(coverage));
+    float3 share = (foreground * coverage) / fast::max(estimate, float3(0.001000000047497451305389404296875));
+    float3 resolved = mix(light, frontLight, share);
+    float3 litFront = foreground * frontLight;
+    float3 litBack = background * light;
+    float3 bounded = fast::clamp(resolved * here, fast::min(litFront, litBack), fast::max(litFront, litBack));
+    float3 correction = (bounded / fast::max(here, float3(0.001000000047497451305389404296875))) - light;
+    return float4(fast::min(correction, float3(0.0)) * confidence, confidence);
+}
+
+static inline __attribute__((always_inline))
+float4 edgeLightDelta(thread const int2& pixel, thread const int2& axis, thread const float& depth, thread const float3& here, thread const float3& light, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sceneColorMap, sampler sceneColorMapSmplr, texture2d<float> lightMap, sampler lightMapSmplr)
+{
+    int2 limit = int2(ambient.extent.xy) - int2(1);
+    int2 a = max((pixel - axis), int2(0));
+    int2 b = min((pixel + axis), limit);
+    float da = abs(depthMap.read(uint2(a), 0).x - depth);
+    float db = abs(depthMap.read(uint2(b), 0).x - depth);
+    bool _186 = fast::max(da, db) < 0.000600000028498470783233642578125;
+    bool _194;
+    if (!_186)
     {
-        colors[i_2] = sceneColorMap.read(uint2(clamp(pixel + int2(spvSMod(i_2, 5) - 2, (i_2 / 5) - 2), int2(0), limit)), 0).xyz;
-        if (i_2 == 12)
-        {
-            continue;
-        }
-        if (depths[i_2] < mid)
-        {
-            front += colors[i_2];
-            frontCount += 1.0;
-        }
-        else
-        {
-            back += colors[i_2];
-            backCount += 1.0;
-        }
-    }
-    if ((frontCount < 1.0) || (backCount < 1.0))
-    {
-        return light;
-    }
-    front /= float3(frontCount);
-    back /= float3(backCount);
-    float3 across = front - back;
-    float acrossLength = dot(across, across);
-    if (acrossLength < 9.9999997473787516355514526367188e-05)
-    {
-        return light;
-    }
-    float minT = 1000000000.0;
-    float maxT = -1000000000.0;
-    int frontTap = -1;
-    int backTap = -1;
-    for (int i_3 = 0; i_3 < 25; i_3++)
-    {
-        if (i_3 == 12)
-        {
-            continue;
-        }
-        float t = dot(colors[i_3] - back, across) / acrossLength;
-        if (depths[i_3] < mid)
-        {
-            if (t > maxT)
-            {
-                maxT = t;
-                frontTap = i_3;
-            }
-        }
-        else
-        {
-            if (t < minT)
-            {
-                minT = t;
-                backTap = i_3;
-            }
-        }
-    }
-    float3 pureFront = float3(0.0);
-    float3 pureBack = float3(0.0);
-    float pureFrontCount = 0.0;
-    float pureBackCount = 0.0;
-    uint _394;
-    for (int i_4 = 0; i_4 < 25; i_4++)
-    {
-        if (i_4 == 12)
-        {
-            continue;
-        }
-        bool isFront = depths[i_4] < mid;
-        if (isFront)
-        {
-            _394 = ~frontMask;
-        }
-        else
-        {
-            _394 = frontMask;
-        }
-        if ((_394 & _428[i_4]) != 0u)
-        {
-            continue;
-        }
-        if (isFront)
-        {
-            pureFront += colors[i_4];
-            pureFrontCount += 1.0;
-        }
-        else
-        {
-            pureBack += colors[i_4];
-            pureBackCount += 1.0;
-        }
-    }
-    bool frontFallback = pureFrontCount < 1.0;
-    bool backFallback = pureBackCount < 1.0;
-    for (int i_5 = 0; i_5 < 25; i_5++)
-    {
-        if (i_5 == 12)
-        {
-            continue;
-        }
-        float t_1 = dot(colors[i_5] - back, across) / acrossLength;
-        if (depths[i_5] < mid)
-        {
-            bool _503;
-            if (frontFallback)
-            {
-                _503 = t_1 >= (maxT - 0.1500000059604644775390625);
-            }
-            else
-            {
-                _503 = frontFallback;
-            }
-            if (_503)
-            {
-                pureFront += colors[i_5];
-                pureFrontCount += 1.0;
-            }
-        }
-        else
-        {
-            bool _521;
-            if (backFallback)
-            {
-                _521 = t_1 <= (minT + 0.1500000059604644775390625);
-            }
-            else
-            {
-                _521 = backFallback;
-            }
-            if (_521)
-            {
-                pureBack += colors[i_5];
-                pureBackCount += 1.0;
-            }
-        }
-    }
-    front = pureFront / float3(pureFrontCount);
-    back = pureBack / float3(pureBackCount);
-    float3 here = colors[12];
-    across = front - back;
-    acrossLength = dot(across, across);
-    if (acrossLength < 9.9999997473787516355514526367188e-05)
-    {
-        return light;
-    }
-    float coverage = fast::clamp(dot(here - back, across) / acrossLength, 0.0, 1.0);
-    bool hereIsFront = depths[12] < mid;
-    int2 frontPx = clamp(pixel + int2(spvSMod(frontTap, 5) - 2, (frontTap / 5) - 2), int2(0), limit);
-    int2 backPx = clamp(pixel + int2(spvSMod(backTap, 5) - 2, (backTap / 5) - 2), int2(0), limit);
-    float3 frontLight = light;
-    float3 backLight = light;
-    if (hereIsFront)
-    {
-        backLight = lightMap.read(uint2(backPx), 0).xyz;
+        _194 = fast::min(da, db) >= 0.000600000028498470783233642578125;
     }
     else
     {
-        frontLight = lightMap.read(uint2(frontPx), 0).xyz;
+        _194 = _186;
     }
-    float3 lit = ((front * coverage) * frontLight) + ((back * (1.0 - coverage)) * backLight);
-    float3 blended = lit / fast::max(here, float3(0.001000000047497451305389404296875));
-    return fast::clamp(blended, fast::min(frontLight, backLight), fast::max(frontLight, backLight));
+    if (_194)
+    {
+        return float4(0.0);
+    }
+    int2 other = select(b, a, bool2(da > db));
+    float3 sameColor = sceneColorMap.read(uint2(select(a, b, bool2(da > db))), 0).xyz;
+    float3 otherColor = sceneColorMap.read(uint2(other), 0).xyz;
+    float3 span = otherColor - sameColor;
+    float contrast = dot(span, span);
+    float energy = dot(sameColor, sameColor) + dot(otherColor, otherColor);
+    float separation = contrast / fast::max(energy, 0.001000000047497451305389404296875);
+    if (separation <= 0.25)
+    {
+        return float4(0.0);
+    }
+    float coverage = dot(here - sameColor, span) / contrast;
+    if ((coverage <= 0.0) || (coverage >= 0.60000002384185791015625))
+    {
+        return float4(0.0);
+    }
+    float3 estimate = sameColor + (span * coverage);
+    float3 error = here - estimate;
+    float residual = dot(error, error) / contrast;
+    float confidence = ((smoothstep(0.25, 0.5, separation) * (1.0 - smoothstep(0.001000000047497451305389404296875, 0.00999999977648258209228515625, residual))) * smoothstep(0.0, 0.125, coverage)) * (1.0 - smoothstep(0.5, 0.60000002384185791015625, coverage));
+    float3 otherLight = lightMap.read(uint2(other), 0).xyz;
+    float3 share = (otherColor * coverage) / fast::max(estimate, float3(0.001000000047497451305389404296875));
+    return float4(((otherLight - light) * share) * confidence, confidence);
+}
+
+static inline __attribute__((always_inline))
+float3 edgeBlendedLight(thread const int2& pixel, thread const float3& light, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sceneColorMap, sampler sceneColorMapSmplr, texture2d<float> lightMap, sampler lightMapSmplr)
+{
+    float depth = depthMap.read(uint2(pixel), 0).x;
+    float3 here = sceneColorMap.read(uint2(pixel), 0).xyz;
+    int2 param = pixel;
+    int2 param_1 = int2(1, 0);
+    float param_2 = depth;
+    float3 param_3 = here;
+    float3 param_4 = light;
+    float4 fx = fringeLight(param, param_1, param_2, param_3, param_4, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
+    int2 param_5 = pixel;
+    int2 param_6 = int2(0, 1);
+    float param_7 = depth;
+    float3 param_8 = here;
+    float3 param_9 = light;
+    float4 fy = fringeLight(param_5, param_6, param_7, param_8, param_9, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
+    if (fast::max(fx.w, fy.w) > 0.0)
+    {
+        float3 _625;
+        if (fx.w > fy.w)
+        {
+            _625 = fx.xyz;
+        }
+        else
+        {
+            _625 = fy.xyz;
+        }
+        return light + _625;
+    }
+    int2 param_10 = pixel;
+    int2 param_11 = int2(1, 0);
+    float param_12 = depth;
+    float3 param_13 = here;
+    float3 param_14 = light;
+    float4 x = edgeLightDelta(param_10, param_11, param_12, param_13, param_14, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
+    int2 param_15 = pixel;
+    int2 param_16 = int2(0, 1);
+    float param_17 = depth;
+    float3 param_18 = here;
+    float3 param_19 = light;
+    float4 y = edgeLightDelta(param_15, param_16, param_17, param_18, param_19, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
+    return light + ((x.xyz + y.xyz) / float3(fast::max(x.w + y.w, 1.0)));
 }
 
 static inline __attribute__((always_inline))
@@ -287,14 +179,14 @@ float ignBlur(thread const float2& pixel)
 }
 
 static inline __attribute__((always_inline))
-float3 ditherOut(thread float3& c, thread const int2& pixel, thread const int& cls)
+float3 ditherOut(thread float3& c, thread const int2& pixel, thread const int& cls, constant Ambient& ambient)
 {
     c = fast::clamp(c, float3(0.0), float3(1.0));
     if (cls == 2)
     {
         return c;
     }
-    float2 cell = float2(pixel);
+    float2 cell = float2(pixel) - floor(ambient.view.xy + float2(0.5));
     float2 param = cell + float2(5.0, 13.0);
     float2 param_1 = cell + float2(29.0, 47.0);
     float tri = (ignBlur(param) + ignBlur(param_1)) - 1.0;
@@ -312,23 +204,14 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         out.color = float4(resolved.xyz, 1.0);
         return out;
     }
-    int code = int(resolved.w + 0.5);
-    float3 _679;
-    if (code >= 4)
-    {
-        int2 param = pixel;
-        float3 param_1 = resolved.xyz;
-        _679 = edgeBlendedLight(param, param_1, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
-    }
-    else
-    {
-        _679 = resolved.xyz;
-    }
-    float3 light = _679;
+    int cls = int(resolved.w + 0.5);
+    int2 param = pixel;
+    float3 param_1 = resolved.xyz;
+    float3 light = edgeBlendedLight(param, param_1, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
     float3 param_2 = light;
     int2 param_3 = pixel;
-    int param_4 = code & 3;
-    float3 _699 = ditherOut(param_2, param_3, param_4);
-    out.color = float4(_699, 1.0);
+    int param_4 = cls;
+    float3 _718 = ditherOut(param_2, param_3, param_4, ambient);
+    out.color = float4(_718, 1.0);
     return out;
 }

@@ -10,18 +10,17 @@ public sealed class Wave4ParityRegressionTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();
 
-    [Fact]
+    [InstalledFact]
     public void WaterAndFloorCatalog_ResolvesHighPaletteIdsAbove1000InsteadOfFallingBackToPaltZero()
     {
-        var gameDir = LocateGameDirectory();
-        if (gameDir is null) return;
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
 
         var sessionDir = Path.Combine(Path.GetTempPath(), "sims-wave4-floor-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(sessionDir);
             var floorsPath = Path.Combine(gameDir, "GameData", "floors.iff");
-            if (!File.Exists(floorsPath)) return;
+            TestGameLocator.RequireFile(floorsPath);
 
             var floors = IffFile.Open(floorsPath);
             var poolSprChunk = floors.Find(ResourceType.Spr2, 0x420);
@@ -55,12 +54,12 @@ public sealed class Wave4ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void BuildToolsAndRoofs_SingleExportClearsDoorWindowCutawayPortalsAndShowsAllStoriesOnRoofs()
     {
         var gameDir = LocateGameDirectory();
-        if (gameDir is null || !File.Exists(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "sims-wave4-server-" + Guid.NewGuid().ToString("N"));
         try

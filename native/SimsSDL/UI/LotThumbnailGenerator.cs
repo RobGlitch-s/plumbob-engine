@@ -346,6 +346,7 @@ internal sealed class LotThumbnailGenerator : IDisposable
         out ColdLotItem item)
     {
         item = default;
+        if (entry.Footprint is not null && entry.LotHasHouse == false) return false;
         string houseName = $"House{entry.House:D2}.iff";
         string? housePath = SimsSimulation.NeighborhoodExport.ResolveUserFile(
             userPath,

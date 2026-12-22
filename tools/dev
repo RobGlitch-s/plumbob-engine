@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "workflow"))
+from build import CLIENT, NATIVE, OUTPUT, PACKS, TOOLS, build
+from evidence import artifacts, finish, revision, sources
+from guard import ROOT, exclusive, owner
+from results import results
+from review import objects, screenshots
+from runs import GIB, Run, history, note, prune
+
+
+def game():
+    directory = Path(os.environ.get("SIMS_GAME_DIR", ROOT / "runtime/game")).resolve()
+    if not (directory / "GameData/Objects/Objects.far").is_file():
+        raise SystemExit(f"Set SIMS_GAME_DIR to the game installation. Missing GameData/Objects/Objects.far under {directory}")
+    return directory
+
+
+def tests(run, expression, e2e, timeout, asset_free=False):
+    opts = ["--include-e2e"] if e2e else []
+    if timeout is not None:
+        opts += ["--timeout", str(timeout)]
+    opts += [expression or "--all"]
+    env = {"PLUMBOB_REPORT_DIR": str(run.path)}
+    if asset_free:
+        env["SIMS_GAME_DIR"] = str(run.path / "no-installation")
+    elif e2e or run.data["command"][0] == "verify":
+        env["SIMS_GAME_DIR"] = str(game())
+    reports = set(run.path.glob("*.trx"))
+    try:
+        name = "Asset-free tests" if asset_free else "Integration tests" if e2e else "Tests"
+        run(name, TOOLS / "test_native.command", "--no-build", *opts, env=env, timeout=None)
+    finally:
+        for report in set(run.path.glob("*.trx")) - reports:
+            passed, skipped, failed = results(report)
+            run.data.setdefault("tests", []).append(dict(report=report.name, passed=passed, skipped=skipped, failed=failed))
+            print(f"  {passed} passed, {skipped} skipped, {len(failed)} failed.")
+            for failure in failed[:12]:
+                print("  " + failure)
+
+
+def flow(run, app, names):
+    env = {"PLUMBOB_CLIENT": str(app), "PLUMBOB_SHOTS": str(run.path / "shots"),
+           "SIMS_GAME_DIR": str(game()), "SIMS_SDL_TIMEOUT": os.environ.get("SIMS_SDL_TIMEOUT", "360")}
+    run("Gameplay", sys.executable, TOOLS / "checks/check_sdl_script.py", *names, env=env, timeout=None)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Plumbob Engine development and review")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("status", help="inspect shared work, disk space and recent runs")
+    sub.add_parser("flows", help="list available gameplay checks")
+    n = sub.add_parser("note", help="record an observation and protect the evidence from automatic cleanup")
+    n.add_argument("run")
+    n.add_argument("observation")
+    sub.add_parser("build", help="refresh the development executable and packs")
+    t = sub.add_parser("test", help="build and run selected tests")
+    t.add_argument("filter", nargs="?")
+    mode = t.add_mutually_exclusive_group()
+    mode.add_argument("--e2e", action="store_true", help="include installed-game tests")
+    mode.add_argument("--asset-free", action="store_true", help="test without accessing the installed game")
+    t.add_argument("--timeout", type=int)
+    f = sub.add_parser("play", help="run isolated gameplay checks with fresh captures")
+    f.add_argument("flows", nargs="+")
+    f.add_argument("--signed", action="store_true")
+    f.add_argument("--before", help="earlier run directory for exact frame comparison")
+    o = sub.add_parser("object", help="compare a pack IFF with an installed IFF at 12 views")
+    o.add_argument("candidate")
+    o.add_argument("reference")
+    o.add_argument("--groups", help="draw groups in tile order, e.g. 300,301 or 300:0:0,301:0:1")
+    o.add_argument("--reference-groups", help="same syntax for the installed object")
+    sub.add_parser("verify", help="rebuild and verify signed app, packs, tests and gameplay")
+    s = sub.add_parser("studio", help="open a local review studio")
+    s.add_argument("which", choices=["animation", "ui"])
+    s.add_argument("--no-open", action="store_true")
+    s.add_argument("--game")
+    args, extra = parser.parse_known_args()
+    if extra and args.action != "studio":
+        parser.error(f"unexpected arguments: {' '.join(extra)}")
+    if getattr(args, "game", None):
+        os.environ["SIMS_GAME_DIR"] = str(Path(args.game).resolve())
+    os.chdir(ROOT)
+    os.environ["PATH"] = os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin",
+                                        str(Path.home() / ".dotnet"), os.environ["PATH"]])
+    os.environ.setdefault("DOTNET_CLI_HOME", str(ROOT / "runtime/dotnet"))
+    os.environ.setdefault("NUGET_PACKAGES", str(ROOT / "runtime/nuget"))
+    if args.action == "flows":
+        os.execv(sys.executable, [sys.executable, TOOLS / "checks/check_sdl_script.py", "--list"])
+    if args.action == "note":
+        note(args.run, args.observation)
+        return
+    if args.action == "status":
+        free = shutil.disk_usage(ROOT).free
+        print(f"Free space  {free/GIB:.2f} GiB" + ("  Low disk space" if free < 3 * GIB else ""))
+        active = owner()
+        print("Shared job ", active.get("command", "idle"))
+        current = sources()
+        for path, data in list(history())[-6:]:
+            state = data["status"]
+            if state == "running" and (not active or active.get("pid") != data.get("pid")):
+                state = "interrupted"
+            elif data.get("sources") and data["sources"] != current:
+                state += " (earlier sources)"
+            seconds = time.time() - data["started"] if state == "running" else data["seconds"]
+            print(path.name, state, f"{seconds:.1f}s", *data["command"])
+            if state == "running" and data.get("steps"):
+                step = data["steps"][-1]
+                log = path / step["log"]
+                print("  ", step["name"], log)
+                if log.is_file() and "tests" in step["name"].lower():
+                    lines = [line.strip() for line in log.read_text(errors="replace").splitlines()
+                             if line.strip().startswith(("Passed ", "Failed ", "Skipped "))]
+                    if lines:
+                        print(f"   {len(lines)} results so far. Latest {lines[-1][:160]}")
+            if (path / "keep").is_file() and not (path / "keep").is_symlink():
+                print("   Kept", (path / "keep").read_text(errors="replace").strip().split("\n")[-1])
+            if (path / "index.html").is_file():
+                print("  ", path / "index.html")
+        return
+    if not os.environ.get("DOTNET_ROOT") and shutil.which("dotnet"):
+        lines = subprocess.check_output(["dotnet", "--list-runtimes"], text=True).splitlines()
+        for line in lines:
+            if line.startswith("Microsoft.NETCore.App "):
+                os.environ["DOTNET_ROOT"] = str(Path(line.split("[", 1)[1].rstrip("]")).parents[1])
+                break
+    with exclusive(" ".join(sys.argv[1:]), reserve=True):
+        prune(getattr(args, "before", None))
+        run = Run(sys.argv[1:])
+        try:
+            run.data.update(pid=os.getpid(), revision=revision(), sources=sources())
+            if args.action == "verify":
+                game()
+                run("Workflow checks", sys.executable, "-m", "unittest", "discover", "-s", TOOLS / "workflow")
+            signed = args.action == "verify" or getattr(args, "signed", False)
+            app = build(run, signed)
+            run.data["client"] = str(app)
+            run.data["artifacts"] = artifacts(app)
+            if args.action == "test":
+                tests(run, args.filter, args.e2e, args.timeout, args.asset_free)
+            elif args.action == "play":
+                flow(run, app, args.flows)
+                screenshots(run, args.before)
+            elif args.action == "object":
+                objects(run, game(), args)
+            elif args.action == "verify":
+                report = run("Validate packs", app, "--game", game(), "--packs", ROOT / "packs",
+                             "--data-root", run.path / "profile", "--validate-packs")
+                data = json.loads(report.read_text())
+                missing = PACKS.keys() - {p["directory"] for p in data["packs"] if p["plugin"]}
+                if missing or not data["valid"] or data["problems"]:
+                    raise ValueError(f"Pack validation failed. Missing {sorted(missing)}. See {report}")
+                tests(run, None, False, 360, asset_free=True)
+                tests(run, None, False, 1200)
+                tests(run, "FullyQualifiedName~SharpPortraitE2ETests|FullyQualifiedName~HouseholdRegressionTests", True, 1800)
+                flow(run, app, ["walk-frames", "catalog-search", "eyedropper"])
+                screenshots(run)
+            finish(run, app)
+            run.data["status"] = "passed"
+        except BaseException as error:
+            run.data["error"] = str(error) or type(error).__name__
+            raise
+        finally:
+            if run.data["status"] == "running":
+                run.data["status"] = "failed"
+            run.save()
+    if args.action == "studio":
+        if args.which == "animation":
+            binary = NATIVE / "AnimationStudio" / OUTPUT / "AnimationStudio"
+            argv = ["--no-open"] if args.no_open else []
+        else:
+            binary = CLIENT
+            argv = ["--ui-studio", "--workspace", ROOT]
+            os.environ["PLUMBOB_OPEN_STUDIO"] = "0" if args.no_open else "1"
+        os.execv(binary, [binary, *argv, "--game", game(), *extra])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(130)

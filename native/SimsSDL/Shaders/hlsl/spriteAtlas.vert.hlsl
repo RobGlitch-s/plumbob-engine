@@ -17,7 +17,7 @@ cbuffer SpriteAtlasBatch : register(b0, space1)
 
 static float4 gl_Position;
 static int gl_VertexIndex;
-static float2 outUV;
+static float4 outRect;
 static float4 outTint;
 static float4 outDepthInterval;
 static float4 outAtlas;
@@ -29,7 +29,7 @@ struct SPIRV_Cross_Input
 
 struct SPIRV_Cross_Output
 {
-    float2 outUV : TEXCOORD0;
+    nointerpolation float4 outRect : TEXCOORD0;
     nointerpolation float4 outTint : TEXCOORD1;
     nointerpolation float4 outDepthInterval : TEXCOORD2;
     nointerpolation float4 outAtlas : TEXCOORD3;
@@ -48,20 +48,10 @@ void vert_main()
     float2 uv = _54[idx % 6u];
     float2 pixel = inst.rect.xy + (uv * inst.rect.zw);
     gl_Position = float4(((pixel.x / batch_canvas.x) * 2.0f) - 1.0f, 1.0f - ((pixel.y / batch_canvas.y) * 2.0f), 0.0f, 1.0f);
-    float _103;
-    if (inst.atlas.z < 0.0f)
-    {
-        _103 = 1.0f - uv.x;
-    }
-    else
-    {
-        _103 = uv.x;
-    }
-    float2 source = float2(_103, uv.y);
-    outUV = source;
+    outRect = float4(inst.rect.xy, 1.0f.xx / inst.rect.zw);
     outTint = inst.tint;
     outDepthInterval = inst.depthInterval;
-    outAtlas = float4(inst.atlas.xy, abs(inst.atlas.z), inst.atlas.w);
+    outAtlas = inst.atlas;
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
@@ -70,7 +60,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     vert_main();
     SPIRV_Cross_Output stage_output;
     stage_output.gl_Position = gl_Position;
-    stage_output.outUV = outUV;
+    stage_output.outRect = outRect;
     stage_output.outTint = outTint;
     stage_output.outDepthInterval = outDepthInterval;
     stage_output.outAtlas = outAtlas;

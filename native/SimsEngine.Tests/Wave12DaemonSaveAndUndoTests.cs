@@ -103,7 +103,7 @@ public sealed class Wave12DaemonSaveAndUndoTests
         return lotPrice;
     }
 
-    [Fact]
+    [InstalledFact]
     public void LotlessDaemon_NeighborhoodWarmup_CreateHouseholdMoveIn_OpenAndCloseLot()
     {
         var gameDir = LocateGameDirectory();
@@ -231,7 +231,7 @@ public sealed class Wave12DaemonSaveAndUndoTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void LotlessDaemon_OpenVacantResidentialLot_BuyArchitectureAndSavePersistsWithoutFamily()
     {
         var gameDir = LocateGameDirectory();
@@ -367,13 +367,14 @@ public sealed class Wave12DaemonSaveAndUndoTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void VacationTravel_PersistsHomeLotOnDeparture_WritesHouse40OnSave_AndRestoresSuspendedHomeOnLoad()
     {
         var gameDir = LocateGameDirectory();
         var house05 = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05) || !File.Exists(Path.Combine(gameDir, "UserData", "Neighborhood.iff")))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Neighborhood.iff"));
 
         var previousNeighborhood = Neighborhoods.Current;
         var (tempRoot, profile, userData, session) = CreateIsolatedProfile(gameDir, copyCharacters: true, 5, 40);
@@ -459,7 +460,7 @@ public sealed class Wave12DaemonSaveAndUndoTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void BuildModeObjects_BuyMoveSellUndoRedo_TerrainStrokeCoalescing_AndBuyModeClearsStack()
     {
         var gameDir = LocateGameDirectory();

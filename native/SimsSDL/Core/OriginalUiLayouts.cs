@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using SimsNative.Plugins;
+using static SimsNative.Plugins.PlumbobUI;
 using System.Text.Json.Serialization;
 
 namespace SimsSDL.Core;
@@ -285,6 +287,24 @@ public sealed record OriginalUniversalControl(
     }
 }
 
+internal readonly record struct CatalogGrid(CGSize Canvas, double Left)
+{
+    private const int Tile = 45;
+    internal const int Gutter = 20;
+    private double Available => double.IsFinite(Canvas.Width) ? Math.Max(0, Canvas.Width - Left - Gutter) : 0;
+    internal int Columns => Math.Clamp((int)Math.Min(32, Available / Tile), 1, 32);
+    internal int Capacity => Columns * 2;
+
+    internal CGRect Thumbnail(int index, bool snapBottom = false) =>
+        new(Left + index % Columns * Tile, (snapBottom ? (int)Canvas.Height : Canvas.Height) - 95 + index / Columns * Tile, Tile, Tile);
+
+    internal CGRect Arrow(bool forward, CGSize size) =>
+        new(Left + (forward ? Math.Max(Available, Tile) : -Gutter) + (Gutter - size.Width) / 2,
+            Canvas.Height - 50 - size.Height / 2, size.Width, size.Height);
+
+    internal CGRect ArrowTarget(bool forward) => Arrow(forward, new(Gutter, 2 * Tile));
+}
+
 public static class OriginalBuyLayout
 {
     public static readonly IReadOnlyList<string> Categories =
@@ -344,41 +364,13 @@ public static class OriginalBuyLayout
         return new CGPoint(403.0 + col * PluginCategoryColumnWidth, row == 0 ? 58.0 : 109.0);
     }
 
-    public static int Columns(CGSize canvas, int pluginViewCount = 0)
-    {
-        if (!double.IsFinite(canvas.Width))
-            return 1;
-        double reserved = 435.0 + ExtraLeftWidth(pluginViewCount);
-        return Math.Max(1, (int)Math.Min(32.0, Math.Max(0.0, canvas.Width - reserved) / 45.0));
-    }
-
-    public static int Capacity(CGSize canvas, int pluginViewCount = 0) => Columns(canvas, pluginViewCount) * 2;
-
-    private static double GridStartX(CGSize canvas, int pluginViewCount, out int cols)
-    {
-        cols = Columns(canvas, pluginViewCount);
-        double extra = ExtraLeftWidth(pluginViewCount);
-        double baseStartX = 415.0 + extra;
-        if (!double.IsFinite(canvas.Width))
-            return baseStartX;
-        double reserved = 435.0 + extra;
-        double slack = Math.Max(0.0, canvas.Width - reserved - cols * 45.0);
-        return baseStartX + Math.Floor(slack * 0.5);
-    }
-
-    public static CGRect Thumbnail(int index, CGSize canvas, int pluginViewCount = 0)
-    {
-        double startX = GridStartX(canvas, pluginViewCount, out int cols);
-        return new CGRect(startX + (index % cols) * 45, canvas.Height - 95 + (index / cols) * 45, 45, 45);
-    }
-
-    public static CGRect Arrow(bool forward, CGSize size, CGSize canvas, int pluginViewCount = 0)
-    {
-        double startX = GridStartX(canvas, pluginViewCount, out int cols);
-        double zoneX = forward ? startX + cols * 45.0 : startX - 20.0;
-        double x = zoneX + (20.0 - size.Width) / 2.0;
-        return new CGRect(x, canvas.Height - 50 - size.Height / 2.0, size.Width, size.Height);
-    }
+    internal static CatalogGrid Grid(CGSize canvas, int pluginViewCount = 0) => new(canvas, 415 + ExtraLeftWidth(pluginViewCount));
+    public static int Columns(CGSize canvas, int pluginViewCount = 0) => Grid(canvas, pluginViewCount).Columns;
+    public static int Capacity(CGSize canvas, int pluginViewCount = 0) => Grid(canvas, pluginViewCount).Capacity;
+    public static CGRect Thumbnail(int index, CGSize canvas, int pluginViewCount = 0) =>
+        Grid(canvas, pluginViewCount).Thumbnail(index);
+    public static CGRect Arrow(bool forward, CGSize size, CGSize canvas, int pluginViewCount = 0) =>
+        Grid(canvas, pluginViewCount).Arrow(forward, size);
 }
 
 public static class OriginalBuildLayout
@@ -388,24 +380,19 @@ public static class OriginalBuildLayout
 
     public static readonly IReadOnlyList<CGPoint> Positions =
     [
-        new(278, 4), new(325, 6), new(364, 4), new(408, 3), new(450, 4), new(502, 8),
-        new(279, 57), new(317, 64), new(367, 55), new(409, 55), new(449, 55), new(502, 55),
+        new(267, 5), new(318, 6), new(358, 5), new(401, 5), new(445, 6), new(492, 7),
+        new(269, 55), new(309, 61), new(361, 54), new(404, 56), new(442, 58), new(534, 7),
     ];
 
-    public static readonly CGPoint FoundationPosition = new(542, 30);
+    public static readonly CGPoint FoundationPosition = new(490, 55);
 
-    public static readonly IReadOnlyList<CGPoint> HistoryPositions = [new(231, 15), new(231, 53)];
+    public static readonly IReadOnlyList<CGPoint> HistoryPositions = [new(227, 15), new(227, 53)];
 
     public static int HistoryFrameIndex(bool enabled) => enabled ? 0 : 3;
 
-    public static int Columns(CGSize canvas)
-    {
-        if (!double.IsFinite(canvas.Width))
-            return 1;
-        return Math.Max(1, Math.Min(32, (int)(Math.Max(0.0, canvas.Width - 617.0) / 45.0)));
-    }
-
-    public static int Capacity(CGSize canvas) => Columns(canvas) * 2;
+    internal static CatalogGrid Grid(CGSize canvas) => new(canvas, 597);
+    public static int Columns(CGSize canvas) => Grid(canvas).Columns;
+    public static int Capacity(CGSize canvas) => Grid(canvas).Capacity;
 
     // Desfazer, Refazer e o conta-gotas empilhados na mesma coluna (como na DLC Estações).
     private const double HistoryColumnTop = 3.0;
@@ -443,30 +430,11 @@ public static class OriginalBuildLayout
             .OffsetBy(0, canvas.Height - 100);
     }
 
-    private static double GridStartX(CGSize canvas, out int cols)
-    {
-        cols = Columns(canvas);
-        if (!double.IsFinite(canvas.Width))
-            return 597.0;
-        double slack = Math.Max(0.0, canvas.Width - 617.0 - cols * 45.0);
-        return 597.0 + Math.Floor(slack * 0.5);
-    }
-
-    public static CGRect Arrow(bool forward, CGSize size, CGSize canvas)
-    {
-        double startX = GridStartX(canvas, out int cols);
-        double zoneX = forward ? startX + cols * 45.0 : startX - 20.0;
-        double x = zoneX + (20.0 - size.Width) / 2.0;
-        return new CGRect(x, canvas.Height - 50 - size.Height / 2.0, size.Width, size.Height);
-    }
+    public static CGRect Arrow(bool forward, CGSize size, CGSize canvas) => Grid(canvas).Arrow(forward, size);
 
     public const double ThumbnailInner = 37;
 
-    public static CGRect Thumbnail(int index, CGSize canvas)
-    {
-        double startX = GridStartX(canvas, out int cols);
-        return new CGRect(startX + (index % cols) * 45, (int)canvas.Height - 95 + (index / cols) * 45, 45, 45);
-    }
+    public static CGRect Thumbnail(int index, CGSize canvas) => Grid(canvas).Thumbnail(index, snapBottom: true);
 }
 
 public enum OriginalBuildObjectTool
@@ -535,54 +503,55 @@ public static class OriginalBuildObjectToolExtensions
     }
 }
 
-public static class OriginalHouseholdCreationLayout
-{
-    public static readonly IReadOnlyDictionary<string, CGRect> Frames = new Dictionary<string, CGRect>(StringComparer.Ordinal)
-    {
-        ["name"] = new(260, 44, 282, 40),
-        ["add"] = new(593, 103, 139, 103),
-        ["delete"] = new(594, 208, 149, 99),
-        ["edit"] = new(594, 311, 137, 99),
-        ["familyDone"] = new(100, 529, 200, 62),
-        ["familyCancel"] = new(500, 529, 200, 62),
-        ["child"] = new(404, 112, 92, 90),
-        ["adult"] = new(500, 102, 57, 100),
-        ["light"] = new(396, 202, 55, 71),
-        ["medium"] = new(452, 202, 46, 71),
-        ["dark"] = new(499, 202, 57, 71),
-        ["male"] = new(400, 275, 98, 111),
-        ["female"] = new(498, 270, 57, 121),
-        ["previousHead"] = new(598, 159, 18, 34),
-        ["nextHead"] = new(714, 159, 18, 34),
-        ["previousBody"] = new(582, 290, 18, 34),
-        ["nextBody"] = new(730, 290, 18, 34),
-        ["personality"] = new(80, 124, 225, 160),
-        ["zodiac"] = new(126, 284, 132, 32),
-        ["biography"] = new(24, 424, 752, 96),
-        ["simDone"] = new(100, 529, 200, 62),
-        ["simCancel"] = new(500, 529, 200, 62),
-    };
-}
-
 public static class OriginalFamilyPickerLayout
 {
-    public static readonly CGPoint RowOrigin = new(41, 76);
-    public static readonly CGSize RowSize = new(690, 68);
-    public const double RowPitch = 68;
     public const int RowsPerPage = 6;
-    public static readonly CGRect ScrollbarRect = new(763, 76, 25, 408);
-    public const double ScrollArrowHeight = 30;
-    public const double ScrollThumbHeight = 30;
-    public static readonly CGRect AddRect = new(322, 530, 92, 62);
-    public static readonly CGRect DeleteRect = new(414, 530, 92, 62);
-    public static readonly CGRect MoveInRect = new(506, 530, 164, 62);
+    public const double RowPitch = FamilyRowHeight;
+    public const double ScrollArrowHeight = UI.ClassicScrollbar.PickerHeight;
+    public const double ScrollThumbHeight = ScrollArrowHeight;
+    private static readonly CGRect ListWell = UI.SimsVectorUiKit.CreationWells.Picker;
+    public static readonly CGPoint RowOrigin = new(ListWell.X + 24, ListWell.Y + 11);
+    public static readonly CGSize RowSize = new(ListWell.Width - 36, FamilyRowHeight);
+    public static readonly CGRect ScrollbarRect = new(ListWell.MaxX + 20, RowOrigin.Y, UI.ClassicScrollbar.PickerWidth, RowPitch * RowsPerPage);
+
+    internal static PluginWindow Definition(int cancelTextWidth, params PluginOption[] families)
+    {
+        var cancel = CancelButtonRect(cancelTextWidth);
+        List<PluginControl> controls =
+        [
+            Label("heading", "SELECT A FAMILY", 16, "center", "top").At(0, 3, 800, 32),
+            Well("tray").At((int)ListWell.X, (int)ListWell.Y, (int)ListWell.Width, (int)ListWell.Height),
+            Button("cancel", "Cancel", ButtonSize.Large).At((int)cancel.X, (int)cancel.Y, (int)cancel.Width),
+            SelectorGroup(Selector("add", "Create New Family", "addFamily", "create"),
+                Selector("delete", "Delete Family", "deleteFamily", "selection"),
+                Selector("move", "Move In Family", "moveIn", "selection")).At(322, 530, 348)
+        ];
+        if (families.Length > 0)
+            controls.Add(FamilyList("household", RowsPerPage, families).At((int)RowOrigin.X, (int)RowOrigin.Y, (int)RowSize.Width));
+        return Screen("pickfamily", "Select a Family", controls.ToArray());
+    }
+
+    private static readonly Dictionary<string, PluginControlFrame> Frames = Definition(44).Arrange().Controls.ToDictionary(f => f.Control.Id!);
+    internal static CGRect Bounds(string id)
+    {
+        var f = Frames[id];
+        return new(f.X, f.Y, f.Width, f.Height);
+    }
+
+    internal static string Shape(string id) => Frames[id].Control.Shape!;
+    public static readonly CGRect AddRect = Bounds("add");
+    public static readonly CGRect DeleteRect = Bounds("delete");
+    public static readonly CGRect MoveInRect = Bounds("move");
 
     public static CGRect MemberFrameRect(CGPoint rowOrigin, int index) =>
-        new(rowOrigin.X + 110 + index * 48, rowOrigin.Y + 20, 45, 45);
+        new(rowOrigin.X + PlumbobUI.FamilyMemberLeft + index * PlumbobUI.FamilyMemberPitch,
+            rowOrigin.Y + PlumbobUI.FamilyMemberTop, PlumbobUI.PortraitSize, PlumbobUI.PortraitSize);
 
     public static CGRect MemberPortraitRect(CGRect frame, CGSize? portraitSize = null)
     {
         var size = portraitSize ?? new CGSize(25, 25);
+        double fit = Math.Min(1, 25 / Math.Max(size.Width, size.Height));
+        if (fit < 1) size = new(Math.Max(1, Math.Round(size.Width * fit)), Math.Max(1, Math.Round(size.Height * fit)));
         return new CGRect(
             frame.MinX + Math.Floor((frame.Width - size.Width) / 2.0),
             frame.MinY + Math.Floor((frame.Height - size.Height) / 2.0),
@@ -592,8 +561,9 @@ public static class OriginalFamilyPickerLayout
 
     public static CGRect CancelButtonRect(int textWidth)
     {
-        double width = Math.Max(91.0, textWidth + 70);
-        return new CGRect(Math.Floor(200 - width / 2.0), 529, width, 62);
+        var large = ButtonMetrics(ButtonSize.Large);
+        int width = large.Fit(textWidth);
+        return new CGRect(Math.Floor(200 - width / 2.0), 529, width, large.Height);
     }
 }
 
@@ -678,6 +648,18 @@ public static class OriginalCreditsLayout
 
         return result;
     }
+}
+
+internal static class OriginalHudLayout
+{
+    internal static CGRect Frame(CGSize canvas, int width, int height, bool docked, int offset)
+    {
+        int bottom = docked ? 5 : 105;
+        return new(Math.Floor(canvas.Width) - width - 5, Math.Floor(canvas.Height) - bottom - offset - height, width, height);
+    }
+
+    internal static CGRect CloseBox(CGRect panel, CGSize sheet) =>
+        new(panel.MaxX - sheet.Width / 4 - 5, panel.MinY + 5, sheet.Width / 4, sheet.Height);
 }
 
 public static class OriginalPictureInPictureLayout

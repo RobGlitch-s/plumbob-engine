@@ -447,7 +447,17 @@ public sealed class GPUContext : IDisposable
     public IReadOnlyDictionary<string, string> HotCoreShaders => _hotCoreShaders;
     public IReadOnlyDictionary<string, string> HotEffectShaders => _hotEffectShaders;
     public bool UsesMetalShaders => (SDL_GetGPUShaderFormats(Device) & SDL_GPU_SHADERFORMAT_MSL) != 0;
-    public bool UsesDxilShaders => !UsesMetalShaders && (SDL_GetGPUShaderFormats(Device) & SDL_GPU_SHADERFORMAT_DXIL) != 0;
+    public bool UsesDirect3D11 => IsDirect3D11(Device);
+    public bool UsesDirect3D => UsesDirect3D11 || (SDL_GetGPUShaderFormats(Device) & SDL_GPU_SHADERFORMAT_DXIL) != 0;
+
+    internal static string[] WindowsDriverOrder(bool dxil, string? preferred, string? interrupted)
+    {
+        string[] drivers = dxil ? ["direct3d12", "vulkan", "direct3d11"] : ["vulkan", "direct3d11"];
+        int crash = Array.FindIndex(drivers, d => d.Equals(interrupted, StringComparison.OrdinalIgnoreCase));
+        if (crash >= 0)
+            return [..drivers.Skip(crash + 1), ..drivers.Take(crash)];
+        return drivers.OrderByDescending(d => d.Equals(preferred, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
 
     public nint SpriteDepthPipeline => Pipeline(Program.SpriteDepth, DepthMode.Mesh);
     public nint SpriteDepthEdgePipeline => Pipeline(Program.SpriteDepth, DepthMode.MeshEdge);
@@ -469,67 +479,35 @@ public sealed class GPUContext : IDisposable
         string? probePath = settingsDir is not null ? Path.Combine(settingsDir, "gpu-driver-probe.txt") : null;
         string? fallbackPath = settingsDir is not null ? Path.Combine(settingsDir, "gpu-driver-fallback.txt") : null;
 
-        bool preferVulkan = windowsAuto && PrefersVulkanRenderer(settingsDir);
-        if (preferVulkan)
+        bool dxil = ShaderDirectory is { } shaderDir && File.Exists(Path.Combine(shaderDir, "sprite.vert.dxil"));
+        uint formats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_METALLIB |
+            (dxil ? SDL_GPU_SHADERFORMAT_DXIL : 0);
+        string?[] drivers = windowsAuto
+            // Settings > Graphics > Vulkan Renderer (on by default) puts Vulkan first: Direct3D 12 crashed
+            // inside some NVIDIA drivers when many textures were uploaded at once (zooming out, moving the camera).
+            ? WindowsDriverOrder(dxil, PrefersVulkanRenderer(settingsDir) ? "vulkan" : TryReadTrimmedFile(fallbackPath),
+                TryReadTrimmedFile(probePath))
+            : new string?[] { driverHint };
+        var failures = new List<string>();
+        foreach (string? driver in drivers)
         {
-            // Settings > Graphics > Vulkan Renderer (on by default): Direct3D 12 crashed inside some
-            // NVIDIA drivers when many textures were uploaded at once (zooming out, moving the camera).
+            if (windowsAuto)
+                TryWriteTextFile(probePath, driver!);
             try
             {
-                InitializeDevice(SDL_GPU_SHADERFORMAT_SPIRV, "vulkan", validateCorePipeline: false);
-                AppLog.Info("Using Vulkan GPU driver (Vulkan Renderer option).");
+                InitializeDevice(formats, driver, validateCorePipeline: windowsAuto);
+                TryDeleteFile(probePath);
+                if (windowsAuto && driver != "direct3d12")
+                    TryWriteTextFile(fallbackPath, driver!);
+                else
+                    TryDeleteFile(fallbackPath);
                 return;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (windowsAuto)
             {
-                AppLog.Warn($"Vulkan GPU driver initialization failed ({ex.Message}); falling back to Direct3D 12.");
-                ReleaseNative();
-                Interlocked.Exchange(ref _disposed, 0);
-                _owner = null!;
-                TryDeleteFile(fallbackPath);
-            }
-        }
-
-        if (windowsAuto && !preferVulkan)
-        {
-            string? persisted = TryReadTrimmedFile(fallbackPath);
-            if (string.Equals(persisted, "vulkan", StringComparison.OrdinalIgnoreCase))
-            {
-                driverHint = "vulkan";
-                AppLog.Info("Using persisted Vulkan GPU driver fallback.");
-            }
-            else if (string.Equals(TryReadTrimmedFile(probePath), "direct3d12", StringComparison.OrdinalIgnoreCase))
-            {
-                driverHint = "vulkan";
-                AppLog.Warn("Previous Direct3D 12 GPU initialization crashed; switching to Vulkan.");
-                TryWriteTextFile(fallbackPath, "vulkan");
-                TryDeleteFile(probePath);
-            }
-        }
-
-        uint requestedFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_METALLIB |
-            (ShaderDirectory is { } shaderDir && File.Exists(Path.Combine(shaderDir, "sprite.vert.dxil")) ? SDL_GPU_SHADERFORMAT_DXIL : 0);
-
-        bool probingDefaultWindows = windowsAuto && driverHint is null;
-        if (probingDefaultWindows)
-            TryWriteTextFile(probePath, "direct3d12");
-
-        try
-        {
-            InitializeDevice(requestedFormats, driverHint, validateCorePipeline: probingDefaultWindows);
-            if (probingDefaultWindows)
-                TryDeleteFile(probePath);
-        }
-        catch (Exception ex) when (probingDefaultWindows)
-        {
-            AppLog.Warn($"Default GPU driver initialization failed ({ex.Message}); retrying with Vulkan.");
-            ReleaseNative();
-            Interlocked.Exchange(ref _disposed, 0);
-            _owner = null!;
-            try
-            {
-                InitializeDevice(SDL_GPU_SHADERFORMAT_SPIRV, "vulkan", validateCorePipeline: false);
-                TryWriteTextFile(fallbackPath, "vulkan");
+                failures.Add($"{driver}: {ex.Message}");
+                AppLog.Warn($"GPU initialization failed for {driver}: {ex.Message}");
+                ResetAfterFailedInitialization();
                 TryDeleteFile(probePath);
             }
             catch
@@ -539,12 +517,16 @@ public sealed class GPUContext : IDisposable
                 throw;
             }
         }
-        catch
-        {
-            ReleaseNative();
-            GC.SuppressFinalize(this);
-            throw;
-        }
+        TryDeleteFile(fallbackPath);
+        GC.SuppressFinalize(this);
+        throw new ContentError($"Could not initialize a graphics driver. {string.Join(" | ", failures)}");
+    }
+
+    private void ResetAfterFailedInitialization()
+    {
+        ReleaseNative();
+        Interlocked.Exchange(ref _disposed, 0);
+        _owner = null!;
     }
 
     private static bool PrefersVulkanRenderer(string? settingsDir)
@@ -566,8 +548,10 @@ public sealed class GPUContext : IDisposable
 
     private void InitializeDevice(uint requestedFormats, string? driverHint, bool validateCorePipeline)
     {
+        if (string.Equals(driverHint, "direct3d11", StringComparison.OrdinalIgnoreCase))
+            requestedFormats = SDL_GPU_SHADERFORMAT_DXBC;
         AppLog.Info(FormattableString.Invariant(
-            $"Calling SDL_CreateGPUDevice (requestedFormats=0x{requestedFormats:X}, driverHint={driverHint ?? "<auto>"})..."));
+            $"Creating GPU device (requestedFormats=0x{requestedFormats:X}, driverHint={driverHint ?? "<auto>"})..."));
         nint device = SDL_CreateGPUDevice(requestedFormats, false, driverHint);
         if (device == nint.Zero)
             throw new SDLError("SDL_CreateGPUDevice");
@@ -592,7 +576,7 @@ public sealed class GPUContext : IDisposable
         PixelSampler = MakeSampler(SDL_GPU_FILTER_NEAREST, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
         PixelRepeatSampler = MakeSampler(SDL_GPU_FILTER_NEAREST, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
 
-        if (validateCorePipeline && string.Equals(DriverName, "direct3d12", StringComparison.OrdinalIgnoreCase))
+        if (validateCorePipeline || UsesDirect3D11)
             _ = Pipeline(Program.Sprite, DepthMode.Flat);
 
         _recordedPipelines = ReadRecordedPipelines(_pipelineListPath);
@@ -716,6 +700,8 @@ public sealed class GPUContext : IDisposable
     private bool ProbeShaderAsset(string basePath)
     {
         uint formats = SDL_GetGPUShaderFormats(Device);
+        if (UsesDirect3D11)
+            return File.Exists(basePath + ".dxbc");
         if ((formats & SDL_GPU_SHADERFORMAT_MSL) != 0)
             return File.Exists(basePath + ".msl") || File.Exists(basePath + ".metallib");
         if ((formats & SDL_GPU_SHADERFORMAT_DXIL) != 0 && File.Exists(basePath + ".dxil"))
@@ -865,7 +851,11 @@ public sealed class GPUContext : IDisposable
             AppLog.Warn($"Precompiled Metal shader {spec.Name} was rejected ({SDL_GetError()}); compiling its source instead.");
         }
 
-        string path = source + (metal ? ".msl" : dxil ? ".dxil" : ".spv");
+        (string extension, info.format) = metal ? (".msl", SDL_GPU_SHADERFORMAT_MSL)
+            : UsesDirect3D11 ? (".dxbc", SDL_GPU_SHADERFORMAT_DXBC)
+            : dxil ? (".dxil", SDL_GPU_SHADERFORMAT_DXIL)
+            : (".spv", SDL_GPU_SHADERFORMAT_SPIRV);
+        string path = source + extension;
         byte[] code;
         if (metal)
         {
@@ -881,7 +871,6 @@ public sealed class GPUContext : IDisposable
             code = File.ReadAllBytes(path);
         }
 
-        info.format = metal ? SDL_GPU_SHADERFORMAT_MSL : dxil ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
         nint created = CreateShader(spec.Name, path, code, info);
         if (created == nint.Zero)
             throw new SDLError($"SDL_CreateGPUShader {spec.Name}");

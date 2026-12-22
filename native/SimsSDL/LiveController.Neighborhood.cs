@@ -451,12 +451,14 @@ internal sealed partial class LiveController
             Ui.DisposePanel = null;
             ClosePictureInPicture();
             Ui.GameDialog = null;
+            _pendingBiography = null;
             _localDialogToken = null;
             _localDialogResponse = null;
             Ui.BuyMode = false;
             Ui.BuildMode = false;
             Ui.SoundOptions.Dismiss();
             Ui.PluginPanel = null;
+            Ui.HudStrips.Clear();
             CloseOutfitPicker();
             _activeNeighborhoodDialog = null;
             _pendingNeighborhood = null;
@@ -803,9 +805,10 @@ internal sealed partial class LiveController
     private void ConfirmBulldoze(int house, int mode, bool evictFirst = false)
     {
         var weakSelf = new WeakReference<LiveController>(this);
+        bool community = Ui.Neighborhood?.StateClass(house) == 2;
         PresentLocalConfirmation(
-            Strings.BulldozeTitle(),
-            Strings.BulldozeMessage(),
+            community ? Strings.BulldozeLotTitle() : Strings.BulldozeTitle(),
+            community ? Strings.BulldozeLotMessage() : Strings.BulldozeMessage(),
             Strings.YesButton(),
             Strings.NoButton(),
             response: code =>
@@ -1012,6 +1015,8 @@ internal sealed partial class LiveController
             edit: null,
             mode: 1,
             targetNeighborhood: target,
+            forceReload: true,
+            errorMessage: ("Choose Neighborhood", "This neighborhood couldn’t be opened. Check its map and house files."),
             completion: () =>
             {
                 if (!weakSelf.TryGetTarget(out var self))
@@ -1020,6 +1025,7 @@ internal sealed partial class LiveController
                 }
 
                 self._currentNeighborhood = target;
+                self.Options.Neighborhood = target;
                 if (self._pendingNeighborhoodTarget == target)
                 {
                     self._pendingNeighborhoodTarget = null;
@@ -1058,6 +1064,8 @@ internal sealed partial class LiveController
             }
 
             _editingNeighborhood = true;
+            if (edit.StartsWith("bulldoze:", StringComparison.Ordinal))
+                errorMessage ??= (Strings.MoveInErrorTitle(), Strings.SaveFailedMessage());
         }
         else
         {
@@ -1147,7 +1155,7 @@ internal sealed partial class LiveController
                             target.SelectNeighborhoodHouse(house);
                         }
                     };
-                    if (neighborhood.Mode != previousMode)
+                    if (neighborhood.Mode != previousMode || requestedNeighborhood != self._currentNeighborhood)
                     {
                         self.StopNeighborhoodAmbientAudio();
                         self.StartNeighborhoodAudio(neighborhood);
@@ -1532,8 +1540,75 @@ internal sealed partial class LiveController
         }
     }
 
+    private readonly Queue<string> _fileDrops = new();
+    private Task<SaveManager.InstalledNeighborhood?>? _neighborhoodImport;
+
     public void FileDropped(string path)
     {
+        _fileDrops.Enqueue(path);
+        ProcessFileDrops();
+    }
+
+    private void ProcessFileDrops()
+    {
+        if (!_fileDrops.TryPeek(out var path) || Ui.Loading || _loadingNeighborhood || _editingNeighborhood ||
+            _openingNeighborhoodLot || _switchingLot || Ui.GameDialog is not null || _activeNeighborhoodDialog is not null)
+            return;
+
+        if (_neighborhoodImport is null)
+        {
+            string game = Options.Game ?? Content.Root;
+            string data = Options.DataRoot ?? Workspace;
+            string profile = Options.Profile;
+            _neighborhoodImport = Task.Run(() => SaveManager.TryImportNeighborhood(game, data, profile, path));
+            return;
+        }
+        if (!_neighborhoodImport.IsCompleted) return;
+        _fileDrops.Dequeue();
+        var task = _neighborhoodImport;
+        _neighborhoodImport = null;
+        SaveManager.InstalledNeighborhood? installed;
+        try
+        {
+            installed = task.GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Dropped file could not be installed: {ex}");
+            PlayUISound("ui_nhood_error");
+            PresentLocalFeedback("Couldn’t Install Neighborhood", ex switch
+            {
+                InvalidDataException => ex.Message,
+                SimsEngine.Formats.ResourceFormatException error => $"Couldn’t read {Path.GetFileName(error.File)}. Check the original download and try again.",
+                JsonException => "The neighborhood settings are missing or damaged.",
+                InvalidOperationException => ex.Message,
+                UnauthorizedAccessException => "Plumbob Engine couldn’t read the download or write to the save folder.",
+                IOException => "Check that the download is readable and there’s room in the save folder.",
+                _ => "Check the neighborhood files and try again."
+            });
+            return;
+        }
+        if (installed is not null)
+        {
+            PlayUISound("ui_click");
+            Log($"Installed neighborhood {installed.Number} ({installed.Name})");
+            if (Ui.SavesOverlay is { } chooser)
+                chooser.Refresh(Options.Profile, _currentNeighborhood, installed.Number);
+            else if (Ui.Neighborhood is not null && Ui.FamilyPicker is null && Ui.HouseholdCreation is null &&
+                Ui.Credits is null && Ui.ModsOverlay is null && !Ui.HelpVisible && !PreparingTravelNeighborhood &&
+                _currentHouse is not > 0 && FamilyPlacement is null && !_evictMode && !_rezoneMode)
+                OpenSavesOverlay(installed.Number);
+            else
+                PresentLocalFeedback("Neighborhood Installed",
+                    $"You can visit {installed.Name} from Choose Neighborhood on the neighborhood screen.");
+            return;
+        }
+
+        if (Ui.SavesOverlay is not null)
+        {
+            PresentLocalFeedback("Install Neighborhood", "Drop a .nhood project, a neighborhood folder or a ZIP here. For a saved town, include Neighborhood.iff and the Houses folder.");
+            return;
+        }
         if (Ui.ModsOverlay is null && Ui.Neighborhood is not null && Ui.FamilyPicker is null && Ui.SavesOverlay is null && Ui.Credits is null)
             OpenModsOverlay();
         if (Ui.ModsOverlay is null)
@@ -1542,7 +1617,7 @@ internal sealed partial class LiveController
         PlayUISound("ui_click");
     }
 
-    private void OpenSavesOverlay()
+    private void OpenSavesOverlay(int? focusNeighborhood = null)
     {
         try
         {
@@ -1562,7 +1637,8 @@ internal sealed partial class LiveController
                 dataRoot: dataRoot,
                 activeProfileId: Options.Profile,
                 currentNeighborhood: _currentNeighborhood,
-                quickTips: Ui.OptionsPanel.PlayOptions.QuickTips);
+                quickTips: Ui.OptionsPanel.PlayOptions.QuickTips,
+                focusNeighborhood: focusNeighborhood);
         }
         catch (Exception error)
         {
@@ -1664,18 +1740,22 @@ internal sealed partial class LiveController
 
             case OriginalSavesOverlay.Action.RequestResetNeighborhood(var neighborhood, var name):
             {
+                var directory = Path.Combine(SaveManager.ProfileDirectory(dataRoot, Options.Profile),
+                    SimsSimulation.Neighborhoods.DirectoryName(neighborhood));
+                bool project = SimsSimulation.ProfileBootstrap.HasProjectTemplate(directory);
                 PresentLocalConfirmation(
                     "Reset Neighborhood",
-                    $"How would you like to reset \"{name}\"?",
-                    "With Sims",
-                    "Empty",
-                    Strings.CancelButton(),
+                    project ? $"Restore the original empty lots in \"{name}\"? This removes your Sims and buildings."
+                        : $"How would you like to reset \"{name}\"?",
+                    project ? "Reset" : "With Sims",
+                    project ? Strings.CancelButton() : "Empty",
+                    project ? null : Strings.CancelButton(),
                     response: code =>
                     {
-                        if (code is not (0 or 1))
+                        if (code is not (0 or 1) || project && code != 0)
                             return;
 
-                        bool includeFamilies = code == 0;
+                        bool includeFamilies = !project && code == 0;
                         if (neighborhood == _currentNeighborhood)
                         {
                             ReloadAfterNeighborhoodDiskMutation(

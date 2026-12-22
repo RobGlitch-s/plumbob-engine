@@ -142,9 +142,16 @@ internal static partial class SceneExporter
         {
             if (vertices.Count == 0 || texture < 0) return;
             var array = vertices.ToArray();
-            var lightRoom = sideOf is { } face && face < LotFoundation.StepsSide
-                ? FacingRoom(tileX, tileY, face)
-                : room(tileX, tileY);
+            int? lightRoom;
+            if (sideOf is { } face && face < LotFoundation.StepsSide)
+                lightRoom = FacingRoom(tileX, tileY, face);
+            else if (foundation.RaisedHalf(tileX, tileY) is > 0 and var half)
+            {
+                var (dx, dy) = LotFoundation.Outward(half);
+                var offset = topHalf.HasValue ? -4 : 4;
+                lightRoom = roomAtPosition(tileX * 16 + 8 + dx * offset, tileY * 16 + 8 + dy * offset);
+            }
+            else lightRoom = room(tileX, tileY);
             meshes.Add(new Mesh(texture, 0, order, array, 1, lightRoom, Unlit: true,
                 NearTexture: zoomed?.Near, FarTexture: zoomed?.Far, Layer: 0, Raised: true,
                 FoundationSide: sideOf is { } edge ? [tileX, tileY, edge] : null,
@@ -220,6 +227,7 @@ internal static partial class SceneExporter
         {
             if (!include(x, y)) continue;
             var order = camera.DepthOrder(x + 0.5f, y + 0.5f);
+            var diagonalBias = FoundationSideDepthBias;
             if (foundation.IsFoundation(x, y))
             {
                 var half = foundation.RaisedHalf(x, y);
@@ -263,6 +271,7 @@ internal static partial class SceneExporter
                 }
                 if (half != 0)
                 {
+                    if (walled(x, y, -1)) diagonalBias = UnderWallSideDepthBias;
                     var (normal, start, finish) = half switch
                     {
                         1 => ((-1, 1), new Vector2(x, y), new Vector2(x + 1, y + 1)),
@@ -275,29 +284,33 @@ internal static partial class SceneExporter
                         var diagonalSide = LotFoundation.DiagonalSide(half);
                         var face = new Dictionary<int, List<Vertex>>();
                         Vertical(face, foundation.SidePattern(x, y, diagonalSide), normal, start, finish, 0,
-                            height, 1f,
-                            bias: walled(x, y, -1) ? UnderWallSideDepthBias : FoundationSideDepthBias);
+                            height, 1f, bias: diagonalBias);
                         foreach (var (texture, list) in face) AddMesh(texture, list, x, y, order + 0.25f, sideOf: diagonalSide);
                     }
                 }
-                continue;
+                if (!foundation.HasDiagonalSteps(x, y)) continue;
             }
 
             var facing = foundation.StepsDirection(x, y);
-            if (facing < 0) continue;
-            var (fx, fy) = LotFoundation.Directions[facing];
+            var diagonal = foundation.HasDiagonalSteps(x, y);
+            if (facing < 0 && !diagonal) continue;
+            var raisedHalf = foundation.RaisedHalf(x, y);
+            var front = diagonal ? LotFoundation.Outward(raisedHalf) : LotFoundation.Directions[(facing + 2) & 3];
+            var (fx, fy) = (-front.Item1, -front.Item2);
             var stepsHeight = foundation.TileHeight(x, y);
-            var stepsPattern = foundation.Pattern(x, y);
+            var stepsPattern = foundation.SidePattern(x, y, LotFoundation.StepPatternSide(raisedHalf));
             var count = LotFoundation.StepCount(foundation.Units(x, y));
             var treads = new List<Vertex>();
             var stone = new Dictionary<int, List<Vertex>>[4];
             Dictionary<int, List<Vertex>> Stone((int X, int Y) normal) =>
-                stone[Array.IndexOf(LotFoundation.Directions, normal)] ??= [];
-            var front = (-fx, -fy);
-            var acrossLeft = facing is 0 or 2 ? (0, -1) : (-1, 0);
+                stone[diagonal ? 0 : Array.IndexOf(LotFoundation.Directions, normal)] ??= [];
+            var acrossLeft = diagonal ? (-fy, fx) : facing is 0 or 2 ? (0, -1) : (-1, 0);
             var acrossRight = (-acrossLeft.Item1, -acrossLeft.Item2);
             Vector2 Local(float rise, float across)
             {
+                if (diagonal)
+                    return new Vector2(x + 0.5f, y + 0.5f) + new Vector2(fx, fy) * ((rise - 1f) * 0.5f) +
+                        new Vector2(fy, -fx) * ((across - 0.5f) * LotFoundation.DiagonalStepWidth);
                 var r = fx != 0 ? (fx > 0 ? rise : 1f - rise) : 0f;
                 var s = fy != 0 ? (fy > 0 ? rise : 1f - rise) : 0f;
                 return fx != 0 ? new Vector2(x + r, y + across) : new Vector2(x + across, y + s);
@@ -308,10 +321,28 @@ internal static partial class SceneExporter
                 var r1 = (step + 1) / (float)count;
                 var lift = stepsHeight * (step + 1) / count;
                 var below = stepsHeight * step / count;
-                var p0 = Local(r0, 0) - new Vector2(x, y);
-                var p1 = Local(r1, 1) - new Vector2(x, y);
-                Horizontal(treads, x, y, MathF.Min(p0.X, p1.X), MathF.Min(p0.Y, p1.Y), MathF.Max(p0.X, p1.X), MathF.Max(p0.Y, p1.Y),
-                    lift, FoundationSideDepthBias * 0.5f);
+                if (diagonal)
+                {
+                    Vertex Tread(float rise, float across)
+                    {
+                        var p = Local(rise, across);
+                        var uv = TileUv(across, rise);
+                        return Project(Point(p.X, p.Y, lift), uv.X, uv.Y,
+                            rise == 1f ? diagonalBias : FoundationSideDepthBias * 0.5f);
+                    }
+                    var a = Tread(r0, 0);
+                    var b = Tread(r0, 1);
+                    var c = Tread(r1, 1);
+                    var d = Tread(r1, 0);
+                    treads.AddRange([a, b, c, c, d, a]);
+                }
+                else
+                {
+                    var p0 = Local(r0, 0) - new Vector2(x, y);
+                    var p1 = Local(r1, 1) - new Vector2(x, y);
+                    Horizontal(treads, x, y, MathF.Min(p0.X, p1.X), MathF.Min(p0.Y, p1.Y), MathF.Max(p0.X, p1.X), MathF.Max(p0.Y, p1.Y),
+                        lift, FoundationSideDepthBias * 0.5f);
+                }
                 if (FacesCamera(front.Item1, front.Item2))
                 {
                     var riserStart = Local(r0, 0);
@@ -321,7 +352,7 @@ internal static partial class SceneExporter
                 foreach (var (across, normal) in new[] { (0f, acrossLeft), (1f, acrossRight) })
                 {
                     if (!FacesCamera(normal.Item1, normal.Item2)) continue;
-                    if (foundation.StepsDirection(x + normal.Item1, y + normal.Item2) == facing &&
+                    if (!diagonal && foundation.StepsDirection(x + normal.Item1, y + normal.Item2) == facing &&
                         foundation.Units(x + normal.Item1, y + normal.Item2) == foundation.Units(x, y)) continue;
                     Vertical(Stone(normal), stepsPattern, normal, Local(r0, across), Local(r1, across), 0, lift);
                 }

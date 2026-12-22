@@ -13,6 +13,8 @@ public static unsafe partial class Sdl3Native
 
     private static nint ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
+        if (libraryName == "PlumbobD3D11")
+            return NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "PlumbobD3D11.dll"));
         if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
             return nint.Zero;
 
@@ -140,6 +142,7 @@ public static unsafe partial class Sdl3Native
     public const uint SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT = 0x2u;
 
     public const uint SDL_GPU_SHADERFORMAT_SPIRV = 1u << 1;
+    public const uint SDL_GPU_SHADERFORMAT_DXBC = 1u << 2;
     public const uint SDL_GPU_SHADERFORMAT_DXIL = 1u << 3;
     public const uint SDL_GPU_SHADERFORMAT_MSL = 1u << 4;
     public const uint SDL_GPU_SHADERFORMAT_METALLIB = 1u << 5;
@@ -674,7 +677,7 @@ public static unsafe partial class Sdl3Native
     private static partial nint SDL_GetGPUDeviceDriverPtr(nint device);
 
     public static string SDL_GetGPUDeviceDriver(nint device) =>
-        device == nint.Zero ? string.Empty : Marshal.PtrToStringUTF8(SDL_GetGPUDeviceDriverPtr(device)) ?? string.Empty;
+        device == nint.Zero ? string.Empty : IsDirect3D11(device) ? "direct3d11" : Marshal.PtrToStringUTF8(SDL_GetGPUDeviceDriverPtr(device)) ?? string.Empty;
 
     [LibraryImport(LibraryName)]
     public static partial nint SDL_GetDefaultLogOutputFunction();
@@ -734,6 +737,13 @@ public static unsafe partial class Sdl3Native
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static partial bool SDL_StartTextInput(nint window);
+
+    [LibraryImport(LibraryName)]
+    public static partial nint SDL_GetClipboardText();
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static partial bool SDL_SetClipboardText(string text);
 
     [LibraryImport(LibraryName)]
     public static partial ushort SDL_GetModState();
@@ -826,179 +836,4 @@ public static unsafe partial class Sdl3Native
         in SDL_AudioSpec dst_spec,
         out byte* dst_data,
         out int dst_len);
-
-    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
-    public static partial nint SDL_CreateGPUDevice(
-        uint format_flags,
-        [MarshalAs(UnmanagedType.U1)] bool debug_mode,
-        string? name);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_DestroyGPUDevice(nint device);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_ClaimWindowForGPUDevice(nint device, nint window);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseWindowFromGPUDevice(nint device, nint window);
-
-    [LibraryImport(LibraryName)]
-    public static partial uint SDL_GetGPUShaderFormats(nint device);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_GPUTextureSupportsSampleCount(nint device, uint format, int sample_count);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_WindowSupportsGPUSwapchainComposition(nint device, nint window, int swapchain_composition);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_SetGPUSwapchainParameters(nint device, nint window, int swapchain_composition, int present_mode);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUSampler(nint device, in SDL_GPUSamplerCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUSampler(nint device, nint sampler);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUShader(nint device, in SDL_GPUShaderCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUShader(nint device, nint shader);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUGraphicsPipeline(nint device, in SDL_GPUGraphicsPipelineCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUGraphicsPipeline(nint device, nint graphics_pipeline);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUTexture(nint device, in SDL_GPUTextureCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUTexture(nint device, nint texture);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUBuffer(nint device, in SDL_GPUBufferCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUBuffer(nint device, nint buffer);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_CreateGPUTransferBuffer(nint device, in SDL_GPUTransferBufferCreateInfo createinfo);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUTransferBuffer(nint device, nint transfer_buffer);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_MapGPUTransferBuffer(nint device, nint transfer_buffer, [MarshalAs(UnmanagedType.U1)] bool cycle);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_UnmapGPUTransferBuffer(nint device, nint transfer_buffer);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_AcquireGPUCommandBuffer(nint device);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_BeginGPUCopyPass(nint command_buffer);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_EndGPUCopyPass(nint copy_pass);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_UploadToGPUTexture(
-        nint copy_pass,
-        in SDL_GPUTextureTransferInfo source,
-        in SDL_GPUTextureRegion destination,
-        [MarshalAs(UnmanagedType.U1)] bool cycle);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_UploadToGPUBuffer(
-        nint copy_pass,
-        in SDL_GPUTransferBufferLocation source,
-        in SDL_GPUBufferRegion destination,
-        [MarshalAs(UnmanagedType.U1)] bool cycle);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_CopyGPUTextureToTexture(
-        nint copy_pass,
-        in SDL_GPUTextureLocation source,
-        in SDL_GPUTextureLocation destination,
-        uint w,
-        uint h,
-        uint d,
-        [MarshalAs(UnmanagedType.U1)] bool cycle);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_DownloadFromGPUTexture(
-        nint copy_pass,
-        in SDL_GPUTextureRegion source,
-        in SDL_GPUTextureTransferInfo destination);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_WaitAndAcquireGPUSwapchainTexture(
-        nint command_buffer,
-        nint window,
-        out nint swapchain_texture,
-        out uint swapchain_texture_width,
-        out uint swapchain_texture_height);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_BeginGPURenderPass(
-        nint command_buffer,
-        SDL_GPUColorTargetInfo* color_target_infos,
-        uint num_color_targets,
-        SDL_GPUDepthStencilTargetInfo* depth_stencil_target_info);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_EndGPURenderPass(nint render_pass);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_BindGPUGraphicsPipeline(nint render_pass, nint graphics_pipeline);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_SetGPUScissor(nint render_pass, in SDL_Rect scissor);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_SetGPUViewport(nint render_pass, in SDL_GPUViewport viewport);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_PushGPUVertexUniformData(nint command_buffer, uint slot_index, nint data, uint length);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_PushGPUFragmentUniformData(nint command_buffer, uint slot_index, nint data, uint length);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_BindGPUVertexSamplers(nint render_pass, uint first_slot, SDL_GPUTextureSamplerBinding* texture_sampler_bindings, uint num_bindings);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_BindGPUVertexStorageBuffers(nint render_pass, uint first_slot, nint* storage_buffers, uint num_bindings);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_BindGPUFragmentSamplers(nint render_pass, uint first_slot, SDL_GPUTextureSamplerBinding* texture_sampler_bindings, uint num_bindings);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_DrawGPUPrimitives(nint render_pass, uint num_vertices, uint num_instances, uint first_vertex, uint first_instance);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_BlitGPUTexture(nint command_buffer, in SDL_GPUBlitInfo info);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_SubmitGPUCommandBuffer(nint command_buffer);
-
-    [LibraryImport(LibraryName)]
-    public static partial nint SDL_SubmitGPUCommandBufferAndAcquireFence(nint command_buffer);
-
-    [LibraryImport(LibraryName)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool SDL_WaitForGPUFences(nint device, [MarshalAs(UnmanagedType.U1)] bool wait_all, nint* fences, uint num_fences);
-
-    [LibraryImport(LibraryName)]
-    public static partial void SDL_ReleaseGPUFence(nint device, nint fence);
 }

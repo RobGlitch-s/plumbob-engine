@@ -526,13 +526,19 @@ public sealed partial class SimulationWorld
             if (x > 0 && y > 0 && x < LotGeometry.LotDimension - 1 && y < LotGeometry.LotDimension - 1 &&
                 LotRoomMaps.TryGetValue(position.Height, out var roomMap) && x < roomMap.Width && y < roomMap.Height)
             {
-                var room = roomMap.RoomAtPosition(position.X, position.Y);
+                var side = DiagonalDoorSide(item, position, 4) ?? position;
+                var room = roomMap.RoomAtPosition(side.X, side.Y);
                 if (room != SimsEngine.World.RoomMap.NoRoom) roomId = unchecked((short)room);
             }
 
             item.RoomWord84 = roomId;
             if (item is XPerson person)
+            {
                 person.LastObservedRoomIdAFC = unchecked((ushort)roomId);
+                if (person[PersonData.Gender] < 2 && PersonRoomMotiveEntries.TryGetValue(person.LastObservedRoomIdAFC, out var occupied) &&
+                    !occupied.IsOutside && occupied.LightOverrideFlag75 == 0)
+                    PersonRoomMotiveEntries[person.LastObservedRoomIdAFC] = occupied with { LightsEnabledFlag73 = 1 };
+            }
         }
     }
 
@@ -703,7 +709,8 @@ public sealed partial class SimulationWorld
         if (x > 0 && y > 0 && x < LotGeometry.LotDimension - 1 && y < LotGeometry.LotDimension - 1 &&
             LotRoomMaps.TryGetValue(position.Height, out var roomMap) && x < roomMap.Width && y < roomMap.Height)
         {
-            var room = roomMap.RoomAtPosition(position.X, position.Y);
+            var side = DiagonalDoorSide(item, position, 4) ?? position;
+            var room = roomMap.RoomAtPosition(side.X, side.Y);
             if (room != SimsEngine.World.RoomMap.NoRoom) currentRoom = unchecked((short)room);
         }
 

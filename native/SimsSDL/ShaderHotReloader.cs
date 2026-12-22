@@ -105,6 +105,7 @@ internal sealed partial class ShaderHotReloader : IDisposable
     private readonly LotRenderer _renderer;
     private readonly LiveController? _live;
     private readonly bool _usesMetal;
+    private readonly bool _usesDirect3D11;
     private readonly string _augmentedPath;
 
     private readonly CancellationTokenSource _cts = new();
@@ -136,6 +137,7 @@ internal sealed partial class ShaderHotReloader : IDisposable
         _renderer = renderer;
         _live = live;
         _usesMetal = renderer.GPU.UsesMetalShaders;
+        _usesDirect3D11 = renderer.GPU.UsesDirect3D11;
         _augmentedPath = BuildAugmentedPath();
 
         string coreDir = Path.Combine(workspace, "native", "SimsSDL", "Shaders", "sdl");
@@ -885,6 +887,14 @@ internal sealed partial class ShaderHotReloader : IDisposable
                 WriteTextAtomic(mslPath, normalizedMsl);
             }
 
+            if (_usesDirect3D11)
+            {
+                var (exit, hlsl, stderr) = RunTool("spirv-cross", [spvPath, "--hlsl", "--shader-model", "50", "--hlsl-enable-compat"]);
+                if (exit != 0)
+                    throw new ContentError(CombineToolOutput(hlsl, stderr, $"spirv-cross --hlsl exited with code {exit}"));
+                DxbcCompiler.Compile(shaderName, hlsl, basePath + ".dxbc");
+            }
+
             compiledBasePath = basePath;
             error = null;
             return true;
@@ -1272,6 +1282,7 @@ internal sealed partial class ShaderHotReloader : IDisposable
         TryDeleteFile(basePath + ".spv");
         TryDeleteFile(basePath + ".msl");
         TryDeleteFile(basePath + ".dxil");
+        TryDeleteFile(basePath + ".dxbc");
     }
 
     private static void TryDeleteFile(string path)

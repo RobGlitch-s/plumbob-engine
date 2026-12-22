@@ -656,15 +656,25 @@ void main() {
             vec2 at = floor(moved / cell);
             float r = hash12(at + float(layer) * 31.0);
             if (r > rain * 0.9) continue;
-            vec2 centre = (at + 0.2 + 0.6 * vec2(hash12(at + 5.0), hash12(at + 9.0))) * cell;
             float maxR = radius + aaPad;
-            if (abs(moved.y - centre.y) >= maxR) continue;
+            float centreY = (at.y + 0.2 + 0.6 * hash12(at + 9.0)) * cell;
+            if (abs(moved.y - centreY) >= maxR) continue;
+            vec2 centre = vec2((at.x + 0.2 + 0.6 * hash12(at + 5.0)) * cell, centreY);
             centre.x += 4.0 * sin(time * (1.2 + r) + r * 40.0);
             if (abs(moved.x - centre.x) >= maxR) continue;
             float d = length(moved - centre);
             cover += (1.0 - smoothstep(radius * 0.4, maxR, d)) * (0.5 + 0.2 * float(layer));
         }
-        if (cover <= 0.0005 && ambient.weather.y <= 0.001) {
+        bool empty = cover <= 0.0005;
+        if (empty && ambient.weather.y <= 0.001) {
+            color = vec4(0.0);
+            return;
+        }
+        float ambScaleSnow = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
+        ivec2 ambLimSnow = textureSize(ambientMap, 0) - 1;
+        vec4 sampleSnow = texelFetch(ambientMap, clamp(ivec2(floor(pixel / ambScaleSnow)), ivec2(0), ambLimSnow), 0);
+        float waterSnow = 1.0 - sampleSnow.a;
+        if (empty && waterSnow <= 0.0) {
             color = vec4(0.0);
             return;
         }
@@ -674,18 +684,13 @@ void main() {
                 color = vec4(0.0);
                 return;
             }
-            float ambScaleSnow = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
-            ivec2 ambLimSnow = textureSize(ambientMap, 0) - 1;
-            float waterSnow = 1.0 - texelFetch(ambientMap, clamp(ivec2(floor(pixel / ambScaleSnow)), ivec2(0), ambLimSnow), 0).a;
             vec3 skySnow = mix(vec3(0.32, 0.40, 0.54), vec3(0.24, 0.27, 0.32), clamp(ambient.clouds.x, 0.0, 1.0))
                          * mix(1.0, 0.22, ambient.weather.w);
             color = vec4(skySnow, 1.0) * 0.028 * waterSnow;
             return;
         }
         cover = clamp(cover * 0.8, 0.0, 0.75) * exposedSnow;
-        float ambScaleSnow = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
-        ivec2 ambLimSnow = textureSize(ambientMap, 0) - 1;
-        vec3 snowLight = texelFetch(ambientMap, clamp(ivec2(floor(pixel / ambScaleSnow)), ivec2(0), ambLimSnow), 0).rgb * 2.0;
+        vec3 snowLight = sampleSnow.rgb * 2.0;
         vec3 snowShade = ambient.params.y < 0.01
             ? clamp(ambient.outdoorTint.rgb, vec3(0.0), vec3(1.0))
             : mix(vec3(0.45), clamp(snowLight, vec3(0.28), vec3(1.65)), 0.78);

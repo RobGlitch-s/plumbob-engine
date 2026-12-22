@@ -40,7 +40,8 @@ public sealed class OriginalBookCatalog
         byte? mode = null,
         IReadOnlyList<GameDialog.BookAvailabilityEntry>? availability = null,
         bool? hideBookItem9 = null,
-        bool? hideBookItem4 = null)
+        bool? hideBookItem4 = null,
+        IReadOnlyList<SimsNative.Plugins.PluginRecipe>? recipes = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -64,9 +65,9 @@ public sealed class OriginalBookCatalog
         byte[]? uiTextData = TryReadContent(content, "GameData/UIText.iff", "UIText.iff");
         if (uiTextData is not null &&
             OriginalStringResource.TryParse(uiTextData, content.Language.Code, new HashSet<ushort>([152]))?.Tables.TryGetValue(152, out var dlgStrings) == true &&
-            dlgStrings.Count > 1 && dlgStrings[1].Length > 0)
+            dlgStrings.Count > 0 && dlgStrings[0].Length > 0)
         {
-            ok = dlgStrings[1];
+            ok = dlgStrings[0];
         }
 
         byte[]? magicStrings = TryReadContent(content, "GameData/magic.iff", "magic.iff");
@@ -174,7 +175,19 @@ public sealed class OriginalBookCatalog
         }
 
         var builtEntries = new List<Entry>();
-        if (isCookbook)
+        if (recipes != null)
+        {
+            foreach (var recipe in recipes)
+            {
+                int station = recipe.Station switch
+                {
+                    "childCharmMaker" => 0, "charmMaker" => 1, "wandCharger" => 2,
+                    "oven" => 3, "nectarPress" => 4, _ => -1
+                };
+                builtEntries.Add(new(builtEntries.Count + 1, recipe.Title, recipe.Description, recipe.Ingredients, station));
+            }
+        }
+        else if (isCookbook)
         {
             for (int resourceID = 1; resourceID <= 9; resourceID++)
             {

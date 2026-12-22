@@ -270,7 +270,7 @@ public sealed class MultiStoryArchitectureTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SimulationServer_Progressive6StoryUnlock_2BandOverheadAndVoxelExport_AndDemolishCollapse()
     {
         var gameDir = LocateGameDirectory();
@@ -456,7 +456,7 @@ public sealed class MultiStoryArchitectureTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void FourStoryTower_SaveReload_SimRoutesFloor1To4_AndDirectClickOnUpperStaircaseWorks()
     {
         var gameDir = LocateGameDirectory();
@@ -725,7 +725,7 @@ public sealed class MultiStoryArchitectureTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void Basement_UnderRaisedHouse_ShowsFromBothViews()
     {
         var gameDir = LocateGameDirectory();
@@ -791,7 +791,7 @@ public sealed class MultiStoryArchitectureTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void Basement_DigStairsSaveReload_SimRoutesDownAndBackUp()
     {
         var gameDir = LocateGameDirectory();

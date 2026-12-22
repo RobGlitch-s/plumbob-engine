@@ -89,15 +89,17 @@ public sealed class LotTravelAndStabilityTests
         Assert.False(world.TryPlaceInFirstRealSlot(child, parent));
     }
 
-    [Fact]
+    [InstalledFact]
     public void NativeSimulationServer_LotTravel_SwitchesToDowntownAndReturnsHome()
     {
         var gameDir = LocateGameDirectory();
         var homePath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
         var downtownPath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House21.iff");
         var nghPath = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Neighborhood.iff");
-        if (gameDir is null || !File.Exists(homePath) || !File.Exists(downtownPath) || !File.Exists(nghPath))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(homePath);
+        TestGameLocator.RequireFile(downtownPath);
+        TestGameLocator.RequireFile(nghPath);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "sims-travel-test-" + Guid.NewGuid().ToString("N"));
         try

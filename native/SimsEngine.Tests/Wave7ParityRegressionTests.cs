@@ -30,14 +30,15 @@ public sealed class Wave7ParityRegressionTests
         Assert.Equal("b003fafit_01,BODY=b003fafitlgt_02", updated);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ExpansionLots95And99_ExportSceneWithoutTerrainPaletteCrashAndUseCloudBackdropAndUnlitSprites()
     {
         var gameDir = LocateGameDirectory();
         var house95Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House95.iff");
         var house99Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House99.iff");
-        if (gameDir is null || !File.Exists(house95Path) || !File.Exists(house99Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house95Path);
+        TestGameLocator.RequireFile(house99Path);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"sims-wave7-export-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -79,13 +80,13 @@ public sealed class Wave7ParityRegressionTests
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void SingleStoryNightLighting_IncludesNoRoom255AtNightClamp()
     {
         var gameDir = LocateGameDirectory();
         var house07Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House07.iff");
-        if (gameDir is null || !File.Exists(house07Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house07Path);
 
         var boot = WorldBootstrap.Load(gameDir, house07Path!);
         boot.World.Clock.Restore(22, 0, 0);
@@ -97,13 +98,13 @@ public sealed class Wave7ParityRegressionTests
         Assert.Equal(128, lighting.Rooms[RoomMap.NoRoom].R);
     }
 
-    [Fact]
+    [InstalledFact]
     public void HostlessWardrobeAndOutfitPicker_EnumeratesSwatchesPreviewsAndCyclesEverydaySuit()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var bella = Assert.IsType<XPerson>(boot.World.ObjectById(18));

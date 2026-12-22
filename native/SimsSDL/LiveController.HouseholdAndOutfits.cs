@@ -1690,6 +1690,7 @@ internal sealed partial class LiveController
         {
             var weakSelf = new WeakReference<LiveController>(this);
             var weakCreation = new WeakReference<OriginalHouseholdCreationOverlay>(creation);
+            if (creation.NameKey(key, IsShiftHeld(), IsCtrlHeld() || (SDL_GetModState() & SDL_KMOD_GUI) != 0)) return true;
             if (key is Key.Enter
                 && creation.ShowsFamilyPage
                 && creation.SubmitFamilyIfReady(request =>

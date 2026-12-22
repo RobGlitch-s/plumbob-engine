@@ -158,15 +158,10 @@ public sealed class ChunkCasStoreTests(ITestOutputHelper output)
         Assert.Contains(compatRes.Validation.Issues, i => i.Severity == ValidationSeverity.Warning && i.ChunkType == "TMOG");
     }
 
-    [Fact]
+    [InstalledFact]
     public void BenchmarkOnLocalSimsCorpus()
     {
-        var gameRoot = FindLocalGameRoot();
-        if (gameRoot is null)
-        {
-            output.WriteLine("Skipping corpus benchmark: local runtime/game directory not found.");
-            return;
-        }
+        var gameRoot = E2E.E2EHarness.RequireGameDir();
 
         var sw = Stopwatch.StartNew();
         var store = ChunkCasStore.InMemory();
@@ -397,15 +392,10 @@ public sealed class ChunkCasStoreTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [InstalledFact]
     public void BenchmarkCompressedStorageAndModSharingOnLocalCorpus()
     {
-        var gameRoot = FindLocalGameRoot();
-        if (gameRoot is null)
-        {
-            output.WriteLine("Skipping compressed corpus benchmark: local runtime/game directory not found.");
-            return;
-        }
+        var gameRoot = E2E.E2EHarness.RequireGameDir();
 
         var sw = Stopwatch.StartNew();
         var store = ChunkCasStore.InMemory(compressChunks: true);
@@ -502,16 +492,4 @@ public sealed class ChunkCasStoreTests(ITestOutputHelper output)
         output.WriteLine($"  TOTAL ({sampleBaseObjects.Count} recolors)       | raw={totalRawModBytes / 1024.0,7:F1} KB -> delta bundles={totalDeltaBundleBytes / 1024.0,5:F1} KB ({overallModPct:F1}% smaller)");
     }
 
-    private static string? FindLocalGameRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var candidate = Path.Combine(dir.FullName, "runtime", "game");
-            if (Directory.Exists(candidate))
-                return candidate;
-            dir = dir.Parent;
-        }
-        return null;
-    }
 }

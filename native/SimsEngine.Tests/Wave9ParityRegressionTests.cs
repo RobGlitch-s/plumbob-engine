@@ -198,13 +198,13 @@ public sealed class Wave9ParityRegressionTests
         Assert.Empty(world.ThreadErrors);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ChessTablePlay_FailsWithoutChairAndSitsToRaiseLogicWithFacingDiningChair()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var world = boot.World;
@@ -271,13 +271,13 @@ public sealed class Wave9ParityRegressionTests
         Assert.Empty(world.ThreadErrors);
     }
 
-    [Fact]
+    [InstalledFact]
     public void ExerciseMachineWorkOut_CreatesThreePartGroupAndRaisesBodySkillWithoutThreadErrors()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var world = boot.World;
@@ -316,13 +316,13 @@ public sealed class Wave9ParityRegressionTests
         Assert.Empty(world.ThreadErrors);
     }
 
-    [Fact]
+    [InstalledFact]
     public void BathtubTakeABath_WakesSleepAndRaisesHygieneWithoutThreadErrors()
     {
         var gameDir = LocateGameDirectory();
         var house05Path = gameDir is null ? null : Path.Combine(gameDir, "UserData", "Houses", "House05.iff");
-        if (gameDir is null || !File.Exists(house05Path))
-            return;
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(house05Path);
 
         var boot = WorldBootstrap.Load(gameDir, house05Path!);
         var world = boot.World;

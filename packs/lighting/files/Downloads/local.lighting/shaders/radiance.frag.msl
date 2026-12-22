@@ -58,7 +58,7 @@ struct Ambient
     float4 drift;
     float4 weather;
     float4 tone;
-    float4 lamps[16];
+    float4 lamps[64];
     float4 skyExtra;
     float4 shadowView;
     float4 dynShadowBounds;
@@ -66,6 +66,7 @@ struct Ambient
     float4 roofShadowBounds;
     float4 casterZBounds;
     float4 sceneryShadowView;
+    float4 previousView;
 };
 
 constant spvUnsafeArray<float2, 4> _4124 = spvUnsafeArray<float2, 4>({ float2(0.4199999868869781494140625, 0.0), float2(-0.4199999868869781494140625, 0.0), float2(0.0, 0.4199999868869781494140625), float2(0.0, -0.4199999868869781494140625) });
@@ -1978,7 +1979,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     if (_4432)
     {
         float lampReachTiles = fast::max(ambient.lamp.y / 32.0, 2.5);
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 64; i++)
         {
             if (i >= lampCount)
             {

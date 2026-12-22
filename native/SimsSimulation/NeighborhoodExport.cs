@@ -29,7 +29,7 @@ internal static class NeighborhoodExport
         int? HouseBedrooms, int? HouseFloors, int? HouseValue, int? HouseSizeRating,
         int? HouseFurnishingsRating, int? HouseYardRating, int? HouseUpkeepRating, int? HouseLayoutRating,
         ScrapbookPhoto[] ScrapbookPhotos, HouseRenderScenes? RenderScenes, bool OnVacation,
-        bool TutorialHouse, bool LotHasHouse, string? PopupName, string? PopupDescription);
+        bool TutorialHouse, bool LotHasHouse, string? PopupName, string? PopupDescription, int[]? Footprint);
 
     private sealed record HouseRoomStats(int SquareFeet, int Bathrooms, int Bedrooms, int Floors, int SizeRating,
         int? FurnishingsRating, int? YardRating, int? UpkeepRating, int? LayoutRating, int? DaysRunning);
@@ -59,11 +59,11 @@ internal static class NeighborhoodExport
 
     internal static bool UnleashedInstalled => GameRoot != null && Directory.Exists(Path.Combine(GameRoot, "ExpansionPack5"));
 
-    private static Mode Configure(int mode, out string variant)
+    private static Mode Configure(int mode, string userPath, out string variant)
     {
         if (!Modes.TryGetValue(mode, out var config)) throw new ArgumentOutOfRangeException(nameof(mode), "Unsupported neighborhood mode");
         variant = "base";
-        if (mode == 1 && UnleashedInstalled)
+        if (mode == 1 && UnleashedInstalled && Neighborhoods.ImportedLayout(userPath) != "classic")
         {
             variant = "unleashed";
             return UnleashedMain;
@@ -86,6 +86,34 @@ internal static class NeighborhoodExport
         7 => (90, 98),
         _ => null
     };
+
+    internal static bool IsCommunityMap(int mode) => mode is 2 or 3 or 5;
+
+    internal static IEnumerable<(int Index, int House, int X, int Y)> ReadLotLocations(
+        string userPath, string gameRoot, ushort locationsId)
+    {
+        var locationsPath = ResolveUserFile(userPath, gameRoot, "LotLocations.iff")
+            ?? throw new FileNotFoundException($"LotLocations.iff not found in {userPath}");
+        var locationsFile = IffFile.Open(locationsPath);
+        var locationsChunk = locationsFile.Find(ResourceType.Str, locationsId)
+            ?? throw new InvalidDataException($"LotLocations.iff has no STR chunk {locationsId}");
+        var locations = StringTable.Read(locationsFile, locationsChunk).ForLanguage(1);
+
+        for (var index = 0; index < locations.Count; index++)
+        {
+            var fields = locations[index].Split(',');
+            if (fields.Length < 3 || !int.TryParse(fields[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var house) ||
+                !int.TryParse(fields[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) ||
+                !int.TryParse(fields[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
+            {
+                if (index > 0) break;
+                throw new InvalidDataException($"Invalid LotLocations entry {index} in STR {locationsId}");
+            }
+            if (house == 99 || (TownRange(locationsId) is (int first, int last) && (house < first || house > last))) continue;
+
+            yield return (index, house, x, y);
+        }
+    }
 
     internal static string? ResolveUserFile(string userPath, string? gameRoot, string relativePath)
     {
@@ -322,7 +350,7 @@ internal static class NeighborhoodExport
         string? species = data is { Count: > 65 }
             ? (speciesFlags & 2) != 0 ? "dog" : (speciesFlags & 4) != 0 ? "cat" : "human"
             : null;
-        string? age = data is { Count: > 58 } ? (data[58] == 18 ? "Adult" : "Child") : null;
+        string? age = data is { Count: > 58 } ? (PersonAgeCategory.IsAdult(data[58]) ? "Adult" : "Child") : null;
         string? career = null;
         string? job = null;
         int? salary = null;
@@ -337,7 +365,7 @@ internal static class NeighborhoodExport
             job = careerCatalog.JobText(jobType, level, JobTextKind.Title, female, language) ?? careerCatalog.JobTitle(jobType, level);
             salary = careerCatalog.JobData(jobType, level, 1);
         }
-        else if (data is { Count: > 81 } && data[58] == 18 && data[80] > 0 && gameRoot is not null && HasSuperstarPack(gameRoot))
+        else if (data is { Count: > 81 } && PersonAgeCategory.IsAdult(data[58]) && data[80] > 0 && gameRoot is not null && HasSuperstarPack(gameRoot))
         {
             var famePath = Path.Combine(gameRoot, "GameData", "fame.iff");
             if (File.Exists(famePath))
@@ -510,15 +538,25 @@ internal static class NeighborhoodExport
         ObjectRegistry? seededRegistry = existingRegistry;
         NeighborhoodEdits.ImportTutorialIfPresent(userPath, gameRoot, ref seededRegistry, language);
         NeighborhoodEdits.SeedStraysIfNeeded(userPath, gameRoot, ref seededRegistry, language);
-        var config = Configure(mode, out var variant);
-        if (mode == 1 && Neighborhoods.Current > 1)
+        var config = Configure(mode, userPath, out var variant);
+        var outputDirectory = Path.Combine(Path.GetFullPath(session), "neighborhood");
+        Directory.CreateDirectory(outputDirectory);
+        string? backgroundImagePath = null;
+        Dictionary<int, int[]>? footprints = null;
+        if (mode is 1 or 4 && Neighborhoods.CustomMap(userPath) is { } art)
         {
-            var art = Directory.Exists(userPath)
-                ? Directory.EnumerateFiles(userPath, "*", SearchOption.AllDirectories)
-                    .FirstOrDefault(file => Path.GetRelativePath(userPath, file).Replace('\\', '/').Equals("Map/NScreen.bmp", StringComparison.OrdinalIgnoreCase))
-                : null;
-            if (art != null)
-                config = config with { BackgroundResource = Neighborhoods.DirectoryName(Neighborhoods.Current) + "/Map/NScreen.bmp", AnimationLayers = [] };
+            var path = Path.Combine(userPath, "Map", "Lots.json");
+            if (File.Exists(path))
+                footprints = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, int[]>>(File.ReadAllBytes(path));
+            if (mode == 1 || footprints != null)
+            {
+                backgroundImagePath = "neighborhood/NScreen.bmp";
+                File.Copy(art, Path.Combine(outputDirectory, "NScreen.bmp"), overwrite: true);
+                config = config with { BackgroundResource = Neighborhoods.DirectoryName(Neighborhoods.Current) + "/Map/NScreen.bmp", AnimationLayers = [], AmbientSound = null };
+            }
+        }
+        if (mode == 1)
+        {
             var townFile = Directory.Exists(userPath)
                 ? Directory.EnumerateFiles(userPath, "*.json", SearchOption.TopDirectoryOnly).FirstOrDefault(file => Path.GetFileName(file).Equals("Town.json", StringComparison.OrdinalIgnoreCase))
                 : null;
@@ -536,12 +574,7 @@ internal static class NeighborhoodExport
 
         AtomicSaveCommitter.RecoverIfNeeded(profile);
         var locationsId = (ushort)(variant == "unleashed" ? 4 : mode);
-        var locationsPath = ResolveUserFile(userPath, gameRoot, "LotLocations.iff")
-            ?? throw new FileNotFoundException($"LotLocations.iff not found in {userPath}");
-        var locationsFile = IffFile.Open(locationsPath);
-        var locationsChunk = locationsFile.Find(ResourceType.Str, locationsId)
-            ?? throw new InvalidDataException($"LotLocations.iff has no STR chunk {locationsId}");
-        var locations = StringTable.Read(locationsFile, locationsChunk).ForLanguage(1);
+        var locations = ReadLotLocations(userPath, gameRoot, locationsId);
 
         var nghPath = ResolveUserFile(userPath, gameRoot, "Neighborhood.iff")
             ?? throw new FileNotFoundException($"Neighborhood.iff not found in {userPath}");
@@ -565,9 +598,7 @@ internal static class NeighborhoodExport
         var streets2000 = streetNamesFile?.Find(ResourceType.Str, 2000) is { } s2000
             ? StringTable.Read(streetNamesFile, s2000).ForLanguage(language) : null;
 
-        var outputDirectory = Path.Combine(Path.GetFullPath(session), "neighborhood");
-        Directory.CreateDirectory(outputDirectory);
-        var entries = new List<Entry>(locations.Count);
+        var entries = new List<Entry>();
         var charactersPath = Path.Combine(userPath, "Characters");
         var registry = seededRegistry is not null
             ? (ReferenceEquals(seededRegistry, existingRegistry)
@@ -576,23 +607,13 @@ internal static class NeighborhoodExport
             : includeRenderScenes
                 ? ObjectRegistry.Scan(gameRoot, charactersPath)
                 : ObjectRegistry.ScanPeopleOnly(gameRoot, charactersPath);
+        if (includeRenderScenes && existingRegistry == null) packOverlay?.RegisterObjects(registry);
         var library = includeRenderScenes ? WorldBootstrap.GetOrLoadGlobalLibrary(gameRoot) : null;
         var careerCatalog = WorldBootstrap.GetOrLoadCareers(gameRoot);
         var descIffCache = new Dictionary<string, IffFile?>(StringComparer.OrdinalIgnoreCase);
-        string? backgroundImagePath = null;
 
-        for (var index = 0; index < locations.Count; index++)
+        foreach (var (index, house, x, y) in locations)
         {
-            var fields = locations[index].Split(',');
-            if (fields.Length < 3 || !int.TryParse(fields[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var house) ||
-                !int.TryParse(fields[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) ||
-                !int.TryParse(fields[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
-            {
-                if (index > 0) break;
-                throw new InvalidDataException($"Invalid LotLocations entry {index} in STR {locationsId}");
-            }
-            if (house == 99 || (TownRange(mode) is (int first, int last) && (house < first || house > last))) continue;
-
             var houseName = $"House{house:D2}.iff";
             var roomPath = ResolveUserFile(userPath, gameRoot, Path.Combine("Houses", houseName))
                 ?? throw new FileNotFoundException($"Missing {houseName} in {userPath}");
@@ -683,13 +704,12 @@ internal static class NeighborhoodExport
             }).ToArray();
 
             var memberNames = (family?.Members ?? []).Select(guid =>
-                registry.Find(guid)?.CatalogString(0, language) is { Length: > 0 } cName ? cName
-                : neighborsByGuid.TryGetValue(guid, out var neighbor) ? neighbor.Name ?? "" : "").ToArray();
+                SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray();
 
             var memberProfiles = (family?.Members ?? []).Select(guid =>
             {
                 neighborsByGuid.TryGetValue(guid, out var neighbor);
-                var displayName = registry.Find(guid)?.CatalogString(0, language) is { Length: > 0 } cName ? cName : neighbor?.Name ?? "";
+                var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
                 return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
             }).ToArray();
 
@@ -701,9 +721,7 @@ internal static class NeighborhoodExport
                 : null;
 
             var isCommunity = (zoningDictionary.TryGetValue((short)house, out var zone) && zone == 1) ||
-                (!residential && ((mode == 2 && house is >= 21 and <= 30) ||
-                                  (mode == 3 && house is >= 40 and <= 49) ||
-                                  (mode == 5 && house is >= 81 and <= 89)));
+                (!residential && IsCommunityMap(mode));
             entries.Add(new Entry(index, house, x, y, Path.Combine("neighborhood", closedFilename), Path.Combine("neighborhood", openFilename),
                 closedDimensions.Width, closedDimensions.Height, openDimensions.Width, openDimensions.Height,
                 thumbWidth, thumbHeight, xOff, baseYOff, addYOff,
@@ -723,7 +741,7 @@ internal static class NeighborhoodExport
                 scrapbookPhotos, renderScenes,
                 family != null && family.Field0x13C != 0 ||
                 mode == 3 && families.Any(other => other.Family.HouseNumber == house || other.Family.Field0x13C == house),
-                tutorialHouse, lotHasHouse, popupName, popupDescription));
+                tutorialHouse, lotHasHouse, popupName, popupDescription, footprints?.GetValueOrDefault(house)));
         }
 
         var (imports, importEnabled) = ReadImports(userPath, profile, gameRoot, language);
@@ -892,7 +910,7 @@ internal static class NeighborhoodExport
             .Where(c => c.Id != 0)
             .Select(c => (ChunkId: c.Id, Family: Family.Read(nghFile, c)))
             // FAMI Flags & 0x18 (0x10 | 0x08) marks hidden/stray families excluded from the household bin.
-            .Where(f => f.Family.HouseNumber == 0 && f.Family.Members.Count > 0 && (f.Family.Flags & 0x18) != 0x18 && !IsPetsOnly(f.Family, neighborsByGuid))
+            .Where(f => f.Family.HouseNumber == 0 && !NeighborhoodPopulation.IsVisitorFamily(f.ChunkId) && f.Family.Members.Count > 0 && (f.Family.Flags & 0x18) != 0x18 && !IsPetsOnly(f.Family, neighborsByGuid))
             .OrderBy(f => f.ChunkId)
             .Select(f =>
             {
@@ -906,12 +924,11 @@ internal static class NeighborhoodExport
                     netWorth,
                 RecountFamilyFriends(f.Family, neighbors),
                 f.Family.Members.Select(guid =>
-                    registry.Find(guid)?.CatalogString(0, language) is { Length: > 0 } cName ? cName
-                    : neighborsByGuid.TryGetValue(guid, out var n) ? n.Name ?? "" : "").ToArray(),
+                    SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray(),
                 f.Family.Members.Select(guid =>
                 {
                     neighborsByGuid.TryGetValue(guid, out var neighbor);
-                    var displayName = registry.Find(guid)?.CatalogString(0, language) is { Length: > 0 } cName ? cName : neighbor?.Name ?? "";
+                    var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
                     return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
                 }).ToArray(),
                 f.Family.Members.Select(guid =>

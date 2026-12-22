@@ -24,7 +24,7 @@ internal static class NeighborhoodEdits
             "description" => throw new InvalidOperationException("Lot descriptions can only be edited from the home neighborhood map"),
             "evict" => Evict(userPath, game, value, language),
             "delete" => Delete(userPath, game, value),
-            "bulldoze" => Bulldoze(userPath, game, value, language),
+            "bulldoze" => Bulldoze(userPath, game, value, language, mapMode),
             "import" => ImportCandidate(userPath, profile, game, value, language),
             _ => throw new ArgumentException("Unknown neighborhood edit")
         };
@@ -419,15 +419,20 @@ internal static class NeighborhoodEdits
         return new { evicted = (int)familyChunkId, house, removedObjects = removed };
     }
 
-    internal static object Bulldoze(string userPath, string game, int house, byte language = 1)
+    internal static object Bulldoze(string userPath, string game, int house, byte language = 1, int mapMode = 1)
     {
         var zoning = NeighborhoodExport.ReadZoningDictionary(userPath, game);
-        if (!zoning.ContainsKey((short)house)) throw new InvalidOperationException("The lot has no zoning record");
+        var zoned = house is > 0 and <= short.MaxValue && zoning.ContainsKey((short)house);
+        if (!zoned && (!NeighborhoodExport.IsCommunityMap(mapMode) ||
+            !NeighborhoodExport.ReadLotLocations(userPath, game, (ushort)mapMode).Any(location => location.House == house)))
+            throw new InvalidOperationException("The lot has no zoning record or community map location");
         var nghPath = NeighborhoodExport.ResolveUserFile(userPath, game, "Neighborhood.iff")
             ?? throw new FileNotFoundException("Neighborhood.iff not found");
         var ngh = IffFile.Open(nghPath);
         if (FindFamilyForHouse(ngh, house) is not null)
             throw new InvalidOperationException("Evict the family before bulldozing its house");
+        if (mapMode == 3 && ngh.OfType(ResourceType.Parse("FAMI")).Any(c => c.Id != 0 && Family.Read(ngh, c).Field0x13C == house))
+            throw new InvalidOperationException("A family is on vacation here");
 
         var lotSourcePath = NeighborhoodExport.ResolveUserFile(userPath, game, Path.Combine("Houses", $"House{house:D2}.iff"))
             ?? throw new FileNotFoundException($"House{house:D2}.iff not found");
@@ -801,6 +806,7 @@ internal static class NeighborhoodEdits
     {
         if (!Directory.Exists(Path.Combine(game, "ExpansionPack5"))) return null;
         var template = Path.Combine(game, "TemplateFamilyUnleashed", "Strays_4000.FAM");
+        if (!File.Exists(template)) template = Path.Combine(game, "UserData2", "Patch", "Strays_4000.FAM");
         if (!File.Exists(template)) return null;
         var nghPath = NeighborhoodExport.ResolveUserFile(userPath, game, "Neighborhood.iff");
         if (nghPath is null || !File.Exists(nghPath)) return null;
@@ -852,7 +858,7 @@ internal static class NeighborhoodEdits
         var family = Family.Read(iff, famiChunk);
 
         var famsType = ResourceType.Parse("FAMs");
-        var famsChunk = iff.Find(famsType, famiChunk.Id) ?? iff.OfType(famsType).FirstOrDefault();
+        var famsChunk = iff.Find(ResourceType.Ctss, 1000) ?? iff.Find(famsType, famiChunk.Id) ?? iff.OfType(famsType).FirstOrDefault();
         var familyName = famsChunk is not null && StringTable.Read(iff, famsChunk).GetString(0, language) is { Length: > 0 } fn
             ? fn
             : (family.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(path));
@@ -882,8 +888,8 @@ internal static class NeighborhoodEdits
             var bodyChunk = iff.Find(uChrType, unchecked((ushort)oldId))
                 ?? throw new InvalidDataException($"Sim {oldId} has no body strings");
             var bodyTable = StringTable.Read(iff, bodyChunk);
-            var ctssChunk = iff.Find(ResourceType.Ctss, unchecked((ushort)oldId))
-                ?? iff.Find(ResourceType.Ctss, unchecked((ushort)(oldId + 2000)));
+            var ctssChunk = iff.Find(ResourceType.Ctss, unchecked((ushort)(oldId + 2000)))
+                ?? iff.Find(ResourceType.Ctss, unchecked((ushort)oldId));
             var ctssTable = ctssChunk is not null ? StringTable.Read(iff, ctssChunk) : null;
             neighborsById.TryGetValue(oldId, out var record);
             var name = ctssTable is not null && ctssTable.GetString(0, language) is { Length: > 0 } cName
@@ -978,13 +984,13 @@ internal static class NeighborhoodEdits
 
         var familyNumber = parsed.Family.FamilyNumber > 0 && existingFamilies.All(f => f.Family.FamilyNumber != parsed.Family.FamilyNumber)
             ? parsed.Family.FamilyNumber
-            : (existingFamilies.Count == 0 ? 1 : Math.Max(0, existingFamilies.Max(f => f.Family.FamilyNumber)) + 1);
+            : NeighborhoodPopulation.NextFamilyNumber(existingFamilies.Select(f => f.Family));
 
         var nbrsChunk = ngh.OfType(nbrsType).FirstOrDefault();
         var existingNeighbors = nbrsChunk is not null ? Neighbors.ReadRecoveringSupportedPrefix(ngh, nbrsChunk) : null;
-        var neighborEntries = existingNeighbors?.Entries
-            .Where(e => registry.Find(e.Guid) is not null)
-            .ToList() ?? new List<Neighbor>();
+        if (existingNeighbors is { IsComplete: false })
+            throw new InvalidDataException("This neighborhood's list of Sims is incomplete.");
+        var neighborEntries = existingNeighbors?.Entries.ToList() ?? new List<Neighbor>();
         var usedNeighborIds = new HashSet<short>(neighborEntries.Select(e => e.NeighborId));
         var usedSlots = new HashSet<int>(neighborEntries.Select(e => e.Slot));
         var existingGuids = new HashSet<uint>(neighborEntries.Select(e => e.Guid));
@@ -995,6 +1001,9 @@ internal static class NeighborhoodEdits
         var newIds = new Dictionary<short, short>(people.Length);
         var newNeighborsByOldId = new Dictionary<short, Neighbor>(people.Length);
         var guidTable = ObjectTypeTable.ReadGuidTable(parsed.Iff).ToList();
+        var writes = new List<AtomicSaveCommitter.StagedWrite>();
+        var deletes = new List<string>();
+        var characters = new List<(IffFile File, string Path)>();
 
         foreach (var member in people)
         {
@@ -1043,7 +1052,7 @@ internal static class NeighborhoodEdits
             var renderedPortrait = false;
             try
             {
-                var previewPerson = CreateImportPreviewPerson(member);
+                var previewPerson = PreviewPerson(member.BodyTable, member.IsChild, member.IsFemale, member.Skin, member.IsPet, member.IsDog);
                 var headMeshes = AvatarSceneGeometry.For(game, registry)
                     .BuildHeadMeshes(previewPerson, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128));
                 newCharIff = SimPortrait.WithPortraits(newCharIff, headMeshes);
@@ -1059,8 +1068,8 @@ internal static class NeighborhoodEdits
                 newCharIff = newCharIff.WithAddedOrReplacedChunk(bmpType, 2004, famBmp.Data, 0, "thumbnail");
             }
 
-            WriteReplace(charPath, newCharIff.Bytes);
-            registry.RegisterFile(newCharIff, charPath);
+            writes.Add(new(charPath, newCharIff.Bytes));
+            characters.Add((newCharIff, charPath));
 
             var nextSlot = 0;
             while (usedSlots.Contains(nextSlot) || usedNeighborIds.Contains((short)(nextSlot + 1)))
@@ -1082,7 +1091,8 @@ internal static class NeighborhoodEdits
                 personData[58] = (short)(member.IsChild ? 9 : 18);
                 personData[65] = (short)(member.IsFemale ? 1 : 0);
             }
-            personData[61] = (short)familyChunkId;
+            personData[(int)PersonData.FamilyNumber] = (short)familyChunkId;
+            personData[(int)PersonData.NeighborId] = nextNeighborId;
             if (member.IsPet)
                 personData[65] = (short)((personData[65] & 1) | (member.IsDog ? 2 : 4));
 
@@ -1150,9 +1160,9 @@ internal static class NeighborhoodEdits
             var housesDir = Path.Combine(userPath, "Houses");
             Directory.CreateDirectory(housesDir);
             var targetHousePath = Path.Combine(housesDir, $"House{house:D2}.iff");
-            WriteReplace(targetHousePath, lotBytes);
+            writes.Add(new(targetHousePath, lotBytes));
             var runtimePath = targetHousePath + ".runtime.json";
-            if (File.Exists(runtimePath)) File.Delete(runtimePath);
+            if (File.Exists(runtimePath)) deletes.Add(runtimePath);
         }
 
         var importedFamily = parsed.Family
@@ -1183,9 +1193,12 @@ internal static class NeighborhoodEdits
             ngh = ngh.WithChunkDataResized(ngbhChunk.Type, ngbhChunk.Id, updatedNgbhBytes);
         }
 
-        Directory.CreateDirectory(userPath);
-        WriteReplace(Path.Combine(userPath, "Neighborhood.iff"), ngh.Bytes);
-        File.Delete(path);
+        var profile = Directory.GetParent(userPath)!.FullName;
+        writes.Add(new(Path.Combine(userPath, "Neighborhood.iff"), ngh.Bytes));
+        if (Path.GetFullPath(path).StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            deletes.Add(path);
+        AtomicSaveCommitter.Commit(profile, writes, deletes);
+        foreach (var character in characters) registry.RegisterFile(character.File, character.Path);
 
         return new
         {
@@ -1242,7 +1255,7 @@ internal static class NeighborhoodEdits
         throw new FileNotFoundException($"Cannot find character template to clone in {userPath} or {game}.");
     }
 
-    private static XPerson CreateImportPreviewPerson(ParsedMember member)
+    internal static XPerson PreviewPerson(StringTable body, bool child, bool female, string skin, bool pet = false, bool dog = false)
     {
         static (string, string) Pair(string value)
         {
@@ -1259,14 +1272,14 @@ internal static class NeighborhoodEdits
         }
 
         var parts = Enumerable.Repeat((string.Empty, string.Empty), 5).ToArray();
-        parts[0] = Pair(member.BodyTable.GetString(1, 1));
-        if (!member.IsPet)
+        parts[0] = Pair(body.GetString(1, 1));
+        if (!pet)
         {
-            var handCode = member.IsChild ? 'u' : (member.IsFemale ? 'f' : 'm');
-            var handTex = "huao" + member.Skin;
+            var handCode = child ? 'u' : (female ? 'f' : 'm');
+            var handTex = "huao" + skin;
             parts[2] = ($"h{handCode}lo.apr", handTex);
             parts[3] = ($"h{handCode}ro.apr", handTex);
-            parts[4] = Pair(member.BodyTable.GetString(2, 1));
+            parts[4] = Pair(body.GetString(2, 1));
         }
 
         var character = new PersonCharacter(0, 0, parts, [], [string.Empty, string.Empty, string.Empty], 3, new float[9]);
@@ -1275,11 +1288,11 @@ internal static class NeighborhoodEdits
             SavedCharacter = character,
             Position = new ObjectPosition(64 * 16, 64 * 16, 1)
         };
-        person[PersonData.PersonAge] = (short)(member.IsChild ? 9 : 27);
+        person[PersonData.PersonAge] = (short)(child ? 9 : 27);
         person[ObjectData.Direction] = 3;
-        person.AnimatorBodyStringMode = (short)(member.IsPet
-            ? (member.IsDog ? (member.IsFemale ? 3 : 2) : (member.IsFemale ? 5 : 4))
-            : (member.IsFemale ? 1 : 0));
+        person.AnimatorBodyStringMode = (short)(pet
+            ? (dog ? (female ? 3 : 2) : (female ? 5 : 4))
+            : (female ? 1 : 0));
         return person;
     }
 

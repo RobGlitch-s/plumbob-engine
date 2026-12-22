@@ -337,7 +337,8 @@ public sealed class SimulationBridge : IDisposable
                 long prepStamp = Stopwatch.GetTimestamp();
                 AppLog.Info(FormattableString.Invariant(
                     $"Preparing neighborhood data (profile='{ProfileId}', neighborhood={Neighborhood}, house={house})..."));
-                var (profilePath, userDataPath) = SimulationHost.PrepareNeighborhood(content.Root, DataRoot, ProfileId, Neighborhood);
+                var (profilePath, userDataPath) = SimulationHost.PrepareNeighborhood(content.Root, DataRoot, ProfileId,
+                    Neighborhood, (byte)content.Language.Code);
                 AppLog.Info(FormattableString.Invariant(
                     $"Neighborhood data ready at {userDataPath} ({Stopwatch.GetElapsedTime(prepStamp).TotalMilliseconds:0} ms)."));
 

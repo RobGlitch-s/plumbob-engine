@@ -31,7 +31,7 @@ internal static partial class SceneExporter
         int zoom,
         List<Texture> textures,
         Dictionary<string, byte[]> files,
-        Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int> wallTextures,
+        Dictionary<(ushort Pattern, WallStyleArt Style, int Frame, bool Down, int Zoom, bool SealTop), int> wallTextures,
         HashSet<string>? missingResources,
         bool sealTop = false)
     {
@@ -41,7 +41,9 @@ internal static partial class SceneExporter
             return -1;
         }
         var effectiveSealTop = sealTop && !down;
-        var key = (pattern, styleArt.File, styleArt.SpriteBase, styleArt.BaseStyle, frame, down, zoom, effectiveSealTop);
+        var (gapStart, gapEnd) = styleArt.DoorGap;
+        if (gapStart == 0 && gapEnd == DiagonalWidth) return -1;
+        var key = (pattern, styleArt, frame, down, zoom, effectiveSealTop);
         if (wallTextures.TryGetValue(key, out var cached)) return cached;
         IffFile patternFile;
         ushort patternSpriteId;
@@ -135,6 +137,16 @@ internal static partial class SceneExporter
         }
         var patternSprite = CachedSprite(patternFile, patternChunk);
         var maskSprite = CachedSprite(maskFile, maskChunk);
+        IndexedFrame? opening = null;
+        if (frame is 2 or 3 && (styleArt.File is not null || styleArt.BaseStyle is 3 or 5 or 6 or 15))
+        {
+            var solid = wallArtwork.Find(ResourceType.Spr1, WallMaskId(1, down, zoom));
+            if (solid is null) return -1;
+            maskSprite = CachedSprite(wallArtwork, solid);
+            if (!down && frame == 2 && maskFile.Find(ResourceType.Spr1, ResolveWallMaskId(styleArt, false, 2)) is { } near &&
+                CachedSprite(maskFile, near).Frames is [_, var straight, ..])
+                opening = straight;
+        }
         if (frame >= patternSprite.Frames.Count || frame >= maskSprite.Frames.Count)
         {
             missingResources?.Add($"wall:{pattern}:style:{styleArt.BaseStyle}:zoom:{zoom}:frame:{frame}");
@@ -148,7 +160,8 @@ internal static partial class SceneExporter
             return -1;
         }
         TrimCacheIfNeeded(wallRgbaBytesCache, 2048);
-        var rendered = wallRgbaBytesCache.GetOrAdd((patternFile, patternChunk.Id, maskFile, maskChunk.Id, frame, zoom, effectiveSealTop), k =>
+        var rendered = wallRgbaBytesCache.GetOrAdd((patternFile, patternChunk.Id, maskFile, maskChunk.Id, frame, zoom, effectiveSealTop,
+            styleArt.DiagonalPortal?.Guid, styleArt.Reverse, styleArt.Layout, styleArt.DoorGap), k =>
         {
             var mask = maskSprite.Frames[k.Frame];
             var topPad = k.SealTop ? (k.Zoom switch { 0 => 1, 2 => 4, _ => 2 }) : 0;
@@ -172,6 +185,7 @@ internal static partial class SceneExporter
                 buffer[at + 2] = color.Blue;
                 buffer[at + 3] = visible ? (byte)255 : (byte)0;
             }
+            if (gapEnd > gapStart) CutLoweredDoor(buffer, art.Width, outHeight, k.Frame, gapStart, gapEnd);
             if (styleArt.File is null && IsFenceStyle(styleArt.BaseStyle))
             {
                 SoftenBakedRim(buffer, art.Width, outHeight);
@@ -203,9 +217,14 @@ internal static partial class SceneExporter
                     }
                 }
             }
+            if (opening is not null) CutDiagonalOpening(buffer, art.Width, outHeight, opening, styleArt);
             return (art.Width, outHeight, buffer);
         });
         var styleName = styleArt.File is null ? styleArt.BaseStyle.ToString() : $"obj{styleArt.SpriteBase}";
+        if (gapEnd > gapStart) styleName += $"-door-{gapStart}-{gapEnd}";
+        if (opening is not null) styleName += "-" + Convert.ToHexString(SHA256.HashData(maskChunk.Data.Span).AsSpan(0, 8));
+        if (opening is not null && styleArt.DiagonalPortal is { } window)
+            styleName += $"-{window.Guid:x8}-{(styleArt.Reverse ? 1 : 0)}-{styleArt.Layout.Inset}-{(int)styleArt.Layout.Joins}";
         var sealSuffix = effectiveSealTop ? "-s" : "";
         var name = $"wall-{pattern}-{styleName}-{frame}-{(down ? "down" : "up")}-{zoom}{sealSuffix}.rgba";
         files[name] = rendered.Bytes;
@@ -428,6 +447,11 @@ internal static partial class SceneExporter
         }
     }
 
+    private static float WallMountExtra(LotFoundation? foundation, int flags2, int placement, int direction, float x, float y) =>
+        foundation is null || (flags2 & 0xc000) == 0
+            ? 0f
+            : MathF.Max(0f, foundation.WallObjectLift((int)MathF.Floor(x), (int)MathF.Floor(y), direction, placement) - foundation.PointLift(x, y));
+
     internal static bool TryBuildPlacementGhost(
         ObjectRegistry registry,
         SimulationWorld world,
@@ -543,6 +567,8 @@ internal static partial class SceneExporter
                 else
                 {
                     position = RootPosition(entity.Position);
+                    position.Z += WallMountExtra(kept.StoryFoundation(entity.Position.Height), entity[ObjectData.FlagField2],
+                        entity[ObjectData.WallPlacementFlags], entity[ObjectData.Direction], position.X, position.Y) / 40f;
                 }
                 objectPositions.Add(entity, position);
                 return true;
@@ -577,6 +603,16 @@ internal static partial class SceneExporter
 
             var entityLevel = entity.Position.Height;
             var subtileRoom = ResolveGhostSubtileRoom(world.LotRoomMaps.GetValueOrDefault(entityLevel), origin, entity);
+            if (world.DiagonalMount(entity, entity.Position) != 0)
+            {
+                var x = entity.Position.X >> 4;
+                var y = entity.Position.Y >> 4;
+                origin.Z = EntityTransform.StoryBase(entityLevel) + (ElevationAt(kept.Heights, kept.BaseHeight, x, y) +
+                    (kept.StoryFoundation(entityLevel)?.TileTopLift(x, y) ?? 0f)) / 40f;
+                AppendDiagonalMount(world, registry, entry, entity, entity[ObjectData.Graphic], origin, camera,
+                    subtileRoom, textures, files, spriteTextures, sprites);
+                continue;
+            }
             AppendDgrpGhostSprites(
                 entry, guid, entity.Id, entity[ObjectData.Graphic], origin, entity[ObjectData.Direction],
                 entityLevel, camera, house, subtileRoom, IsHierarchyContained(entity),
@@ -979,7 +1015,7 @@ internal static partial class SceneExporter
 
         var textures = new List<Texture>();
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var wallTextures = new Dictionary<(ushort Pattern, IffFile? File, ushort SpriteBase, ushort BaseStyle, int Frame, bool Down, int Zoom, bool SealTop), int>();
+        var wallTextures = new Dictionary<(ushort Pattern, WallStyleArt Style, int Frame, bool Down, int Zoom, bool SealTop), int>();
         var wallSplitTextures = new Dictionary<(int Left, int Right), int>();
         var wallDepthTextures = new Dictionary<(int Configuration, int Width, int Height), int>();
         var sprites = new List<SceneSprite>();
@@ -1035,14 +1071,15 @@ internal static partial class SceneExporter
                 var style = NormalizedWallStyle(storedStyle);
                 if (style != 1 || !changedWalls.Contains((sourceX, sourceY, wallLevel, sourceDirection))) return;
                 var faceDown = levelForcedDown || Cutaway(neighbourX, neighbourY);
-                if (faceDown && IsDoorEdge(ownerX, ownerY, side, storedStyle)) return;
                 var sealTop = !faceDown && (side == 0 ? CoveredByUpperSide0(ownerX, ownerY) : CoveredByUpperSide1(ownerX, ownerY));
                 var patternSlot = neighbourX < sourceX ? 4 : neighbourX > sourceX ? 7 : neighbourY < sourceY ? 5 : 6;
                 var pattern = previewWalls.GetPattern(sourceX, sourceY, patternSlot);
                 var objectStyle = objectStyles.GetValueOrDefault((wallLevel, ownerX, ownerY, side));
-                var wallStyle = faceDown && IsWindowEdge(ownerX, ownerY, side, storedStyle)
-                    ? WallStyleArt.Base(1)
-                    : ResolveWallStyle(style, objectStyle);
+                var wallStyle = faceDown && IsDoorEdge(ownerX, ownerY, side, storedStyle)
+                    ? LoweredDoorStyle(wallArtwork, objectStyle, storedStyle, face)
+                    : faceDown && IsWindowEdge(ownerX, ownerY, side, storedStyle)
+                        ? WallStyleArt.Base(1)
+                        : ResolveWallStyle(style, objectStyle);
                 var texture = WallTexture(pattern, wallStyle, face, faceDown, 1, sealTop);
                 if (texture < 0) return;
                 var altitude = (Elevation(sourceX, sourceY) + (kept.StoryFoundation(wallLevel)?.EdgeLift(sourceX, sourceY, neighbourX, neighbourY) ?? 0f)) / 40f +
@@ -1065,7 +1102,7 @@ internal static partial class SceneExporter
                     ArchitectureDepth(face + 4, texture), interval.Near, interval.Far,
                     Wall: new WallSide(sourceX, sourceY, wallLevel, sourceDirection),
                     Level: wallLevel, Room: faceRoom,
-                    ArchitectureDepth: new WallDepth(sourceX, sourceY, wallLevel, face + 4),
+                    ArchitectureDepth: new WallDepth(sourceX, sourceY, wallLevel, face + 4, pattern, style),
                     Near: Zoom(pattern, wallStyle, 2, 2f, NearWallRectangles, face, face, faceDown, sealTop),
                     Far: Zoom(pattern, wallStyle, 0, 0.5f, FarWallRectangles, face + 8, face, faceDown, sealTop)));
             }
@@ -1084,7 +1121,6 @@ internal static partial class SceneExporter
                 var style = storedStyle;
                 var diagDown = levelForcedDown ||
                     (levelCutaway && IsSolidWallStyle(style) && cutawayMask is not null && cutawayMask[sourceY * activeLotSize + sourceX]);
-                if (diagDown && IsDoorEdge(sourceX, sourceY, 1, storedStyle)) return;
                 var sealTop = !diagDown && IsSolidWallStyle(style) &&
                     CoveredByUpperDiagonal(sourceX, sourceY, sourceDiag);
                 var extraDiagTop = face == 3 && sealTop ? 2 : 0;
@@ -1095,9 +1131,11 @@ internal static partial class SceneExporter
                 var pattern = primaryPattern != 0 ? primaryPattern : secondaryPattern;
                 var leftPattern = secondaryPattern != 0 ? secondaryPattern : primaryPattern;
                 var objectStyle = objectStyles.GetValueOrDefault((wallLevel, sourceX, sourceY, 1));
-                var wallStyle = diagDown && IsWindowEdge(sourceX, sourceY, 1, storedStyle)
-                    ? WallStyleArt.Base(1)
-                    : ResolveWallStyle(style, objectStyle);
+                var wallStyle = diagDown && IsDoorEdge(sourceX, sourceY, 1, storedStyle)
+                    ? LoweredDoorStyle(wallArtwork, objectStyle, storedStyle, face)
+                    : diagDown && IsWindowEdge(sourceX, sourceY, 1, storedStyle)
+                        ? WallStyleArt.Base(1)
+                        : ResolveWallStyle(style, objectStyle);
                 int DiagTexture(int zoom) => face == 3 && leftPattern != pattern
                     ? SplitVerticalWallTexture(WallTexture(leftPattern, wallStyle, face, diagDown, zoom, sealTop),
                         WallTexture(pattern, wallStyle, face, diagDown, zoom, sealTop), textures, files, wallSplitTextures)
@@ -1128,7 +1166,8 @@ internal static partial class SceneExporter
                     ArchitectureDepth(face + 4, texture), interval.Near, interval.Far,
                     Wall: new WallSide(sourceX, sourceY, wallLevel, sourceDirection, Edge: sourceDiag, Side: facingSide),
                     Level: wallLevel, Room: diagRoom,
-                    ArchitectureDepth: new WallDepth(sourceX, sourceY, wallLevel, face + 4),
+                    ArchitectureDepth: new WallDepth(sourceX, sourceY, wallLevel, face + 4, pattern, NormalizedWallStyle(style),
+                        face == 3 && leftPattern != pattern ? leftPattern : null),
                     Near: DiagZoom(2, 2f, NearWallRectangles, face),
                     Far: DiagZoom(0, 0.5f, FarWallRectangles, face + 8)));
             }
