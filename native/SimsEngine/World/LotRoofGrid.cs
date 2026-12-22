@@ -72,7 +72,7 @@ public static class LotRoofGrid
                 ((upperFloors?[x, y] ?? 0) != 0 || (upperObjects.Contains((x, y)) &&
                 localObjects[(x, y)].Any(item => item.TypeRecord?.AutonomyAlternativeTypeFlag == StairsBuildModeType)));
             for (var dy = 0; dy < 2; dy++)
-            for (var dx = 0; dx < 2; dx++) grid.Seed(y * 2 + dy, x * 2 + dx, has && !blocked, blocked);
+            for (var dx = 0; dx < 2; dx++) grid.Seed(y * 2 + dy, x * 2 + dx, has, blocked);
         }
         return grid;
     }

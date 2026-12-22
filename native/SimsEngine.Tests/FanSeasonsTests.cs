@@ -1,4 +1,5 @@
 using SimsEngine.Simulation;
+using SimsSimulation;
 using Xunit;
 
 namespace SimsEngine.Tests;
@@ -30,6 +31,29 @@ public sealed class FanSeasonsTests
             world[SimulationGlobal.Hour] = (short)hour;
             seasons.Update(world);
         }
+    }
+
+    [Theory]
+    [InlineData(100, 0, "1.00/0.00")]
+    [InlineData(100, 100, "1.00/1.00")]
+    [InlineData(0, 100, "0.00/1.00")]
+    [InlineData(0, 0, null)]
+    public void VacantLotsKeepSavedGroundWhenTheSeasonsPackSuspendsWeather(short snow, short leaves, string? key)
+    {
+        var world = World(house: 8);
+        world.FanSeasons = Seasons();
+        world.Globals[41] = snow;
+        world.Globals[42] = leaves;
+        world.FanSeasons.Update(world);
+        world[SimulationGlobal.SimlessBuildMode] = 1;
+
+        Assert.Equal(key, FanSeasonsGround.KeyFor(world, 8, presented: true));
+        Assert.Equal(key, FanSeasonsGround.For(world, null, 8, presented: true)?.Key);
+        Assert.Null(FanSeasonsGround.KeyFor(world, 40, presented: true));
+
+        world[SimulationGlobal.SimlessBuildMode] = 0;
+        Assert.Null(FanSeasonsGround.KeyFor(world, 8, presented: true));
+        Assert.Equal(key, FanSeasonsGround.KeyFor(world, 8, presented: false));
     }
 
     [Fact]

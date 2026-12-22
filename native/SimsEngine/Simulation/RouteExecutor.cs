@@ -18,6 +18,8 @@ public sealed record RouteState(short AnchorObjectId, ObjectPosition Destination
     int AnimatorFollowState = 1, bool EndFollowPending = false, bool FollowPlacementRejected = false,
     int LocomotionFadeEndMils = 0, int PendingFailureFeedbackDepth = -1, short FailureReason = 0)
 {
+    internal int PassageWaitTicks { get; init; }
+    internal int PersonCollisionReplans { get; init; }
     internal IReadOnlyList<RouteExecutor.RouteWaypoint>? MotionPath { get; init; }
     internal int MotionTargetPathIndex { get; init; } = -1;
     internal IReadOnlyList<RouteExecutor.RouteWaypoint>? FollowPath { get; init; }
@@ -549,6 +551,14 @@ internal static partial class RouteExecutor
             return FinishRouteFailure(world, person, route, frame, stack, failureReason: 5);
         }
 
+        const int passageTimeout = 240;
+        const int passageRetryInterval = 24;
+        if (route.PassageWaitTicks % passageRetryInterval != 0)
+        {
+            person.NativeRoute = route with { PassageWaitTicks = route.PassageWaitTicks + 1 };
+            frame.Waiting = true;
+            return PrimitiveResult.Stop;
+        }
         var pendingTarget = route.MotionTargetX != int.MinValue;
         IReadOnlyList<RouteWaypoint>? followedPath = route.LookTowardsFollow ? route.FollowPath : pendingTarget ? route.MotionPath : null;
         List<RouteWaypoint>? plannedPath = null;
@@ -563,9 +573,18 @@ internal static partial class RouteExecutor
                     : null,
                 allowCrossRoom: isGhost || route.DirectPositionRequest || person.NativeRouteParents.Count != 0))
         {
+            if (route.PassageWaitTicks < passageTimeout && (route.PassageWaitTicks > 0 ||
+                RequestPassage(world, person, anchor, route, stack,
+                    isGhost || route.DirectPositionRequest || person.NativeRouteParents.Count != 0)))
+            {
+                person.NativeRoute = route with { PassageWaitTicks = route.PassageWaitTicks + 1 };
+                frame.Waiting = true;
+                return PrimitiveResult.Stop;
+            }
             Trace(world, person, anchor.Id, route.Destination, "path-rejected", "no route path to selected destination");
             return EndFollowAndClearRoute(world, person, route, frame, stack, failureReason: 1);
         }
+        if (route.PassageWaitTicks > 0) person.NativeRoute = route = route with { PassageWaitTicks = 0 };
         IReadOnlyList<RouteWaypoint> path = followedPath ?? plannedPath!;
 
         if (route.AnimatorFollowState == 2)

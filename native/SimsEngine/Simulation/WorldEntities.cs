@@ -683,7 +683,7 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
                 : Clip.FrameCount * (1000f / 30f);
             var scale = MathF.Abs(PracticeScale);
             var frameInterval = scale > 0f ? poseDuration / (Clip.FrameCount * scale) : float.PositiveInfinity;
-            InterpolatePose = frameInterval + frameInterval > elapsedMils;
+            InterpolatePose = elapsedMils <= 42 || frameInterval + frameInterval > elapsedMils;
         }
         else InterpolatePose = false;
         if (animatorMils is { } appliedMils) LastPracticeApplyMils = appliedMils;

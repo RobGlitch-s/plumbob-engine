@@ -1285,6 +1285,22 @@ public sealed class AnimationE2ETests
         AssertFiniteParts(dogParts);
     }
 
+    [InstalledTheory]
+    [InlineData(2, "dog", "d2o-stand-still")]
+    [InlineData(4, "kat", "k2o-stand-breathe-loop")]
+    public void PetBeforeFirstTickUsesInstalledStance(short mode, string rig, string clip)
+    {
+        var game = E2EHarness.RequireGameDir(5);
+        var boot = WorldBootstrap.Load(game, Path.Combine(game, "UserData", "Houses", "House05.iff"));
+        var geometry = AvatarSceneGeometry.For(game, boot.Registry);
+        var (skeleton, animation, curves) = LoadRealSkeletonAndAnim(game, boot.Registry, rig, clip);
+        var pet = new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType)) { AnimatorBodyStringMode = mode };
+        var pose = geometry.BasePose(pet, skeleton);
+        Assert.Equal(Pose.Sample(skeleton, animation, curves, 0).ToArray(), pose.ToArray());
+        Assert.NotEqual(Pose.BindPose(skeleton).ToArray(), pose.ToArray());
+        Assert.Null(pet.BackgroundAnimationPlayback);
+    }
+
     [Fact]
     [Trait("Tier", "Tier2")]
     [Trait("Feature", "F07")]

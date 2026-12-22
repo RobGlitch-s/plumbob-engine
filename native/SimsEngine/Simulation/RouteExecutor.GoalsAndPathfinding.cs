@@ -697,7 +697,35 @@ internal static partial class RouteExecutor
         }
     }
 
-    internal static bool MoveOutOfWay(SimulationWorld world, XPerson blocker, int priority)
+    private static bool RequestPassage(SimulationWorld world, XPerson person, XObject anchor, RouteState route,
+        TreeStack? stack, bool allowCrossRoom)
+    {
+        if (HasMoveAsideAction(person) || person[PersonData.Sitting] != 0) return false;
+        foreach (var other in world.WalkOrder.OfType<XPerson>().ToArray())
+        {
+            if (other == person || other == anchor || other.Position.Height != person.Position.Height ||
+                other.RoomWord84 != person.RoomWord84 || other[PersonData.Sitting] != 0 ||
+                world.ResolveParentContainer(other) is not null ||
+                GetDistanceToPrimitive.DistanceBetween(person, other) > 3.0) continue;
+
+            var preview = TryBuildFloorPartition(world, person, anchor, allowCrossRoom, stack, yielding: other);
+            if (preview is null) continue;
+            try
+            {
+                if (!TryPathWithPartition(preview, route.Destination, out _, out _, other)) continue;
+            }
+            finally
+            {
+                preview.Release();
+            }
+            if (other.NativeRoute is not null || HasMoveAsideAction(other)) return true;
+            var priority = person.ActivePriority != 0 ? person.ActivePriority : person.CurrentActionRecord?.Threshold ?? 0;
+            return MoveOutOfWay(world, other, priority, clearance: 48);
+        }
+        return false;
+    }
+
+    internal static bool MoveOutOfWay(SimulationWorld world, XPerson blocker, int priority, int clearance = 16)
     {
         if (HasMoveAsideAction(blocker)) return false;
         var aside = world.ObjectFactory?.Invoke(0x7c4);
@@ -713,9 +741,9 @@ internal static partial class RouteExecutor
             aside.RoutingSlots.Insert(0, new RoutingSlotRequest
             {
                 Flags = 0x2100u | (1u << 0) | (1u << 2) | (1u << 4) | (1u << 6),
-                MinProximity = 16,
+                MinProximity = clearance,
                 MaxProximity = 80,
-                OptimalProximity = 16,
+                OptimalProximity = clearance,
                 Standing = 1,
                 Facing = -3,
             });
@@ -1063,7 +1091,7 @@ internal static partial class RouteExecutor
     private static FloorPartition? TryBuildFloorPartition(SimulationWorld world, XPerson person, XObject anchor,
         bool allowCrossRoom = true, TreeStack? stack = null,
         (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null,
-        ObjectPosition? landing = null)
+        ObjectPosition? landing = null, XPerson? yielding = null)
     {
         if (!world.LotRoomMaps.TryGetValue(person.Position.Height, out var map))
             return null;
@@ -1101,7 +1129,7 @@ internal static partial class RouteExecutor
         {
         foreach (var item in world.WalkOrder.ToArray())
         {
-            if (item.Id == person.Id || item.Position.Height != person.Position.Height) continue;
+            if (item == yielding || item.Id == person.Id || item.Position.Height != person.Position.Height) continue;
             if (world.ResolveParentContainer(item) is not null)
                 continue;
 
@@ -1607,7 +1635,7 @@ internal static partial class RouteExecutor
     }
 
     private static bool TryPathWithPartition(FloorPartition partition, ObjectPosition destination,
-        out List<RouteWaypoint> path, out double pathCost)
+        out List<RouteWaypoint> path, out double pathCost, XPerson? yielding = null)
     {
         path = [];
         pathCost = double.PositiveInfinity;
@@ -1706,6 +1734,9 @@ internal static partial class RouteExecutor
                 var cell = cells[id];
                 var candidate = new ObjectPosition(cell.CenterX, cell.CenterY, person.Position.Height);
                 var allowed = Walkable(world, person, anchor, candidate, writeCandidateResults: false, stack: stack);
+                if (!allowed && yielding is not null && world.LastPlacementFailureCode == 0x0b &&
+                    world.LastPlacementBlockingObjectId == yielding.ClockManagerIndex)
+                    allowed = true;
                 if (!allowed &&
                     partition.StartOverlappingObjectKeys is { Count: > 0 } startOverlapKeys &&
                     IsStartOverlapCollar(id) &&

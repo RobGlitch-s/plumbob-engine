@@ -5,7 +5,7 @@
     <TargetFramework>net9.0</TargetFramework>
     <AssemblyName>SimsSDL</AssemblyName>
     <RootNamespace>SimsSDL</RootNamespace>
-    <Version>0.9.12</Version>
+    <Version>0.9.13</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>..\..\dist\sims1-icon.ico</ApplicationIcon>

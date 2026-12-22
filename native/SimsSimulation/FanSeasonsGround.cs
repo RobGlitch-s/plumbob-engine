@@ -41,8 +41,9 @@ internal sealed class FanSeasonsGround
 
     private static (float Snow, float Leaf)? Amounts(SimulationWorld? world, short house, bool presented)
     {
-        if (presented || world?.FanSeasons is not { } seasons || SceneExporter.TerrainType(house) is not (0 or 2 or 4) || !FanSeasons.IsSeasonalHouse(house))
+        if (world?.FanSeasons is not { } seasons || SceneExporter.TerrainType(house) is not (0 or 2 or 4) || !FanSeasons.IsSeasonalHouse(house))
             return null;
+        if (presented && world[SimulationGlobal.SimlessBuildMode] == 0) return null;
         var state = seasons.State(world);
         var snow = MathF.Round(Math.Clamp(state.SnowCover, 0f, 1f) * Steps) / Steps;
         var leaf = MathF.Round(Math.Clamp(state.LeafCover, 0f, 1f) * Steps) / Steps;

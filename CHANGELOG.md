@@ -2,6 +2,18 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.13] - 2026-12-23
+
+### Build and Buy
+
+- Automatic roofs no longer appear between stories on tall buildings. Exposed lower rooms still get their own roofs.
+- Vacant winter lots in Seasonbrooke keep their snow in Build and Buy when the Seasons pack is enabled. Saved autumn leaves stay visible too.
+
+### Sims and pets
+
+- Sims can ask someone blocking a narrow path to step aside. They also retry a blocked route when walking or boarding a cab.
+- Cats and dogs start in their standing pose and no longer restart their idle animation every tick. Walking looks smoother between simulation ticks.
+
 ## [0.9.12] - 2026-12-22
 
 ### Visitor hotfix
