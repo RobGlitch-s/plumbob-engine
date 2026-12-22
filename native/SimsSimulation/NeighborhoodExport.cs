@@ -548,7 +548,8 @@ internal static class NeighborhoodExport
             var path = Path.Combine(userPath, "Map", "Lots.json");
             if (File.Exists(path))
                 footprints = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, int[]>>(File.ReadAllBytes(path));
-            if (mode == 1 || footprints != null)
+            if (mode == 1 || footprints != null || Neighborhoods.ImportedLayout(userPath) == "unleashed" ||
+                Path.GetFileName(art).Equals(Neighborhoods.UnleashedMap, StringComparison.OrdinalIgnoreCase))
             {
                 backgroundImagePath = "neighborhood/NScreen.bmp";
                 File.Copy(art, Path.Combine(outputDirectory, "NScreen.bmp"), overwrite: true);

@@ -56,6 +56,35 @@ public sealed class NeighborhoodImportTests : IDisposable
     }
 
     [InstalledFact]
+    public void UnleashedBitmapWithoutNeighborhoodFileSurvivesImportAndReopening()
+    {
+        string game = TestGameLocator.Locate()!;
+        var content = new GameContent(game);
+        var bitmap = content.Read("UIGraphics/Community/NScreen_unleashed.bmp");
+        string path = Path.Combine(_temp.FullName, "Bay.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            Add(zip, "Bay/neighborhoodul.bmp", bitmap);
+            Add(zip, "Bay/neighborhoodul0.jpg", []);
+            Add(zip, "Bay/LotLocations.iff", File.ReadAllBytes(Path.Combine(game, "TemplateCommunity", "LotLocations.iff")));
+        }
+        var result = SaveManager.TryImportNeighborhood(game, _temp.FullName, "player", path)!;
+        string town = Path.Combine(Profile, Town.DirectoryName(result.Number));
+        Assert.Equal("unleashed", Town.ImportedLayout(town));
+        Assert.True(File.Exists(Path.Combine(town, "Neighborhood.iff")));
+        foreach (int mode in new[] { 1, 4 })
+        {
+            var export = SimsSDL.Client.NeighborhoodExport.CreateSynchronously(content, _temp.FullName, _temp.FullName,
+                mode: mode, neighborhood: result.Number, nativeEngine: true);
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(export.Manifest));
+            var root = manifest.RootElement;
+            Assert.Empty(root.GetProperty("animationLayers").EnumerateArray());
+            Assert.Equal(bitmap, File.ReadAllBytes(Path.Combine(export.Session, root.GetProperty("backgroundImagePath").GetString()!)));
+            if (mode == 1) File.Move(Town.CustomMap(town)!, Path.Combine(town, "NeighborhoodUL.BMP"));
+        }
+    }
+
+    [InstalledFact]
     public void ProjectBecomesPlayableLotsAndSurvivesReopening()
     {
         string game = TestGameLocator.Locate()!;

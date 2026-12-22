@@ -2,6 +2,13 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.11] - 2026-12-22
+
+### Seasonbrooke hotfix
+
+- Fixed Seasonbrooke showing the default neighborhood background. Plumbob Engine now reads the included `neighborhoodul.bmp` in ZIP imports and existing neighborhood folders.
+- To install Seasonbrooke, drag `Seasonbrooke.zip` onto the neighborhood selection screen. This creates a new neighborhood and leaves existing saves intact.
+
 ## [0.9.10] - 2026-12-22
 
 ### Build and Buy

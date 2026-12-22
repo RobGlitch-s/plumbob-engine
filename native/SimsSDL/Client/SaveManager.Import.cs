@@ -19,6 +19,7 @@ public static partial class SaveManager
     ];
 
     private static bool IsMap(string name) =>
+        name.Equals(Neighborhoods.UnleashedMap, StringComparison.OrdinalIgnoreCase) ||
         name.Equals("NScreen.bmp", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("NScreen_unleashed.bmp", StringComparison.OrdinalIgnoreCase);
 
