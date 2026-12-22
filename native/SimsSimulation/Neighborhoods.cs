@@ -195,7 +195,7 @@ public static class Neighborhoods
             visible.UnionWith(ProfileBootstrap.LegacyNeighborhoods(ProfileBootstrap.LegacyRoot(gameRoot)).Keys.Except(deleted));
             foreach (int n in Installed(gameRoot))
             {
-                if (!deleted.Contains(n) && HasNeighborhoodIff(savesRoot, n))
+                if (!deleted.Contains(n) && HasNeighborhoodIff(gameRoot, n))
                     visible.Add(n);
             }
         }
