@@ -48,12 +48,15 @@ public static class Neighborhoods
         return null;
     }
 
+    internal const string UnleashedMap = "neighborhoodul.bmp";
+
     internal static string? CustomMap(string userPath)
     {
         var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive };
         if (!Directory.Exists(userPath)) return null;
         var map = Directory.EnumerateDirectories(userPath, "Map", options).FirstOrDefault();
-        return map is null ? null : Directory.EnumerateFiles(map, "NScreen.bmp", options).FirstOrDefault();
+        return (map is null ? null : Directory.EnumerateFiles(map, "NScreen.bmp", options).FirstOrDefault())
+            ?? Directory.EnumerateFiles(userPath, UnleashedMap, options).FirstOrDefault();
     }
 
     internal static void LoadScriptVariables(SimulationWorld world, string? neighborhoodPath) =>
