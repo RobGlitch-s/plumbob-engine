@@ -49,6 +49,10 @@ public static class InteractionTestEvaluator
             (gender & 6) != 0 && person[PersonData.GreetStatus] == 0 && target[ObjectData.Room] != 0)
             eligible = false;
 
+        if (eligible && interaction is { ActionTree: 8280, GuardTree: 8281 } && target is XPerson partner &&
+            (partner == person || PersonAgeCategory.IsChild(person) || PersonAgeCategory.IsChild(partner) ||
+             PersonAgeCategory.IsPet(person) || PersonAgeCategory.IsPet(partner)))
+            eligible = false;
         if (eligible && autonomy && world.RestrictStray(person) && world.IsInteriorRoom(target.RoomWord84))
             eligible = false;
 

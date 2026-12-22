@@ -11,6 +11,7 @@ All notable changes to **Plumbob Engine** are documented in this file.
 
 ### Sims and pets
 
+- Adult Sims can propose marriage to a partner of the same sex. Move In remains available, and romantic interactions use the same acceptance thresholds for all couples.
 - Sims can ask someone blocking a narrow path to step aside. They also retry a blocked route when walking or boarding a cab.
 - Cats and dogs start in their standing pose and no longer restart their idle animation every tick. Walking looks smoother between simulation ticks.
 
