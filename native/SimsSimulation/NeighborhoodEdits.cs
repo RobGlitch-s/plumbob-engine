@@ -436,6 +436,8 @@ internal static class NeighborhoodEdits
         var library = GlobalLibrary.Open(game);
         var world = SavedLotObjectLoader.Load(lot, registry, library, language);
         var tiles = LotTiles.Read(lot);
+        // Lakes and other water stay: they are part of the land, not something the family built.
+        var water = LotWater.Read(lot);
 
         world[SimulationGlobal.LotHasHouse] = 0;
         world[SimulationGlobal.LotSize] = 0;
@@ -459,6 +461,7 @@ internal static class NeighborhoodEdits
             var tileY = entity.Position.Y >> 4;
             var buildable = tileX is >= 0 and < LotWalls.Size && tileY is >= 0 and < LotWalls.Size && tiles.Buildable(tileX, tileY, 1);
             if (!LeavesOnEvict(entity) && inWorld && (stays || !buildable)) continue;
+            if (!LeavesOnEvict(entity) && inWorld && entity.Position.Height == 1 && water.IsWater(tileX, tileY)) continue;
             if (entity.MultiTileMasterId != 0 && world.ObjectById(entity.MultiTileMasterId) is { } master)
                 world.RemoveCreatedObjectGroup(master);
             else
@@ -476,13 +479,14 @@ internal static class NeighborhoodEdits
             {
                 if (!tiles.InsideLot(x, y) || (level == 1 && !tiles.Buildable(x, y, 1))) continue;
                 walls[x, y].Clear();
+                if (level == 1 && water.IsWater(x, y)) continue;
                 floors[x, y] = 0;
             }
             if (level == 1)
             {
                 for (var x = 0; x < LotWalls.Size; x++)
                 for (var y = 0; y < LotWalls.Size; y++)
-                    if (floors[x, y] > 65533) floors[x, y] = 0;
+                    if (floors[x, y] == 65535 || (floors[x, y] == 65534 && !water.IsWater(x, y))) floors[x, y] = 0;
             }
             lot = floors.WriteTo(walls.WriteTo(lot));
         }
@@ -498,14 +502,6 @@ internal static class NeighborhoodEdits
                 pool.RemovePool(x, y);
             pool.RebuildDeck(LotTiles.Read(lot), LotTerrain.Read(lot), LotWalls.Read(lot, 1));
             lot = pool.WriteTo(lot);
-        }
-        if (lot.Find(arryType, 10) is not null)
-        {
-            var water = LotWater.Read(lot);
-            for (var x = 0; x < LotWalls.Size; x++)
-            for (var y = 0; y < LotWalls.Size; y++)
-                water.ClearWater(x, y);
-            lot = water.WriteTo(lot);
         }
         var roof = LotRoof.Read(lot);
         if (roof.Present)
