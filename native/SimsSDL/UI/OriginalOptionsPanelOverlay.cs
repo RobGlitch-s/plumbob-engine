@@ -81,6 +81,11 @@ public sealed class OriginalOptionsPanelOverlay
         [JsonPropertyName("fullscreen")]
         public bool Fullscreen { get; set; } = false;
 
+        // Windows only: draw with Vulkan instead of Direct3D 12. Read at startup by GPUContext,
+        // so a change takes effect the next time the game starts.
+        [JsonPropertyName("vulkanRenderer")]
+        public bool VulkanRenderer { get; set; } = true;
+
         [JsonPropertyName("uiScale")]
         public float? UIScale { get; set; } = null;
 
@@ -129,7 +134,8 @@ public sealed class OriginalOptionsPanelOverlay
         SharpText,
         Fullscreen,
         SmoothEdges,
-        FsrUpscaling
+        FsrUpscaling,
+        VulkanRenderer
     }
 
     private abstract record PopupTopic
@@ -293,7 +299,7 @@ public sealed class OriginalOptionsPanelOverlay
         {
             0 => "Scene Graphics",
             1 => "Display & Interface",
-            2 => "Sprite Quality",
+            2 => "Quality & Renderer",
             _ when ActivePluginSubpage is { } gp => gp.Title,
             _ => "Scene Graphics",
         },
@@ -591,6 +597,13 @@ public sealed class OriginalOptionsPanelOverlay
                 const string fsrBody = "When you zoom in, draws the lot at the original art size and upscales it with AMD FidelityFX Super Resolution 1.0, for clean lines on floors, walls and objects instead of pixel stair-steps. Needs Anti-alias.";
                 _playAbout[option] = fsrBody;
                 _slidePopups[topic] = MakePopupText(topic, fsrTitle, fsrBody, option.PopupAsset());
+            }
+            else if (option == PlayOption.VulkanRenderer)
+            {
+                const string vulkanTitle = "About Vulkan Renderer";
+                const string vulkanBody = "Draws the game with Vulkan instead of Direct3D 12. Vulkan avoids a crash in some NVIDIA drivers when zooming out or moving the camera. Takes effect the next time you start the game.";
+                _playAbout[option] = vulkanBody;
+                _slidePopups[topic] = MakePopupText(topic, vulkanTitle, vulkanBody, option.PopupAsset());
             }
             else if (option == PlayOption.Fullscreen)
             {
@@ -2225,6 +2238,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => 1,
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 1,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 2,
+        OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => 2,
         OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => 2,
         _ => 0,
     };
@@ -2239,6 +2253,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 2,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 0,
         OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => 1,
+        OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => 2,
         _ => (int)option % 4,
     };
 
@@ -2263,6 +2278,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => -1,
         14 => -1,
         15 => -1,
+        16 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2284,6 +2300,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => "Fullscreen",
         14 => "Smooth Edges",
         15 => "FSR Upscaling",
+        16 => "Vulkan Renderer",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2305,6 +2322,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
+        OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2330,6 +2348,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => options.Fullscreen,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => options.SmoothEdges,
         OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling => options.FsrUpscaling,
+        OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => options.VulkanRenderer,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2387,6 +2406,9 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.FsrUpscaling:
                 copy.FsrUpscaling = !copy.FsrUpscaling;
+                break;
+            case OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer:
+                copy.VulkanRenderer = !copy.VulkanRenderer;
                 break;
         }
         return copy;

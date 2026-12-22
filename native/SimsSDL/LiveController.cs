@@ -2583,6 +2583,15 @@ internal sealed partial class LiveController
         {
             FullscreenChangeRequested?.Invoke(updated.Fullscreen);
         }
+        if (option == OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer && !updated.VulkanRenderer)
+        {
+            // Choosing Direct3D 12 again also forgets an old automatic Vulkan fallback, so the choice sticks.
+            try { File.Delete(Path.Combine(Path.GetDirectoryName(PlayOptionsURL)!, "gpu-driver-fallback.txt")); } catch { }
+        }
+        if (option == OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer)
+        {
+            Log($"Vulkan Renderer option set to {updated.VulkanRenderer}; takes effect after a restart.");
+        }
 
         SavePlayOptions(updated);
     }

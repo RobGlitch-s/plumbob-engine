@@ -469,7 +469,28 @@ public sealed class GPUContext : IDisposable
         string? probePath = settingsDir is not null ? Path.Combine(settingsDir, "gpu-driver-probe.txt") : null;
         string? fallbackPath = settingsDir is not null ? Path.Combine(settingsDir, "gpu-driver-fallback.txt") : null;
 
-        if (windowsAuto)
+        bool preferVulkan = windowsAuto && PrefersVulkanRenderer(settingsDir);
+        if (preferVulkan)
+        {
+            // Settings > Graphics > Vulkan Renderer (on by default): Direct3D 12 crashed inside some
+            // NVIDIA drivers when many textures were uploaded at once (zooming out, moving the camera).
+            try
+            {
+                InitializeDevice(SDL_GPU_SHADERFORMAT_SPIRV, "vulkan", validateCorePipeline: false);
+                AppLog.Info("Using Vulkan GPU driver (Vulkan Renderer option).");
+                return;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Vulkan GPU driver initialization failed ({ex.Message}); falling back to Direct3D 12.");
+                ReleaseNative();
+                Interlocked.Exchange(ref _disposed, 0);
+                _owner = null!;
+                TryDeleteFile(fallbackPath);
+            }
+        }
+
+        if (windowsAuto && !preferVulkan)
         {
             string? persisted = TryReadTrimmedFile(fallbackPath);
             if (string.Equals(persisted, "vulkan", StringComparison.OrdinalIgnoreCase))
@@ -523,6 +544,23 @@ public sealed class GPUContext : IDisposable
             ReleaseNative();
             GC.SuppressFinalize(this);
             throw;
+        }
+    }
+
+    private static bool PrefersVulkanRenderer(string? settingsDir)
+    {
+        if (settingsDir is null) return true;
+        try
+        {
+            string path = Path.Combine(settingsDir, "options.json");
+            if (!File.Exists(path)) return true;
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            return !document.RootElement.TryGetProperty("vulkanRenderer", out var value) ||
+                   value.ValueKind != System.Text.Json.JsonValueKind.False;
+        }
+        catch
+        {
+            return true;
         }
     }
 
