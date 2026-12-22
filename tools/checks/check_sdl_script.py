@@ -3595,21 +3595,7 @@ flows = {
         autodismiss
         waitfor neighborhood
         waitfor quiet
-        control Import Family
-        waitfor neighborhood
-        waitfor quiet
-        control Import Family
-        waitfor neighborhood
-        waitfor quiet
-        control Import Family
-        waitfor neighborhood
-        waitfor quiet
-        control Import Family
-        waitfor neighborhood
-        waitfor quiet
-        control Import Family
-        waitfor neighborhood
-        waitfor quiet
+        {pet_imports}
         control house 56
         waitfor lot 900
         waitfor quiet
@@ -4257,7 +4243,11 @@ quit
         if json.loads(settings.read_text()).get("language") != 14:
             return "Play Options did not persist Portuguese"
     script = work / f"{name}.script"
-    script.write_text("\n".join(line.strip() for line in flows[name].format(shots=shots).splitlines()) + "\n")
+    pet_imports = ""
+    if name == "pets":
+        pet_imports = "control Import Family\nwaitfor neighborhood\nwaitfor quiet\n" * len(list(imports.glob("*.FAM")))
+    flow = flows[name].format(shots=shots, pet_imports=pet_imports)
+    script.write_text("\n".join(line.strip() for line in flow.splitlines()) + "\n")
     expected = [Path(line.split(maxsplit=1)[1]) for line in script.read_text().splitlines() if line.startswith("shot ")]
     before = {path: path.stat().st_mtime_ns for path in expected if path.exists()}
     started = time.time()
