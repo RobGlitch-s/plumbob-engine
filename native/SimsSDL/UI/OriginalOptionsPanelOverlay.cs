@@ -82,10 +82,10 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("fullscreen")]
         public bool Fullscreen { get; set; } = false;
 
-        // Windows only: draw with Vulkan instead of Direct3D 12. Read at startup by GPUContext,
-        // so a change takes effect the next time the game starts.
+        // Windows only, experimental (off by default): draw with Vulkan instead of Direct3D 12. Read at
+        // startup by GPUContext, so a change takes effect the next time the game starts.
         [JsonPropertyName("vulkanRenderer")]
-        public bool VulkanRenderer { get; set; } = true;
+        public bool VulkanRenderer { get; set; } = false;
 
         [JsonPropertyName("uiScale")]
         public float? UIScale { get; set; } = null;
@@ -616,8 +616,8 @@ public sealed partial class OriginalOptionsPanelOverlay
             }
             else if (option == PlayOption.VulkanRenderer)
             {
-                const string vulkanTitle = "About Vulkan Renderer";
-                const string vulkanBody = "Draws the game with Vulkan instead of Direct3D 12. Vulkan avoids a crash in some NVIDIA drivers when zooming out or moving the camera. Takes effect the next time you start the game.";
+                const string vulkanTitle = "About Vulkan Renderer (Experimental)";
+                const string vulkanBody = "Experimental. Draws the game with Vulkan instead of Direct3D 12, which avoids a crash in some NVIDIA drivers when zooming out. With the Seasons pack on, stray dots and ghosts of earlier frames can appear. Takes effect the next time you start the game.";
                 _playAbout[option] = vulkanBody;
                 _slidePopups[topic] = MakePopupText(topic, vulkanTitle, vulkanBody, option.PopupAsset());
             }
@@ -2316,7 +2316,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => "Sharp Text",
         13 => "Fullscreen",
         14 => "Smooth Edges",
-        15 => "Vulkan Renderer",
+        15 => "Vulkan (Experimental)",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
