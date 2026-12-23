@@ -100,7 +100,7 @@ internal sealed partial class LiveController
 
                 self._neighborLotsBuilding = null;
                 AppLog.Info($"Neighbor lots: {jobs.Count} around house {key.House} (camera {key.Orientation}, quality {key.Quality}): " +
-                    string.Join(", ", jobs.Select(j => $"house {j.House} at {j.CellX},{j.CellY}")));
+                    string.Join(", ", jobs.Select(j => $"house {j.House} at {j.CellX},{j.CellY} turned {j.Turns}")));
                 self._neighborLotsRendering = new NeighborLotsBuild(key, jobs);
             });
         }

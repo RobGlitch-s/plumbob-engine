@@ -18,6 +18,7 @@ internal sealed partial class LotThumbnailGenerator
         int House,
         int CellX,
         int CellY,
+        int Turns,
         object PreparedScene,
         string ScenePath,
         float SceneWidth,
@@ -101,6 +102,7 @@ internal sealed partial class LotThumbnailGenerator
                 return [];
 
             var streets = ActiveLotStreets(userPath, content.Root, house, lotWidth, lotHeight);
+            StreetBand? activeStreet = streets.Bands.Count > 0 ? streets.Bands[0] : null;
             string charactersPath = Path.Combine(userPath, "Characters");
             (ObjectRegistry registry, GlobalLibrary library) = GetOrLoadRegistryAndLibrary(contentRoot, charactersPath);
             var jobs = new NeighborLotJob?[nearby.Count];
@@ -117,6 +119,26 @@ internal sealed partial class LotThumbnailGenerator
                     var lot = new IffFile(File.ReadAllBytes(neighbor.HousePath), neighbor.HousePath);
                     var world = SavedLotObjectLoader.Load(lot, registry, library, language);
                     world.Clock.Restore(12, 0, 0);
+
+                    // SIMI global 23 holds the lot size; saved arrays keep a 64-cell stride.
+                    int neighborSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= LotFloors.Size
+                        ? world.Globals[23]
+                        : LotFloors.Size;
+                    var neighborBounds = BuildableBounds(lot, neighborSize, neighborSize);
+                    StreetBand? neighborStreet = null;
+                    try
+                    {
+                        var neighborBands = StreetBands(LotFloors.Read(lot, 1), neighborSize, neighborSize, out _, out _);
+                        neighborStreet = neighborBands.Count > 0 ? neighborBands[0] : null;
+                    }
+                    catch
+                    {
+                    }
+
+                    var placement = PlaceNeighbor(neighbor.CellX, neighbor.CellY, lotWidth, lotHeight, activeStreet,
+                        streets.Rows, streets.Columns, neighborSize, neighborSize, neighborStreet, neighborBounds);
+                    int neighborOrientation = (cameraOrientation + placement.Turns) % 4;
+
                     int stories = Math.Clamp(SimsSimulation.SceneExporter.Stories(lot, world), 1, LotScene.MaxSupportedStories);
                     string scenePath = SimsSimulation.SceneExporter.Export(
                         lot,
@@ -128,7 +150,7 @@ internal sealed partial class LotThumbnailGenerator
                         revision: 0,
                         viewLevel: stories,
                         wallMode: "up",
-                        cameraOrientation: cameraOrientation,
+                        cameraOrientation: neighborOrientation,
                         roofsVisible: true,
                         allowPlumbbob: false,
                         lotThumbnail: true);
@@ -138,22 +160,16 @@ internal sealed partial class LotThumbnailGenerator
                     (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath, _gpu);
                     if (scene.OriginX is not float originX || scene.OriginY is not float originY)
                         return;
-                    int neighborWidth = scene.LotWidth ?? lotWidth;
-                    int neighborHeight = scene.LotHeight ?? lotHeight;
+                    int neighborWidth = scene.LotWidth ?? neighborSize;
+                    int neighborHeight = scene.LotHeight ?? neighborSize;
 
-                    // Where the neighbor's lot corner (0, 0) lands in the active lot's world: one lot over in the
-                    // direction it sits on the map, centered along the shared side, then moved off the streets.
-                    float worldX = neighbor.CellX > 0 ? lotWidth : neighbor.CellX < 0 ? -neighborWidth : (lotWidth - neighborWidth) * 0.5f;
-                    float worldY = neighbor.CellY > 0 ? lotHeight : neighbor.CellY < 0 ? -neighborHeight : (lotHeight - neighborHeight) * 0.5f;
-                    if (BuildableBounds(lot, neighborWidth, neighborHeight) is { } bounds)
-                    {
-                        worldY = ClearOfStreets(worldY, bounds.MinY, bounds.MaxY, neighbor.CellY, streets.Rows);
-                        worldX = ClearOfStreets(worldX, bounds.MinX, bounds.MaxX, neighbor.CellX, streets.Columns);
-                    }
-
+                    // The neighbor's world is the active lot's world turned by placement.Turns and moved by
+                    // placement.Offset; seen with the active camera that is the neighbor seen with its own camera
+                    // (turned the same way), shifted by a constant.
                     var camera = Enum.IsDefined(typeof(LotCamera), cameraOrientation) ? (LotCamera)cameraOrientation : LotCamera.TopLeft;
-                    Vector2 activeCorner = camera.CameraPoint(new Vector2(worldX, worldY), new Vector2(lotWidth, lotHeight));
-                    Vector2 neighborCorner = camera.CameraPoint(Vector2.Zero, new Vector2(neighborWidth, neighborHeight));
+                    var neighborCamera = (LotCamera)neighborOrientation;
+                    Vector2 activeCorner = camera.CameraPoint(placement.Offset, new Vector2(lotWidth, lotHeight));
+                    Vector2 neighborCorner = neighborCamera.CameraPoint(Vector2.Zero, new Vector2(neighborWidth, neighborHeight));
                     Vector2 delta = activeCorner - neighborCorner;
                     var projectedDelta = new Vector2((delta.X - delta.Y) * 32f, (delta.X + delta.Y) * 16f);
 
@@ -161,6 +177,7 @@ internal sealed partial class LotThumbnailGenerator
                         neighbor.House,
                         neighbor.CellX,
                         neighbor.CellY,
+                        placement.Turns,
                         prepared,
                         scenePath,
                         scene.Width,
@@ -181,34 +198,23 @@ internal sealed partial class LotThumbnailGenerator
         }).ConfigureAwait(false);
     }
 
-    // Rows (y) and columns (x) of the active lot that carry a street or sidewalk across most of the lot. The
-    // scenery continues those streets past the lot, so no neighbor may cover them.
-    private static (HashSet<int> Rows, HashSet<int> Columns) ActiveLotStreets(string userPath, string gameRoot, int house, int lotWidth, int lotHeight)
+    // A street running along one side of a lot: Outward points from the lot to that side (one of the four axis
+    // directions) and Center is the street's middle line on that axis, in tile units.
+    internal readonly record struct StreetBand(Vector2 Outward, float Center, int Tiles);
+
+    // The active lot's streets: bands ordered by size (the first is the main street), plus every row (y) and
+    // column (x) that carries a street across most of the lot. The scenery continues those streets past the lot,
+    // so no neighbor may cover them.
+    private static (IReadOnlyList<StreetBand> Bands, HashSet<int> Rows, HashSet<int> Columns) ActiveLotStreets(
+        string userPath, string gameRoot, int house, int lotWidth, int lotHeight)
     {
-        var rows = new HashSet<int>();
-        var columns = new HashSet<int>();
         try
         {
             string? path = SimsSimulation.NeighborhoodExport.ResolveUserFile(userPath, gameRoot, Path.Combine("Houses", $"House{house:D2}.iff"));
-            if (path is null || !File.Exists(path))
-                return (rows, columns);
-            var floors = LotFloors.Read(IffFile.Open(path), 1);
-            int width = Math.Min(lotWidth, LotFloors.Size);
-            int height = Math.Min(lotHeight, LotFloors.Size);
-            static bool Street(ushort pattern) => pattern is >= 9 and <= 12;
-            for (int y = 0; y < height; y++)
+            if (path is not null && File.Exists(path))
             {
-                int count = 0;
-                for (int x = 0; x < width; x++)
-                    if (Street(floors[x, y])) count++;
-                if (count >= width * 0.6f) rows.Add(y);
-            }
-            for (int x = 0; x < width; x++)
-            {
-                int count = 0;
-                for (int y = 0; y < height; y++)
-                    if (Street(floors[x, y])) count++;
-                if (count >= height * 0.6f) columns.Add(x);
+                var bands = StreetBands(LotFloors.Read(IffFile.Open(path), 1), lotWidth, lotHeight, out var rows, out var columns);
+                return (bands, rows, columns);
             }
         }
         catch (Exception ex)
@@ -216,7 +222,138 @@ internal sealed partial class LotThumbnailGenerator
             AppLog.Warn($"Neighbor lots: could not read the streets of house {house}: {ex.Message}");
         }
 
-        return (rows, columns);
+        return (Array.Empty<StreetBand>(), new HashSet<int>(), new HashSet<int>());
+    }
+
+    private static IReadOnlyList<StreetBand> StreetBands(LotFloors floors, int lotWidth, int lotHeight,
+        out HashSet<int> rows, out HashSet<int> columns)
+    {
+        rows = [];
+        columns = [];
+        int width = Math.Min(lotWidth, LotFloors.Size);
+        int height = Math.Min(lotHeight, LotFloors.Size);
+        static bool Street(ushort pattern) => pattern is >= 9 and <= 12;
+        var rowTiles = new Dictionary<int, int>();
+        var columnTiles = new Dictionary<int, int>();
+        for (int y = 0; y < height; y++)
+        {
+            int count = 0;
+            for (int x = 0; x < width; x++)
+                if (Street(floors[x, y])) count++;
+            if (count >= width * 0.6f) { rows.Add(y); rowTiles[y] = count; }
+        }
+        for (int x = 0; x < width; x++)
+        {
+            int count = 0;
+            for (int y = 0; y < height; y++)
+                if (Street(floors[x, y])) count++;
+            if (count >= height * 0.6f) { columns.Add(x); columnTiles[x] = count; }
+        }
+
+        var bands = new List<StreetBand>();
+        void AddBands(Dictionary<int, int> lines, int size, bool alongY)
+        {
+            foreach (bool high in new[] { false, true })
+            {
+                var side = lines.Where(l => high ? l.Key >= size / 2 : l.Key < size / 2).ToList();
+                if (side.Count == 0)
+                    continue;
+                float center = (float)side.Average(l => l.Key) + 0.5f;
+                int tiles = side.Sum(l => l.Value);
+                Vector2 outward = alongY ? new Vector2(0f, high ? 1f : -1f) : new Vector2(high ? 1f : -1f, 0f);
+                bands.Add(new StreetBand(outward, center, tiles));
+            }
+        }
+        AddBands(rowTiles, height, alongY: true);
+        AddBands(columnTiles, width, alongY: false);
+        return bands.OrderByDescending(b => b.Tiles).ToList();
+    }
+
+    // Turns a vector a quarter turn per step, the same way a camera step turns the lot: (x, y) -> (-y, x).
+    private static Vector2 Turn(Vector2 v, int turns)
+    {
+        for (int i = 0; i < ((turns % 4) + 4) % 4; i++)
+            v = new Vector2(-v.Y, v.X);
+        return v;
+    }
+
+    private static float Along(Vector2 v, bool xAxis) => xAxis ? v.X : v.Y;
+
+    // Decides how a neighbor sits around the active lot. The neighbor's world maps to the active lot's world as
+    // Turn(p, Turns) + Offset. With both main streets known, the neighbor is turned so its street faces the right
+    // way and moved so its street lies on the active lot's street line: lots beside the active lot share its
+    // street, lots across the street face it from the other side, and lots behind face away. Without streets it
+    // keeps the old placement: one lot over in the map's direction.
+    private static (int Turns, Vector2 Offset) PlaceNeighbor(int cellX, int cellY, int lotWidth, int lotHeight,
+        StreetBand? activeStreet, HashSet<int> streetRows, HashSet<int> streetColumns,
+        int neighborWidth, int neighborHeight, StreetBand? neighborStreet, (int MinX, int MinY, int MaxX, int MaxY)? bounds)
+    {
+        if (activeStreet is not { } street || neighborStreet is not { } own)
+        {
+            float worldX = cellX > 0 ? lotWidth : cellX < 0 ? -neighborWidth : (lotWidth - neighborWidth) * 0.5f;
+            float worldY = cellY > 0 ? lotHeight : cellY < 0 ? -neighborHeight : (lotHeight - neighborHeight) * 0.5f;
+            if (bounds is { } b)
+            {
+                worldY = ClearOfStreets(worldY, b.MinY, b.MaxY, cellY, streetRows);
+                worldX = ClearOfStreets(worldX, b.MinX, b.MaxX, cellX, streetColumns);
+            }
+            return (0, new Vector2(worldX, worldY));
+        }
+
+        Vector2 normal = street.Outward;
+        bool normalIsX = normal.X != 0f;
+        var cell = new Vector2(cellX, cellY);
+        int cellNormal = (int)MathF.Round(Vector2.Dot(cell, normal));
+        int cellTangent = (int)MathF.Round(normalIsX ? cell.Y : cell.X);
+
+        // Beside the active lot: same street, same facing. Across the street or behind: facing the other way.
+        Vector2 facing = cellNormal == 0 ? normal : -normal;
+        int turns = 0;
+        while (turns < 4 && Vector2.Distance(Turn(own.Outward, turns), facing) > 0.01f)
+            turns++;
+        turns %= 4;
+
+        // The neighbor lot and its buildable area after turning, in the active lot's axes.
+        (Vector2 Min, Vector2 Max) TurnedRect(float x0, float y0, float x1, float y1)
+        {
+            var corners = new[] { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x0, y1), new Vector2(x1, y1) }
+                .Select(c => Turn(c, turns)).ToArray();
+            return (new Vector2(corners.Min(c => c.X), corners.Min(c => c.Y)), new Vector2(corners.Max(c => c.X), corners.Max(c => c.Y)));
+        }
+
+        var lotRect = TurnedRect(0, 0, neighborWidth, neighborHeight);
+        var buildRect = bounds is { } bb ? TurnedRect(bb.MinX, bb.MinY, bb.MaxX + 1, bb.MaxY + 1) : lotRect;
+        float activeNormalSize = normalIsX ? lotWidth : lotHeight;
+        float activeTangentSize = normalIsX ? lotHeight : lotWidth;
+
+        // Across the normal (the street's axis): line the streets up, or back onto the active lot's back edge.
+        float offsetNormal;
+        if (cellNormal >= 0)
+        {
+            Vector2 ownStreetPoint = own.Outward.X != 0f ? new Vector2(own.Center, 0f) : new Vector2(0f, own.Center);
+            offsetNormal = street.Center - Along(Turn(ownStreetPoint, turns), normalIsX);
+        }
+        else
+        {
+            bool streetHigh = Along(normal, normalIsX) > 0f;
+            offsetNormal = streetHigh
+                ? 0f - Along(lotRect.Max, normalIsX)
+                : activeNormalSize - Along(lotRect.Min, normalIsX);
+        }
+
+        // Along the street: next to the active lot on the map's side, clear of the crossing streets.
+        float tangentMin = Along(lotRect.Min, !normalIsX);
+        float tangentMax = Along(lotRect.Max, !normalIsX);
+        float offsetTangent = cellTangent > 0 ? activeTangentSize - tangentMin
+            : cellTangent < 0 ? 0f - tangentMax
+            : (activeTangentSize - (tangentMin + tangentMax)) * 0.5f;
+        var crossing = normalIsX ? streetRows : streetColumns;
+        offsetTangent = ClearOfStreets(offsetTangent,
+            (int)MathF.Floor(Along(buildRect.Min, !normalIsX)), (int)MathF.Ceiling(Along(buildRect.Max, !normalIsX)) - 1,
+            cellTangent, crossing);
+
+        Vector2 offset = normalIsX ? new Vector2(offsetNormal, offsetTangent) : new Vector2(offsetTangent, offsetNormal);
+        return (turns, offset);
     }
 
     // The part of a neighbor's lot that is drawn: its buildable tiles, without its own street.
