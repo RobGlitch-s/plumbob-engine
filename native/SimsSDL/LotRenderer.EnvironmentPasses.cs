@@ -2457,10 +2457,7 @@ public sealed partial class LotRenderer
             colorTargets[0] = new SDL_GPUColorTargetInfo
             {
                 texture = targetTex.Handle,
-                // A scissored pass only redraws part of the target and must keep the rest. DONT_CARE lets
-                // Vulkan drivers discard those pixels (Direct3D 12 happens to keep them), which showed up as
-                // stale dots and ghosts of earlier frames in the Seasons pan-scroll cache.
-                load_op = loadTarget || hasScissors ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE,
+                load_op = loadTarget ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE,
                 store_op = SDL_GPU_STOREOP_STORE,
             };
             uint numTargets = 1;
