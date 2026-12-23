@@ -1729,9 +1729,9 @@ internal static partial class SceneExporter
                 if ((owner[0] & (side == 0 ? 1 : 2)) == 0) return;
                 var sourceTile = walls.Element(sourceX, sourceY);
                 var patternSlot = neighbourX < sourceX ? 4 : neighbourX > sourceX ? 7 : neighbourY < sourceY ? 5 : 6;
-                var pattern = WallPattern(sourceTile, patternSlot);
                 var storedStyle = side == 0 ? WallStyle0(owner) : WallStyle1(owner);
                 var style = NormalizedWallStyle(storedStyle);
+                var pattern = WallTool.FencePattern(style) ?? WallPattern(sourceTile, patternSlot);
                 var faceDown = style != ScaffoldWallStyle && (down || (style == 1 && Cutaway(neighbourX, neighbourY)));
                 var sealTop = !faceDown && style == 1 &&
                     (side == 0
@@ -1781,8 +1781,9 @@ internal static partial class SceneExporter
                 var face = cameraDiag == 0x10 ? 2 : 3;
                 var (primarySlot, facingSide) = DiagonalFacingSlotAndSide(sourceDiag, camera.Orientation);
                 var secondarySlot = primarySlot == 6 ? 7 : 6;
-                var primaryPattern = WallPattern(owner, primarySlot);
-                var secondaryPattern = WallPattern(owner, secondarySlot);
+                var fencePattern = WallTool.FencePattern(WallStyle1(owner));
+                var primaryPattern = fencePattern ?? WallPattern(owner, primarySlot);
+                var secondaryPattern = fencePattern ?? WallPattern(owner, secondarySlot);
                 var pattern = primaryPattern != 0 ? primaryPattern : secondaryPattern;
                 var leftPattern = secondaryPattern != 0 ? secondaryPattern : primaryPattern;
                 var storedStyle = WallStyle1(owner);
@@ -2129,8 +2130,7 @@ internal static partial class SceneExporter
                     ? 0
                     : selectedPerson is not null && person.Id == selectedPerson.Id
                         ? 1
-                        : selectedPerson is not null && selectedPerson[PersonData.AutoFollowHotDate] > 0 &&
-                          selectedPerson[PersonData.AutoFollowHotDate] == person.Id
+                        : selectedPerson is not null && Math.Abs((int)selectedPerson[PersonData.AutoFollowHotDate]) == person.Id
                             ? 2
                             : person[PersonData.FameStarPower09] >= 10
                                 ? 3

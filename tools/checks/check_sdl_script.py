@@ -619,6 +619,157 @@ flows = {
         shot {shots}/ground-walk-arrived.png
         quit
     """,
+    "downtown-formal": """
+        autodismiss
+        waitfor lot 900
+        waitfor quiet
+        control Select Bella
+        wait 20
+        clicksim 0
+        waitfor menu 200
+        choose Invite Downtown
+        keep-speed 3
+        waitfor neighborhood 4000
+        waitfor quiet
+        control Open house 26
+        waitfor house 26 3000
+        waitfor lot 900
+        wait 60
+        centerground 30 3
+        wait 10
+        clickobject 700
+        waitfor menu 200
+        choose Buy...
+        wait 20
+        choose For Self $149
+        autodismiss off
+        waitfor outfit 1100
+        keep-speed off
+        wait 30
+        shot {shots}/downtown-formal.png
+        key right
+        wait 30
+        shot {shots}/downtown-formal-next.png
+        key escape
+        quit
+    """,
+    "downtown-shopping": """
+        autodismiss
+        waitfor lot 900
+        waitfor quiet
+        control Select Bella
+        wait 20
+        clicksim 0
+        waitfor menu 200
+        choose Invite Downtown
+        keep-speed 3
+        waitfor neighborhood 4000
+        waitfor quiet
+        control Open house 26
+        waitfor house 26 3000
+        waitfor lot 900
+        wait 60
+        centerground 21 13
+        wait 10
+        clickobject 241
+        waitfor menu 200
+        choose Buy...
+        wait 20
+        choose Red Roses $200
+        wait 200
+        shot {shots}/downtown-roses.png
+        centerground 30 3
+        wait 10
+        clickobject 700
+        waitfor menu 200
+        choose Buy...
+        wait 20
+        choose For Mortimer $149
+        autodismiss off
+        wait 15
+        shot {shots}/downtown-approach.png
+        waitfor outfit 1100
+        keep-speed off
+        wait 30
+        shot {shots}/downtown-shopping.png
+        key right
+        wait 30
+        shot {shots}/downtown-shopping-next.png
+        key escape
+        quit
+    """,
+    "downtown-date": """
+        autodismiss
+        waitfor lot 900
+        waitfor quiet
+        control Select Bella
+        wait 20
+        clicksim 0
+        waitfor menu 200
+        choose Invite Downtown
+        keep-speed 3
+        waitfor neighborhood 4000
+        waitfor quiet
+        control Open house 26
+        waitfor house 26 3000
+        waitfor lot 900
+        keep-speed off
+        key 1
+        waitfor object Mortimer 900
+        wait 30
+        centre Mortimer
+        wait 10
+        shot {shots}/downtown-date.png
+        quit
+    """,
+    "fence-faces": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        centerground 29 32
+        wait 15
+        shot {shots}/fence-front.png
+        key ,
+        waitfor scene 300
+        wait 30
+        key ,
+        waitfor scene 300
+        wait 30
+        centerground 29 32
+        wait 15
+        shot {shots}/fence-back.png
+        quit
+    """,
+    "mystery-man": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key 3
+        waitfor object Reisende 1800
+        keep-speed 3
+        wait 210
+        keep-speed off
+        key p
+        wait 15
+        centre Reisende
+        wait 15
+        shot {shots}/mystery-man.png
+        quit
+    """,
+    "studio-music": """
+        autodismiss
+        waitfor neighborhood
+        waitfor quiet
+        control Switch to Studio Town View
+        waitfor map 5 900
+        waitfor music sep6_trans_wall 600
+        wait 20
+        shot {shots}/studio-music.png
+        control Return to Neighborhood View
+        waitfor map 1 900
+        waitfor music bkground_nhood1 600
+        quit
+    """,
     "walk-frames": """
         autodismiss
         waitfor lot
@@ -4304,7 +4455,7 @@ quit
     expected = [Path(line.split(maxsplit=1)[1]) for line in script.read_text().splitlines() if line.startswith("shot ")]
     before = {path: path.stat().st_mtime_ns for path in expected if path.exists()}
     started = time.time()
-    start = ["--neighborhood", "1"] if name in ("create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
+    start = ["--neighborhood", "1"] if name in ("studio-music", "create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("fence-faces", "tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
     if name == "sharp-faces-7":
         start = ["--house", "7"]
     if name == "neighborhood-picker-bitmap":
@@ -4313,6 +4464,12 @@ quit
         settings = data / "Settings"
         settings.mkdir(parents=True, exist_ok=True)
         (settings / "options.json").write_text((root / "Settings/options.json").read_text().replace('"sharpText":true', '"sharpText":false'))
+    if name == "mystery-man":
+        settings = data / "Settings/options.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({"language": 4}))
+    if name in ("fence-faces", "mystery-man"):
+        start += ["--zoom", "near", "--width", "1280", "--height", "958"]
     if name == "tutorial-flash":
         start += ["--zoom", "far", "--width", "1280", "--height", "958"]
     if name == "shadow-stability":
@@ -4321,14 +4478,14 @@ quit
         start += ["--width", "1280", "--height", "958"]
     if name in ("ui-small","ui-large"):
         start += ["--width","1280","--height","958","--scale", "1.65" if name == "ui-small" else "3.1"]
-    flow_env = env
+    flow_env = env | {"SDL_AUDIO_DRIVER": "dummy"} if name == "studio-music" else env
     if name in ("shadow-stability", "lot-surroundings", "contact-shadows"):
         flow_env = env | {"SIMS_SDL_CLOUDS": "0,0,0"}
     if name in ("shadow-stability", "contact-shadows", "winter-road-edge"):
         flow_env = flow_env | {"SIMS_EXPORT_SCENE": "1"}
     answer_dialogs = ["--answer-dialogs"] if env["SIMS_ENGINE"] == "legacy" else []
     flow_timeout = int(os.environ.get("SIMS_SDL_TIMEOUT", "120"))
-    result = run_app([str(app), *start, "--no-audio", *answer_dialogs, *arguments, "--script", str(script)],
+    result = run_app([str(app), *start, *([] if name == "studio-music" else ["--no-audio"]), *answer_dialogs, *arguments, "--script", str(script)],
                      flow_env, timeout=flow_timeout)
     output = result.stdout + result.stderr
     (shots / f"{name}.log").write_text(output)

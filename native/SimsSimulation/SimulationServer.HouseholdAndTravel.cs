@@ -1132,7 +1132,7 @@ internal sealed partial class SimulationServer
         var stringsId = entry.Definition[ObjdField.BodyStringsId];
         var strChunk = stringsId == 0 ? null : entry.File.Find(ResourceType.Str, stringsId);
         if (strChunk is null) return null;
-        var values = StringTable.Read(entry.File, strChunk).ForLanguage(language);
+        var values = StringTable.Read(entry.File, strChunk).ForLanguage(entry.BodyStringLanguage(language));
         static string StrAt(IReadOnlyList<string> list, int oneBased) =>
             oneBased >= 1 && oneBased <= list.Count ? list[oneBased - 1].Trim() : string.Empty;
         static (string, string) Pair(string spec)

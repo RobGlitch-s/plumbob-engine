@@ -207,6 +207,33 @@ public sealed class PlumbobUiTests
     [InstalledTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public void OutfitAndPetPreviewsUseTheCatalogPopupBackground(bool sharp)
+    {
+        var content = new GameContent(E2E.E2EHarness.RequireGameDir());
+        var bitmap = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+        var tiles = OriginalGameplayOverlay.CreateImage(new(), bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
+        var canvas = new CGSize(800, 600);
+        var original = SimsBitmapFont.SharpTextEnabled;
+        try
+        {
+            SimsBitmapFont.SharpTextEnabled = sharp;
+            var font = new SimsBitmapFont(content.Read(ClassicPanelLayout.BodyFont));
+            foreach (var pet in new[] { false, true })
+            {
+                var picker = new OriginalOutfitPickerOverlay("test", pet, ["first"], content, font, new(), new(content));
+                var expected = new List<OriginalGameplayOverlay.Part>();
+                ClassicUi.DrawPopupFrame(tiles, picker.Layout.Frame(canvas), expected.Add);
+                var actual = picker.DrawItems(canvas);
+                Assert.Equal(expected.Select(p => p.Rect), actual.Take(expected.Count).Select(p => p.Rect));
+                Assert.Equal(expected[0].Image.Texture.Pixels, actual[0].Image.Texture.Pixels);
+            }
+        }
+        finally { SimsBitmapFont.SharpTextEnabled = original; }
+    }
+
+    [InstalledTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void OutfitAndPetPickersSharePositionsWithTheEditablePanel(bool pet)
     {
         var game = E2E.E2EHarness.RequireGameDir();

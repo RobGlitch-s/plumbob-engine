@@ -63,6 +63,10 @@ public sealed class WallToolTests
         Assert.Equal(2, walls.GetStyle(30, 10, 1));
         Assert.Equal(248, walls.GetPattern(30, 10, 5));
         Assert.Equal(248, walls.GetPattern(30, 9, 6));
+
+        Assert.Equal(1, tool.Line(32, 10, 33, 11, style: 2, pattern: 0, erase: false));
+        Assert.Equal(248, walls.GetPattern(32, 10, 6));
+        Assert.Equal(248, walls.GetPattern(32, 10, 7));
     }
 
     [Theory]

@@ -19,6 +19,7 @@ public sealed record RouteState(short AnchorObjectId, ObjectPosition Destination
     int LocomotionFadeEndMils = 0, int PendingFailureFeedbackDepth = -1, short FailureReason = 0)
 {
     internal int PassageWaitTicks { get; init; }
+    internal int BoardingRetries { get; init; }
     internal int PersonCollisionReplans { get; init; }
     internal IReadOnlyList<RouteExecutor.RouteWaypoint>? MotionPath { get; init; }
     internal int MotionTargetPathIndex { get; init; } = -1;
@@ -233,7 +234,7 @@ internal static partial class RouteExecutor
     private static PrimitiveResult StartResolved(SimulationWorld world, XPerson person, StackFrame frame,
         XObject anchor, RoutingSlotRequest slot, ObjectPosition destination, TreeStack? stack,
         bool directPositionRequest = false, short? routeSearchDirection = null, short routeEntryFlags = 0,
-        short chairObjectId = 0)
+        short chairObjectId = 0, int boardingRetries = 0)
     {
         person.AnimatorPoolTile = world.IsPoolTile(person.Position);
         var openedPortalId = (short)0;
@@ -255,9 +256,10 @@ internal static partial class RouteExecutor
             AwaitingBeginFollow = true,
             EntryFlags = directPositionRequest ? (short)0 : routeEntryFlags,
             ChairObjectId = directPositionRequest ? (short)0 : chairObjectId,
+            BoardingRetries = boardingRetries,
         };
         frame.Waiting = true;
-        return Continue(world, person, frame, stack);
+        return boardingRetries > 0 ? PrimitiveResult.Stop : Continue(world, person, frame, stack);
     }
 
     internal static RouteState? ApproachToDoor(XPerson person, XObject door) =>

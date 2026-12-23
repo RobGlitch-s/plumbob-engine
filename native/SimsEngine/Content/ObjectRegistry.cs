@@ -28,6 +28,10 @@ public sealed record ObjectEntry(int Index, ObjectScan Scan, string Source, IffF
 {
     public uint Guid => Definition.Guid;
 
+    // The translated body tables for the Traveling Salesman contain an unrelated Sim.
+    internal const uint TravelingSalesman = 0x44a86a6c;
+    public byte BodyStringLanguage(byte language) => Guid == TravelingSalesman ? (byte)1 : language;
+
     public bool HasNoMasterInteractionTable => Definition[ObjdField.TreeTableId] == ushort.MaxValue &&
                                                Definition[ObjdField.MasterId] == 0;
 

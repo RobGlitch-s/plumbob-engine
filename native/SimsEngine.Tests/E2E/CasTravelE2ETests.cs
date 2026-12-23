@@ -974,7 +974,7 @@ public sealed class CasTravelE2ETests
         {
             [2] = "station_dtnhood",
             [3] = "station_vacation",
-            [5] = "station_superstar",
+            [5] = "music_superstar_transition",
             [7] = "music_magictown"
         };
 

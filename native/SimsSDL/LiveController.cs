@@ -1056,6 +1056,9 @@ internal sealed partial class LiveController
         }
     }
 
+    internal bool ScriptMusicPlaying(string track) =>
+        _frontendAudioPlayer?.MusicPlaying(track) == true || _audio?.MusicPlaying(track) == true;
+
     public List<string>? ScriptUISounds { get; set; }
 
     public void PlayUISound(string name)

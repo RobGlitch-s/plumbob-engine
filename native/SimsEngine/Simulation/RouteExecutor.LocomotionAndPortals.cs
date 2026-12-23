@@ -680,6 +680,17 @@ internal static partial class RouteExecutor
     private static PrimitiveResult FinishRouteFailure(SimulationWorld world, XPerson person, RouteState route,
         StackFrame frame, TreeStack? stack, short failureReason)
     {
+        if (failureReason == 1 && route.BoardingRetries < 3 && !person.ActiveActionCancelRequested &&
+            !route.LookTowardsFollow && !route.DirectPositionRequest && person.NativeRouteParents.Count == 0 &&
+            person.CurrentActionRecord?.Owner is { } vehicle && OffLotTransitManager.IsCarGlobalsLead(world, vehicle) &&
+            world.ObjectById(route.AnchorObjectId) is { } door && (door == vehicle || door.MultiTileMasterId == vehicle.Id) &&
+            SelectDestination(world, person, door, route.Slot, stack) is { } goal)
+        {
+            person[PersonData.RouteResult] = 0;
+            return StartResolved(world, person, frame, door, route.Slot, goal.Position, stack,
+                routeSearchDirection: goal.SearchDirection, routeEntryFlags: goal.EntryFlags,
+                chairObjectId: goal.ChairObjectId, boardingRetries: route.BoardingRetries + 1);
+        }
         person[PersonData.RouteResult] = failureReason;
         if (!route.LookTowardsFollow && !route.DirectPositionRequest && (route.Slot.Flags & 0x4000) != 0 &&
             stack is not null && world.ObjectById(route.AnchorObjectId) is { } anchor &&

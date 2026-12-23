@@ -114,6 +114,18 @@ public sealed class Wave7ParityRegressionTests
         var everydayChoices = outfits.Choices(everydayContext);
         Assert.True(everydayChoices.Length > 10, $"Expected >10 everyday adult female light-skin swatches, got {everydayChoices.Length}.");
 
+        var mortimer = Assert.IsType<XPerson>(boot.World.ObjectById(21));
+        foreach (var (wearer, gender) in new[] { (bella, "f"), (mortimer, "m") })
+        {
+            var formal = outfits.Choices(new SimOutfits.Context(wearer, false, 1, gender + "afit", "lgt"));
+            Assert.NotEmpty(formal);
+            Assert.All(formal, choice =>
+            {
+                Assert.Matches($"(?i)^f...[{gender}u]a(fit|fat|skn)", choice.Appearance);
+                Assert.StartsWith(choice.Appearance[..9], choice.BodyTexture, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
         var swimContext = new SimOutfits.Context(bella, false, 2, "fafit", "lgt");
         var swimChoices = outfits.Choices(swimContext);
         Assert.NotEmpty(swimChoices);
@@ -126,6 +138,14 @@ public sealed class Wave7ParityRegressionTests
             var previewObj = outfits.Preview(tempDir, swimContext, 0);
             var previewJson = JsonSerializer.SerializeToElement(previewObj);
             Assert.True(previewJson.GetProperty("meshes").GetInt32() > 0);
+            var path = Path.Combine(tempDir, "cas-preview", "preview.json");
+            var firstPreview = File.ReadAllText(path);
+            var direction = bella[ObjectData.Direction];
+            bella[ObjectData.Direction] = (short)((direction + 4) % 8);
+            outfits.Preview(tempDir, swimContext, 0);
+            Assert.Equal(firstPreview, File.ReadAllText(path));
+            Assert.Equal((direction + 4) % 8, bella[ObjectData.Direction]);
+            bella[ObjectData.Direction] = direction;
             Assert.Equal(2, bella[PersonData.CurrentOutfit]);
             bella[PersonData.CurrentOutfit] = 0;
 

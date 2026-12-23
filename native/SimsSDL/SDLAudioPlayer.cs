@@ -576,6 +576,9 @@ public sealed class SDLAudioPlayer : IDisposable
         }
     }
 
+    internal bool MusicPlaying(string track) => _events.Values.Any(evt =>
+        evt.Group == "MUSIC" && evt.File?.Contains(track, StringComparison.OrdinalIgnoreCase) == true);
+
     public void Receive(AudioEvent evt)
     {
         ArgumentNullException.ThrowIfNull(evt);

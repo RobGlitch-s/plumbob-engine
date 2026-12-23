@@ -10,7 +10,15 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
     private const int OpeningObjectType = 8;
     private const int CursorObjectType = 9;
     private static readonly int[] OpeningStyles = [3, 5, 6, 15, 22, 23];
-    private static readonly int[] FenceStyles = [2, 12, 13, 14];
+    public static ushort? FencePattern(int style) => style switch
+    {
+        2 => 248,
+        12 => 249,
+        13 => 250,
+        14 => 251,
+        _ => null
+    };
+
     private static readonly (uint Local, ushort Flag)[] ClearFlags = [(1, 0x800), (8, 0x400), (2, 0x100), (4, 0x200)];
     private static readonly (uint Local, ushort Flag)[] OpeningFlags = [(1, 8), (8, 4), (2, 1), (4, 2)];
 
@@ -101,7 +109,8 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
         }
         if (diagonal ? (record[0] & 0x33) != 0 : (record[0] & 0x30) != 0) return Fail(0xb);
         if (SegmentBlockedBySimOrInUseObject(x, y, bit, diagonal)) return Fail(0xb);
-        if (!FenceStyles.Contains(style))
+        var fencePattern = FencePattern(style);
+        if (fencePattern is null)
         {
             var flat = terrain.IsFlatAt(x, y, reference);
             if (!diagonal)
@@ -113,7 +122,7 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
         }
         if (tiles is not null && !tiles.InsideLot(x, y)) return Fail(0);
         if (TileTestFails(x, y, bit)) return Fail(0);
-        if (tiles is not null && !FenceStyles.Contains(style) && Unbuildable(x, y, bit, diagonal)) return Fail(0x20);
+        if (tiles is not null && fencePattern is null && Unbuildable(x, y, bit, diagonal)) return Fail(0x20);
         var objects = world.ObjectsAtTile(x, y, walls.Level).Where(item => item is not XPerson).ToArray();
         if (diagonal)
         {
@@ -130,8 +139,8 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
             return Fail(0);
         }
         record[0] |= (byte)bit;
-        var scaffold = Scaffold && !FenceStyles.Contains(style);
-        if (scaffold)
+        if (fencePattern.HasValue) pattern = fencePattern.Value;
+        else if (Scaffold)
         {
             style = ScaffoldStyle;
             pattern = ScaffoldStyle;

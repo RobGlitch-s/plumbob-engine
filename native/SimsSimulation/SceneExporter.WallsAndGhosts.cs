@@ -186,7 +186,7 @@ internal static partial class SceneExporter
                 buffer[at + 3] = visible ? (byte)255 : (byte)0;
             }
             if (gapEnd > gapStart) CutLoweredDoor(buffer, art.Width, outHeight, k.Frame, gapStart, gapEnd);
-            if (styleArt.File is null && IsFenceStyle(styleArt.BaseStyle))
+            if (styleArt.File is null && WallTool.FencePattern(styleArt.BaseStyle) is not null)
             {
                 SoftenBakedRim(buffer, art.Width, outHeight);
             }
@@ -233,8 +233,6 @@ internal static partial class SceneExporter
         wallTextures[key] = result;
         return result;
     }
-
-    internal static bool IsFenceStyle(ushort style) => style is 2 or 12 or 13 or 14;
 
     internal static void SoftenBakedRim(byte[] rgba, int width, int height)
     {

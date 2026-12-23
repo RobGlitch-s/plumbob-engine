@@ -8,6 +8,39 @@ namespace SimsEngine.Tests;
 
 public class ExpansionBootstrapTests
 {
+    [InstalledFact]
+    public void MysteryManKeepsHisAppearanceAndLocalizedName()
+    {
+        var game = TestGameLocator.Locate();
+        Assert.NotNull(game);
+        var lot = Path.Combine(game, "UserData", "Houses", "House05.iff");
+        TestGameLocator.RequireFile(lot);
+        var loaded = WorldBootstrap.Load(game, lot, language: 4);
+        var entry = loaded.Registry.Find(ObjectEntry.TravelingSalesman);
+        Assert.NotNull(entry);
+        var visitor = Assert.IsType<XPerson>(loaded.World.ObjectFactory!((int)entry.Guid));
+        Assert.Equal("Der Rätselhafte Reisende", visitor.TypeRecord!.CatalogName);
+        Assert.Equal(0, visitor.AnimatorBodyStringMode);
+        var original = Assert.IsType<PersonCharacter>(visitor.SavedCharacter);
+        Assert.Equal("SpellboundMAFat_TravelSales", original.Parts[0].Item1);
+        Assert.Equal("CSpellboundMA_TravelSales", original.Parts[4].Item1);
+        var context = new InteractionBehaviorRuntimeContext();
+        for (byte language = 1; language <= 20; language++)
+        {
+            WardrobeSuitService.PopulateContextFromEntry(null, entry, language, context, false);
+            Assert.StartsWith("SpellboundMAFat_TravelSales,", context.StringAt(2));
+            Assert.StartsWith("CSpellboundMA_TravelSales,", context.StringAt(3));
+            Assert.Equal("male", context.StringAt(13));
+        }
+
+        var stale = original.Parts.ToArray();
+        stale[0] = ("b007fafit_01", "BODY=b007fafitlgt_hipy");
+        stale[4] = ("c003fa_longhair", "HEAD-HEAD=c003falgt_longhair02");
+        var saved = original with { Parts = stale };
+        Assert.Equal(original.Parts, SavedLotObjectLoader.RestoreNpcAppearance(entry, saved).Parts);
+        Assert.Same(original, SavedLotObjectLoader.RestoreNpcAppearance(entry, original));
+    }
+
     private static (SimulationWorld World, string UserData) CreateTestEnvironment()
     {
         var world = new SimulationWorld();

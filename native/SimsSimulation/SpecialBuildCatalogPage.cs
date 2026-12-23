@@ -8,7 +8,6 @@ namespace SimsSimulation;
 internal static class SpecialBuildCatalogPage
 {
     internal static readonly int[] WallStyleIds = [1, 2, 13, 12, 14];
-    private static readonly int[] WallStylePatterns = [0, 248, 250, 249, 251];
     public const int FoundationId = 900;
     public const int FoundationStepsId = 901;
 
@@ -56,7 +55,7 @@ internal static class SpecialBuildCatalogPage
 
         var items = WallStyleIds.Select((id, index) =>
         {
-            var pattern = WallStylePatterns[index];
+            var pattern = WallTool.FencePattern(id) ?? 0;
             var at = index * 3;
             var name = at + 1 < strings.Length ? strings[at + 1] : "";
             var description = at + 2 < strings.Length ? strings[at + 2] : "";

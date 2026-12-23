@@ -8,6 +8,109 @@ namespace SimsEngine.Tests.E2E;
 public sealed class CabTripTests
 {
     [InstalledTheory]
+    [InlineData(241, 3, 200, 0xe6656e6au)]
+    [InlineData(258, 2, 50, 0x8ffbe3f2u)]
+    public void DowntownShoppingChargesOnceAndAddsRosesToTheBuyersInventory(int display, int option, int price, uint gift)
+    {
+        var game = E2EHarness.RequireGameDir(5, 26);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5, 26);
+        using var server = E2EHarness.StartServer(profile, house: 5, language: 5);
+        var home = server.World!;
+        var bella = Assert.IsType<XPerson>(home.ObjectById(18));
+        var mortimer = Assert.IsType<XPerson>(home.ObjectById(21));
+        home.InteractionExecutorScope(bella).AddOrIncrement(1, mortimer.TypeRecord!.Key, 1);
+        home.RunGenericSimsCall11Native(bella, 26, 1, 0, 0);
+        server.BatchRun(1);
+        var world = server.World!;
+        var buyer = world.WalkOrder.OfType<XPerson>().Single(o => o.TypeRecord?.Key == bella.TypeRecord!.Key);
+        for (int i = 0; i < 20; i++)
+        {
+            server.BatchRun(10);
+            AnswerDialogs(server, world, 26);
+        }
+
+        server.HandleJson("selectSim", new { objectID = buyer.Id });
+        var budget = world.FamilyBudget!.ReadFamilyBudget();
+        var menu = server.HandleJson("menu", new { objectID = display }).GetProperty("result");
+        var response = server.HandleJson("interact", menu[option]);
+        Assert.True(response.GetProperty("ok").GetBoolean(), response.ToString());
+        for (int i = 0; i < 200; i++)
+        {
+            server.BatchRun(10);
+            AnswerDialogs(server, world, 26);
+        }
+
+        Assert.Equal(budget - price, world.FamilyBudget.ReadFamilyBudget());
+        var inventory = world.NeighborInventory(buyer[PersonData.NeighborId]).Entries;
+        Assert.Contains(inventory, x => x.Key1 == 0 && unchecked((uint)x.Key2) == gift && x.Count == 1);
+    }
+
+    [InstalledFact]
+    public void DowntownDateKeepsBothFormalOutfitsWhenThePassengerEntranceIsBlocked()
+    {
+        var game = E2EHarness.RequireGameDir(5, 26);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5, 26);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var home = server.World!;
+        var bella = Assert.IsType<XPerson>(home.ObjectById(18));
+        var mortimer = Assert.IsType<XPerson>(home.ObjectById(21));
+        for (var tick = 0; tick < 30; tick++)
+        {
+            server.BatchRun(1);
+            AnswerDialogs(server, home, 26);
+        }
+        const short formal = 4;
+        bella[PersonData.CurrentOutfit] = mortimer[PersonData.CurrentOutfit] = formal;
+        Assert.True(server.HandleJson("selectSim", new { objectID = bella.Id }).GetProperty("ok").GetBoolean());
+        var menu = server.HandleJson("menu", new { objectID = mortimer.Id }).GetProperty("result");
+        var invite = menu.EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Invite Downtown");
+        Assert.True(server.HandleJson("interact", invite).GetProperty("ok").GetBoolean());
+
+        ObjectPosition? blocked = null;
+        var rerouted = false;
+        var boarded = false;
+        for (var tick = 0; tick < 5000 && server.World == home; tick++)
+        {
+            if (tick == 1250)
+            {
+                home.SetObjectPosition(bella, new ObjectPosition(38 * 16 + 8, 26 * 16 + 8, 1));
+                home.SetObjectPosition(mortimer, new ObjectPosition(16 * 16 + 8, 24 * 16 + 8, 1));
+            }
+            if (mortimer.CurrentActionRecord?.ActionTree == 4106 && mortimer.NativeRoute is { } route &&
+                mortimer.Position.X > 35 * 16)
+            {
+                if (blocked is null)
+                {
+                    blocked = route.Destination;
+                    home.SetObjectPosition(home.ObjectById(224)!, route.Destination);
+                    Assert.False(home.CanPlaceObject(mortimer, route.Destination));
+                }
+                else if (route.Destination != blocked) rerouted = true;
+            }
+            if (blocked is not null && bella.Position.X < 0)
+            {
+                Assert.True(mortimer.Position.X < 0);
+                Assert.Equal(0, mortimer[PersonData.RouteResult]);
+                boarded = true;
+            }
+            server.BatchRun(1);
+            if (server.World == home) AnswerDialogs(server, home, 26);
+        }
+        Assert.True(rerouted);
+        Assert.True(boarded);
+        Assert.Equal(26, server.State().GetProperty("house").GetInt16());
+        var visitors = server.World!.WalkOrder.OfType<XPerson>().ToArray();
+        var leader = visitors.Single(p => p.TypeRecord?.Key == bella.TypeRecord!.Key);
+        var partner = visitors.Single(p => p.TypeRecord?.Key == mortimer.TypeRecord!.Key);
+        for (var tick = 0; tick < 100 && leader[PersonData.AutoFollowHotDate] == 0; tick++)
+            server.BatchRun(1);
+        Assert.Equal(-partner.Id, leader[PersonData.AutoFollowHotDate]);
+        Assert.Equal(leader.Id, partner[PersonData.AutoFollowHotDate]);
+        Assert.Equal(formal, leader[PersonData.CurrentOutfit]);
+        Assert.Equal(formal, partner[PersonData.CurrentOutfit]);
+    }
+
+    [InstalledTheory]
     [InlineData(5, 26, null)]
     [InlineData(63, 24, "Burb_11.FAM")]
     public void CabPhoneRoundTrip(short home, short downtown, string? family)

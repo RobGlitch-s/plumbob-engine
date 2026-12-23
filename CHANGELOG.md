@@ -2,6 +2,20 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.18] - 2026-12-23
+
+### Downtown dates and shopping
+
+- Sims retry boarding when a taxi entrance is blocked. Dates keep their outfits on arrival, and the blue diamond appears over your partner when the date starts.
+- Sims face you in the outfit preview, including when you buy a gift. The clothing and pet pickers use the original blue panel again.
+- Fast-food uniforms no longer appear in the formalwear selection.
+
+### Neighborhoods and build mode
+
+- Fences and porch railings show their proper finish on both sides, including diagonal sections and existing lots.
+- Studio Town plays its original map music again.
+- The Mystery Man keeps his original appearance in localized games, including German.
+
 ## [0.9.17] - 2026-12-23
 
 ### Needs decay

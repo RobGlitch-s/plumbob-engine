@@ -39,7 +39,6 @@ public sealed class OriginalOutfitPickerOverlay
     private readonly SimsBitmapFont _titleFont;
     private readonly SimsBitmapFont _buttonFont;
     private readonly OriginalGameplayOverlay.Image _frame;
-    private readonly CGSize _frameEdge;
     private readonly OriginalGameplayOverlay.Image _button;
     internal ClassicMenuLayout Layout { get; }
     private readonly OriginalGameplayOverlay.Image _previousArrow;
@@ -101,8 +100,7 @@ public sealed class OriginalOutfitPickerOverlay
             return OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: magenta);
         }
 
-        _frame = Upload(ClassicUi.DialogFrameResource, magenta: true);
-        _frameEdge = new CGSize(Math.Floor(_frame.Size.Width / 3.0), Math.Floor(_frame.Size.Height / 3.0));
+        _frame = Upload(ClassicUi.PopupResource, magenta: true);
         _button = Upload(ClassicUi.DialogButtonResource, magenta: true);
 
         _previousArrow = SimsVectorUiKit.AppearanceArrow(content, device, "left", false);
@@ -283,7 +281,7 @@ public sealed class OriginalOutfitPickerOverlay
         var area = Panel(canvas);
         var whole = new Vector4(0f, 0f, 1f, 1f);
         var items = new List<DrawItem>();
-        ClassicUi.DrawTiles(_frame, area, _frameEdge, items.Add);
+        ClassicUi.DrawPopupFrame(_frame, area, items.Add);
 
         items.Add(new DrawItem(
             _title,

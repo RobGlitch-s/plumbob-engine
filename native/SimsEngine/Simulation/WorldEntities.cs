@@ -347,7 +347,16 @@ public class XObject(short id, short[] definition, int attributes = 0)
     public List<ObjectRuntimeSlot> RuntimeSlots { get; } = [];
     public short[] DynamicSpriteFlags { get; set; } = [];
     public short[] TypeAttributes { get; set; } = [];
-    public short InteractionBehaviorSavedWord { get; set; }
+    private short _interactionBehaviorSavedWord;
+    public short InteractionBehaviorSavedWord
+    {
+        get => this is XPerson person ? person[PersonData.CurrentOutfit] : _interactionBehaviorSavedWord;
+        set
+        {
+            if (this is XPerson person) person[PersonData.CurrentOutfit] = value;
+            else _interactionBehaviorSavedWord = value;
+        }
+    }
     public Dictionary<int, float> InteractionExecutorFloats { get; } = [];
     public Dictionary<int, short> InteractionExecutorWords { get; } = [];
     public TypeRecord? TypeRecord { get; set; }
