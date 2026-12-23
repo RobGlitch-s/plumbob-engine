@@ -15,6 +15,33 @@ public sealed class UiRenderingCollection;
 public sealed class PlumbobUiTests
 {
     [InstalledFact]
+    public void AddPersonUsesSharpFramesWhenBitmapDimensionsDiffer()
+    {
+        var game = E2E.E2EHarness.RequireGameDir();
+        var temp = Directory.CreateTempSubdirectory("plumbob-add-person");
+        try
+        {
+            var ui = temp.CreateSubdirectory("UIGraphics");
+            File.Copy(Path.Combine(game, "UIGraphics", "UIGraphics.far"), Path.Combine(ui.FullName, "UIGraphics.far"));
+            var folder = ui.CreateSubdirectory("Nbhd");
+            var installed = new GameContent(game);
+            File.WriteAllBytes(Path.Combine(folder.FullName, "AddPersonBtn.bmp"),
+                installed.Read(PluginSelectorFrame.For("deletePerson").Resource));
+            var content = new GameContent(temp.FullName);
+            var strip = SimsVectorUiKit.SelectorStrip(content, new(), "addPerson", null, false);
+            var sharp = SimsVectorUiKit.SelectorStrip(content, new(), "addPerson", null, true);
+            Assert.Same(sharp.Texture, strip.Texture);
+            Assert.Equal(139 * 4, strip.Size.Width);
+            Assert.Equal(103, strip.Size.Height);
+            Assert.True(SimsVectorUiKit.SelectorContains(strip, new(0, 0, 139, 103), new(46, 56)));
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [InstalledFact]
     public void NeighborhoodPickerUsesScaledRowsAndCancelsReleasedButtonsOutside()
     {
         var game = E2E.E2EHarness.RequireGameDir();

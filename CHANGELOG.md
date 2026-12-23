@@ -2,6 +2,12 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.14] - 2026-12-23
+
+### Create a Family
+
+- Fixed an error that prevented players from creating a family when the Add a New Sim button artwork had different dimensions.
+
 ## [0.9.13] - 2026-12-23
 
 ### Build and Buy

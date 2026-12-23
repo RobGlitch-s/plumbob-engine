@@ -24,9 +24,9 @@ public static partial class SimsVectorUiKit
         if (!sharp && glyph == shape)
         {
             var bitmap = new SimsBitmap(content.Read(slot.Resource));
-            if (bitmap.Width != slot.Width * 4 || bitmap.Height != slot.Height)
-                throw new ContentError($"Expected four {slot.Width} by {slot.Height} frames in {slot.Resource}");
-            result = OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
+            result = bitmap.Width == slot.Width * 4 && bitmap.Height == slot.Height
+                ? OriginalGameplayOverlay.CreateImage(device, bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true)
+                : SelectorStrip(content, device, shape, glyph, sharp: true, deboss: deboss);
         }
         else
             result = ToOverlayImage(RenderSelector(shape, slot, glyph, scale));
