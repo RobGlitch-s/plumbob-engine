@@ -2594,6 +2594,10 @@ internal sealed partial class LiveController
             case OriginalOptionsPanelOverlay.DetailSetting.Character:
                 updated.CharacterDetail = level;
                 break;
+
+            case OriginalOptionsPanelOverlay.DetailSetting.LotImpostors:
+                updated.LotImpostorDetail = level;
+                break;
         }
 
         SavePlayOptions(updated);

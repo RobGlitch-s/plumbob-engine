@@ -96,6 +96,10 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("characterDetail")]
         public int CharacterDetail { get; set; } = 2;
 
+        // Neighboring lots drawn around the active lot: 0 = low, 1 = medium (default), 2 = high.
+        [JsonPropertyName("lotImpostorDetail")]
+        public int LotImpostorDetail { get; set; } = 1;
+
         [JsonPropertyName("language")]
         public int Language { get; set; }
 
@@ -126,8 +130,12 @@ public sealed partial class OriginalOptionsPanelOverlay
             }
         }
 
-        public readonly int Detail(DetailSetting setting) =>
-            Math.Clamp(setting == DetailSetting.Terrain ? TerrainDetail : CharacterDetail, 0, 2);
+        public readonly int Detail(DetailSetting setting) => Math.Clamp(setting switch
+        {
+            DetailSetting.Terrain => TerrainDetail,
+            DetailSetting.Character => CharacterDetail,
+            _ => LotImpostorDetail,
+        }, 0, 2);
 
         public static PlayOptionsState NormalizeLoaded(PlayOptionsState parsed, bool hadExplicitSchemaVersion)
         {
@@ -145,7 +153,8 @@ public sealed partial class OriginalOptionsPanelOverlay
     public enum DetailSetting
     {
         Terrain,
-        Character
+        Character,
+        LotImpostors
     }
 
     public enum PlayOption
@@ -561,11 +570,22 @@ public sealed partial class OriginalOptionsPanelOverlay
 
         foreach (var setting in AllDetailSettings)
         {
+            var topic = new PopupTopic.DetailTopic(setting);
+            if (setting.StringIndex() < 0)
+            {
+                const string impostorTitle = "About Lot Impostors";
+                const string impostorBody = "Shows the neighboring houses around your lot as still pictures, like the neighborhood view. Low: small, blurry pictures that load quickly. Med: the outside of each house, sharp at the normal zoom. High: the whole lot at full detail, which uses much more memory.";
+                _detailTitles[setting] = MakeText(setting.FallbackLabel(), _labelFont, (195, 205, 205));
+                _detailHoverTitles[setting] = MakeText(setting.FallbackLabel(), _labelFont, (255, 255, 255));
+                _detailAbout[setting] = impostorBody;
+                _slidePopups[topic] = MakePopupText(topic, impostorTitle, impostorBody, setting.PopupAsset());
+                continue;
+            }
+
             var labelStr = _strings.OptionString(setting.StringIndex(), setting.FallbackLabel());
             _detailTitles[setting] = MakeText(labelStr, _labelFont, (195, 205, 205));
             _detailHoverTitles[setting] = MakeText(labelStr, _labelFont, (255, 255, 255));
             _detailAbout[setting] = _strings.OptionString(setting.StringIndex() + 2, string.Empty);
-            var topic = new PopupTopic.DetailTopic(setting);
             _slidePopups[topic] = MakePopup(
                 topic,
                 setting.StringIndex() + 1,
@@ -2231,16 +2251,25 @@ public static class OriginalOptionsPanelOverlayExtensions
         _ => throw new ArgumentOutOfRangeException(nameof(button), button, null)
     };
 
-    public static int StringIndex(this OriginalOptionsPanelOverlay.DetailSetting setting) =>
-        setting == OriginalOptionsPanelOverlay.DetailSetting.Terrain ? 28 : 31;
+    public static int StringIndex(this OriginalOptionsPanelOverlay.DetailSetting setting) => setting switch
+    {
+        OriginalOptionsPanelOverlay.DetailSetting.Terrain => 28,
+        OriginalOptionsPanelOverlay.DetailSetting.Character => 31,
+        _ => -1,
+    };
 
-    public static string FallbackLabel(this OriginalOptionsPanelOverlay.DetailSetting setting) =>
-        setting == OriginalOptionsPanelOverlay.DetailSetting.Terrain ? "Terrain Detail" : "Character Detail";
+    public static string FallbackLabel(this OriginalOptionsPanelOverlay.DetailSetting setting) => setting switch
+    {
+        OriginalOptionsPanelOverlay.DetailSetting.Terrain => "Terrain Detail",
+        OriginalOptionsPanelOverlay.DetailSetting.Character => "Character Detail",
+        _ => "Lot Impostors",
+    };
 
     public static string PopupAsset(this OriginalOptionsPanelOverlay.DetailSetting setting) => setting switch
     {
         OriginalOptionsPanelOverlay.DetailSetting.Terrain => "UIGraphics/CPanel/PopupOptTerrainDetail.bmp",
         OriginalOptionsPanelOverlay.DetailSetting.Character => "UIGraphics/CPanel/PopupOptCharDetail.bmp",
+        OriginalOptionsPanelOverlay.DetailSetting.LotImpostors => "UIGraphics/CPanel/PopupOptTerrainDetail.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(setting), setting, null)
     };
 

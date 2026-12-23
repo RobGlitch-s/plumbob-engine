@@ -10,6 +10,7 @@ public sealed partial class LotRenderer
         GPUTexture Depth,
         int Width,
         int Height,
+        float Scale,
         float ProjectedX,
         float ProjectedY,
         float DepthNear,
@@ -58,6 +59,7 @@ public sealed partial class LotRenderer
                 textures[i * 2 + 1],
                 image.Width,
                 image.Height,
+                image.Scale,
                 image.ProjectedX,
                 image.ProjectedY,
                 image.DepthNear,
@@ -78,7 +80,8 @@ public sealed partial class LotRenderer
 
         float x = neighbor.ProjectedX - sceneOriginX;
         float y = neighbor.ProjectedY - sceneOriginY;
-        screenRect = new Vector4(origin.X + x * scale, origin.Y + y * scale, neighbor.Width * scale, neighbor.Height * scale);
+        float size = scale / Math.Max(0.01f, neighbor.Scale);
+        screenRect = new Vector4(origin.X + x * scale, origin.Y + y * scale, neighbor.Width * size, neighbor.Height * size);
         return screenRect.X + screenRect.Z >= clipLeft &&
             screenRect.Y + screenRect.W >= clipTop &&
             screenRect.X < clipRight &&
@@ -88,8 +91,13 @@ public sealed partial class LotRenderer
     private bool DrawsNeighborLots(LotScene scene) =>
         _neighborLots.Count > 0 && _neighborLotsOrientation == (int)scene.Camera && _neighborLotsHouse == scene.House && !scene.ViewingBasement;
 
-    internal unsafe byte[] RenderLotImpostor(int width, int height, Vector2 origin, ref GPUTexture? color, ref GPUTexture? depth)
+    // Renders the installed scene into a reused target at least minWidth x minHeight (grown in 256-pixel steps, so
+    // the picture of every neighbor does not allocate a new target) and returns the target's pixels.
+    internal unsafe byte[] RenderLotImpostor(int minWidth, int minHeight, Vector2 origin, float renderScale, LotZoom zoom,
+        ref GPUTexture? color, ref GPUTexture? depth, out int width, out int height)
     {
+        width = Math.Max(color?.Width ?? 0, (minWidth + 255) & ~255);
+        height = Math.Max(color?.Height ?? 0, (minHeight + 255) & ~255);
         if (color is null || color.Width != width || color.Height != height)
         {
             color?.Dispose();
@@ -139,8 +147,8 @@ public sealed partial class LotRenderer
                 canvas,
                 SDL_GPU_SAMPLECOUNT_1,
                 originOverride: origin,
-                scaleOverride: 1f,
-                zoomOverride: LotZoom.Medium,
+                scaleOverride: renderScale,
+                zoomOverride: zoom,
                 skipRoofs: false);
         }
         finally
