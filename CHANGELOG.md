@@ -2,6 +2,14 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.17] - 2026-12-23
+
+### Needs decay
+
+- Press **F5** and open **Play Options → Needs Decay** to slow your household’s needs to 75%, 50% or 25% of the original rate. The default stays at 100%.
+- Your choice takes effect immediately and carries over between sessions. It includes pets and leaves visitors, work, school and recovery rates unchanged.
+- Language and clock settings have their own page following Needs Decay.
+
 ## [0.9.16] - 2026-12-23
 
 ### Work and school

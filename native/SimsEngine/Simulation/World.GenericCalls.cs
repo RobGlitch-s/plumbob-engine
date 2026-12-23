@@ -905,13 +905,15 @@ public sealed partial class SimulationWorld
             if (slot.Tick()) DisplayRefreshRequested = true;
     }
 
+    public Func<XPerson, float>? NeedsDecayRate { get; set; }
+
     private void ApplyPersonPostUpdate(XPerson person, int tickCounter)
     {
         if (unchecked(person.MotiveDecayLastTickCounter + 60) <= tickCounter)
         {
             person.MotiveDecayLastTickCounter = tickCounter;
             if (person[PersonData.MotivesStatic] == 0 && person[ObjectData.Hidden] == 0)
-                PersonMotiveDecayTuning?.Apply(person, Clock.Hour);
+                PersonMotiveDecayTuning?.Apply(person, Clock.Hour, NeedsDecayRate?.Invoke(person) ?? 1f);
         }
         UpdatePersonRoomMotive(person);
         person[PersonData.TickCounter] = unchecked((short)(person[PersonData.TickCounter] + 1));

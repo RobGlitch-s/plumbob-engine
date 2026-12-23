@@ -1221,6 +1221,15 @@ internal sealed partial class SimulationServer
                 result = outfits.Preview(session, context, index);
                 break;
             }
+            case "needsDecay":
+            {
+                if (!request.TryGetProperty("percent", out var value) || value.ValueKind != JsonValueKind.Number ||
+                    !value.TryGetInt32(out var percent) || !NeedsDecay.IsValid(percent))
+                    throw new ArgumentException("Needs decay must be 25, 50, 75 or 100 percent.");
+                needsDecayPercent = percent;
+                result = new { percent };
+                break;
+            }
             case "freeWill":
             {
                 if (!request.TryGetProperty("enabled", out var enabledValue) ||
@@ -1660,7 +1669,7 @@ internal sealed partial class SimulationServer
                 viewerMode = 0;
                 tileCursor = null;
                 world[SimulationGlobal.Mode] = viewerMode;
-                InitializeFameCallbackTarget(world);
+                InitializeWorldCallbacks(world);
                 neighborhoodPath = setup.NeighborhoodPath;
                 neighborhood = setup.Neighborhood;
                 activeFamilyChunkId = setup.ActiveFamilyChunkId;

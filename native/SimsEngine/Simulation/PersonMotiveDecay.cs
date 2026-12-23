@@ -4,6 +4,14 @@ using System.Text.RegularExpressions;
 
 namespace SimsEngine.Simulation;
 
+public static class NeedsDecay
+{
+    public const int Minimum = 25;
+    public const int Normal = 100;
+    public const int Step = 25;
+    public static bool IsValid(int percent) => percent is >= Minimum and <= Normal && percent % Step == 0;
+}
+
 public sealed record PersonMotiveDecayProfile(
     float EnergySpan,
     float WakeHours,
@@ -139,13 +147,13 @@ public sealed record PersonMotiveDecayTuning(
             $"{global.Source}: STR# {id} mood curve {index} (motive {MoodMotiveIndices[index]})", entry.Value)).ToArray();
     }
 
-    public void Apply(XPerson person, int gameHour)
+    public void Apply(XPerson person, int gameHour, float rate = 1f)
     {
         ArgumentNullException.ThrowIfNull(person);
-        Apply(person.Motives, person.SavedPersonValues7CC, person.PersonData, gameHour);
+        Apply(person.Motives, person.SavedPersonValues7CC, person.PersonData, gameHour, rate);
     }
 
-    public void Apply(float[] motives, float[] savedValues7CC, short[] personData, int gameHour)
+    public void Apply(float[] motives, float[] savedValues7CC, short[] personData, int gameHour, float rate = 1f)
     {
         ArgumentNullException.ThrowIfNull(motives);
         ArgumentNullException.ThrowIfNull(savedValues7CC);
@@ -170,7 +178,7 @@ public sealed record PersonMotiveDecayTuning(
             var loss = tuning.IsPet
                 ? tuning.EnergySpan / 30f
                 : tuning.EnergySpan / tuning.WakeHours / 30f;
-            energy -= loss;
+            energy -= loss * rate;
         }
         motives[(int)Motive.Energy] = energy;
 
@@ -181,21 +189,25 @@ public sealed record PersonMotiveDecayTuning(
             motives[(int)Motive.Bladder] -= hungerGain * tuning.HungerToBladderMultiplier;
 
         var active = personData[(int)PersonData.ActivePlayfulPersonality];
-        motives[(int)Motive.Comfort] -= active * (tuning.ComfortDecrementActive - tuning.ComfortDecrementLazy) * 0.001f
-            + tuning.ComfortDecrementLazy;
-        motives[(int)Motive.Hunger] -= (100f + hunger) * tuning.HungerDecrementRatio;
+        motives[(int)Motive.Comfort] -= (active * (tuning.ComfortDecrementActive - tuning.ComfortDecrementLazy) * 0.001f
+            + tuning.ComfortDecrementLazy) * rate;
+        motives[(int)Motive.Hunger] -= (100f + hunger) * tuning.HungerDecrementRatio * rate;
 
         if (!asleep)
-            motives[(int)Motive.Social] -= personData[(int)PersonData.OutgoingFriendlyPersonality] * tuning.SocialDecrementMultiplier
-                + tuning.SocialDecrementBase;
+            motives[(int)Motive.Social] -= (personData[(int)PersonData.OutgoingFriendlyPersonality] * tuning.SocialDecrementMultiplier
+                + tuning.SocialDecrementBase) * rate;
 
         if (asleep)
-            motives[(int)Motive.Fun] *= tuning.FunMultiplierAsleep;
+        {
+            ref float fun = ref motives[(int)Motive.Fun];
+            var next = fun * tuning.FunMultiplierAsleep;
+            fun = rate < 1f && next < fun ? fun + (next - fun) * rate : next;
+        }
         else
-            motives[(int)Motive.Fun] -= tuning.FunDecrementAwake;
+            motives[(int)Motive.Fun] -= tuning.FunDecrementAwake * rate;
 
-        motives[(int)Motive.Hygiene] -= asleep ? tuning.HygieneDecrementAsleep : tuning.HygieneDecrementAwake;
-        motives[(int)Motive.Bladder] -= asleep ? tuning.BladderDecrementAsleep : tuning.BladderDecrementAwake;
+        motives[(int)Motive.Hygiene] -= (asleep ? tuning.HygieneDecrementAsleep : tuning.HygieneDecrementAwake) * rate;
+        motives[(int)Motive.Bladder] -= (asleep ? tuning.BladderDecrementAsleep : tuning.BladderDecrementAwake) * rate;
 
         var clampLen = Math.Min(motives.Length, savedValues7CC.Length);
         for (var index = 0; index < motives.Length; index++)

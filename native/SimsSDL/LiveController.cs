@@ -2630,6 +2630,7 @@ internal sealed partial class LiveController
 
     public void ApplyPlayOptions()
     {
+        _ = Send("needsDecay", new Dictionary<string, object?> { ["percent"] = Ui.OptionsPanel.PlayOptions.NeedsDecayPercent });
         _ = Send("freeWill", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.FreeWill });
         _ = Send("pictureInPicture", new Dictionary<string, object?> { ["live"] = Ui.OptionsPanel.PlayOptions.LivePIP });
         _ = Send("sharpPortraits", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.SharpText });

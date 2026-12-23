@@ -1583,7 +1583,7 @@ internal sealed partial class LiveController
                 return;
             }
 
-            if (Ui.OptionsMode && Ui.OptionsPanel.ClickLanguage(Local(point), LogicalCanvas, out var updatedOptions))
+            if (Ui.OptionsMode && Ui.OptionsPanel.ClickPlaySetting(Local(point), LogicalCanvas, out var updatedOptions))
             {
                 if (updatedOptions is { } state) SavePlayOptions(state);
                 return;

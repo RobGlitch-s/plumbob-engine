@@ -36,7 +36,7 @@ internal sealed partial class SimulationServer
         world[SimulationGlobal.SimlessBuildMode] = 0;
         ResetLotValuationBaseline();
         setup.World[SimulationGlobal.FreeWill] = (short)(autonomyForced ? 1 : 0);
-        InitializeFameCallbackTarget(setup.World);
+        InitializeWorldCallbacks(setup.World);
         neighborhoodPath = setup.NeighborhoodPath;
         neighborhood = setup.Neighborhood;
         activeFamilyChunkId = setup.ActiveFamilyChunkId;
@@ -1731,7 +1731,7 @@ internal sealed partial class SimulationServer
         if (viewerScale != 0) world[SimulationGlobal.ZoomLevelSML] = viewerScale;
         world[SimulationGlobal.Mode] = viewerMode;
         ClampAwayLotEditingState(away);
-        InitializeFameCallbackTarget(world);
+        InitializeWorldCallbacks(world);
         AttachNoticeListener(world);
         world.AutonomyHost = BuildAutonomyHost(world, setup.Global ?? global!, house);
         selectedSim = request.PersonGuid != 0

@@ -3470,11 +3470,39 @@ flows = {
         shot {shots}/language-3-portuguese.png
         control Next Play Page
         wait 15
+        control Next Play Page
+        wait 15
         control Language
         key home
         key enter
         wait 10
         shot {shots}/language-4-automatic.png
+        quit
+    """,
+    "needs-decay": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f5
+        wait 10
+        control Play Options
+        wait 20
+        control Next Play Page
+        wait 20
+        shot {shots}/needs-decay-normal.png
+        control Needs Decay 75%
+        wait 10
+        shot {shots}/needs-decay-75.png
+        control Needs Decay 25%
+        wait 10
+        shot {shots}/needs-decay-25.png
+        control Needs Decay 100%
+        control Needs Decay 50%
+        wait 10
+        shot {shots}/needs-decay-50.png
+        key f1
+        key 3
+        wait 90
         quit
     """,
     "options": """
@@ -4248,6 +4276,8 @@ control Play Options
 wait 30
 control Next Play Page
 wait 15
+control Next Play Page
+wait 15
 control Language
 hover Portuguese
 wait 5
@@ -4314,6 +4344,30 @@ quit
     failure = next((line for line in result.stderr.splitlines() if "script failed" in line), None)
     if result.returncode != 0:
         return failure or f"exit {result.returncode}: {result.stderr[-400:]}"
+    if name == "needs-decay":
+        settings = data / "Settings/options.json"
+        if json.loads(settings.read_text()).get("needsDecayPercent") != 50:
+            return "Play Options did not save half-speed needs decay"
+        script.write_text(f"""autodismiss
+waitfor lot
+waitfor quiet
+key f5
+wait 10
+control Play Options
+wait 20
+control Next Play Page
+wait 20
+shot {shots}/needs-decay-restored.png
+control Needs Decay 100%
+wait 10
+quit
+""")
+        second = run_app([str(app), *start, "--no-audio", *arguments, "--script", str(script)], flow_env, timeout=flow_timeout)
+        (shots / "needs-decay-restart.log").write_text(second.stdout + second.stderr)
+        if second.returncode or second.timed_out or "script failed" in second.stderr:
+            return f"Needs decay restart failed: {second.stderr[-400:]}"
+        if json.loads(settings.read_text()).get("needsDecayPercent") != 100:
+            return "Play Options did not reset needs decay to the original rate"
     if name == "language-restart" and json.loads(settings.read_text()).get("language") != 0:
         return "Play Options did not restore automatic language detection"
     if name == "tutorial-flash" and "The tutorial encountered an error and could not continue" in result.stdout + result.stderr:

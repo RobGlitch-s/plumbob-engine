@@ -90,7 +90,7 @@ public sealed class ClientPluginSdkTests
             var canvas = new CGSize(800, 600);
 
             Assert.Equal(4, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Graphics));
-            Assert.Equal(4, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Play));
+            Assert.Equal(5, panel.TotalSubpages(OriginalOptionsPanelOverlay.Page.Play));
 
             static bool Intersects(CGRect a, CGRect b) =>
                 a.MinX < b.MaxX && b.MinX < a.MaxX && a.MinY < b.MaxY && b.MinY < a.MaxY;
@@ -121,7 +121,7 @@ public sealed class ClientPluginSdkTests
                 }
             }
 
-            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 2);
+            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 3);
             Assert.Equal("Seasons", panel.CurrentSubpageTitle);
             var nextSeasonLen = Assert.Single(panel.Controls(canvas), c => c.Label == "Next Season Length");
             var hit = panel.PluginOptionAt(new CGPoint(nextSeasonLen.Rect.MidX, nextSeasonLen.Rect.MidY), canvas);
@@ -135,7 +135,7 @@ public sealed class ClientPluginSdkTests
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Dynamic Shadows", StringComparison.Ordinal));
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
-            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 3);
+            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 4);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Autonomy Style", StringComparison.Ordinal));
         }
         finally

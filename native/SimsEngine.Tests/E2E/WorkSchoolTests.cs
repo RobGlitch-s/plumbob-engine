@@ -8,7 +8,40 @@ namespace SimsEngine.Tests.E2E;
 public sealed class WorkSchoolTests
 {
     [InstalledFact]
-    public void BurbFirstDayUsesOnlyWorkAndSchoolRatesWhileAway()
+    public void HouseholdDecaySettingChangesImmediatelyAndSurvivesReload()
+    {
+        var game = E2EHarness.RequireGameDir(5);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        void CheckRate(float expected)
+        {
+            var world = server.World!;
+            var ids = server.State().GetProperty("sims").EnumerateArray()
+                .Where(sim => sim.GetProperty("household").GetBoolean())
+                .Select(sim => sim.GetProperty("id").GetInt16()).ToArray();
+            Assert.NotEmpty(ids);
+            foreach (var id in ids)
+                Assert.Equal(expected, world.NeedsDecayRate!(Assert.IsType<XPerson>(world.ObjectById(id))));
+            var visitor = new XPerson(30000, PrimitiveTestWorld.Definition(XPerson.PersonType));
+            Assert.Equal(1f, world.NeedsDecayRate!(visitor));
+        }
+
+        CheckRate(1f);
+        Assert.True(server.HandleJson("needsDecay", new { percent = 50 }).GetProperty("ok").GetBoolean());
+        CheckRate(0.5f);
+        Assert.False(server.HandleJson("needsDecay", new { percent = 0 }).GetProperty("ok").GetBoolean());
+        CheckRate(0.5f);
+        Assert.True(server.HandleJson("save", new { slot = "decay", lot = true }).GetProperty("ok").GetBoolean());
+        Assert.True(server.HandleJson("load", new { slot = "decay" }).GetProperty("ok").GetBoolean());
+        CheckRate(0.5f);
+        Assert.True(server.HandleJson("needsDecay", new { percent = 100 }).GetProperty("ok").GetBoolean());
+        CheckRate(1f);
+    }
+
+    [InstalledTheory]
+    [InlineData(100)]
+    [InlineData(50)]
+    public void BurbFirstDayUsesOnlyWorkAndSchoolRatesWhileAway(int percent)
     {
         var game = E2EHarness.RequireGameDir(63);
         using var profile = E2EHarness.CreateIsolatedProfile(game, 63);
@@ -22,6 +55,7 @@ public sealed class WorkSchoolTests
         var worker = family.Single(p => p[PersonData.JobType] == 17);
         var pupil = family.Single(p => PersonAgeCategory.IsChild(p));
 
+        Assert.True(server.HandleJson("needsDecay", new { percent }).GetProperty("ok").GetBoolean());
         AdvanceTo(10);
         CheckAway(true);
         var workerComfort = worker[Motive.Comfort];

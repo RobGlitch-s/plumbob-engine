@@ -111,9 +111,15 @@ The original controls all work. In addition:
 
 The classic cheats (such as `rosebud`, `klapaucius`, and `motherlode`) are available too.
 
+## Needs decay
+
+Press **F5**, open **Play Options** and turn to **Needs Decay**. Select **25%**, **50%**, **75%** or **100%** of the original rate. The default is **100%**.
+
+The setting takes effect immediately and applies to the household you play, including pets. Eating, sleeping and other activities still restore needs at their usual rates. Work and school keep their own effects.
+
 ## Language and clock
 
-Press **F5**, open **Play Options**, and turn to the next page. Choose **Automatic** to follow your installation or select any of the 20 language slots. Restart Plumbob Engine to apply a language change. **Use 24-hour time format** changes the clock immediately in any language.
+Press **F5**, open **Play Options**, and turn to **Language & Time**. Choose **Automatic** to follow your installation or select any of the 20 language slots. Restart Plumbob Engine to apply a language change. **Use 24-hour time format** changes the clock immediately in any language.
 
 Translations come from your installed files. Russian and Hebrew are available for community translations. Plumbob Engine decodes the original text to Unicode, uses the installed Russian and Polish bitmap fonts when present, and can use system fonts for missing characters.
 

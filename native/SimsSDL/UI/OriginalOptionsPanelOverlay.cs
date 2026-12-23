@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using NeedsDecay = SimsEngine.Simulation.NeedsDecay;
 using System.Numerics;
 using System.Text.Json.Serialization;
 using SimsSDL;
@@ -35,6 +36,9 @@ public sealed partial class OriginalOptionsPanelOverlay
 
         [JsonPropertyName("autoCenter")]
         public bool AutoCenter { get; set; } = true;
+
+        [JsonPropertyName("needsDecayPercent")]
+        public int NeedsDecayPercent { get; set; } = NeedsDecay.Normal;
 
         [JsonPropertyName("freeWill")]
         public bool FreeWill { get; set; } = true;
@@ -127,6 +131,7 @@ public sealed partial class OriginalOptionsPanelOverlay
                 parsed.ExportHTML = false;
                 parsed.SchemaVersion = CurrentSchemaVersion;
             }
+            if (!NeedsDecay.IsValid(parsed.NeedsDecayPercent)) parsed.NeedsDecayPercent = NeedsDecay.Normal;
             if (parsed.Language is < 0 or > 20) parsed.Language = 0;
             return parsed;
         }
@@ -195,7 +200,7 @@ public sealed partial class OriginalOptionsPanelOverlay
     public static readonly CGPoint SubpanelOrigin = new(220, 50);
 
     private const int BuiltinGraphicsSubpageCount = 3;
-    private const int BuiltinPlaySubpageCount = 2;
+    private const int BuiltinPlaySubpageCount = 3;
 
     private static readonly Button[] AllButtons = Enum.GetValues<Button>();
     private static readonly DetailSetting[] AllDetailSettings = Enum.GetValues<DetailSetting>();
@@ -318,7 +323,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         Page.Play => PlaySubpage switch
         {
             0 => "Gameplay",
-            1 => "Language & Time",
+            1 => "Needs Decay",
+            2 => "Language & Time",
             _ when ActivePluginSubpage is { } pp => pp.Title,
             _ => "Gameplay",
         },
@@ -772,6 +778,42 @@ public sealed partial class OriginalOptionsPanelOverlay
             Body = bodyLines,
             Detail = detailImg,
         };
+    }
+
+    private bool NeedsPage => CurrentPage == Page.Play && PlaySubpage == 1;
+
+    private static IEnumerable<(int Percent, CGRect Rect)> DecayChoices(CGSize canvas)
+    {
+        int x = 469;
+        for (int percent = NeedsDecay.Minimum; percent <= NeedsDecay.Normal; percent += NeedsDecay.Step)
+        {
+            yield return (percent, new CGRect(x, canvas.Height - 70, 74, 28));
+            x += 81;
+        }
+    }
+
+    private void DrawNeedsDecay(List<OriginalGameplayOverlay.Part> parts, CGSize canvas, OriginalGameplayOverlay.Image radio)
+    {
+        int rate = PlayOptions.NeedsDecayPercent;
+        foreach (var (percent, rect) in DecayChoices(canvas))
+        {
+            bool hover = rect.Contains(_playPointer);
+            parts.Add(ClassicUi.Toggle(radio, new CGRect(rect.X, rect.MidY - 10, 20, 20), rate == percent, hover, false));
+            string text = $"{percent}%";
+            EnsurePluginLabel(text);
+            var label = (hover || rate == percent ? _pluginItemHoverLabels : _pluginItemLabels)[text];
+            parts.Add(new(label, new CGRect(rect.X + 24, Math.Floor(rect.MidY - label.Size.Height / 2),
+                label.Size.Width, label.Size.Height)));
+        }
+        var hint = GetUIScaleValueLabel(rate switch
+        {
+            25 => "Household needs drop at quarter speed.",
+            50 => "Household needs drop at half speed.",
+            75 => "Household needs drop 25% more slowly.",
+            _ => "Household needs drop at the original rate."
+        }, false);
+        parts.Add(new(hint, new CGRect(Math.Floor(625 - hint.Size.Width / 2),
+            canvas.Height - 24 - Math.Floor(hint.Size.Height / 2), hint.Size.Width, hint.Size.Height)));
     }
 
     private void EnsurePluginLabel(string label)
@@ -1276,7 +1318,7 @@ public sealed partial class OriginalOptionsPanelOverlay
     public void Hover(CGPoint point, CGSize canvas, int? hoveredSoundIndex = null)
     {
         var top = canvas.Height - 150;
-        _languagePointer = point;
+        _playPointer = point;
         if (LanguageMenuOpen)
             for (int i = 0; i <= InstalledGameLanguage.Choices.Count; i++)
                 if (LanguageRow(i, canvas).Contains(point)) _languageCursor = i;
@@ -1677,6 +1719,9 @@ public sealed partial class OriginalOptionsPanelOverlay
             result.Add(($"Next {cat} Page", right));
         }
 
+        if (NeedsPage)
+            foreach (var (percent, rect) in DecayChoices(canvas))
+                result.Add(($"Needs Decay {percent}%", rect));
         if (LanguagePage) AddLanguageControls(result, canvas);
 
         if (ActivePluginSubpage is { } activePage)
@@ -1877,6 +1922,7 @@ public sealed partial class OriginalOptionsPanelOverlay
                 Hovered == Button.ResetTutorial, disabled: !IsEnabled(Button.ResetTutorial)));
         }
 
+        if (NeedsPage) DrawNeedsDecay(pageContent, canvas, radioImg);
         if (LanguagePage) DrawLanguage(pageContent, canvas, checkboxImg20);
 
         if (ActivePluginSubpage is { } pluginPage)

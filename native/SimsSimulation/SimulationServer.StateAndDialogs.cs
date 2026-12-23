@@ -639,8 +639,14 @@ internal sealed partial class SimulationServer
         return (fameTuning, fameTitles);
     }
 
-    private void InitializeFameCallbackTarget(SimulationWorld targetWorld)
+    private int needsDecayPercent = NeedsDecay.Normal;
+
+    private float NeedsDecayRate(XPerson person) =>
+        needsDecayPercent != NeedsDecay.Normal && IsHouseholdPerson(person) ? needsDecayPercent / 100f : 1f;
+
+    private void InitializeWorldCallbacks(SimulationWorld targetWorld)
     {
+        targetWorld.NeedsDecayRate = NeedsDecayRate;
         targetWorld.GenericSimsCallRecordCallbackTarget = HasSuperstarPack()
             ? GenericSimsCallRecordTarget.FromFameTuning(FameResources().Tuning)
             : new GenericSimsCallRecordTarget();
