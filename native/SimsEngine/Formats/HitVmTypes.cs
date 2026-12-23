@@ -125,7 +125,8 @@ public sealed record HitEventMapping(
     HitEventAction Action,
     int? TrackId,
     int? MusicMode,
-    HitBankModule? Bank = null
+    HitBankModule? Bank = null,
+    int? ControlValue = null
 );
 
 public sealed class HitBankModule

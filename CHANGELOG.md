@@ -2,6 +2,14 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.19] - 2026-12-23
+
+### Ambient sound and weather
+
+- Lot ambience goes quiet in Buy and Build modes and returns in Live mode.
+- Rain and snow sounds stop when the weather clears or you leave the lot.
+- Adjusting weather volume or stereo balance no longer starts extra copies of the sound.
+
 ## [0.9.18] - 2026-12-23
 
 ### Downtown dates and shopping

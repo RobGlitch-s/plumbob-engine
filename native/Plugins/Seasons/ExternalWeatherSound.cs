@@ -23,6 +23,7 @@ public sealed partial class SeasonsClientPlugin
         bool audible = s is { ExternalSounds: true, House: > 0 } && !audio.Paused;
         if (s?.House != _soundHouse)
         {
+            if (_soundLoop != LoopNone) audio.PlayEvent(LoopStart[_soundLoop] + "_stop");
             _soundHouse = s?.House ?? 0;
             _soundLoop = LoopNone;
             _thunderAt = -1;

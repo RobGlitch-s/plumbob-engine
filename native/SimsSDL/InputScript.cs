@@ -79,7 +79,7 @@ internal sealed class InputScript
 
     private static readonly HashSet<string> SimpleWaitforConditions = new(StringComparer.Ordinal)
     {
-        "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "outfit", "nodialog", "quiet",
+        "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "outfit", "nodialog", "quiet", "ambience", "no-ambience",
         "neighborhood", "saves", "picker", "creation", "preview", "popup", "catalog", "placement", "cursor", "noheld",
         "built", "canundo", "canredo", "idle", "pip", "freewill", "appearance-override", "default-appearance"
     };
@@ -1384,6 +1384,8 @@ internal sealed class InputScript
             case "freewill": return live.ScriptFreeWill == true;
             case "appearance-override": return live.ScriptSimAppearanceOverride == true;
             case "default-appearance": return live.ScriptSimAppearanceOverride == false;
+            case "ambience": return live.ScriptAmbiencePlaying == true;
+            case "no-ambience": return live.ScriptAmbiencePlaying == false;
             case "quiet":
                 // Startup letters queue minutes apart; game clock must advance between them.
                 if (live.Ui.GameDialog is not null || _frame - _lastDialogFrame < 30) return false;

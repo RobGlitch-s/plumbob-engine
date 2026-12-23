@@ -1056,6 +1056,8 @@ internal sealed partial class LiveController
         }
     }
 
+    internal bool? ScriptAmbiencePlaying => _audio?.PlayingAmbience;
+
     internal bool ScriptMusicPlaying(string track) =>
         _frontendAudioPlayer?.MusicPlaying(track) == true || _audio?.MusicPlaying(track) == true;
 
@@ -1121,6 +1123,7 @@ internal sealed partial class LiveController
     }
 
     private Action<string>? _sendAudioEvent;
+    private bool _wasLiveAudio;
 
     private void SendAudioEvent(string name) =>
         _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = name });
@@ -1134,17 +1137,20 @@ internal sealed partial class LiveController
         }
 
         audio.Poll();
-        bool audioPaused = _liveModePaused || HasBlockingDialog || !Renderer.LiveMode || !Ui.ShowsLot;
-        if (_clientPlugins is not null && Renderer.LiveMode && Ui.ShowsLot)
+        bool liveLot = Renderer.LiveMode && Ui.ShowsLot;
+        bool audioPaused = _liveModePaused || HasBlockingDialog || !liveLot;
+        if (_clientPlugins is not null && (liveLot || _wasLiveAudio))
         {
             _clientPlugins.UpdateAudio(audio, audioPaused, _sendAudioEvent ??= SendAudioEvent);
+            if (!liveLot) audio.SetEnvironmentAudio(1f, 0f);
         }
         else
         {
             audio.SetEnvironmentAudio(1f, 0f);
             audio.UpdateAmbientBeds(null);
         }
-        _fanWeather.UpdateSound(_sendAudioEvent ??= SendAudioEvent);
+        _wasLiveAudio = liveLot;
+        _fanWeather.UpdateSound(_sendAudioEvent ??= SendAudioEvent, liveLot);
         if (Renderer.Pan != _lastAudioPan
             || Renderer.Zoom != _lastAudioZoom
             || Renderer.SceneRevisionNumber != _lastAudioSceneRevision

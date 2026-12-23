@@ -939,6 +939,29 @@ internal sealed class HitAudioRuntime : IDisposable
         {
             switch (mapping.Action)
             {
+                case HitEventAction.SndobSetVolume:
+                case HitEventAction.SndobSetPan:
+                {
+                    if (mapping.ControlValue is not int raw || soundBank.GetTrackForEvent(name) is not { } track)
+                        return true;
+                    bool volume = mapping.Action == HitEventAction.SndobSetVolume;
+                    int value = Math.Clamp(raw, 0, 1024);
+                    hitVm?.UpdateTrackMix(track, ownerID, volume, value);
+                    DrainHitVmCommands(ownerID ?? NeighborhoodOwnerID, false, false);
+                    foreach (var voice in activeVoices.Values)
+                    {
+                        if (voice.ManagedByHitVm || (ownerID.HasValue && voice.OwnerId != ownerID.Value) ||
+                            soundBank.GetTrackForEvent(voice.Name) != track) continue;
+                        if (volume)
+                        {
+                            voice.BaseScale = value / 1024f;
+                            voice.Volume = volumes.GetValueOrDefault(voice.Group, 0.8f) * voice.BaseScale;
+                        }
+                        else voice.Pan = (value - 512) / 512f;
+                        EmitVoiceUpdateLocked(voice);
+                    }
+                    return true;
+                }
                 case HitEventAction.KillInstance:
                 case HitEventAction.TurnOffTv:
                 {
@@ -1249,7 +1272,8 @@ internal sealed class HitAudioRuntime : IDisposable
         float effectiveBaseScale = Math.Clamp(baseScale * initialDuck, 0f, 1f);
         var startedAt = DateTime.UtcNow;
         var sourceOwner = sourceOwnerId > 0 ? sourceOwnerId : (owner > 0 ? owner : 0);
-        var pauseForSimulation = simulationPaused &&
+        var pauseForSimulation = musicModeActive && group.Equals("AMBIENCE", StringComparison.OrdinalIgnoreCase) ||
+            simulationPaused &&
             ShouldPauseForSimulation(name, group, isModeMusic, owner, sourceOwner, fromSimulation);
         var voice = new VoiceInstance
         {

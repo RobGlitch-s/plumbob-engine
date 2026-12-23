@@ -356,6 +356,8 @@ public sealed class SoundBank : IDisposable
                 ["kSndobStop"] = 2,
                 ["kSndobKill"] = 3,
                 ["kSndobUpdate"] = 4,
+                ["kSndobSetVolume"] = 5,
+                ["kSndobSetPan"] = 7,
                 ["kSndobCancelNote"] = 19,
                 ["kKillAll"] = 20,
                 ["kPause"] = 21,
@@ -474,11 +476,15 @@ public sealed class SoundBank : IDisposable
                         {
                             2 => HitEventAction.SndobStop,
                             3 => HitEventAction.SndobKill,
+                            5 => HitEventAction.SndobSetVolume,
+                            7 => HitEventAction.SndobSetPan,
                             30 => HitEventAction.TurnOnTv,
                             100 => HitEventAction.SequenceTrackHitList,
                             _ => HitEventAction.SndobPlay
                         };
-                        var mapping = new HitEventMapping(evName, evAction, trkId, null, module);
+                        int? control = evAction is HitEventAction.SndobSetVolume or HitEventAction.SndobSetPan && valParts.Length > 2
+                            ? ParseEquateOrInt(valParts[2]) : null;
+                        var mapping = new HitEventMapping(evName, evAction, trkId, null, module, control);
                         module.EventMappings[evName] = mapping;
                         fullEventMappings[evName] = mapping;
                     }

@@ -286,6 +286,16 @@ public sealed class HitVm
 
     public void RunInitialBurst(TrackThread thread) => StepThread(thread);
 
+    public void UpdateTrackMix(HotTrackDef track, int? owner, bool volume, int value)
+    {
+        foreach (var thread in threads.Values)
+        {
+            if (thread.Track != track || owner.HasValue && thread.SourceObjectId != owner.Value) continue;
+            thread.Registers[volume ? HitReg.ExtVol : HitReg.Pan] = value;
+            if (thread.ActiveVoiceId != 0) EmitVoiceUpdate(thread);
+        }
+    }
+
     public void BindVoice(int threadId, long voiceId)
     {
         if (threads.TryGetValue(threadId, out var thread))
