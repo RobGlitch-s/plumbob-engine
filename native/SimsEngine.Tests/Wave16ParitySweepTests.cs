@@ -233,6 +233,29 @@ public sealed class Wave16ParitySweepTests
         Assert.True(slotWorld.CanPlaceRouteCandidate(secondItem, tablePos, table, 1));
     }
 
+    [Theory]
+    [InlineData(5, 59, 1f, 128, 204)]
+    [InlineData(6, 0, 1f, 128, 204)]
+    [InlineData(7, 0, 1f, 255, 255)]
+    [InlineData(12, 0, 0.75f, 191, 255)]
+    [InlineData(17, 59, 1f, 255, 255)]
+    [InlineData(18, 0, 1f, 128, 204)]
+    [InlineData(19, 0, 1f, 128, 204)]
+    public void SceneLighting_UsesWorldDaylightAndSpriteLimits(int hour, int minute, float scalar, byte outside, byte ceiling)
+    {
+        var map = RoomMapWithGroundAndRooms(2, 2, groundClass: 0x10);
+        var world = new SimulationWorld { RoomDaylightScalar = scalar };
+        world.Clock.Restore(hour, minute, 0);
+        world.LoadRoomMaps(new Dictionary<int, RoomMap> { [1] = map });
+        var room = map.RoomAt(4, 4);
+        world.PersonRoomMotiveEntries[room] = world.PersonRoomMotiveEntries[room] with { LightLevel6c = 1f };
+
+        var state = Assert.IsType<SceneLighting.State>(SceneLighting.Build(world, map, 1));
+        Assert.Equal(new SceneLighting.RGB(outside, outside, outside), state.Outside);
+        Assert.Equal(outside, state.Rooms[RoomMap.NoRoom].R);
+        Assert.Equal(ceiling, state.Rooms[room].R);
+    }
+
     [Fact]
     public void SceneLighting_RespectsDisplayedRoomLightAndShadesPoolAttachmentsAtFullLight()
     {

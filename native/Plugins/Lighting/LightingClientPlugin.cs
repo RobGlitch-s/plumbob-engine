@@ -146,10 +146,10 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
     private IClientPluginContext _context = null!;
     private Dictionary<string, float> _defaults = new(StringComparer.Ordinal);
-    private bool _enabled = true;
-    private bool _shadows = true;
-    private bool _ao = true;
-    private bool _cycle = true;
+    private bool _enabled;
+    private bool _shadows;
+    private bool _ao;
+    private bool _cycle;
     private int _minutes = 720;
 
     private (int House, long Rev, ulong HostSig, int Orient, int Level, bool Roofs, Vector2 Origin, float Scale, int W, int H, int SurfKey, int LiftVer, ulong UniformHash) _bounceCacheKey;
@@ -191,7 +191,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         _context = context;
         _defaults = JsonSerializer.Deserialize<Dictionary<string, float>>(context.ReadPluginData("lighting.json"))
             ?? throw new InvalidDataException("Missing lighting.json");
-        PublishBlackboard(sun: new Vector3(1f, 0f, 0f), shadowStrength: 0.56f, nightGlow: 0f);
+        PublishBlackboard(sun: new Vector3(1f, 0f, 0f), shadowStrength: 0f, nightGlow: 0f);
     }
 
     public bool SuppressVanillaRoomLighting => _enabled;

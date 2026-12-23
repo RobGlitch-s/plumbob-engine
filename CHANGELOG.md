@@ -2,6 +2,14 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.15] - 2026-12-23
+
+### Graphics
+
+- Plumbob Engine now starts with classic lighting. Enhanced Lighting, Dynamic Shadows, Ambient Occlusion and the Day / Night Cycle start off for new and existing players so they use no extra rendering time by default.
+- The Enhanced Graphics pack stays available. To turn effects back on after updating, open **Options → Graphics → Enhanced Graphics** and select **Enhanced Lighting** first. Your new choices are saved with the neighborhood.
+- Outdoor lighting now follows the same daylight level as the simulation.
+
 ## [0.9.14] - 2026-12-23
 
 ### Create a Family

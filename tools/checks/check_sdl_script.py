@@ -315,6 +315,29 @@ flows = {
         autodismiss
         waitfor lot
         waitfor quiet
+        key f5
+        wait 10
+        control Graphics Options
+        wait 10
+        control Next Graphics Page
+        wait 10
+        control Next Graphics Page
+        wait 10
+        control Next Graphics Page
+        wait 10
+        shot {shots}/lighting-settings-default.png
+        control Enhanced Lighting, off
+        wait 15
+        shot {shots}/lighting-settings-enabled.png
+        control Dynamic Shadows, off
+        wait 15
+        control Ambient Occlusion, off
+        wait 15
+        control Day / Night Cycle, off
+        wait 15
+        shot {shots}/lighting-settings-all.png
+        key f1
+        wait 10
         key p
         centre counter
         ui off

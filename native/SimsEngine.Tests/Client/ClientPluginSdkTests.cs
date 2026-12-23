@@ -41,6 +41,7 @@ public sealed class ClientPluginSdkTests
             Assert.Equal("graphics", page.Category);
             Assert.Equal("lighting-settings", page.PanelId);
             Assert.Equal(4, page.Items.Count);
+            Assert.All(page.Items, item => Assert.Equal("off", item.DefaultValue));
             Assert.Equal("enabled", page.Items[0].Key);
             Assert.Null(page.Items[0].EnabledWhen);
             Assert.Equal("lighting", page.Items[0].HostEnabledWhen);
@@ -129,8 +130,10 @@ public sealed class ClientPluginSdkTests
             Assert.Equal("long", hit.Action);
             Assert.False(string.IsNullOrWhiteSpace(panel.AboutText(new CGPoint(nextSeasonLen.Rect.MidX, nextSeasonLen.Rect.MidY), canvas)));
 
+            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 3);
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, off");
+            Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Dynamic Shadows", StringComparison.Ordinal));
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
-            panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 2);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 3);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Autonomy Style", StringComparison.Ordinal));
@@ -242,8 +245,8 @@ public sealed class ClientPluginSdkTests
             ModManager.TrustAllPlugins(content, dataRoot);
 
             using var host = new ClientPluginHost(content, dataRoot);
-            Assert.True(host.SuppressVanillaRoomLighting);
-            Assert.True(host.HasActiveRenderPasses);
+            Assert.False(host.SuppressVanillaRoomLighting);
+            Assert.False(host.HasActiveRenderPasses);
             Assert.Null(host.ActiveTerrainShaderPath);
 
             byte[] disabledLighting = JsonSerializer.SerializeToUtf8Bytes(new { enabled = false });
@@ -453,7 +456,7 @@ public sealed class ClientPluginSdkTests
 
             using var clientHost = new ClientPluginHost(content, dataRoot);
             Assert.True(clientHost.HasClientPlugins);
-            Assert.True(clientHost.SuppressVanillaRoomLighting);
+            Assert.False(clientHost.SuppressVanillaRoomLighting);
 
             var sim = new SimlessTestSimulation { House = 7, Hours = 9, Minutes = 0 };
             var events = new List<string>();
@@ -469,20 +472,33 @@ public sealed class ClientPluginSdkTests
             Assert.Equal(4, serverHost.Statuses.Count);
             Assert.All(serverHost.Statuses, s => Assert.Equal("loaded", s.State));
 
-            serverHost.NotifyWorldLoaded();
-            serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-enabled");
-            using (var snapDoc = JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(serverHost.ClientStateSnapshot())))
+            void CheckLighting(bool enabled)
             {
-                clientHost.ApplyServerStates(snapDoc.RootElement);
+                serverHost.NotifyWorldLoaded();
+                var panel = JsonSerializer.SerializeToElement(serverHost.PanelState()).EnumerateArray()
+                    .Single(p => p.GetProperty("panelId").GetString() == "lighting-settings");
+                var values = panel.GetProperty("values");
+                Assert.Equal(enabled ? "on" : "off", values.GetProperty("enabled").GetString());
+                foreach (string key in new[] { "shadows", "ao", "cycle" })
+                    Assert.Equal("off", values.GetProperty(key).GetString());
+                clientHost.ApplyServerStates(JsonSerializer.SerializeToElement(serverHost.ClientStateSnapshot()));
+                Assert.Equal(enabled, clientHost.SuppressVanillaRoomLighting);
             }
-            Assert.False(clientHost.SuppressVanillaRoomLighting);
 
+            CheckLighting(false);
+            var stateDir = Directory.CreateDirectory(Path.Combine(userData, "PluginState"));
+            File.WriteAllText(Path.Combine(stateDir.FullName, "local.lighting.json"), """
+                {"packVersion":"1.0.0","stateVersion":1,"values":{"enabled":"on","shadows":"on","ao":"on","cycle":"on"}}
+                """);
+            serverHost.ReloadNeighborhood(userData);
+            CheckLighting(false);
             serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-enabled");
-            using (var snapDoc = JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(serverHost.ClientStateSnapshot())))
-            {
-                clientHost.ApplyServerStates(snapDoc.RootElement);
-            }
-            Assert.True(clientHost.SuppressVanillaRoomLighting);
+            CheckLighting(true);
+            serverHost.CommitNeighborhood();
+            serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-enabled");
+            CheckLighting(false);
+            serverHost.ReloadNeighborhood(userData);
+            CheckLighting(true);
         }
         finally
         {
@@ -703,6 +719,12 @@ public sealed class ClientPluginSdkTests
             var content = new GameContent(CreateMinimalGameRoot(temp.FullName), [Path.Combine(RepoRoot, "packs", "lighting")]);
             ModManager.TrustAllPlugins(content, temp.FullName);
             using var host = new ClientPluginHost(content, temp.FullName);
+            Assert.False(host.HasActiveRenderPasses);
+            var lighting = JsonSerializer.SerializeToUtf8Bytes(new { enabled = true, shadows = true, ao = true, cycle = true });
+            host.ApplyServerStates(JsonSerializer.SerializeToElement(new
+            {
+                states = new[] { new { packId = "local.lighting", data = Convert.ToBase64String(lighting) } }
+            }));
             var targets = new Dictionary<string, PluginTextureHandle>(StringComparer.Ordinal);
             var ids = new RefInt();
             var scene = new PluginLotRenderState(

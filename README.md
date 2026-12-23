@@ -34,12 +34,13 @@ Nothing else to install. Updates are built in: the game tells you when a new ver
 - Made for high-resolution screens: automatic **UI Scale** (adjust with **Ctrl/Cmd +** and **Ctrl/Cmd −**), sharp high-resolution text in menus, tooltips, and pie menus, and crisp redrawn buttons and icons.
 - Neighborhood backdrops fill wide and 4K screens.
 
-### Better-looking lots (Enhanced Graphics, on by default)
+### Enhanced Graphics
+
+The pack is enabled by default, with all four effects off. In **Options → Graphics → Enhanced Graphics**, turn on **Enhanced Lighting** to unlock the other three options.
 
 - Real sunlight and moonlight that move across the sky through the day, with warm sunrises and sunsets and dark, starry nights.
 - Real-time shadows from walls, roofs, trees, furniture, Sims, and even cars that pull up to the house.
 - Soft shading in room corners and under furniture.
-- Each part can be switched on or off in **Options → Graphics**. Turn it all off for the original look.
 
 ### Seasons (on by default)
 

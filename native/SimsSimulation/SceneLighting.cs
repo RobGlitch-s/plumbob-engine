@@ -158,7 +158,7 @@ internal static class SceneLighting
         }
         if (allRoomIds.Count == 0) return null;
         var phase = world.Clock.TimeOfDay;
-        var outside = Level(ClampSpriteLight(OutsideLight(phase), phase));
+        var outside = Level(ClampSpriteLight(world.RoomDaylightAtCurrentClockPhase, phase));
         var maxRoomId = Math.Max((int)allRoomIds.Max, RoomMap.NoRoom);
         var count = maxRoomId + 1;
         var rooms = s_roomScratch;
@@ -186,8 +186,6 @@ internal static class SceneLighting
         return new State(new RGB(outside, outside, outside), built, Backdrop(phase, house),
             world.Clock.Hour * 60 + world.Clock.Minute, phase);
     }
-
-    private static float OutsideLight(int phase) => phase switch { 0 => 1f, 1 or 3 => 0.5f, _ => 0f };
 
     private static float ClampSpriteLight(float room, int phase) =>
         Math.Clamp(room, 0.5f, phase == 0 ? 1f : 0.8f);

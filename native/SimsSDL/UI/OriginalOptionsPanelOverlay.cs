@@ -1002,7 +1002,7 @@ public sealed partial class OriginalOptionsPanelOverlay
         return defaultValue;
     }
 
-    private bool PluginFlag(PluginOptionsSubpage page, string key, string defaultValue = "on") =>
+    private bool PluginFlag(PluginOptionsSubpage page, string key, string defaultValue) =>
         !string.Equals(PluginValue(page, key, defaultValue), "off", StringComparison.OrdinalIgnoreCase);
 
     private bool IsHostConditionSatisfied(string? hostCondition) => hostCondition switch
@@ -1019,7 +1019,8 @@ public sealed partial class OriginalOptionsPanelOverlay
     {
         if (!IsHostConditionSatisfied(item.HostEnabledWhen))
             return false;
-        if (!string.IsNullOrEmpty(item.EnabledWhen) && !PluginFlag(page, item.EnabledWhen))
+        if (!string.IsNullOrEmpty(item.EnabledWhen) && !PluginFlag(page, item.EnabledWhen,
+                page.Items.FirstOrDefault(i => i.Key == item.EnabledWhen)?.DefaultValue ?? "on"))
             return false;
         return true;
     }
