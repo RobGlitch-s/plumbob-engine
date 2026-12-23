@@ -34,6 +34,23 @@ internal sealed partial class LiveController
         if (Renderer.Scene is not { LotWidth: int lotWidth, LotHeight: int lotHeight } scene || scene.House <= 0 || scene.House == 99)
             return;
 
+        if (!Ui.OptionsPanel.PlayOptions.NeighborLots)
+        {
+            // Turned off in Options > Graphics: drop what is on screen and stop any build; the cache stays for
+            // when it is turned back on.
+            if (_neighborLotsShown is not null || _neighborLotsRendering is not null || Renderer.NeighborLotCount > 0)
+            {
+                Renderer.ClearNeighborLots();
+                _neighborLotsShown = null;
+                if (_neighborLotsRendering is not null)
+                {
+                    _neighborLotsRendering = null;
+                    _lotThumbnails?.ReleaseNeighborRenderer();
+                }
+            }
+            return;
+        }
+
         int quality = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.LotImpostors);
         var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality);
 

@@ -96,6 +96,10 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("characterDetail")]
         public int CharacterDetail { get; set; } = 2;
 
+        // Neighboring lots drawn around the active lot (on by default); lotImpostorDetail sets their quality.
+        [JsonPropertyName("neighborLots")]
+        public bool NeighborLots { get; set; } = true;
+
         // Neighboring lots drawn around the active lot: 0 = low, 1 = medium (default), 2 = high.
         [JsonPropertyName("lotImpostorDetail")]
         public int LotImpostorDetail { get; set; } = 1;
@@ -174,7 +178,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         SharpText,
         Fullscreen,
         SmoothEdges,
-        VulkanRenderer
+        VulkanRenderer,
+        NeighborLots
     }
 
     private abstract record PopupTopic
@@ -640,6 +645,13 @@ public sealed partial class OriginalOptionsPanelOverlay
                 const string vulkanBody = "Experimental. Draws the game with Vulkan instead of Direct3D 12, which avoids a crash in some NVIDIA drivers when zooming out. With the Seasons pack on, stray dots and ghosts of earlier frames can appear. Takes effect the next time you start the game.";
                 _playAbout[option] = vulkanBody;
                 _slidePopups[topic] = MakePopupText(topic, vulkanTitle, vulkanBody, option.PopupAsset());
+            }
+            else if (option == PlayOption.NeighborLots)
+            {
+                const string neighborTitle = "About Neighbor Lots";
+                const string neighborBody = "Shows the neighboring houses around your lot. Turn it off to see only the lot and its scenery, which also saves memory. The Lot Impostors level on the first page sets their quality.";
+                _playAbout[option] = neighborBody;
+                _slidePopups[topic] = MakePopupText(topic, neighborTitle, neighborBody, option.PopupAsset());
             }
             else if (option == PlayOption.Fullscreen)
             {
@@ -2288,6 +2300,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 1,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 2,
         OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => 2,
+        OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 2,
         _ => 0,
     };
 
@@ -2301,6 +2314,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 2,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 0,
         OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => 1,
+        OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 2,
         _ => (int)option % 4,
     };
 
@@ -2325,6 +2339,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => -1,
         14 => -1,
         15 => -1,
+        16 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2346,6 +2361,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => "Fullscreen",
         14 => "Smooth Edges",
         15 => "Vulkan (Experimental)",
+        16 => "Neighbor Lots",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2367,6 +2383,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => "UIGraphics/CPanel/PopupOptTransUI.bmp",
+        OriginalOptionsPanelOverlay.PlayOption.NeighborLots => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2392,6 +2409,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => options.Fullscreen,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => options.SmoothEdges,
         OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer => options.VulkanRenderer,
+        OriginalOptionsPanelOverlay.PlayOption.NeighborLots => options.NeighborLots,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2449,6 +2467,9 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer:
                 copy.VulkanRenderer = !copy.VulkanRenderer;
+                break;
+            case OriginalOptionsPanelOverlay.PlayOption.NeighborLots:
+                copy.NeighborLots = !copy.NeighborLots;
                 break;
         }
         return copy;
