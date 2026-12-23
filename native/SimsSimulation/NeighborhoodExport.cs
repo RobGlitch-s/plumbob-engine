@@ -705,12 +705,12 @@ internal static class NeighborhoodExport
             }).ToArray();
 
             var memberNames = (family?.Members ?? []).Select(guid =>
-                SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray();
+                SimulationWorld.CharacterName(neighborsByGuid.GetValueOrDefault(guid)?.Name, registry.Find(guid)?.CatalogString(0, language))).ToArray();
 
             var memberProfiles = (family?.Members ?? []).Select(guid =>
             {
                 neighborsByGuid.TryGetValue(guid, out var neighbor);
-                var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
+                var displayName = SimulationWorld.CharacterName(neighbor?.Name, registry.Find(guid)?.CatalogString(0, language));
                 return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
             }).ToArray();
 
@@ -925,11 +925,11 @@ internal static class NeighborhoodExport
                     netWorth,
                 RecountFamilyFriends(f.Family, neighbors),
                 f.Family.Members.Select(guid =>
-                    SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray(),
+                    SimulationWorld.CharacterName(neighborsByGuid.GetValueOrDefault(guid)?.Name, registry.Find(guid)?.CatalogString(0, language))).ToArray(),
                 f.Family.Members.Select(guid =>
                 {
                     neighborsByGuid.TryGetValue(guid, out var neighbor);
-                    var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
+                    var displayName = SimulationWorld.CharacterName(neighbor?.Name, registry.Find(guid)?.CatalogString(0, language));
                     return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
                 }).ToArray(),
                 f.Family.Members.Select(guid =>

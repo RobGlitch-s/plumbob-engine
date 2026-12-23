@@ -573,7 +573,7 @@ internal sealed partial class SimulationServer
             level = (int)level,
             performance = (int)performance,
             age = (int)age,
-            atWorkSchool = (int)person[PersonData.JobData],
+            atWorkSchool = (int)person[PersonData.IsPersonAtWorkSchool],
             school,
             track = career?.TrackName(type),
             title = career?.JobText(type, level, JobTextKind.Title, female, language),

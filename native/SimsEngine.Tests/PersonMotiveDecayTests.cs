@@ -71,6 +71,27 @@ public sealed class PersonMotiveDecayTests
     }
 
     [Fact]
+    public void HiddenSimKeepsScriptedChangesAndResumesDecayWithoutCatchingUp()
+    {
+        var world = new SimulationWorld { PersonMotiveDecayTuning = Tuning() };
+        var person = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType)));
+        person[Motive.Energy] = 100;
+        person[ObjectData.Hidden] = 1;
+        person.MotiveChanges.Add(new MotiveChange(Motive.Energy, -0.5f, -50));
+        RunPersonUpdate(world, person, 60);
+        RunPersonUpdate(world, person, 120);
+        Assert.Equal(99f, person[Motive.Energy]);
+        Assert.Equal(0f, person[Motive.Hunger]);
+
+        person[ObjectData.Hidden] = 0;
+        person.MotiveChanges.Clear();
+        RunPersonUpdate(world, person, 179);
+        Assert.Equal(99f, person[Motive.Energy]);
+        RunPersonUpdate(world, person, 180);
+        Assert.Equal(98.625f, person[Motive.Energy]);
+    }
+
+    [Fact]
     public void MoodUsesTheAgeSpecificWeightedCurvesAfterMotiveDecay()
     {
         var person = new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType));

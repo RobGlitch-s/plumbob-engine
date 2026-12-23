@@ -163,6 +163,10 @@ internal static partial class SceneExporter
             kept.CachedLightingPhase = stamp.Phase;
         }
 
+        var previewLamps = !lotThumbnail && world[SimulationGlobal.Mode] is 1 or 2;
+        if (previewLamps && baseLighting is not null)
+            baseLighting = SceneLighting.PreviewRooms(world, baseLighting);
+
         int TileSpriteLightByte(int? subtileRoom)
         {
             if (house == 99 || baseLighting is null) return 255;
@@ -2333,7 +2337,8 @@ internal static partial class SceneExporter
                 voxelStamps.Add(new VoxelStamp(entry.File, selGraphic, entry.Definition, direction, dynamicSpriteFlags, origin.X, origin.Y, origin.Z, level, groundAoScale, isBuildFoliage));
             }
             if (visualHidden) return;
-            var litLightSource = source is not null && source[ObjectData.LightingContribution0100] != 0;
+            var litLightSource = source is not null && (source[ObjectData.LightingContribution0100] != 0 ||
+                previewLamps && SceneLighting.PreviewStrength(source) > 0);
             ObjectSpriteCacheKey cacheKey = default;
             var canCacheObject = source is not null && explicitOrigin is null && traceSpriteGuid == 0 && (animating || retain is not null);
             if (canCacheObject)
@@ -3712,11 +3717,13 @@ internal static partial class SceneExporter
                     else EmitWindowCells(item.Position.X >> 4, item.Position.Y >> 4, item.Position.Height,
                         item[ObjectData.Direction], item[ObjectData.WallPlacementFlags]);
                 }
-                if (!SceneLighting.IsLightSource(item) || Hidden(item.Position.Height) || LotGeometry.IsBasement(item.Position.Height) != viewingBasement) continue;
+                if (Hidden(item.Position.Height) || LotGeometry.IsBasement(item.Position.Height) != viewingBasement) continue;
+                var previewStrength = previewLamps ? SceneLighting.PreviewStrength(item) : 0;
+                if (previewStrength == 0 && !SceneLighting.IsLightSource(item)) continue;
                 var fireKind = SceneLighting.FireKind(item);
                 var lightX = item.Position.X / 16f;
                 var lightY = item.Position.Y / 16f;
-                var strength = SceneLighting.LightStrength(item, fireKind);
+                var strength = previewStrength > 0 ? previewStrength : SceneLighting.LightStrength(item, fireKind);
                 if (fireKind == SceneLighting.FireLightKind.Fireplace)
                 {
                     if (emittedFireplaces is not null && emittedFireplaces.Contains(item.Id)) continue;
@@ -4626,7 +4633,8 @@ internal static partial class SceneExporter
             lotThumbnail ? null : RoofStories(lot, lotSize, Stories(lot, world)),
             overhangLift,
             viewFloorRooms,
-            floorLifts);
+            floorLifts,
+            TerrainFrost: fanGround?.Frost ?? 0f);
         static FullJsonPayload BuildJsonScene(ExportedLotScene payload) => new(
             1,
             payload.House,
@@ -4687,7 +4695,8 @@ internal static partial class SceneExporter
             payload.ThumbnailFootprintMaxY,
             payload.RoofStories?.Select(static story => (int)story).ToArray(),
             payload.FloorRooms,
-            payload.FloorLifts);
+            payload.FloorLifts,
+            payload.TerrainFrost);
         Lap("write");
         if (retain is not null)
         {

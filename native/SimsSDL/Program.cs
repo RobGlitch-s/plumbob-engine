@@ -570,6 +570,7 @@ internal static unsafe partial class Program
                 AppLog.Info(FormattableString.Invariant(
                     $"SDL GPU device initialized (driver: {gpu.DriverName}, shaderFormats: 0x{SDL_GetGPUShaderFormats(gpu.Device):X}, preferredMsaa: {gpu.PreferredSampleCount})"));
 
+                gpu.LogAdapter();
                 AppLog.SetStage("Creating LotRenderer");
                 using var renderer = new LotRenderer(gpu)
                 {
@@ -1129,6 +1130,20 @@ internal static unsafe partial class Program
         ShaderHotReloader? hotReloader = null;
         LiveVideoRecorder? activeRecorder = null;
 
+        uint profiledWidth = 0;
+        uint profiledHeight = 0;
+        long frameNumber = 0;
+        bool gpuFailed = false;
+
+        SDLError FrameFailure(string operation)
+        {
+            string detail = SDL_GetError();
+            gpuFailed = true;
+            activeRecorder?.DiscardPendingFrames();
+            return renderer.GPU.RuntimeFailure(operation, detail,
+                $"frame={frameNumber}, screen={live?.ScriptScreen ?? "viewer"}, size={profiledWidth}x{profiledHeight}, zoom={renderer.Zoom}, inFlight={framesInFlight.Count}, recording={activeRecorder is not null}, windowFlags=0x{SDL_GetWindowFlags(window):X}");
+        }
+
         void DrainFramesInFlight()
         {
             if (framesInFlight.Count == 0)
@@ -1137,18 +1152,23 @@ internal static unsafe partial class Program
             }
 
             Span<nint> fences = CollectionsMarshal.AsSpan(framesInFlight);
-            fixed (nint* fencesPtr = fences)
+            try
             {
-                _ = SDL_WaitForGPUFences(device, true, fencesPtr, (uint)fences.Length);
+                if (gpuFailed) return;
+                fixed (nint* fencesPtr = fences)
+                {
+                    if (!SDL_WaitForGPUFences(device, true, fencesPtr, (uint)fences.Length))
+                        throw FrameFailure("SDL_WaitForGPUFences");
+                }
+                foreach (nint fence in framesInFlight)
+                    activeRecorder?.OnFenceSignaled(fence);
             }
-
-            foreach (nint fence in framesInFlight)
+            finally
             {
-                activeRecorder?.OnFenceSignaled(fence);
-                SDL_ReleaseGPUFence(device, fence);
+                foreach (nint fence in framesInFlight)
+                    SDL_ReleaseGPUFence(device, fence);
+                framesInFlight.Clear();
             }
-
-            framesInFlight.Clear();
         }
 
         try
@@ -1189,8 +1209,6 @@ internal static unsafe partial class Program
             int debugFrame = 0;
             bool running = true;
             string? pendingShot = null;
-            uint profiledWidth = 0;
-            uint profiledHeight = 0;
             var profiler = new FrameProfiler
             {
                 Context = () => FormattableString.Invariant(
@@ -1311,6 +1329,7 @@ internal static unsafe partial class Program
                     live?.SyncFullscreenFromWindow(actualFs, persist: fromShortcut && allowPersistedWindowOptions);
                 }
 
+                frameNumber++;
                 profiler.Begin();
                 renderer.BeginFrame();
                 if (renderer.Scene is null || renderer.IsLoadingScene)
@@ -1319,7 +1338,7 @@ internal static unsafe partial class Program
                 nint command = SDL_AcquireGPUCommandBuffer(device);
                 if (command == nint.Zero)
                 {
-                    throw new SDLError("SDL_AcquireGPUCommandBuffer");
+                    throw FrameFailure("SDL_AcquireGPUCommandBuffer");
                 }
 
                 bool commandSubmitted = false;
@@ -1328,7 +1347,7 @@ internal static unsafe partial class Program
                     profiler.Mark("command");
                     if (!SDL_WaitAndAcquireGPUSwapchainTexture(command, window, out nint swapchain, out uint width, out uint height))
                     {
-                        throw new SDLError("SDL_WaitAndAcquireGPUSwapchainTexture");
+                        throw FrameFailure("SDL_WaitAndAcquireGPUSwapchainTexture");
                     }
 
                     long loopStamp = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1341,7 +1360,8 @@ internal static unsafe partial class Program
                     if (swapchain == nint.Zero || width == 0 || height == 0)
                     {
                         commandSubmitted = true;
-                        _ = SDL_SubmitGPUCommandBuffer(command);
+                        if (!SDL_SubmitGPUCommandBuffer(command))
+                            throw FrameFailure("SDL_SubmitGPUCommandBuffer");
                         if (!swapchainInactiveLogged)
                         {
                             swapchainInactiveLogged = true;
@@ -1889,7 +1909,8 @@ internal static unsafe partial class Program
                     if (targets is null)
                     {
                         commandSubmitted = true;
-                        _ = SDL_SubmitGPUCommandBuffer(command);
+                        if (!SDL_SubmitGPUCommandBuffer(command))
+                            throw FrameFailure("SDL_SubmitGPUCommandBuffer");
                         continue;
                     }
 
@@ -2074,10 +2095,11 @@ internal static unsafe partial class Program
                         }
 
                         commandSubmitted = true;
+                        SDL_ClearError();
                         nint fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command);
                         if (fence == nint.Zero)
                         {
-                            throw new SDLError("SDL_SubmitGPUCommandBufferAndAcquireFence");
+                            throw FrameFailure("SDL_SubmitGPUCommandBufferAndAcquireFence");
                         }
 
                         if (recorderSlot is { } recSlot && activeRecorder is not null)
@@ -2092,7 +2114,8 @@ internal static unsafe partial class Program
                             framesInFlight.RemoveAt(0);
                             try
                             {
-                                _ = SDL_WaitForGPUFences(device, true, &oldest, 1);
+                                if (!SDL_WaitForGPUFences(device, true, &oldest, 1))
+                                    throw FrameFailure("SDL_WaitForGPUFences");
                                 activeRecorder?.OnFenceSignaled(oldest);
                             }
                             finally
@@ -2185,18 +2208,19 @@ internal static unsafe partial class Program
                 live.WarpPointer = null;
             }
 
-            DrainFramesInFlight();
-            activeRecorder?.Dispose();
-            activeRecorder = null;
-
-            targets?.Dispose();
-
-            if (claimed)
+            try
             {
-                SDL_ReleaseWindowFromGPUDevice(device, window);
+                DrainFramesInFlight();
             }
-
-            SDL_DestroyWindow(window);
+            finally
+            {
+                try { activeRecorder?.Dispose(); }
+                catch (Exception ex) when (gpuFailed) { AppLog.Warn($"Recorder cleanup after GPU failure: {ex.Message}"); }
+                targets?.Dispose();
+                if (claimed)
+                    SDL_ReleaseWindowFromGPUDevice(device, window);
+                SDL_DestroyWindow(window);
+            }
         }
     }
 

@@ -892,7 +892,7 @@ public sealed partial class SimulationWorld
 
     internal static void UpdateAnimatorBodyScale(XPerson person, int simulationTick)
     {
-        if (person.PersonTickGateWord8E != 0 || person.AnimatorScaleUpdateSuppressed || simulationTick % 10 != 0) return;
+        if (person[ObjectData.Hidden] != 0 || person.AnimatorScaleUpdateSuppressed || simulationTick % 10 != 0) return;
         var scale = person[PersonData.ScalingSim] / 100f;
         if (scale > 0.4f && scale < 10f) person.AnimatorBodyScale = scale;
     }
@@ -910,7 +910,7 @@ public sealed partial class SimulationWorld
         if (unchecked(person.MotiveDecayLastTickCounter + 60) <= tickCounter)
         {
             person.MotiveDecayLastTickCounter = tickCounter;
-            if (person[PersonData.MotivesStatic] == 0 && person.PersonTickGateWord8E == 0)
+            if (person[PersonData.MotivesStatic] == 0 && person[ObjectData.Hidden] == 0)
                 PersonMotiveDecayTuning?.Apply(person, Clock.Hour);
         }
         UpdatePersonRoomMotive(person);

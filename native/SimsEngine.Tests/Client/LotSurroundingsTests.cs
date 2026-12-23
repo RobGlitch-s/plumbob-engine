@@ -83,6 +83,26 @@ public sealed class LotSurroundingsTests
             floor: new LotScene.FloorSurface(x, y, pattern, 0, level: 1));
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.6f)]
+    [InlineData(1f)]
+    public void TerrainExtensionKeepsSavedSnowAcrossTheMargin(float frost)
+    {
+        var scene = BuildTestScene(16, 16);
+        var ground = new LotSurroundings(scene with
+        {
+            TerrainHeights = new short[256],
+            TerrainFrost = frost,
+            TerrainVertices = scene.TerrainVertices!.Select(v =>
+                new LotScene.TerrainVertex(v.X, v.Y, 230, 240, 255, 161, 180, 210, 0)).ToArray()
+        }, margin: 24);
+        Assert.NotEmpty(ground.Terrain);
+        Assert.InRange(ground.Terrain.Min(v => v.DB!.Value), (byte)(7 + 202 * frost), (byte)(15 + 202 * frost));
+        if (frost == 1f)
+            Assert.All(ground.Terrain, v => Assert.True(v.B > v.G && v.G > v.R));
+    }
+
     [Fact]
     public void TerrainExtension_UsesInteriorBoundaryAndIgnoresPaddingRing()
     {

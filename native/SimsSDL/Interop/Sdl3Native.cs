@@ -646,6 +646,22 @@ public static unsafe partial class Sdl3Native
 
     public static string SDL_GetError() => Marshal.PtrToStringUTF8(SDL_GetErrorPtr()) ?? string.Empty;
 
+    [LibraryImport(LibraryName)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static partial bool SDL_ClearError();
+
+    [LibraryImport(LibraryName)]
+    public static partial int SDL_GetVersion();
+
+    [LibraryImport(LibraryName)]
+    public static partial uint SDL_GetGPUDeviceProperties(nint device);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint SDL_GetStringProperty(uint props, string name, nint fallback);
+
+    public static string GpuProperty(uint props, string name) =>
+        Marshal.PtrToStringUTF8(SDL_GetStringProperty(props, name, 0)) ?? "unknown";
+
     [LibraryImport(LibraryName, EntryPoint = "SDL_GetCurrentVideoDriver")]
     private static partial nint SDL_GetCurrentVideoDriverPtr();
 

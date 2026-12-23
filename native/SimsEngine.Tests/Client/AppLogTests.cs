@@ -6,6 +6,42 @@ namespace SimsEngine.Tests.Client;
 public sealed class AppLogTests
 {
     [Fact]
+    public void EmptyGpuSubmitErrorLogsFrameAndSkipsFailedDriverOnRestart()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = Path.Combine(temp.FullName, "crash.log");
+            var probe = Path.Combine(temp.FullName, "Settings", "gpu-driver-probe.txt");
+            AppLog.Initialize(temp.FullName, log, attachConsoleError: false);
+            var failure = GPUContext.ReportFailure("SDL_SubmitGPUCommandBufferAndAcquireFence", "",
+                "frame=124, screen=lot, size=1920x1080", "direct3d12", probe);
+            Assert.Contains("SDL returned no error details", failure.Message);
+            Assert.Contains("Restart Plumbob Engine", failure.Message);
+            var report = File.ReadAllText(log);
+            Assert.Contains("backend=direct3d12, operation=SDL_SubmitGPUCommandBufferAndAcquireFence", report);
+            Assert.Contains("frame=124, screen=lot, size=1920x1080", report);
+            Assert.Contains("MemorySnapshot", report);
+            Assert.Equal(new[] { "vulkan", "direct3d11" },
+                GPUContext.WindowsDriverOrder(true, "direct3d12", File.ReadAllText(probe)));
+
+            var manual = GPUContext.ReportFailure("SDL_WaitForGPUFences", "device lost", "frame=2", "vulkan", null);
+            Assert.Contains("device lost", manual.Message);
+            Assert.DoesNotContain("Restart", manual.Message);
+            Assert.Equal("direct3d12", File.ReadAllText(probe));
+
+            var blocked = GPUContext.ReportFailure("SDL_AcquireGPUCommandBuffer", "failed", "frame=3", "vulkan", temp.FullName);
+            Assert.DoesNotContain("Restart", blocked.Message);
+            Assert.Contains("Could not save GPU recovery", File.ReadAllText(log));
+        }
+        finally
+        {
+            AppLog.Shutdown();
+            temp.Delete(true);
+        }
+    }
+
+    [Fact]
     public void AppLogSession_WritesSessionAndLatestLogs_AndPrunesOldFiles()
     {
         string temp = Path.Combine(Path.GetTempPath(), "sims-applog-test-" + Guid.NewGuid().ToString("N"));

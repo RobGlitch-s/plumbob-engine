@@ -2,6 +2,24 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.16] - 2026-12-23
+
+### Work and school
+
+- Sims at work or school now get only the needs changes for their job or school day. Normal needs decay resumes when they return.
+- Household portraits show a career icon or an open schoolbook in the lower-right corner while a Sim is away.
+
+### Families and lots
+
+- Imported families keep their names when a translated catalog contains conflicting names. The neighborhood and family screens use the saved names.
+- Ceiling lamps can go in enclosed ground-floor rooms before you lay flooring. Build and Buy show how lamps light the room without changing their on/off state in Live Mode.
+- With Seasons enabled, snow now reaches the roadside at the edge of a lot.
+
+### Windows graphics
+
+- If the graphics driver fails while displaying a frame, restart Plumbob Engine. The next automatic launch skips that driver and tries another one. A driver you select explicitly still takes priority.
+- Crash logs include the failed graphics operation, frame details and available GPU and driver information, even when SDL returns a blank error.
+
 ## [0.9.15] - 2026-12-23
 
 ### Graphics

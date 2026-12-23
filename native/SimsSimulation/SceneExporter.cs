@@ -721,7 +721,8 @@ internal static partial class SceneExporter
         float[]? OverhangLift = null,
         int[]? FloorRooms = null,
         float[]? FloorLifts = null,
-        CutawaySceneDelta? Delta = null);
+        CutawaySceneDelta? Delta = null,
+        float TerrainFrost = 0f);
 
     internal sealed record CutawaySceneDelta(
         long BaseRevision,

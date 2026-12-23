@@ -216,11 +216,11 @@ public sealed class SimulationClockManagerTests
         Assert.Equal(2f, person.AnimatorBodyScale);
 
         person.AnimatorScaleUpdateSuppressed = false;
-        person.PersonTickGateWord8E = 1;
+        person[ObjectData.Hidden] = 1;
         world.AdvanceSimulationTick(control, 0, 40);
         Assert.Equal(2f, person.AnimatorBodyScale);
 
-        person.PersonTickGateWord8E = 0;
+        person[ObjectData.Hidden] = 0;
         world.AdvanceSimulationTick(control, 0, 50);
         Assert.Equal(3f, person.AnimatorBodyScale);
     }

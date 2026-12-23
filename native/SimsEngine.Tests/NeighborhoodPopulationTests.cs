@@ -72,6 +72,36 @@ public class NeighborhoodPopulationTests : IDisposable
     }
 
     [InstalledFact]
+    public void ImportedNamesSurviveConflictingCatalogAndReload()
+    {
+        var game = TestGameLocator.Locate()!;
+        ProfileBootstrap.EnsureNeighborhoodImported(game, temp.FullName, 2);
+        var user = Path.Combine(temp.FullName, "UserData2");
+        var folder = Directory.CreateDirectory(Path.Combine(temp.FullName, "UserData", "Import"));
+        var file = IffFile.Open(Path.Combine(game, "TemplateFamilyUnleashed", "Kat_6.FAM"))
+            .WithChunkDataResized(ResourceType.Parse("FAMs"), 6, StringTable.CreateLanguageValues(["Rivera"]))
+            .WithChunkDataResized(ResourceType.Ctss, 1000, StringTable.CreateLanguageValues(["Baker"]))
+            .WithChunkDataResized(ResourceType.Ctss, 112, StringTable.CreateLanguageValues(["Pepper", "Curious cat"]));
+        File.WriteAllBytes(Path.Combine(folder.FullName, "Cats.FAM"), file.Bytes.ToArray());
+        var candidates = NeighborhoodEdits.EnumerateImportCandidates(user, temp.FullName, game, 12).Candidates;
+        var index = Array.FindIndex(candidates, c => c.FamilyName == "Rivera");
+        Assert.True(index >= 0);
+        Assert.Contains("Pepper", candidates[index].Members);
+        Assert.Contains("Scout", candidates[index].Members);
+        NeighborhoodEdits.ImportCandidate(user, temp.FullName, game, index, 12);
+        var town = IffFile.Open(Path.Combine(user, "Neighborhood.iff"));
+        Assert.Contains("Rivera", NeighborhoodExport.ReadFamilyStrings(town, 1).Values);
+        var setup = WorldBootstrap.Load(game, Path.Combine(user, "Houses", "House56.iff"), 12, lotKey: 56);
+        var names = setup.ActiveFamily!.Members.Select(g => setup.Registry.Find(g)!.CatalogString(0, 12)).ToArray();
+        Assert.Contains("Pepper", names);
+        Assert.Contains("Scout", names);
+        Assert.DoesNotContain("Luna", names);
+        var live = setup.World.WalkOrder.OfType<XPerson>().Select(setup.World.SimDisplayName).ToArray();
+        Assert.Contains("Pepper", live);
+        Assert.Contains("Scout", live);
+    }
+
+    [InstalledFact]
     public void ImportedFamilyKeepsItsOwnIdentityAndLocalizedCatalog()
     {
         var game = TestGameLocator.Locate()!;

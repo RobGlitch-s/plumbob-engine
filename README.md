@@ -138,7 +138,7 @@ To import a single household and its house, put a **copy** of the exported `.FAM
 
 On Windows, these can help if the game will not start:
 
-- Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. Use `SimsSDL.exe --gpu-driver direct3d11` to select Direct3D 11 explicitly. The other choices are `vulkan` and `direct3d12`.
+- Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. If the graphics driver fails while presenting a frame, restart Plumbob Engine to try another driver automatically. An explicit driver choice disables automatic fallback. Use `SimsSDL.exe --gpu-driver direct3d11` to select Direct3D 11 explicitly. The other choices are `vulkan` and `direct3d12`.
 - Direct3D 11 requires a GPU with feature level 11_0 or higher. Windows 8.1 remains unverified and is outside Microsoft's .NET 9 support.
 - `SimsSDL.exe --no-audio` starts without sound, to rule out audio problems.
 

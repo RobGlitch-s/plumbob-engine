@@ -27,6 +27,7 @@ internal sealed class FanSeasonsGround
         _leafMap = leafMap;
     }
 
+    public float Frost => Math.Min(1f, _snow * 1.2f);
     public string Key => KeyOf(_snow, _leaf);
 
     public static string? KeyFor(SimulationWorld? world, short house, bool presented) =>
@@ -71,8 +72,7 @@ internal sealed class FanSeasonsGround
                 dark = TerrainColor.Lerp(dark, leafDark, litter);
             }
         }
-        var frost = Math.Min(1f, _snow * 1.2f);
-        return (TerrainColor.Lerp(light, SnowLight, frost), TerrainColor.Lerp(dark, SnowDark, frost));
+        return (TerrainColor.Lerp(light, SnowLight, Frost), TerrainColor.Lerp(dark, SnowDark, Frost));
     }
 
     private static (TerrainColor Light, TerrainColor Dark) LeafColors(float t)

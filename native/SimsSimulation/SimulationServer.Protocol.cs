@@ -122,6 +122,7 @@ internal sealed partial class SimulationServer
             }
             case "mode":
                 var prevStoriesBeforeMode = Stories;
+                var wasEditing = viewerMode is 1 or 2;
                 viewerMode = request.GetProperty("mode").GetString() switch
                 {
                     "live" => 0, "build" => 1, "buy" => 2, "options" or "camera" => 3,
@@ -140,7 +141,8 @@ internal sealed partial class SimulationServer
                     viewLevel = FallbackViewLevel(nextStoriesAfterMode);
                     ClearCutaway();
                 }
-                if (streaming && revision > 0 && nextStoriesAfterMode != prevStoriesBeforeMode)
+                if (streaming && revision > 0 && (nextStoriesAfterMode != prevStoriesBeforeMode ||
+                    wasEditing != (viewerMode is 1 or 2) && world?.WalkOrder.Any(item => SceneLighting.PreviewStrength(item) > 0) == true))
                     Export();
                 result = new { mode = viewerMode };
                 break;
