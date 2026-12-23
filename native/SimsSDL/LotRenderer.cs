@@ -714,6 +714,12 @@ public sealed partial class LotRenderer : IDisposable
             }
         }
 
+        foreach (var neighbor in _neighborLots)
+        {
+            Collect(all, neighbor.Color);
+            Collect(all, neighbor.Depth);
+        }
+        _neighborLots.Clear();
         Collect(all, _terrainBuffer);
         Collect(all, _surroundingsTerrain);
         Collect(all, _surroundingsRoadBuffer);

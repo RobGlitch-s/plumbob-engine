@@ -13,7 +13,7 @@ using SimsSDL.Core;
 
 namespace SimsSDL.UI;
 
-internal sealed class LotThumbnailGenerator : IDisposable
+internal sealed partial class LotThumbnailGenerator : IDisposable
 {
     private const int CacheFormatVersion = 7;
     private const int MaxMemoryEntries = 128;

@@ -493,6 +493,15 @@ internal sealed partial class LiveController
         {
             _lotThumbnails?.PumpMainThread(maxLots: 2, waitForAllPending: waitForAllPending);
         }
+
+        try
+        {
+            UpdateNeighborLots();
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteExceptionOnce("Neighbor lots", ex);
+        }
     }
 
     private bool IsCtrlHeld() =>
