@@ -289,6 +289,15 @@ internal sealed class LiveVideoRecorder : IDisposable
         }
     }
 
+    public void DiscardPendingFrames()
+    {
+        for (int i = 0; i < SlotCount; i++)
+        {
+            _slots[i].Busy = false;
+            _slots[i].Fence = nint.Zero;
+        }
+    }
+
     public void OnFenceSignaled(nint fence)
     {
         if (fence == nint.Zero || Volatile.Read(ref _disposed) != 0)

@@ -7,6 +7,11 @@ public sealed class LightingPlugin : ISimsPlugin
 {
     private const string PanelId = "lighting-settings";
 
+    private const string LightingKey = "optIn.enabled";
+    private const string ShadowsKey = "optIn.shadows";
+    private const string AoKey = "optIn.ao";
+    private const string CycleKey = "optIn.cycle";
+
     private IPluginContext _context = null!;
     private string? _publishedPanelSignature;
     private string? _publishedClientSignature;
@@ -29,10 +34,9 @@ public sealed class LightingPlugin : ISimsPlugin
 
     public void OnTick(long update) => SyncState();
 
-    private bool Flag(string key, bool fallback = true) =>
+    private bool Flag(string key) =>
         _context.NeighborhoodValues.TryGetValue(key, out var val)
-            ? !string.Equals(val, "off", StringComparison.OrdinalIgnoreCase)
-            : fallback;
+            && string.Equals(val, "on", StringComparison.OrdinalIgnoreCase);
 
     private void Toggle(string key) =>
         _context.NeighborhoodValues[key] = Flag(key) ? "off" : "on";
@@ -42,10 +46,10 @@ public sealed class LightingPlugin : ISimsPlugin
         if (panelId != PanelId) return;
         switch (action)
         {
-            case "toggle-enabled": Toggle("enabled"); break;
-            case "toggle-shadows": Toggle("shadows"); break;
-            case "toggle-ao": Toggle("ao"); break;
-            case "toggle-cycle": Toggle("cycle"); break;
+            case "toggle-enabled": Toggle(LightingKey); break;
+            case "toggle-shadows": Toggle(ShadowsKey); break;
+            case "toggle-ao": Toggle(AoKey); break;
+            case "toggle-cycle": Toggle(CycleKey); break;
             default: return;
         }
 
@@ -62,10 +66,10 @@ public sealed class LightingPlugin : ISimsPlugin
 
     private void PublishPanel()
     {
-        var enabled = Flag("enabled");
-        var shadows = Flag("shadows");
-        var ao = Flag("ao");
-        var cycle = Flag("cycle");
+        var enabled = Flag(LightingKey);
+        var shadows = Flag(ShadowsKey);
+        var ao = Flag(AoKey);
+        var cycle = Flag(CycleKey);
         var sig = $"{enabled}|{shadows}|{ao}|{cycle}";
         if (_publishedPanelSignature == sig) return;
         _publishedPanelSignature = sig;
@@ -89,10 +93,10 @@ public sealed class LightingPlugin : ISimsPlugin
         {
         }
 
-        bool enabled = Flag("enabled");
-        bool shadows = Flag("shadows");
-        bool ao = Flag("ao");
-        bool cycle = Flag("cycle");
+        bool enabled = Flag(LightingKey);
+        bool shadows = Flag(ShadowsKey);
+        bool ao = Flag(AoKey);
+        bool cycle = Flag(CycleKey);
         string sig = $"{house}|{minutes}|{enabled}|{shadows}|{ao}|{cycle}";
         if (string.Equals(_publishedClientSignature, sig, StringComparison.Ordinal))
             return;

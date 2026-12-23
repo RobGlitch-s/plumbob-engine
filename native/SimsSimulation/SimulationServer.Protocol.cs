@@ -122,6 +122,7 @@ internal sealed partial class SimulationServer
             }
             case "mode":
                 var prevStoriesBeforeMode = Stories;
+                var wasEditing = viewerMode is 1 or 2;
                 viewerMode = request.GetProperty("mode").GetString() switch
                 {
                     "live" => 0, "build" => 1, "buy" => 2, "options" or "camera" => 3,
@@ -140,7 +141,8 @@ internal sealed partial class SimulationServer
                     viewLevel = FallbackViewLevel(nextStoriesAfterMode);
                     ClearCutaway();
                 }
-                if (streaming && revision > 0 && nextStoriesAfterMode != prevStoriesBeforeMode)
+                if (streaming && revision > 0 && (nextStoriesAfterMode != prevStoriesBeforeMode ||
+                    wasEditing != (viewerMode is 1 or 2) && world?.WalkOrder.Any(item => SceneLighting.PreviewStrength(item) > 0) == true))
                     Export();
                 result = new { mode = viewerMode };
                 break;
@@ -1245,6 +1247,15 @@ internal sealed partial class SimulationServer
                 result = outfits.Preview(session, context, index);
                 break;
             }
+            case "needsDecay":
+            {
+                if (!request.TryGetProperty("percent", out var value) || value.ValueKind != JsonValueKind.Number ||
+                    !value.TryGetInt32(out var percent) || !NeedsDecay.IsValid(percent))
+                    throw new ArgumentException("Needs decay must be 25, 50, 75 or 100 percent.");
+                needsDecayPercent = percent;
+                result = new { percent };
+                break;
+            }
             case "freeWill":
             {
                 if (!request.TryGetProperty("enabled", out var enabledValue) ||
@@ -1684,7 +1695,7 @@ internal sealed partial class SimulationServer
                 viewerMode = 0;
                 tileCursor = null;
                 world[SimulationGlobal.Mode] = viewerMode;
-                InitializeFameCallbackTarget(world);
+                InitializeWorldCallbacks(world);
                 neighborhoodPath = setup.NeighborhoodPath;
                 neighborhood = setup.Neighborhood;
                 activeFamilyChunkId = setup.ActiveFamilyChunkId;

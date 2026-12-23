@@ -57,7 +57,7 @@ public class AudioParityTests
             var superstar = bank.Resolve("station_superstar");
             Assert.NotNull(superstar);
             Assert.Equal("MUSIC", superstar.Group);
-            Assert.Contains("sep6_", superstar.RelativePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("sep6_bb", superstar.RelativePath, StringComparison.OrdinalIgnoreCase);
 
             var magicTown = bank.Resolve("music_magictown");
             Assert.NotNull(magicTown);
@@ -243,12 +243,12 @@ public class AudioParityTests
             var superstar = bank.Resolve("station_superstar");
             Assert.NotNull(superstar);
             Assert.Equal("MUSIC", superstar.Group);
-            Assert.Contains("sep6_", superstar.RelativePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("sep6_bb", superstar.RelativePath, StringComparison.OrdinalIgnoreCase);
 
             var superstarTrans = bank.Resolve("music_superstar_transition");
             Assert.NotNull(superstarTrans);
             Assert.Equal("MUSIC", superstarTrans.Group);
-            Assert.Contains("sep6_", superstarTrans.RelativePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("sep6_trans_wall", superstarTrans.RelativePath, StringComparison.OrdinalIgnoreCase);
 
             var magicTown = bank.Resolve("music_magictown");
             Assert.NotNull(magicTown);

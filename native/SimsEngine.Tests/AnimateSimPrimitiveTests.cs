@@ -263,36 +263,40 @@ public sealed class AnimateSimPrimitiveTests
     }
 
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
-    [InlineData(3, true)]
-    [InlineData(4, true)]
-    [InlineData(5, true)]
-    public void BackgroundPracticeUsesResetSuitsBodyStringMode(int bodyStringMode, bool refreshesPractice)
+    [InlineData(2, 0x4A70DF92u, "d2o-stand-still")]
+    [InlineData(3, 0x4A70DF92u, "d2o-stand-still")]
+    [InlineData(4, 0x7BEA0977u, "k2o-stand-breathe-loop")]
+    [InlineData(5, 0x7BEA0977u, "k2o-stand-breathe-loop")]
+    public void PetBackgroundAdvancesAndKeepsItsBasePoseWhenTheSitSlotIsMissing(int mode, uint template, string name)
     {
-        var (context, person, _) = PrimitiveTestWorld.Create();
-        person[PersonData.PersonAge] = 18;
-        person[PersonData.Gender] = 0;
-        person.AnimatorBodyStringMode = (short)bodyStringMode;
-        person[PersonData.Sitting] = 1;
-        context.World.StandardWalkFallbackAnimationTable[(152, 1)] = new AvatarAnimationClip("sit-a", 4, []);
-        context.World.UpdateBackgroundPractice(person);
-        var playback = Assert.IsType<AvatarAnimationPlayback>(person.BackgroundAnimationPlayback);
-        playback.SetFrame(2);
+        var (context, pet, _) = PrimitiveTestWorld.Create();
+        pet.AnimatorBodyStringMode = (short)mode;
+        var stand = new AvatarAnimationClip(name, 30, [], DurationMilliseconds: 1000);
+        context.World.CustomWalkAvatarAnimationTable[(template, 3)] = stand;
+        context.World.TickAvatarAnimations(pet);
+        var playback = Assert.IsType<AvatarAnimationPlayback>(pet.BackgroundAnimationPlayback);
+        context.World.TickAvatarAnimations(pet);
+        Assert.Same(playback, pet.BackgroundAnimationPlayback);
+        Assert.InRange(playback.Frame, 1.25f, 1.27f);
+        pet[PersonData.Sitting] = 1;
+        context.World.TickAvatarAnimations(pet);
+        Assert.Same(stand, pet.BackgroundAnimationPlayback?.Clip);
+        var sit = new AvatarAnimationClip("sit", 30, []);
+        context.World.CustomWalkAvatarAnimationTable[(template, 1)] = sit;
+        context.World.TickAvatarAnimations(pet);
+        Assert.Same(sit, pet.BackgroundAnimationPlayback?.Clip);
+    }
 
-        context.World.UpdateBackgroundPractice(person);
-
-        if (refreshesPractice)
-        {
-            Assert.NotSame(playback, person.BackgroundAnimationPlayback);
-            Assert.Equal(0, person.BackgroundAnimationPlayback?.Frame);
-        }
-        else
-        {
-            Assert.Same(playback, person.BackgroundAnimationPlayback);
-            Assert.Equal(2, person.BackgroundAnimationPlayback?.Frame);
-        }
+    [Fact]
+    public void NormalWalkInterpolatesBetweenSimulationTicksAtFullStride()
+    {
+        var walk = new AvatarAnimationPlayback(new AvatarAnimationClip("walk", 30, [], DurationMilliseconds: 1000),
+            backwards: false, loop: true, startedAtMils: 0);
+        walk.SetPracticeScale(1.6f);
+        walk.Tick(animatorMils: 42);
+        Assert.True(walk.InterpolatePose);
+        Assert.InRange(SimsSimulation.AvatarSceneGeometry.SampleFrame(walk, 0.5f), 3.02f, 3.03f);
+        Assert.InRange(walk.Frame, 2.01f, 2.02f);
     }
 
     [Fact]

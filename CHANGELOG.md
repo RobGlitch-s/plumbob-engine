@@ -2,6 +2,80 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.18] - 2026-12-23
+
+### Downtown dates and shopping
+
+- Sims retry boarding when a taxi entrance is blocked. Dates keep their outfits on arrival, and the blue diamond appears over your partner when the date starts.
+- Sims face you in the outfit preview, including when you buy a gift. The clothing and pet pickers use the original blue panel again.
+- Fast-food uniforms no longer appear in the formalwear selection.
+
+### Neighborhoods and build mode
+
+- Fences and porch railings show their proper finish on both sides, including diagonal sections and existing lots.
+- Studio Town plays its original map music again.
+- The Mystery Man keeps his original appearance in localized games, including German.
+
+## [0.9.17] - 2026-12-23
+
+### Needs decay
+
+- Press **F5** and open **Play Options → Needs Decay** to slow your household’s needs to 75%, 50% or 25% of the original rate. The default stays at 100%.
+- Your choice takes effect immediately and carries over between sessions. It includes pets and leaves visitors, work, school and recovery rates unchanged.
+- Language and clock settings have their own page following Needs Decay.
+
+## [0.9.16] - 2026-12-23
+
+### Work and school
+
+- Sims at work or school now get only the needs changes for their job or school day. Normal needs decay resumes when they return.
+- Household portraits show a career icon or an open schoolbook in the lower-right corner while a Sim is away.
+
+### Families and lots
+
+- Imported families keep their names when a translated catalog contains conflicting names. The neighborhood and family screens use the saved names.
+- Ceiling lamps can go in enclosed ground-floor rooms before you lay flooring. Build and Buy show how lamps light the room without changing their on/off state in Live Mode.
+- With Seasons enabled, snow now reaches the roadside at the edge of a lot.
+
+### Windows graphics
+
+- If the graphics driver fails while displaying a frame, restart Plumbob Engine. The next automatic launch skips that driver and tries another one. A driver you select explicitly still takes priority.
+- Crash logs include the failed graphics operation, frame details and available GPU and driver information, even when SDL returns a blank error.
+
+## [0.9.15] - 2026-12-23
+
+### Graphics
+
+- Plumbob Engine now starts with classic lighting. Enhanced Lighting, Dynamic Shadows, Ambient Occlusion and the Day / Night Cycle start off for new and existing players so they use no extra rendering time by default.
+- The Enhanced Graphics pack stays available. To turn effects back on after updating, open **Options → Graphics → Enhanced Graphics** and select **Enhanced Lighting** first. Your new choices are saved with the neighborhood.
+- Outdoor lighting now follows the same daylight level as the simulation.
+
+## [0.9.14] - 2026-12-23
+
+### Create a Family
+
+- Fixed an error that prevented players from creating a family when the Add a New Sim button artwork had different dimensions.
+
+## [0.9.13] - 2026-12-23
+
+### Build and Buy
+
+- Automatic roofs no longer appear between stories on tall buildings. Exposed lower rooms still get their own roofs.
+- Vacant winter lots in Seasonbrooke keep their snow in Build and Buy when the Seasons pack is enabled. Saved autumn leaves stay visible too.
+
+### Sims and pets
+
+- Adult Sims can propose marriage to a partner of the same sex. Move In remains available, and romantic interactions use the same acceptance thresholds for all couples.
+- Sims can ask someone blocking a narrow path to step aside. They also retry a blocked route when walking or boarding a cab.
+- Cats and dogs start in their standing pose and no longer restart their idle animation every tick. Walking looks smoother between simulation ticks.
+
+## [0.9.12] - 2026-12-22
+
+### Visitor hotfix
+
+- Fixed repeated resets that could make walking stutter when visiting Sims, cats or dogs arrived on a lot with the fan-made Seasons expansion installed.
+- Plumbob Engine now uses standard visitor behavior when it recognizes the Visit Lots scripts. You can keep your custom content installed. The Windows-only Visit Lots feature remains unavailable.
+
 ## [0.9.11] - 2026-12-22
 
 ### Seasonbrooke hotfix

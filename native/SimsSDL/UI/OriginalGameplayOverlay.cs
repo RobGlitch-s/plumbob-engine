@@ -168,6 +168,53 @@ public sealed partial class OriginalGameplayOverlay
     private readonly Image _vectorFameIcons;
     private readonly Image _fameFriendSmiley;
     private readonly Image _vectorFameFriendSmiley;
+    private readonly Dictionary<(UITexture Strip, int Row), double> _badgeMargins = [];
+
+    internal static double BadgeRightMargin(UITexture strip, int rows, int row)
+    {
+        int width = strip.Width / 4;
+        int height = strip.Height / rows;
+        for (int gap = 0; gap < width; gap++)
+        {
+            int x = 3 * width - 1 - gap;
+            for (int y = row * height; y < (row + 1) * height; y++)
+                if (strip.Pixels[(y * strip.Width + x) * 4 + 3] >= 128)
+                    return (double)gap / width;
+        }
+        return 0;
+    }
+
+    private Part JobIcon(GameplayPanelState.Career career, double x, double y, bool away)
+    {
+        var strip = ActiveJobIcons;
+        var rows = 22;
+        const int schoolBookRow = 11;
+        var row = career.IsSchool ? schoolBookRow : Math.Max(0, career.Type);
+        var width = strip.Size.Width / 4.0;
+        var height = strip.Size.Height / rows;
+        if (row >= rows && _fanJobIcons is { } fan &&
+            (int)(fan.Size.Height / (_jobIcons.Size.Height / rows)) is var fanRows && row - rows < fanRows)
+        {
+            strip = fan;
+            row -= rows;
+            rows = fanRows;
+        }
+        var scale = away ? 0.7 : 1;
+        var iconWidth = Math.Round(width * scale);
+        var iconHeight = Math.Round(height * scale);
+        row = Math.Min(rows - 1, row);
+        if (away)
+        {
+            var key = (strip.Texture, row);
+            if (!_badgeMargins.TryGetValue(key, out var margin))
+                _badgeMargins[key] = margin = BadgeRightMargin(strip.Texture, rows, row);
+            x -= iconWidth + 5 - Math.Round(iconWidth * margin);
+            y -= iconHeight + 4;
+        }
+        return new Part(strip, new CGRect(x, y, iconWidth, iconHeight),
+            new Vector4(away ? 0.5f : 0f, row / (float)rows, 0.25f, 1f / rows));
+    }
+
     private Image ActiveJobIcons => SimsBitmapFont.SharpTextEnabled ? _vectorJobIcons : _jobIcons;
     private Image ActiveSalaryButton => SimsBitmapFont.SharpTextEnabled ? _vectorSalaryButton : _salaryButton;
     private Image ActiveJobFriendSmiley => SimsBitmapFont.SharpTextEnabled ? _vectorJobFriendSmiley : _jobFriendSmiley;
@@ -961,6 +1008,8 @@ public sealed partial class OriginalGameplayOverlay
             {
                 parts.Add(ClassicUi.PortraitFace(_unknown, portraitRect, 4, 3));
             }
+            if (sim.Career is { AtWorkSchool: > 0 } awayCareer)
+                parts.Add(JobIcon(awayCareer, portraitRect.X + portraitRect.Width, portraitRect.Y + portraitRect.Height, true));
         }
 
         var bay = OriginalGameplayLayout.CenteredBay(_grid.Width);
@@ -1273,21 +1322,8 @@ public sealed partial class OriginalGameplayOverlay
 
                 double sx = layout.JobIconOrigin.X;
                 double summaryW = layout.JobSummaryRect.Width;
-                int jobIconRow = career.HasJob && !career.IsSchool ? Math.Max(0, career.Type) : 0;
-                var activeJobIcons = ActiveJobIcons;
-                double jobIconHeight = activeJobIcons.Size.Height / 22.0;
-                double jobIconWidth = activeJobIcons.Size.Width / 4.0;
-                if (jobIconRow >= 22 && _fanJobIcons is { } fanStrip &&
-                    (int)(fanStrip.Size.Height / (_jobIcons.Size.Height / 22.0)) is var fanRows && jobIconRow - 22 < fanRows)
-                    parts.Add(new Part(
-                        fanStrip,
-                        new CGRect(sx, layout.JobIconOrigin.Y, jobIconWidth, jobIconHeight),
-                        new Vector4(0f, (jobIconRow - 22) / (float)fanRows, 0.25f, 1f / fanRows)));
-                else
-                    parts.Add(new Part(
-                        activeJobIcons,
-                        new CGRect(sx, layout.JobIconOrigin.Y, jobIconWidth, jobIconHeight),
-                        new Vector4(0f, Math.Min(21, jobIconRow) / 22f, 0.25f, 1f / 22f)));
+                double jobIconHeight = ActiveJobIcons.Size.Height / 22.0;
+                parts.Add(JobIcon(career, sx, layout.JobIconOrigin.Y, false));
 
                 var jobHeader = Text(_strings.CareerJobLabel(), _careerFont, Device);
                 parts.Add(new Part(jobHeader, new CGRect(layout.HeaderOrigin.X, layout.HeaderOrigin.Y, jobHeader.Size.Width, jobHeader.Size.Height)));

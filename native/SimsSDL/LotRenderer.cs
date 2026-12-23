@@ -1444,6 +1444,7 @@ public sealed partial class LotRenderer : IDisposable
     private static bool CanReuseSurroundings(LotScene previous, LotScene next)
     {
         if (previous.House != next.House ||
+            previous.TerrainFrost != next.TerrainFrost ||
             previous.LotWidth != next.LotWidth ||
             previous.LotHeight != next.LotHeight ||
             previous.Camera != next.Camera ||

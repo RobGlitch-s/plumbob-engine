@@ -14,6 +14,29 @@ public sealed class RoofGridTests
     }
 
     [Fact]
+    public void StackedRoomsOnlyRoofTheTopAndExposedLowerWings()
+    {
+        var upper = Square(20, 6, 12);
+        upper.Plan();
+        for (var level = 7; level >= 2; level--)
+        {
+            var next = Square(20, 6, 12);
+            if (level == 5) next.Seed(9, 9, roofed: true, blocked: true);
+            next.Plan(upper);
+            for (var row = 0; row < next.Size; row++)
+            for (var column = 0; column < next.Size; column++)
+                Assert.False(next.Has(row, column));
+            upper = next;
+        }
+
+        var baseRoof = Square(20, 3, 15);
+        baseRoof.Plan(upper);
+        Assert.True(baseRoof.Has(5, 9));
+        Assert.False(baseRoof.Has(6, 9));
+        Assert.False(baseRoof.Has(9, 9));
+    }
+
+    [Fact]
     public void HeightIsTheNumberOfFullyRoofedRingsAroundACell()
     {
         var grid = Square(16, 4, 10);

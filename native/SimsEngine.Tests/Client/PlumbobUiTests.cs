@@ -15,6 +15,33 @@ public sealed class UiRenderingCollection;
 public sealed class PlumbobUiTests
 {
     [InstalledFact]
+    public void AddPersonUsesSharpFramesWhenBitmapDimensionsDiffer()
+    {
+        var game = E2E.E2EHarness.RequireGameDir();
+        var temp = Directory.CreateTempSubdirectory("plumbob-add-person");
+        try
+        {
+            var ui = temp.CreateSubdirectory("UIGraphics");
+            File.Copy(Path.Combine(game, "UIGraphics", "UIGraphics.far"), Path.Combine(ui.FullName, "UIGraphics.far"));
+            var folder = ui.CreateSubdirectory("Nbhd");
+            var installed = new GameContent(game);
+            File.WriteAllBytes(Path.Combine(folder.FullName, "AddPersonBtn.bmp"),
+                installed.Read(PluginSelectorFrame.For("deletePerson").Resource));
+            var content = new GameContent(temp.FullName);
+            var strip = SimsVectorUiKit.SelectorStrip(content, new(), "addPerson", null, false);
+            var sharp = SimsVectorUiKit.SelectorStrip(content, new(), "addPerson", null, true);
+            Assert.Same(sharp.Texture, strip.Texture);
+            Assert.Equal(139 * 4, strip.Size.Width);
+            Assert.Equal(103, strip.Size.Height);
+            Assert.True(SimsVectorUiKit.SelectorContains(strip, new(0, 0, 139, 103), new(46, 56)));
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [InstalledFact]
     public void NeighborhoodPickerUsesScaledRowsAndCancelsReleasedButtonsOutside()
     {
         var game = E2E.E2EHarness.RequireGameDir();
@@ -175,6 +202,33 @@ public sealed class PlumbobUiTests
         var close = ui.CloseRect(canvas);
         Assert.True(close.MidY < frame.Y + 30);
         Assert.IsType<OriginalPluginPanelOverlay.Hit.Close>(ui.HitTest(new(close.MidX, close.MidY), canvas, 1));
+    }
+
+    [InstalledTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OutfitAndPetPreviewsUseTheCatalogPopupBackground(bool sharp)
+    {
+        var content = new GameContent(E2E.E2EHarness.RequireGameDir());
+        var bitmap = new SimsBitmap(content.Read("UIGraphics/CPanel/Backgrounds/PopupInfoTiles.bmp"));
+        var tiles = OriginalGameplayOverlay.CreateImage(new(), bitmap.Width, bitmap.Height, bitmap.Rgba, magenta: true);
+        var canvas = new CGSize(800, 600);
+        var original = SimsBitmapFont.SharpTextEnabled;
+        try
+        {
+            SimsBitmapFont.SharpTextEnabled = sharp;
+            var font = new SimsBitmapFont(content.Read(ClassicPanelLayout.BodyFont));
+            foreach (var pet in new[] { false, true })
+            {
+                var picker = new OriginalOutfitPickerOverlay("test", pet, ["first"], content, font, new(), new(content));
+                var expected = new List<OriginalGameplayOverlay.Part>();
+                ClassicUi.DrawPopupFrame(tiles, picker.Layout.Frame(canvas), expected.Add);
+                var actual = picker.DrawItems(canvas);
+                Assert.Equal(expected.Select(p => p.Rect), actual.Take(expected.Count).Select(p => p.Rect));
+                Assert.Equal(expected[0].Image.Texture.Pixels, actual[0].Image.Texture.Pixels);
+            }
+        }
+        finally { SimsBitmapFont.SharpTextEnabled = original; }
     }
 
     [InstalledTheory]

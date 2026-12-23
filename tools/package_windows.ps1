@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.9.11",
+    [string]$Version = "0.9.18",
     [string]$SdlDir = $env:SDL3_DIR,
     [string]$GameDir = $env:SIMS_GAME_DIR
 )
@@ -59,15 +59,8 @@ if (-not $DxcExe) {
 if (-not $DxcExe) { throw "Could not find dxc.exe in the Windows SDK." }
 
 function Build-Direct3DShaders([string]$Source, [string]$Output) {
-    Write-Host "Compiling Direct3D 11 and 12 shaders in $Source"
-    & (Join-Path $Stage "SimsSDL.exe") --compile-dxbc $Source $Output | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "DXBC compilation failed for $Source" }
-    foreach ($File in Get-ChildItem -Path $Source -Filter "*.hlsl" -File) {
-        $Profile = if ($File.BaseName.EndsWith(".vert")) { "vs_6_0" } else { "ps_6_0" }
-        $DxilOut = Join-Path $Output "$($File.BaseName).dxil"
-        & $DxcExe -T $Profile -E main -O3 -Fo $DxilOut $File.FullName
-        if ($LASTEXITCODE -ne 0) { throw "DXIL compilation failed for $($File.Name)" }
-    }
+    & python (Join-Path $Root "tools/build_windows_shaders.py") (Join-Path $Stage "SimsSDL.exe") $DxcExe $Source $Output
+    if ($LASTEXITCODE -ne 0) { throw "Direct3D shader build failed for $Source" }
 }
 
 Write-Host "Publishing self-contained Windows SimsSDL client + simulation engine ($Version)..."

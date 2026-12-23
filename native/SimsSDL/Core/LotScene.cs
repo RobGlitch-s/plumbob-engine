@@ -809,6 +809,9 @@ public sealed record LotScene
     public IReadOnlyList<int>? FloorRooms { get; init; }
 
     // Height of each FloorRooms entry above its ConstructionVertices.
+    [JsonPropertyName("terrainFrost")]
+    public float TerrainFrost { get; init; }
+
     [JsonPropertyName("floorLifts")]
     public IReadOnlyList<float>? FloorLifts { get; init; }
 
@@ -1114,6 +1117,7 @@ public sealed record LotScene
             FloorDiagonals = diagonals,
             FloorRooms = payload.FloorRooms,
             FloorLifts = payload.FloorLifts,
+            TerrainFrost = payload.TerrainFrost,
             TerrainHeights = payload.TerrainHeights,
             CameraOrientation = payload.CameraOrientation,
             OriginX = payload.OriginX,

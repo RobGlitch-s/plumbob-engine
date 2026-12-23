@@ -7,6 +7,27 @@ namespace SimsEngine.Tests.Client;
 public sealed class LanguageAndClockTests
 {
     [Fact]
+    public void NeedsDecaySettingsRoundTripAndDefaultToClassicSpeed()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.CreateSubdirectory("Settings").FullName, "options.json");
+            File.WriteAllText(path, """{"schemaVersion":2,"freeWill":false}""");
+            Assert.Equal(100, PlayOptions.Read(root.FullName).NeedsDecayPercent);
+            foreach (int percent in new[] { 25, 50, 75, 100, -1, 0, 62, 200 })
+            {
+                var options = new PlayOptions { NeedsDecayPercent = percent, FreeWill = false };
+                File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(options));
+                var loaded = PlayOptions.Read(root.FullName);
+                Assert.False(loaded.FreeWill);
+                Assert.Equal(percent is 25 or 50 or 75 or 100 ? percent : 100, loaded.NeedsDecayPercent);
+            }
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void EverySlotCanBeSelectedIndependentlyOfTheClock()
     {
         Assert.Equal(Enumerable.Range(1, 20), InstalledGameLanguage.Choices.Select(l => l.Code));

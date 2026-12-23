@@ -34,7 +34,12 @@ public sealed class StringTable
         {
             table._languages ??= new Dictionary<byte, string[]>();
             if (!table._languages.TryGetValue(language, out var strings))
-                table._languages[language] = strings = [.. table.ForLanguage(language)];
+            {
+                strings = [.. table.ForLanguage(language)];
+                if (chunk.Type == ResourceType.Ctss && chunk.Id == 2000 && strings.Length > 0)
+                    strings[0] = table.CharacterName(language);
+                table._languages[language] = strings;
+            }
             return strings;
         }
     }
@@ -115,6 +120,17 @@ public sealed class StringTable
             if (index < english.Count && !string.IsNullOrEmpty(english[index])) return english[index];
         }
         return string.Empty;
+    }
+
+    public string CharacterName(byte language)
+    {
+        var name = GetString(0, language);
+        if (language == 1 || !Entries.Any(e => e.Language == language && e.Value == name &&
+            e.Comment.Contains("##Unleashed -- Needs Translation", StringComparison.Ordinal))) return name;
+        var original = GetString(0, 1);
+        var bio = GetString(1, language);
+        return original.Length > 0 && bio == GetString(1, 1) && bio.Contains(original, StringComparison.Ordinal)
+            ? original : name;
     }
 
     public byte[] WriteWithValue(int number, string value, byte language)

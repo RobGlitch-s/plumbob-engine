@@ -5,6 +5,47 @@ namespace SimsEngine.Tests;
 
 public sealed class PersonMotiveDecayTests
 {
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(0.75f)]
+    [InlineData(1f)]
+    public void HouseholdDecayChangesPassiveLossesOnly(float rate)
+    {
+        var world = new SimulationWorld { PersonMotiveDecayTuning = Tuning(), NeedsDecayRate = _ => rate };
+        var person = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType)));
+        person[Motive.Hunger] = 10;
+        person.MotiveChanges.Add(new MotiveChange(Motive.Fun, 1, 100));
+        RunPersonUpdate(world, person, 60);
+        Assert.Equal(-0.375f * rate, person[Motive.Energy], 5);
+        Assert.Equal(10f - 0.231f * rate, person[Motive.Hunger], 5);
+        Assert.Equal(-0.6f * rate, person[Motive.Comfort], 5);
+        Assert.Equal(-3f - 0.3f * rate, person[Motive.Bladder], 5);
+        Assert.Equal(-0.17f * rate, person[Motive.Hygiene], 5);
+        Assert.Equal(1f - 0.25f * rate, person[Motive.Fun], 5);
+        Assert.Equal(-0.055f * rate, person[Motive.Social], 5);
+        Assert.Equal(person[Motive.Hunger], person.SavedPersonValues7CC[(int)Motive.Hunger]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void SlowerDecayPreservesSleepRecoveryForSimsAndPets(short gender)
+    {
+        var person = new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType));
+        person[PersonData.Gender] = gender;
+        person[Motive.SleepState] = -1;
+        var tuning = Tuning();
+        tuning.Apply(person, 2);
+        var gain = person[Motive.Energy];
+        var loss = person[Motive.Hygiene];
+        person[Motive.Energy] = person[Motive.Hygiene] = 0;
+        tuning.Apply(person, 2, 0.25f);
+        Assert.Equal(gain, person[Motive.Energy]);
+        Assert.Equal(loss / 4, person[Motive.Hygiene]);
+    }
+
     [Fact]
     public void AdultAwakeUpdateUsesPriorHungerAndOriginalPersonalityRates()
     {
@@ -68,6 +109,27 @@ public sealed class PersonMotiveDecayTests
 
         Assert.Equal(99.625f, person[Motive.Energy], 5);
         Assert.Equal(120, person.MotiveDecayLastTickCounter);
+    }
+
+    [Fact]
+    public void HiddenSimKeepsScriptedChangesAndResumesDecayWithoutCatchingUp()
+    {
+        var world = new SimulationWorld { PersonMotiveDecayTuning = Tuning() };
+        var person = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType)));
+        person[Motive.Energy] = 100;
+        person[ObjectData.Hidden] = 1;
+        person.MotiveChanges.Add(new MotiveChange(Motive.Energy, -0.5f, -50));
+        RunPersonUpdate(world, person, 60);
+        RunPersonUpdate(world, person, 120);
+        Assert.Equal(99f, person[Motive.Energy]);
+        Assert.Equal(0f, person[Motive.Hunger]);
+
+        person[ObjectData.Hidden] = 0;
+        person.MotiveChanges.Clear();
+        RunPersonUpdate(world, person, 179);
+        Assert.Equal(99f, person[Motive.Energy]);
+        RunPersonUpdate(world, person, 180);
+        Assert.Equal(98.625f, person[Motive.Energy]);
     }
 
     [Fact]

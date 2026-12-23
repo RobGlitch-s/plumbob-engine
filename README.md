@@ -34,12 +34,13 @@ Nothing else to install. Updates are built in: the game tells you when a new ver
 - Made for high-resolution screens: automatic **UI Scale** (adjust with **Ctrl/Cmd +** and **Ctrl/Cmd −**), sharp high-resolution text in menus, tooltips, and pie menus, and crisp redrawn buttons and icons.
 - Neighborhood backdrops fill wide and 4K screens.
 
-### Better-looking lots (Enhanced Graphics, on by default)
+### Enhanced Graphics
+
+The pack is enabled by default, with all four effects off. In **Options → Graphics → Enhanced Graphics**, turn on **Enhanced Lighting** to unlock the other three options.
 
 - Real sunlight and moonlight that move across the sky through the day, with warm sunrises and sunsets and dark, starry nights.
 - Real-time shadows from walls, roofs, trees, furniture, Sims, and even cars that pull up to the house.
 - Soft shading in room corners and under furniture.
-- Each part can be switched on or off in **Options → Graphics**. Turn it all off for the original look.
 
 ### Seasons (on by default)
 
@@ -110,9 +111,15 @@ The original controls all work. In addition:
 
 The classic cheats (such as `rosebud`, `klapaucius`, and `motherlode`) are available too.
 
+## Needs decay
+
+Press **F5**, open **Play Options** and turn to **Needs Decay**. Select **25%**, **50%**, **75%** or **100%** of the original rate. The default is **100%**.
+
+The setting takes effect immediately and applies to the household you play, including pets. Eating, sleeping and other activities still restore needs at their usual rates. Work and school keep their own effects.
+
 ## Language and clock
 
-Press **F5**, open **Play Options**, and turn to the next page. Choose **Automatic** to follow your installation or select any of the 20 language slots. Restart Plumbob Engine to apply a language change. **Use 24-hour time format** changes the clock immediately in any language.
+Press **F5**, open **Play Options**, and turn to **Language & Time**. Choose **Automatic** to follow your installation or select any of the 20 language slots. Restart Plumbob Engine to apply a language change. **Use 24-hour time format** changes the clock immediately in any language.
 
 Translations come from your installed files. Russian and Hebrew are available for community translations. Plumbob Engine decodes the original text to Unicode, uses the installed Russian and Polish bitmap fonts when present, and can use system fonts for missing characters.
 
@@ -137,7 +144,7 @@ To import a single household and its house, put a **copy** of the exported `.FAM
 
 On Windows, these can help if the game will not start:
 
-- Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. Use `SimsSDL.exe --gpu-driver direct3d11` to select Direct3D 11 explicitly. The other choices are `vulkan` and `direct3d12`.
+- Plumbob Engine tries Direct3D 12, Vulkan, then Direct3D 11 and remembers a working fallback. If the graphics driver fails while presenting a frame, restart Plumbob Engine to try another driver automatically. An explicit driver choice disables automatic fallback. Use `SimsSDL.exe --gpu-driver direct3d11` to select Direct3D 11 explicitly. The other choices are `vulkan` and `direct3d12`.
 - Direct3D 11 requires a GPU with feature level 11_0 or higher. Windows 8.1 remains unverified and is outside Microsoft's .NET 9 support.
 - `SimsSDL.exe --no-audio` starts without sound, to rule out audio problems.
 

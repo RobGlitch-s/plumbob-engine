@@ -13,6 +13,50 @@ namespace SimsEngine.Tests.E2E;
 [Trait("Area", "SimBuildSave")]
 public sealed class SimulationBuildSaveE2ETests
 {
+    [InstalledFact]
+    public void IndoorLampPlacement()
+    {
+        var gameDir = E2EHarness.RequireGameDir(5);
+
+        using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        Assert.NotNull(server.World);
+        var world = server.World!;
+        var houseIff = IffFile.Open(Path.Combine(profile.UserData, "Houses", "House05.iff"));
+        var (tx, ty) = FindFlatClearTileBlock(houseIff, world, 6, 6);
+        var wall = server.HandleJson("architecture", new { command = "WALL_RECT", level = 1, x = tx, y = ty, x2 = 4, y2 = 4, style = 1, pattern = 0 });
+        Assert.True(wall.GetProperty("ok").GetBoolean(), wall.ToString());
+        var x = tx + 2;
+        var y = ty + 2;
+        var room = world.RoomAtTile(x, y, 1);
+        Assert.False(world.RoomIsOutside(room));
+        Assert.Equal(0, world.LotRoomMaps[1].FloorGridWordOrZeroAt(x, y));
+        object Lamp(int tileX, int tileY) => new { guid = 0x7D2995E4u, x = tileX * 16 + 8, y = tileY * 16 + 8, direction = 1, level = 1 };
+        SimsSDL.Core.SceneLighting Lighting(string mode)
+        {
+            server.HandleJson("mode", new { mode });
+            server.HandleJson("scene");
+            return SimsSDL.Core.LotScene.Load(server.LatestScenePath()).Item1.Lighting!;
+        }
+
+        var before = Lighting("buy");
+        Assert.False(server.HandleJson("previewObject", Lamp(tx + 5, ty + 5)).GetProperty("result").GetProperty("valid").GetBoolean());
+        Assert.True(server.HandleJson("previewObject", Lamp(x, y)).GetProperty("result").GetProperty("valid").GetBoolean());
+        var buy = server.HandleJson("buyObject", Lamp(x, y));
+        Assert.True(buy.GetProperty("ok").GetBoolean(), buy.ToString());
+        var lamp = world.ObjectById(buy.GetProperty("result").GetProperty("objectID").GetInt16())!;
+        foreach (var mode in new[] { "buy", "build" })
+        {
+            var lit = Lighting(mode);
+            Assert.True(lit.Rooms[room].R > before.Rooms[room].R);
+            Assert.Contains(lit.Lights!, l => l.Strength == 35 && l.Level == 1);
+        }
+        var live = Lighting("live");
+        Assert.Equal(before.Rooms[room].R, live.Rooms[room].R);
+        Assert.DoesNotContain(live.Lights ?? [], l => l.Strength == 35);
+        Assert.Equal(0, lamp[ObjectData.LightingContribution0100]);
+    }
+
     private sealed class SingleTreeTable(short id, Bhav tree) : ITreeTable
     {
         public Bhav? Find(short treeId) => treeId == id ? tree : null;

@@ -88,6 +88,39 @@ internal static class SceneLighting
         return FireLightKind.None;
     }
 
+    internal static int PreviewStrength(XObject item)
+    {
+        if (item[ObjectData.LightingContribution0100] != 0 || item[ObjectData.LightSource] != 1 ||
+            (item[ObjectData.FlagField2] & 0x400) == 0 || (item.Definition[(int)ObjdField.FunctionFlags] & 0x80) == 0 ||
+            item.Attributes.Length < 3 || item[ObjectData.Hidden] != 0 || item.RoomWord84 < 0 ||
+            !InsideLot(item) || FireKind(item) != FireLightKind.None) return 0;
+        return Math.Clamp((int)item.Attributes[2], 0, 100);
+    }
+
+    internal static State PreviewRooms(SimulationWorld world, State lighting)
+    {
+        var contributions = new Dictionary<(ushort Room, int Level), int>();
+        foreach (var item in world.WalkOrder)
+        {
+            var strength = PreviewStrength(item);
+            if (strength == 0) continue;
+            var key = ((ushort)item.RoomWord84, item.Position.Height);
+            contributions[key] = contributions.GetValueOrDefault(key) + strength;
+        }
+        if (contributions.Count == 0) return lighting;
+        var rooms = (Room[])lighting.Rooms.Clone();
+        foreach (var ((id, level), strength) in contributions)
+        {
+            if (id >= rooms.Length || rooms[id].Outside || !world.LotRoomMaps.TryGetValue(level, out var map)) continue;
+            var area = Math.Max(1, map.RoomHalfArea(id, false));
+            var gain = Math.Min(1f, strength * 0.01f * world.RoomScoreTuning.ObjectLightContributionFactor / area);
+            var room = rooms[id];
+            var value = Level(room.R / 255f + (1f - room.R / 255f) * gain);
+            rooms[id] = room with { R = value, G = value, B = value };
+        }
+        return lighting with { Rooms = rooms };
+    }
+
     public static bool IsLightSource(XObject item)
     {
         if (item is XPerson || item[ObjectData.Hidden] != 0 || item.RoomWord84 < 0 || !InsideLot(item))
@@ -179,7 +212,9 @@ internal static class SceneLighting
         }
         if (allRoomIds.Count == 0) return null;
         var phase = EffectivePhase(world);
-        var outside = Level(ClampSpriteLight(OutsideLight(phase), phase));
+        // Same daylight as the simulation, but for the Buy/Build time preview phase when one is chosen.
+        var outside = Level(ClampSpriteLight(
+            SimsEngine.World.RoomRuntimeScalarDefaults.DaylightForTimePhase(phase, world.RoomDaylightScalar), phase));
         var maxRoomId = Math.Max((int)allRoomIds.Max, RoomMap.NoRoom);
         var count = maxRoomId + 1;
         var rooms = s_roomScratch;
@@ -207,8 +242,6 @@ internal static class SceneLighting
         return new State(new RGB(outside, outside, outside), built, Backdrop(phase, house),
             EffectiveMinutes(world), phase);
     }
-
-    private static float OutsideLight(int phase) => phase switch { 0 => 1f, 1 or 3 => 0.5f, _ => 0f };
 
     private static float ClampSpriteLight(float room, int phase) =>
         Math.Clamp(room, 0.5f, phase == 0 ? 1f : 0.8f);

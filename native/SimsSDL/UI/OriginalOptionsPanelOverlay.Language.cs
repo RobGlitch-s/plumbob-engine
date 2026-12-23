@@ -8,10 +8,10 @@ public sealed partial class OriginalOptionsPanelOverlay
     private const string ClockLabel = "Use 24-hour time format";
     private const string Automatic = "Automatic";
     private ClassicScrollbar? _languageArrow;
-    private CGPoint _languagePointer;
+    private CGPoint _playPointer;
     private int _languageCursor;
     internal bool LanguageMenuOpen { get; private set; }
-    private bool LanguagePage => CurrentPage == Page.Play && PlaySubpage == 1;
+    private bool LanguagePage => CurrentPage == Page.Play && PlaySubpage == 2;
     private static CGRect LanguageField(CGSize canvas) => new(569, canvas.Height - 74, 207, 22);
     private static CGRect TimeField(CGSize canvas) => new(465, canvas.Height - 33, 250, 20);
     private static CGRect LanguageList(CGSize canvas) => new(462, LanguageField(canvas).Y - 211, 320, 211);
@@ -36,9 +36,20 @@ public sealed partial class OriginalOptionsPanelOverlay
         controls.Add((ClockLabel, TimeField(canvas)));
     }
 
-    internal bool ClickLanguage(CGPoint point, CGSize canvas, out PlayOptionsState? updated)
+    internal bool ClickPlaySetting(CGPoint point, CGSize canvas, out PlayOptionsState? updated)
     {
         updated = null;
+        if (NeedsPage)
+        {
+            foreach (var (percent, rect) in DecayChoices(canvas))
+            {
+                if (!rect.Contains(point)) continue;
+                if (percent != PlayOptions.NeedsDecayPercent)
+                    updated = PlayOptions with { NeedsDecayPercent = percent };
+                return true;
+            }
+            return false;
+        }
         if (!LanguagePage) return false;
         if (LanguageMenuOpen)
         {
@@ -84,7 +95,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             parts.Add(new(image, new CGRect(x, Math.Floor(y - image.Size.Height / 2), image.Size.Width, image.Size.Height)));
 
         var field = LanguageField(canvas);
-        bool lit = field.Contains(_languagePointer) || LanguageMenuOpen;
+        bool lit = field.Contains(_playPointer) || LanguageMenuOpen;
         EnsurePluginLabel("Language");
         Label(_pluginItemLabels["Language"], 465, field.MidY);
         parts.Add(new(GetRecessedWell((int)field.Width, (int)field.Height), field));
@@ -97,7 +108,7 @@ public sealed partial class OriginalOptionsPanelOverlay
         Label(GetUIScaleHintLabel("Restart Plumbob Engine to change languages."), 465, field.MaxY + 9);
 
         var clock = TimeField(canvas);
-        bool hover = !LanguageMenuOpen && clock.Contains(_languagePointer);
+        bool hover = !LanguageMenuOpen && clock.Contains(_playPointer);
         parts.Add(ClassicUi.Toggle(checkbox, new CGRect(clock.X, clock.Y, 20, 20),
             PlayOptions.Use24HourTime ?? _strings.Use24HourTime, hover, false));
         EnsurePluginLabel(ClockLabel);

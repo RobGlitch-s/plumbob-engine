@@ -269,7 +269,7 @@ public static class SavedLotObjectLoader
         if (id == 0 || entry.File.Find(ResourceType.Str, id) is not { } chunk) return null;
         try
         {
-            var strings = StringTable.Read(entry.File, chunk).ForLanguage(language);
+            var strings = StringTable.Read(entry.File, chunk).ForLanguage(entry.BodyStringLanguage(language));
             return (strings.Count > 12 ? MapAnimatorBodyString13(strings[12]) : null)
                 ?? (strings.Count > 13 ? MapAnimatorBodyString13(strings[13]) : null);
         }
@@ -290,12 +290,24 @@ public static class SavedLotObjectLoader
             _ => null,
         };
 
+    internal static PersonCharacter RestoreNpcAppearance(ObjectEntry entry, PersonCharacter saved)
+    {
+        if (entry.Guid != ObjectEntry.TravelingSalesman || saved.Parts.Count < 5 ||
+            !saved.Parts[0].Item1.Equals("b007fafit_01", StringComparison.OrdinalIgnoreCase) ||
+            !saved.Parts[4].Item1.Equals("c003fa_longhair", StringComparison.OrdinalIgnoreCase) ||
+            DefaultPersonCharacter(entry, 1) is not { } original) return saved;
+        var parts = saved.Parts.ToArray();
+        parts[0] = original.Parts[0];
+        parts[4] = original.Parts[4];
+        return saved with { Parts = parts };
+    }
+
     private static PersonCharacter? DefaultPersonCharacter(ObjectEntry entry, byte language)
     {
         var id = entry.Definition[ObjdField.BodyStringsId];
         if (id == 0 || entry.File.Find(ResourceType.Str, id) is not { } chunk) return null;
         IReadOnlyList<string> strings;
-        try { strings = StringTable.Read(entry.File, chunk).ForLanguage(language); }
+        try { strings = StringTable.Read(entry.File, chunk).ForLanguage(entry.BodyStringLanguage(language)); }
         catch (ResourceFormatException) { return null; }
         if (strings.Count < 3) return null;
 
@@ -608,7 +620,7 @@ public static class SavedLotObjectLoader
                 personState.Values0x78C.CopyTo(person.Motives, 0);
                 if (personState.Values0x7CC.Length == person.SavedPersonValues7CC.Length)
                     personState.Values0x7CC.CopyTo(person.SavedPersonValues7CC, 0);
-                person.SavedCharacter = personState.Character;
+                person.SavedCharacter = RestoreNpcAppearance(entry, personState.Character);
                 var genderFlags = person[PersonData.Gender];
                 person.AnimatorBodyStringMode = instance.TypeRecord.AnimatorBodyStringMode
                     ?? ((genderFlags & 2) != 0 ? (short)(2 + (genderFlags & 1))

@@ -129,7 +129,8 @@ internal sealed class SimOutfits
         }
         try
         {
-            var nativeParts = geometry.Build(person, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128));
+            var nativeParts = geometry.Build(person, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128),
+                inheritedRootDirection: context.Pet ? null : 3);
             return HouseholdAppearancePreview.Write(session, nativeParts);
         }
         finally
@@ -168,7 +169,8 @@ internal sealed class SimOutfits
         person.PresentationCharacter = character with { Parts = parts };
         try
         {
-            var nativeParts = geometry.Build(person, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128));
+            var nativeParts = geometry.Build(person, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128),
+                inheritedRootDirection: context.Pet ? null : 3);
             return HouseholdAppearancePreview.Write(session, nativeParts);
         }
         finally
@@ -184,6 +186,6 @@ internal sealed class SimOutfits
             throw new InvalidDataException("Wardrobe Sim object definition is unavailable");
         var id = unchecked((ushort)entry.Definition[ObjdField.BodyStringsId]);
         var chunk = entry.File.Find(ResourceType.Str, id) ?? throw new InvalidDataException("Wardrobe Sim body strings are missing");
-        return StringTable.Read(entry.File, chunk).ForLanguage(language);
+        return StringTable.Read(entry.File, chunk).ForLanguage(entry.BodyStringLanguage(language));
     }
 }

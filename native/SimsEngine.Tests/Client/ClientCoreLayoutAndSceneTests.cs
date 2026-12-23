@@ -3,12 +3,26 @@ using System.Text;
 using System.Text.Json;
 using SimsSDL;
 using SimsSDL.Core;
+using SimsSDL.UI;
 
 namespace SimsEngine.Tests.Client;
 
 [Collection("UI rendering")]
 public sealed class ClientCoreLayoutAndSceneTests
 {
+    [Fact]
+    public void AwayBadgeMeasuresOnlyVisiblePixelsInTheSelectedFrame()
+    {
+        var strip = new UITexture(40, 8);
+        void Pixel(int x, int y, byte alpha) => strip.Pixels[(y * strip.Width + x) * 4 + 3] = alpha;
+        Pixel(29, 0, 255);
+        Pixel(25, 7, 255);
+        Pixel(29, 6, 32);
+        Pixel(30, 7, 255);
+        Assert.Equal(0, OriginalGameplayOverlay.BadgeRightMargin(strip, 2, 0));
+        Assert.Equal(0.4, OriginalGameplayOverlay.BadgeRightMargin(strip, 2, 1));
+    }
+
     [Fact]
     public void OriginalGameplayAndScalingLayouts_MatchExactBinaryMetrics()
     {

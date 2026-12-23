@@ -49,7 +49,7 @@ internal static class NeighborhoodExport
              Layer("VIsland/visland_port.bmp"), Layer("VIsland/visland_trees.bmp")]),
         [4] = new("UIGraphics/Community/NScreen_unleashed.bmp", 2f, false, 15, "station_unleashed", "river_loop",
             [Layer("Community/NScreen_unleashed_waves001.bmp", "Community/NScreen_unleashed_waves002.bmp", "Community/NScreen_unleashed_waves003.bmp", "Community/NScreen_unleashed_waves004.bmp", "Community/NScreen_unleashed_waves005.bmp", "Community/NScreen_unleashed_waves006.bmp")]),
-        [5] = new("UIGraphics/Studiotown/DScreen.bmp", 1f, true, 15, "station_superstar", null,
+        [5] = new("UIGraphics/Studiotown/DScreen.bmp", 1f, true, 15, "music_superstar_transition", null,
             [Layer("Studiotown/DScreen_top_layer.bmp")]),
         [7] = new("UIGraphics/Magicland/DScreen.bmp", 1f, false, 15, "music_magictown", "mt_river_loop",
             [LayerAt(0, 62, "Magicland/DScreen_waves1.bmp", "Magicland/DScreen_waves2.bmp", "Magicland/DScreen_waves3.bmp", "Magicland/DScreen_waves4.bmp", "Magicland/DScreen_waves5.bmp", "Magicland/DScreen_waves6.bmp")])
@@ -705,12 +705,12 @@ internal static class NeighborhoodExport
             }).ToArray();
 
             var memberNames = (family?.Members ?? []).Select(guid =>
-                SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray();
+                SimulationWorld.CharacterName(neighborsByGuid.GetValueOrDefault(guid)?.Name, registry.Find(guid)?.CatalogString(0, language))).ToArray();
 
             var memberProfiles = (family?.Members ?? []).Select(guid =>
             {
                 neighborsByGuid.TryGetValue(guid, out var neighbor);
-                var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
+                var displayName = SimulationWorld.CharacterName(neighbor?.Name, registry.Find(guid)?.CatalogString(0, language));
                 return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
             }).ToArray();
 
@@ -925,11 +925,11 @@ internal static class NeighborhoodExport
                     netWorth,
                 RecountFamilyFriends(f.Family, neighbors),
                 f.Family.Members.Select(guid =>
-                    SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighborsByGuid.GetValueOrDefault(guid)?.Name)).ToArray(),
+                    SimulationWorld.CharacterName(neighborsByGuid.GetValueOrDefault(guid)?.Name, registry.Find(guid)?.CatalogString(0, language))).ToArray(),
                 f.Family.Members.Select(guid =>
                 {
                     neighborsByGuid.TryGetValue(guid, out var neighbor);
-                    var displayName = SimulationWorld.CharacterName(registry.Find(guid)?.CatalogString(0, language), neighbor?.Name);
+                    var displayName = SimulationWorld.CharacterName(neighbor?.Name, registry.Find(guid)?.CatalogString(0, language));
                     return MakeMemberProfile(displayName, neighbor?.PersonData, language, registry, careerCatalog, gameRoot, guid);
                 }).ToArray(),
                 f.Family.Members.Select(guid =>

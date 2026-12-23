@@ -4,10 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version string (e.g. 0.9.11)
+        description: Release version string (e.g. 0.9.18)
         required: false
-        default: '0.9.11'
+        default: '0.9.18'
   push:
+    branches: [main]
+    paths:
+      - 'packs/*/shaders-hlsl/**'
+      - 'native/SimsSDL/Shaders/hlsl/**'
+      - 'native/SimsSDL/Interop/DxbcCompiler.cs'
+      - 'tools/build_windows_shaders.py'
     tags:
       - 'v*'
 
@@ -16,6 +22,7 @@ permissions:
 
 jobs:
   macos-arm64:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -77,7 +84,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.11" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.18" >> "${GITHUB_ENV}"
           fi
 
       - name: Package macOS arm64 bundle
@@ -128,7 +135,11 @@ jobs:
           "SDL3_DIR=$sdlRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "SIMS_SDL3_PATH=$($sdlDll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Compile HLSL shaders to signed DXIL
+      - name: Test shader cache invalidation
+        run: python tools/checks/check_windows_shader_cache.py
+
+      - name: Locate Direct3D compilers
+        id: compilers
         shell: pwsh
         run: |
           $dxc = (Get-Command dxc.exe -ErrorAction SilentlyContinue)?.Source
@@ -141,6 +152,23 @@ jobs:
           }
           if (-not $dxc) { throw "Could not find dxc.exe in Windows SDK" }
           Write-Host "Using DXC: $dxc"
+          $key = python tools/build_windows_shaders.py --toolchain $dxc
+          if ($LASTEXITCODE -ne 0) { throw "Failed to identify Direct3D compilers" }
+          "key=$key" >> $env:GITHUB_OUTPUT
+          "DXC_PATH=$dxc" >> $env:GITHUB_ENV
+          "PLUMBOB_SHADER_CACHE=$env:RUNNER_TEMP/direct3d" >> $env:GITHUB_ENV
+
+      - name: Cache compiled Direct3D shaders
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/direct3d
+          key: direct3d-${{ steps.compilers.outputs.key }}-${{ hashFiles('native/SimsSDL/Shaders/hlsl/**', 'packs/*/shaders-hlsl/**') }}
+          restore-keys: direct3d-${{ steps.compilers.outputs.key }}-
+
+      - name: Compile HLSL shaders to signed DXIL
+        shell: pwsh
+        run: |
+          $dxc = $env:DXC_PATH
           foreach ($hlsl in Get-ChildItem -Path "native/SimsSDL/Shaders/hlsl" -Filter "*.hlsl" -File) {
             $stem = $hlsl.Name.Substring(0, $hlsl.Name.Length - 5)
             $profile = if ($stem.EndsWith(".vert")) { "vs_6_0" } else { "ps_6_0" }
@@ -164,7 +192,7 @@ jobs:
           } elseif ("${{ inputs.version }}") {
             "${{ inputs.version }}"
           } else {
-            "0.9.11"
+            "0.9.18"
           }
           "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -183,6 +211,7 @@ jobs:
           if-no-files-found: error
 
   linux-x64:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -273,7 +302,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.11" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.18" >> "${GITHUB_ENV}"
           fi
 
       - name: Package Linux x64 bundle

@@ -1697,7 +1697,18 @@ internal sealed partial class AvatarSceneGeometry
         ? position
         : throw new InvalidOperationException($"Sim {person.Id} avatar root position was not prepared");
 
-    private static float SampleFrame(AvatarAnimationPlayback playback, float subTickAlpha)
+    internal IReadOnlyList<BonePose> BasePose(XPerson person, Skeleton skeleton)
+    {
+        if (person.BackgroundAnimationPlayback is null && PersonAgeCategory.IsPet(person))
+        {
+            var dog = person.AnimatorBodyStringMode is 2 or 3 || (person[PersonData.Gender] & 2) != 0;
+            if (ResolveAnimation(dog ? "d2o-stand-still" : "k2o-stand-breathe-loop") is { } stand)
+                return Pose.Sample(skeleton, stand.Animation, stand.Curves, 0);
+        }
+        return Pose.BindPose(skeleton);
+    }
+
+    internal static float SampleFrame(AvatarAnimationPlayback playback, float subTickAlpha)
     {
         var sampleFrame = playback.Frame;
         if (subTickAlpha > 0f && !playback.EndReached && playback.InterpolatePose &&
@@ -1720,7 +1731,7 @@ internal sealed partial class AvatarSceneGeometry
 
     private IReadOnlyList<BonePose> AnimationPose(XPerson person, Skeleton skeleton, float subTickAlpha = 0f)
     {
-        var pose = Pose.BindPose(skeleton);
+        var pose = BasePose(person, skeleton);
         foreach (var practice in person.GetAnimationPracticeApplicationOrder()) pose = Sample(practice, pose);
         return pose;
 
@@ -1791,7 +1802,7 @@ internal sealed partial class AvatarSceneGeometry
             if (!skeletonInfo.IndexByNameIgnoreCase.TryGetValue(boneName, out var boneIndex))
                 return null;
 
-            var pose = Pose.BindPose(skeleton);
+            var pose = BasePose(person, skeleton);
             foreach (var practice in person.GetAnimationPracticeApplicationOrder())
             {
                 if (ResolveAnimation(practice.Clip.Name) is not { } animSource)

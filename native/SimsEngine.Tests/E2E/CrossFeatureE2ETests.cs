@@ -605,7 +605,7 @@ public sealed class CrossFeatureE2ETests
         {
             (21, "station_dtbuy", 2, "station_dtnhood"),
             (40, "station_vacation", 3, "station_vacation"),
-            (82, "station_superstar", 5, "station_superstar"),
+            (82, "station_superstar", 5, "music_superstar_transition"),
             (93, "music_magictown", 7, "music_magictown")
         };
 

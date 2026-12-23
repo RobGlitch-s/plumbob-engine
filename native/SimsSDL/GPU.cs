@@ -5,8 +5,10 @@ namespace SimsSDL;
 
 public sealed class SDLError : Exception
 {
-    public SDLError(string context)
-        : base($"{context}: {SDL_GetError()}")
+    public SDLError(string context) : this(context, SDL_GetError()) { }
+
+    internal SDLError(string context, string detail)
+        : base($"{context}: {detail}")
     {
     }
 }
@@ -387,6 +389,9 @@ public sealed class GPUContext : IDisposable
     private readonly Dictionary<string, string> _shaderFileNames = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<SharedTextureKey, GPUTexture> _sharedTextures = new();
     private readonly string? _pipelineListPath;
+    private readonly string? _recoveryPath;
+    private readonly string _activeDriver = "unknown";
+    private SDLError? _runtimeFailure;
     private readonly HashSet<string> _usedPipelines = new(StringComparer.Ordinal);
     private string[] _recordedPipelines = [];
     private string[] _prewarmQueue = [];
@@ -482,12 +487,15 @@ public sealed class GPUContext : IDisposable
         bool dxil = ShaderDirectory is { } shaderDir && File.Exists(Path.Combine(shaderDir, "sprite.vert.dxil"));
         uint formats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_METALLIB |
             (dxil ? SDL_GPU_SHADERFORMAT_DXIL : 0);
+        string? interrupted = TryReadTrimmedFile(probePath);
         string?[] drivers = windowsAuto
             // Settings > Graphics > Vulkan Renderer (on by default) puts Vulkan first: Direct3D 12 crashed
             // inside some NVIDIA drivers when many textures were uploaded at once (zooming out, moving the camera).
             ? WindowsDriverOrder(dxil, PrefersVulkanRenderer(settingsDir) ? "vulkan" : TryReadTrimmedFile(fallbackPath),
-                TryReadTrimmedFile(probePath))
+                interrupted)
             : new string?[] { driverHint };
+        if (interrupted is not null)
+            AppLog.Warn($"GPU recovery after failure or interruption of {interrupted}. Trying {string.Join(", ", drivers)}.");
         var failures = new List<string>();
         foreach (string? driver in drivers)
         {
@@ -496,6 +504,8 @@ public sealed class GPUContext : IDisposable
             try
             {
                 InitializeDevice(formats, driver, validateCorePipeline: windowsAuto);
+                _activeDriver = DriverName;
+                _recoveryPath = probePath;
                 TryDeleteFile(probePath);
                 if (windowsAuto && driver != "direct3d12")
                     TryWriteTextFile(fallbackPath, driver!);
@@ -520,6 +530,43 @@ public sealed class GPUContext : IDisposable
         TryDeleteFile(fallbackPath);
         GC.SuppressFinalize(this);
         throw new ContentError($"Could not initialize a graphics driver. {string.Join(" | ", failures)}");
+    }
+
+    internal void LogAdapter()
+    {
+        int version = SDL_GetVersion();
+        AppLog.Info($"GPU backend={_activeDriver}, SDL={version / 1000000}.{version / 1000 % 1000}.{version % 1000}, automatic Windows recovery={_recoveryPath is not null}");
+        if (UsesDirect3D11 || version < 3004000) return;
+        uint props = SDL_GetGPUDeviceProperties(Device);
+        if (props == 0) return;
+        string Read(string key) => GpuProperty(props, "SDL.gpu.device." + key);
+        AppLog.Info($"GPU adapter={Read("name")}, driver={Read("driver_name")}, version={Read("driver_version")}, info={Read("driver_info")}");
+    }
+
+    internal SDLError RuntimeFailure(string operation, string detail, string context)
+    {
+        if (_runtimeFailure is not null) return _runtimeFailure;
+        _runtimeFailure = ReportFailure(operation, detail, context, _activeDriver, _recoveryPath);
+        return _runtimeFailure;
+    }
+
+    internal static SDLError ReportFailure(string operation, string detail, string context, string driver, string? recoveryPath)
+    {
+        if (string.IsNullOrWhiteSpace(detail)) detail = "SDL returned no error details.";
+        AppLog.Error($"GPU failure: backend={driver}, operation={operation}, {context}, stage={AppLog.CurrentStage}, error={detail}");
+        if (recoveryPath is not null)
+        {
+            TryWriteTextFile(recoveryPath, driver);
+            if (TryReadTrimmedFile(recoveryPath) == driver)
+            {
+                AppLog.Warn($"GPU recovery saved. Skipping {driver} on the next automatic Windows launch.");
+                detail += " Restart Plumbob Engine to try another graphics driver.";
+            }
+            else
+                AppLog.Warn($"Could not save GPU recovery to {recoveryPath}.");
+        }
+        AppLog.Flush();
+        return new SDLError($"{operation} ({driver})", detail);
     }
 
     private void ResetAfterFailedInitialization()

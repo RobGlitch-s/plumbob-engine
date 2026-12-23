@@ -120,7 +120,7 @@ public sealed class FloorTool(SimulationWorld world, LotFloors floors, FloorCata
             if (!Affordable(cost)) return Refuse();
             InsufficientFunds = false;
             var level = floors.Level > 1;
-            if (objects.Any(item => (unchecked((ushort)item[ObjectData.PlacementFlags]) & 2) == 0 ||
+            if (objects.Any(item => (level || !item.IsCeilingLamp) && (unchecked((ushort)item[ObjectData.PlacementFlags]) & 2) == 0 ||
                     (level && (unchecked((ushort)item[ObjectData.PlacementFlags]) & 0x200) == 0))) return true;
         }
         else
@@ -165,7 +165,7 @@ public sealed class FloorTool(SimulationWorld world, LotFloors floors, FloorCata
         if (pattern == 0)
         {
             var level = floors.Level > 1;
-            if (objects.Any(item => (unchecked((ushort)item[ObjectData.PlacementFlags]) & 2) == 0 ||
+            if (objects.Any(item => (level || !item.IsCeilingLamp) && (unchecked((ushort)item[ObjectData.PlacementFlags]) & 2) == 0 ||
                     (level && (unchecked((ushort)item[ObjectData.PlacementFlags]) & 0x200) == 0))) return true;
         }
         else if (!FlatTile(x, y) || tiles?.Buildable(x, y, floors.Level) == false || pool?.IsPool(x, y, floors.Level) == true || water?.IsWater(x, y, floors.Level) == true ||

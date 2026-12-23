@@ -845,6 +845,17 @@ internal static class NeighborhoodEdits
         Neighborhoods.ForgetZoning();
     }
 
+    private static IffChunk? ImportCatalog(IffFile file, IffChunk? saved, IffChunk? localized, byte language)
+    {
+        if (localized is null) return saved;
+        var catalog = StringTable.Read(file, localized);
+        if (string.IsNullOrWhiteSpace(catalog.GetString(0, language))) return saved;
+        if (saved is null) return localized;
+        var name = StringTable.Read(file, saved).GetString(0, language);
+        return !SimulationWorld.IsInternalUserLabel(name) && !catalog.Entries.Any(e => e.Value == name)
+            ? saved : localized;
+    }
+
     private static ParsedFam ParseFam(string path, byte language = 1)
     {
         var info = new FileInfo(path);
@@ -858,7 +869,8 @@ internal static class NeighborhoodEdits
         var family = Family.Read(iff, famiChunk);
 
         var famsType = ResourceType.Parse("FAMs");
-        var famsChunk = iff.Find(ResourceType.Ctss, 1000) ?? iff.Find(famsType, famiChunk.Id) ?? iff.OfType(famsType).FirstOrDefault();
+        var famsChunk = ImportCatalog(iff, iff.Find(famsType, famiChunk.Id) ?? iff.OfType(famsType).FirstOrDefault(),
+            iff.Find(ResourceType.Ctss, 1000), language);
         var familyName = famsChunk is not null && StringTable.Read(iff, famsChunk).GetString(0, language) is { Length: > 0 } fn
             ? fn
             : (family.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(path));
@@ -888,11 +900,11 @@ internal static class NeighborhoodEdits
             var bodyChunk = iff.Find(uChrType, unchecked((ushort)oldId))
                 ?? throw new InvalidDataException($"Sim {oldId} has no body strings");
             var bodyTable = StringTable.Read(iff, bodyChunk);
-            var ctssChunk = iff.Find(ResourceType.Ctss, unchecked((ushort)(oldId + 2000)))
-                ?? iff.Find(ResourceType.Ctss, unchecked((ushort)oldId));
+            var ctssChunk = ImportCatalog(iff, iff.Find(ResourceType.Ctss, unchecked((ushort)oldId)),
+                iff.Find(ResourceType.Ctss, unchecked((ushort)(oldId + 2000))), language);
             var ctssTable = ctssChunk is not null ? StringTable.Read(iff, ctssChunk) : null;
             neighborsById.TryGetValue(oldId, out var record);
-            var name = ctssTable is not null && ctssTable.GetString(0, language) is { Length: > 0 } cName
+            var name = ctssTable is not null && ctssTable.CharacterName(language) is { Length: > 0 } cName
                 ? cName
                 : record?.Name ?? "";
             var bio = ctssTable is not null ? ctssTable.GetString(1, language) : "";

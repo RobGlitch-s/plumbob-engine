@@ -1588,6 +1588,11 @@ public sealed class LotSurroundings
                 float blend = grassByte / 255f;
                 var lightBase = LerpColor(LightGreen[terrainType], LightBrown[terrainType], blend);
                 var darkBase = LerpColor(DarkGreen[terrainType], DarkBrown[terrainType], blend);
+                if (scene.TerrainFrost > 0f)
+                {
+                    lightBase = LerpColor(lightBase, LightGreen[3], scene.TerrainFrost);
+                    darkBase = LerpColor(darkBase, DarkGreen[3], scene.TerrainFrost);
+                }
                 int vertexShade = Math.Clamp((int)((1f - dotSq) * 127f) + jitter, 0, 127);
                 var shadedLight = LerpColor(lightBase, darkBase, vertexShade / 128f);
 

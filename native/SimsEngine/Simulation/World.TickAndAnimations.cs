@@ -959,7 +959,7 @@ public sealed partial class SimulationWorld
         {
             person.BackgroundAnimationPlayback = null;
         }
-        else if (person.BackgroundAnimationPlayback is not null && !UpdateBackgroundPracticeForPersonState(person))
+        else if (person.BackgroundAnimationPlayback is not null && !PersonAgeCategory.IsPet(person))
         {
             return;
         }
@@ -972,19 +972,11 @@ public sealed partial class SimulationWorld
         var standardIndex = state switch { 0 => 3, 1 => 1, 2 => 2, _ => -1 };
         if (standardIndex < 0) return;
         var clip = RouteExecutor.ResolveWalkAnimation(this, person, standardIndex);
-        if (clip is null) return;
+        if (clip is null && PersonAgeCategory.IsPet(person))
+            clip = RouteExecutor.ResolveWalkAnimation(this, person, 3);
+        if (clip is null || ReferenceEquals(person.BackgroundAnimationPlayback?.Clip, clip)) return;
         person.BackgroundAnimationPlayback = new AvatarAnimationPlayback(clip, backwards: false, loop: true,
             startedAtMils: person.AnimatorMilliseconds);
-
-        static bool UpdateBackgroundPracticeForPersonState(XPerson sim)
-        {
-            // Human animator body string modes (0 and 1) preserve active practice, while pet modes (2
-            // through 5) trigger a refresh.
-            var bodyStringMode = sim.AnimatorBodyStringMode;
-            var value = bodyStringMode ^ 1;
-            var difference = unchecked((value >> 1) - (value & bodyStringMode));
-            return (unchecked((uint)difference) & 0x4000_0000u) != 0;
-        }
     }
 
     public bool StartDirectPositionRoute(XPerson person, ObjectPosition destination)

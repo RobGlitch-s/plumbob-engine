@@ -1056,6 +1056,9 @@ internal sealed partial class LiveController
         }
     }
 
+    internal bool ScriptMusicPlaying(string track) =>
+        _frontendAudioPlayer?.MusicPlaying(track) == true || _audio?.MusicPlaying(track) == true;
+
     public List<string>? ScriptUISounds { get; set; }
 
     public void PlayUISound(string name)
@@ -2639,6 +2642,7 @@ internal sealed partial class LiveController
 
     public void ApplyPlayOptions()
     {
+        _ = Send("needsDecay", new Dictionary<string, object?> { ["percent"] = Ui.OptionsPanel.PlayOptions.NeedsDecayPercent });
         _ = Send("freeWill", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.FreeWill });
         _ = Send("pictureInPicture", new Dictionary<string, object?> { ["live"] = Ui.OptionsPanel.PlayOptions.LivePIP });
         _ = Send("sharpPortraits", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.SharpText });

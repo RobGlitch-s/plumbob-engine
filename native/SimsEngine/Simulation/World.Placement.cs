@@ -583,7 +583,8 @@ public sealed partial class SimulationWorld
                     LastPlacementFailureCode = 0x13;
                     return false;
                 }
-                if ((placementFlags & 0x0002) == 0 && at.Height == 1 && floorWord == 0 && !IsBasementStairLanding(item, tileX, tileY))
+                if ((placementFlags & 0x0002) == 0 && at.Height == 1 && floorWord == 0 &&
+                    !item.IsCeilingLamp && !IsBasementStairLanding(item, tileX, tileY))
                 {
                     LastPlacementFailureCode = 0x14;
                     return false;

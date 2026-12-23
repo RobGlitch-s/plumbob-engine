@@ -27,6 +27,7 @@ internal sealed class FanSeasonsGround
         _leafMap = leafMap;
     }
 
+    public float Frost => Math.Min(1f, _snow * 1.2f);
     public string Key => KeyOf(_snow, _leaf);
 
     public static string? KeyFor(SimulationWorld? world, short house, bool presented) =>
@@ -41,8 +42,9 @@ internal sealed class FanSeasonsGround
 
     private static (float Snow, float Leaf)? Amounts(SimulationWorld? world, short house, bool presented)
     {
-        if (presented || world?.FanSeasons is not { } seasons || SceneExporter.TerrainType(house) is not (0 or 2 or 4) || !FanSeasons.IsSeasonalHouse(house))
+        if (world?.FanSeasons is not { } seasons || SceneExporter.TerrainType(house) is not (0 or 2 or 4) || !FanSeasons.IsSeasonalHouse(house))
             return null;
+        if (presented && world[SimulationGlobal.SimlessBuildMode] == 0) return null;
         var state = seasons.State(world);
         var snow = MathF.Round(Math.Clamp(state.SnowCover, 0f, 1f) * Steps) / Steps;
         var leaf = MathF.Round(Math.Clamp(state.LeafCover, 0f, 1f) * Steps) / Steps;
@@ -70,8 +72,7 @@ internal sealed class FanSeasonsGround
                 dark = TerrainColor.Lerp(dark, leafDark, litter);
             }
         }
-        var frost = Math.Min(1f, _snow * 1.2f);
-        return (TerrainColor.Lerp(light, SnowLight, frost), TerrainColor.Lerp(dark, SnowDark, frost));
+        return (TerrainColor.Lerp(light, SnowLight, Frost), TerrainColor.Lerp(dark, SnowDark, Frost));
     }
 
     private static (TerrainColor Light, TerrainColor Dark) LeafColors(float t)

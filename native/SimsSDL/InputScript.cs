@@ -79,7 +79,7 @@ internal sealed class InputScript
 
     private static readonly HashSet<string> SimpleWaitforConditions = new(StringComparer.Ordinal)
     {
-        "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "nodialog", "quiet",
+        "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "outfit", "nodialog", "quiet",
         "neighborhood", "saves", "picker", "creation", "preview", "popup", "catalog", "placement", "cursor", "noheld",
         "built", "canundo", "canredo", "idle", "pip", "freewill", "appearance-override", "default-appearance"
     };
@@ -1178,9 +1178,9 @@ internal sealed class InputScript
             return;
         }
 
-        if (words.Length > 2 && words[1] == "sound")
+        if (words.Length > 2 && words[1] is "sound" or "music")
         {
-            SetCondition($"sound {words[2]}", ParseTimeoutFrames(words, 3, 1800));
+            SetCondition($"{words[1]} {words[2]}", ParseTimeoutFrames(words, 3, 1800));
             return;
         }
 
@@ -1361,6 +1361,7 @@ internal sealed class InputScript
             case "menu": return live.Ui.PieMenu is not null;
             case "head": return live.ScriptPieHeadSettled;
             case "panel": return live.Ui.PluginPanel is not null;
+            case "outfit": return live.Ui.OutfitPicker is not null;
             case "dialog": return live.Ui.GameDialog is { Submitting: false };
             case "nodialog":
                 return live.Ui.GameDialog is not { Submitting: false } dialog
@@ -1496,6 +1497,9 @@ internal sealed class InputScript
             return live.Renderer.Scene is not null &&
                    ((int)live.Renderer.CameraOrientation).ToString(CultureInfo.InvariantCulture) == name[7..];
         }
+
+        if (name.StartsWith("music ", StringComparison.Ordinal))
+            return live.ScriptMusicPlaying(name[6..]);
 
         if (name.StartsWith("sound ", StringComparison.Ordinal))
         {

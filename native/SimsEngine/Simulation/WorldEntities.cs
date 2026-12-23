@@ -179,6 +179,9 @@ public class XObject(short id, short[] definition, int attributes = 0)
     public short ClockManagerIndex { get; internal set; }
     public short[] Definition { get; } = definition.Length == DefinitionCount ? definition : throw new ArgumentException($"A definition has {DefinitionCount} fields.", nameof(definition));
     public short[] Attributes { get; set; } = new short[attributes];
+    public bool IsCeilingLamp => (Definition[(int)ObjdField.FunctionFlags] & 0x80) != 0 &&
+        (Definition[(int)ObjdField.FunctionSubsort] & 8) != 0 && this[ObjectData.RoomPlacement] == 2 &&
+        this[ObjectData.LightSource] == 1;
     public short[] Temporaries { get; } = new short[8];
     public short[] Data { get; } = CreateData();
     public string? Name { get; set; }
@@ -344,7 +347,16 @@ public class XObject(short id, short[] definition, int attributes = 0)
     public List<ObjectRuntimeSlot> RuntimeSlots { get; } = [];
     public short[] DynamicSpriteFlags { get; set; } = [];
     public short[] TypeAttributes { get; set; } = [];
-    public short InteractionBehaviorSavedWord { get; set; }
+    private short _interactionBehaviorSavedWord;
+    public short InteractionBehaviorSavedWord
+    {
+        get => this is XPerson person ? person[PersonData.CurrentOutfit] : _interactionBehaviorSavedWord;
+        set
+        {
+            if (this is XPerson person) person[PersonData.CurrentOutfit] = value;
+            else _interactionBehaviorSavedWord = value;
+        }
+    }
     public Dictionary<int, float> InteractionExecutorFloats { get; } = [];
     public Dictionary<int, short> InteractionExecutorWords { get; } = [];
     public TypeRecord? TypeRecord { get; set; }
@@ -683,7 +695,7 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
                 : Clip.FrameCount * (1000f / 30f);
             var scale = MathF.Abs(PracticeScale);
             var frameInterval = scale > 0f ? poseDuration / (Clip.FrameCount * scale) : float.PositiveInfinity;
-            InterpolatePose = frameInterval + frameInterval > elapsedMils;
+            InterpolatePose = elapsedMils <= 42 || frameInterval + frameInterval > elapsedMils;
         }
         else InterpolatePose = false;
         if (animatorMils is { } appliedMils) LastPracticeApplyMils = appliedMils;
@@ -1001,7 +1013,6 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     }
     public float[] SavedPersonValues7CC { get; } = new float[16];
     public int MotiveDecayLastTickCounter { get; set; }
-    public short PersonTickGateWord8E { get; set; }
     public ushort LastObservedRoomIdAFC { get; set; }
     public PersonCharacter? SavedCharacter { get; set; }
     public PersonCharacter? PresentationCharacter { get; set; }

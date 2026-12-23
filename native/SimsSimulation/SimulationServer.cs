@@ -834,7 +834,7 @@ internal sealed partial class SimulationServer
             server.lastRunningSpeed = runtime.Speed;
             if (HasBlockingDialog(setup.World) && runtime.Speed > 0)
                 server.dialogResumeSpeed = runtime.Speed;
-            server.InitializeFameCallbackTarget(setup.World);
+            server.InitializeWorldCallbacks(setup.World);
             if (setup.Global is { } global) setup.World.AutonomyHost = server.BuildAutonomyHost(setup.World, global, house);
             server.InitializeViewLevelFromSelectedSim();
             return server;
@@ -921,7 +921,7 @@ internal sealed partial class SimulationServer
             away = IsVisitingAwayLot,
             simless = world is not null && world[SimulationGlobal.SimlessBuildMode] != 0,
             loadError,
-            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "biography", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "sampleCatalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "sharpPortraits", "eyedropper", "lightingPreview", "busTravel", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit" }
+            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "biography", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "sampleCatalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "needsDecay", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "sharpPortraits", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit", "eyedropper", "lightingPreview", "busTravel" }
                 .Concat(testFixtureEnabled ? ["setTestPersonTile", "testTileContents"] : []).ToArray(),
         });
         if (world is not null)
@@ -1454,7 +1454,7 @@ internal sealed partial class SimulationServer
         lastRunningSpeed = runtime.Speed;
         if (HasBlockingDialog(world) && runtime.Speed > 0)
             dialogResumeSpeed = runtime.Speed;
-        InitializeFameCallbackTarget(world);
+        InitializeWorldCallbacks(world);
         if (global is not null)
             world.AutonomyHost = BuildAutonomyHost(world, global, house);
         ResetLotValuationBaseline();

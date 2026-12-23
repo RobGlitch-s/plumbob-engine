@@ -13,6 +13,7 @@ public sealed class RoofGrid(int size)
     private static readonly byte[] PlainResources = [0, 0, 8, 2, 8, 1, 10, 1, 8, 3, 10, 2, 9, 1, 14, 2, 8, 0, 9, 0, 10, 0, 14, 1, 10, 3, 14, 3, 14, 0, 15, 0];
     private static readonly byte[] SecondResources = [255, 255, 4, 1, 4, 2, 3, 0, 4, 0, 3, 3, 9, 1, 13, 1, 4, 3, 9, 0, 3, 1, 13, 2, 3, 2, 13, 0, 13, 3, 255, 255];
 
+    private readonly System.Collections.BitArray footprint = new(size * size);
     private readonly byte[] flags = new byte[size * size];
     private readonly byte[] heights = new byte[size * size];
 
@@ -41,7 +42,8 @@ public sealed class RoofGrid(int size)
     public void Seed(int row, int column, bool roofed, bool blocked)
     {
         var index = row * size + column;
-        flags[index] = (byte)((flags[index] & ~(Roofed | Blocked)) | (roofed ? Roofed : 0) | (blocked ? Blocked : 0));
+        footprint[index] = roofed;
+        flags[index] = (byte)((flags[index] & ~(Roofed | Blocked)) | (roofed && !blocked ? Roofed : 0) | (blocked ? Blocked : 0));
     }
 
     public void Plan(bool grow = false, RoofGrid? upperRoof = null)
@@ -50,8 +52,8 @@ public sealed class RoofGrid(int size)
             for (var i = 0; i < flags.Length; i++)
                 if ((flags[i] & Roofed) != 0 && (flags[i] & Grown) == 0) flags[i] &= unchecked((byte)~Roofed);
         if (upperRoof is not null)
-            for (var i = 0; i < Math.Min(flags.Length, upperRoof.flags.Length); i++)
-                if ((upperRoof.flags[i] & Roofed) != 0 && (upperRoof.flags[i] & Grown) == 0)
+            for (var i = 0; i < Math.Min(flags.Length, upperRoof.footprint.Length); i++)
+                if (upperRoof.footprint[i])
                     flags[i] &= unchecked((byte)~Roofed);
         Grow(upperRoof);
         for (var round = 0; round < 9; round++)
@@ -77,8 +79,8 @@ public sealed class RoofGrid(int size)
             var adjacent = false;
             for (var i = 0; i < 8 && !adjacent; i++) adjacent = !Open(row + Dy[i], column + Dx[i]);
             if (!adjacent) continue;
-            if (upperRoof is not null && index < upperRoof.flags.Length &&
-                (upperRoof.flags[index] & Roofed) != 0 && (upperRoof.flags[index] & Grown) == 0) continue;
+            if (upperRoof is not null && index < upperRoof.footprint.Length &&
+                upperRoof.footprint[index]) continue;
             flags[index] |= Roofed | Grown;
         }
     }

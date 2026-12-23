@@ -472,11 +472,33 @@ internal static partial class RouteExecutor
         var anchor = route.AnchorObjectId != 0 ? world.ObjectById(route.AnchorObjectId) : null;
         var isSnapTile = route.Slot.SnapTargetSlot >= 0 && anchor is not null &&
             (canPlacePosition.X >> 4 == route.Destination.X >> 4 && canPlacePosition.Y >> 4 == route.Destination.Y >> 4);
+        world.ResetPlacementFailure();
         var stepAccepted = isSnapTile
             ? CanPlaceArrival(world, person, anchor, route.Slot, canPlacePosition, stack)
             : world.CanPlaceObject(person, canPlacePosition, stack);
         if (!stepAccepted)
         {
+            var blocker = world.LastPlacementBlockingObjectId;
+            if (blocker > 0 && route.PersonCollisionReplans < 4 && !route.LookTowardsFollow && !route.DirectPositionRequest &&
+                (world.ObjectTableEntry(blocker) ?? world.WalkOrder.FirstOrDefault(item => item.ClockManagerIndex == blocker)) is XPerson &&
+                anchor is not null &&
+                (anchor.TypeRecord?.Key == 0x7c4 ||
+                 (anchor.MultiTileMasterId == 0 ? anchor : world.ObjectById(anchor.MultiTileMasterId)) is { } vehicle &&
+                 OffLotTransitManager.IsCarGlobalsLead(world, vehicle)))
+            {
+                Trace(world, person, anchor.Id, route.Destination, anchor.TypeRecord?.Key == 0x7c4 ? "walk-replan" : "boarding-replan", null);
+                person.AnimatorRootX = person.Position.X;
+                person.AnimatorRootY = person.Position.Y;
+                person.NativeRoute = route with
+                {
+                    PersonCollisionReplans = route.PersonCollisionReplans + 1,
+                    MotionPath = null, MotionTargetPathIndex = -1,
+                    MotionTargetX = int.MinValue, MotionTargetY = int.MinValue,
+                    MotionX = person.Position.X, MotionY = person.Position.Y,
+                    MotionTargetIsDestination = false
+                };
+                return;
+            }
             person.NativeRoute = route with
             {
                 AnimatorFollowState = 3,
@@ -658,6 +680,17 @@ internal static partial class RouteExecutor
     private static PrimitiveResult FinishRouteFailure(SimulationWorld world, XPerson person, RouteState route,
         StackFrame frame, TreeStack? stack, short failureReason)
     {
+        if (failureReason == 1 && route.BoardingRetries < 3 && !person.ActiveActionCancelRequested &&
+            !route.LookTowardsFollow && !route.DirectPositionRequest && person.NativeRouteParents.Count == 0 &&
+            person.CurrentActionRecord?.Owner is { } vehicle && OffLotTransitManager.IsCarGlobalsLead(world, vehicle) &&
+            world.ObjectById(route.AnchorObjectId) is { } door && (door == vehicle || door.MultiTileMasterId == vehicle.Id) &&
+            SelectDestination(world, person, door, route.Slot, stack) is { } goal)
+        {
+            person[PersonData.RouteResult] = 0;
+            return StartResolved(world, person, frame, door, route.Slot, goal.Position, stack,
+                routeSearchDirection: goal.SearchDirection, routeEntryFlags: goal.EntryFlags,
+                chairObjectId: goal.ChairObjectId, boardingRetries: route.BoardingRetries + 1);
+        }
         person[PersonData.RouteResult] = failureReason;
         if (!route.LookTowardsFollow && !route.DirectPositionRequest && (route.Slot.Flags & 0x4000) != 0 &&
             stack is not null && world.ObjectById(route.AnchorObjectId) is { } anchor &&

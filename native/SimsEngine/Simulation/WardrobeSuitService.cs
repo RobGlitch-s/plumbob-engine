@@ -85,7 +85,7 @@ public static class WardrobeSuitService
 
         var stringsId = entry.Definition[ObjdField.BodyStringsId];
         var chunk = stringsId == 0 ? null : entry.File.Find(ResourceType.Str, stringsId);
-        var values = chunk is null ? [] : StringTable.Read(entry.File, chunk).ForLanguage(language);
+        var values = chunk is null ? [] : StringTable.Read(entry.File, chunk).ForLanguage(entry.BodyStringLanguage(language));
         var count = Math.Max(35, values.Count);
         for (var i = 1; i <= count; i++)
             context.SetString(i, i <= values.Count ? values[i - 1] : string.Empty);
@@ -376,6 +376,7 @@ public static class WardrobeSuitService
         foreach (var appearance in catalog.Appearances)
         {
             if (appearance.Length < 9 || FoldAscii(appearance[0]) != category) continue;
+            if (category == 'f' && !isChild && ExtractAdultBuild(appearance).Length == 0) continue;
             var g = FoldAscii(appearance[4]);
             if (g != expectedGender && g != 'u') continue;
             if (FoldAscii(appearance[5]) != expectedAge) continue;
@@ -588,6 +589,7 @@ public static class WardrobeSuitService
         foreach (var appearance in catalog.Appearances)
         {
             if (appearance.Length < 9 || FoldAscii(appearance[0]) != category) continue;
+            if (category == 'f' && !isChild && ExtractAdultBuild(appearance).Length == 0) continue;
             var g = FoldAscii(appearance[4]);
             if (g != expectedGender && g != 'u') continue;
             if (FoldAscii(appearance[5]) != expectedAge) continue;
@@ -640,6 +642,7 @@ public static class WardrobeSuitService
         var stringsId = entry.Definition[ObjdField.BodyStringsId];
         if (stringsId == 0) return;
         var values = ExtractOneBasedStrings(context);
+        language = entry.BodyStringLanguage(language);
         var existingChunk = entry.File.Find(ResourceType.Str, stringsId);
         var encoded = existingChunk is not null
             ? StringTable.Read(entry.File, existingChunk).WriteLanguageValues(values, language)

@@ -91,7 +91,7 @@ public sealed record BehaviorScope(IffFile Global, IffFile Private, IffFile? Sem
         }
         try
         {
-            var decoded = UpgradeVanillaBehavior(file, uid, Bhav.Read(file, chunk));
+            var decoded = AdaptBehavior(file, uid, Bhav.Read(file, chunk));
             cache.TryAdd(uid, decoded);
             return decoded;
         }
@@ -185,8 +185,78 @@ public sealed record BehaviorScope(IffFile Global, IffFile Private, IffFile? Sem
         file.Find(ResourceType.Objd, 16807) is { Data.Length: >= 32 } objd &&
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(objd.Data.Span.Slice(28, 4)) == 0x4415A98Eu;
 
-    private static Bhav UpgradeVanillaBehavior(IffFile file, ushort id, Bhav decoded)
+    private static Bhav AdaptVisitLotsQuery(IffFile file, ushort id, Bhav tree)
     {
+        var index = id == 8679 ? 1 : 0;
+        var name = Path.GetFileName(file.Source);
+        if (id == 8256
+            ? !name.Equals("CatGlobals.iff", StringComparison.OrdinalIgnoreCase) && !name.Equals("DogGlobals.iff", StringComparison.OrdinalIgnoreCase)
+            : !name.Equals("PersonGlobals.iff", StringComparison.OrdinalIgnoreCase)) return tree;
+
+        var steps = tree.Instructions;
+        if (index >= steps.Count ||
+            steps[index] is not { Opcode: 1, Operand: [0x2c, 0, 0, 0, 0, 0, 0, 0] } query ||
+            query.TrueTarget >= steps.Count || query.TrueTarget >= BhavInstruction.Error ||
+            steps[query.TrueTarget] is not { Opcode: 2, Operand: [0, 0, 1, 0, 0, 2, 8, 7] }) return tree;
+
+        // Visit Lots asks its Windows module whether the player is visiting. Without it, Temp 0 is false.
+        var adapted = steps.ToArray();
+        adapted[index] = query with { Opcode = 2, Operand = [0, 0, 0, 0, 0, 5, 8, 7] };
+        Console.Error.WriteLine($"Plumbob Engine: using standard visitor behavior for {name} BHAV {id} (Visit Lots).");
+        return new Bhav(tree.Signature, tree.Type, tree.StoredArgumentCount, tree.StoredLocalCount,
+            tree.TreeVersion, adapted, tree.TrailingBytes);
+    }
+
+    private static Bhav AdaptCoupleInteractions(IffFile file, ushort id, Bhav tree)
+    {
+        var name = Path.GetFileName(file.Source);
+        var steps = tree.Instructions;
+        if (id == 8281)
+        {
+            if (!name.Equals("PersonGlobals.iff", StringComparison.OrdinalIgnoreCase) ||
+                steps.Count != 14 ||
+                steps[12] is not { Opcode: 2, TrueTarget: 4, FalseTarget: BhavInstruction.ReturnFalse,
+                    Operand: [65, 0, 65, 0, 0, 16, 18, 19] } ||
+                steps[4] is not { Opcode: 2, Operand: [61, 0, 61, 0, 0, 2, 19, 18] }) return tree;
+            return Redirect(12, 4);
+        }
+
+        if (file.Find(ResourceType.Objd, 16807) is not { Data.Length: >= 32 } objd ||
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(objd.Data.Span[28..]) is not
+                (0x3317A9CFu or 0xFD4FB8E4u or 0xEFF48A36u)) return tree;
+        // Flirt calls a shared test that also sets the stack object and is used by the baby check.
+        if (id is 4124 or 4293 or 4295 or 4299 && steps.Count > 43 && steps[43] is { Opcode: 4226, TrueTarget: 3, FalseTarget: 41 } &&
+            steps[41] is { Opcode: 2, Operand: [3, 0, 25, 0, 0, 4, 25, 7] }) return Redirect(43, 3);
+
+        return id switch
+        {
+            4126 or 4283 or 4339 or 4341 or 4343 when HasPenalty(67, 66, 23, [3, 0, 25, 0, 0, 4, 25, 7]) => Redirect(67, 23),
+            4172 or 4331 or 4333 or 4335 when HasPenalty(47, 48, 3, [3, 0, 30, 0, 0, 4, 25, 7]) => Redirect(47, 3),
+            4228 when HasPenalty(34, 36, 9, [4, 0, 80, 0, 0, 5, 25, 7]) => Redirect(34, 9),
+            _ => tree
+        };
+
+        bool HasPenalty(int check, int penalty, int resume, ReadOnlySpan<byte> operand) =>
+            steps.Count > Math.Max(check, penalty) &&
+            steps[check] is { Opcode: 2, Operand: [65, 0, 65, 0, 0, 2, 18, 19] } branch &&
+            branch.TrueTarget == penalty && branch.FalseTarget == resume &&
+            steps[penalty] is { Opcode: 2 } adjust && adjust.TrueTarget == resume &&
+            adjust.Operand.AsSpan().SequenceEqual(operand);
+
+        Bhav Redirect(int index, byte target)
+        {
+            var adapted = steps.ToArray();
+            adapted[index] = adapted[index] with { TrueTarget = target, FalseTarget = target };
+            return new Bhav(tree.Signature, tree.Type, tree.StoredArgumentCount, tree.StoredLocalCount,
+                tree.TreeVersion, adapted, tree.TrailingBytes);
+        }
+    }
+
+    private static Bhav AdaptBehavior(IffFile file, ushort id, Bhav decoded)
+    {
+        if (id is 8281 or 4124 or 4126 or 4172 or 4228 or 4283 or 4293 or 4295 or 4299 or 4331 or 4333 or 4335 or 4339 or 4341 or 4343)
+            return AdaptCoupleInteractions(file, id, decoded);
+        if (id is 8256 or 8320 or 8679) return AdaptVisitLotsQuery(file, id, decoded);
         if (id is not (4097 or 4098) || !IsVanillaRoachesFile(file)) return decoded;
 
         if (id == 4098 &&
