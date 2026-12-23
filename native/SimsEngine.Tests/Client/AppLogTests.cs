@@ -5,6 +5,13 @@ namespace SimsEngine.Tests.Client;
 
 public sealed class AppLogTests
 {
+    private static string ReadSharedText(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs);
+        return reader.ReadToEnd();
+    }
+
     [Fact]
     public void EmptyGpuSubmitErrorLogsFrameAndSkipsFailedDriverOnRestart()
     {
@@ -18,7 +25,7 @@ public sealed class AppLogTests
                 "frame=124, screen=lot, size=1920x1080", "direct3d12", probe);
             Assert.Contains("SDL returned no error details", failure.Message);
             Assert.Contains("Restart Plumbob Engine", failure.Message);
-            var report = File.ReadAllText(log);
+            var report = ReadSharedText(log);
             Assert.Contains("backend=direct3d12, operation=SDL_SubmitGPUCommandBufferAndAcquireFence", report);
             Assert.Contains("frame=124, screen=lot, size=1920x1080", report);
             Assert.Contains("MemorySnapshot", report);
@@ -32,7 +39,7 @@ public sealed class AppLogTests
 
             var blocked = GPUContext.ReportFailure("SDL_AcquireGPUCommandBuffer", "failed", "frame=3", "vulkan", temp.FullName);
             Assert.DoesNotContain("Restart", blocked.Message);
-            Assert.Contains("Could not save GPU recovery", File.ReadAllText(log));
+            Assert.Contains("Could not save GPU recovery", ReadSharedText(log));
         }
         finally
         {
@@ -171,13 +178,6 @@ public sealed class AppLogTests
     [Fact]
     public async Task AppLogWatchdog_LogsStalledStage_AndSuppressesDuringModalDialogs()
     {
-        static string ReadSharedText(string path)
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(fs);
-            return reader.ReadToEnd();
-        }
-
         string temp = Path.Combine(Path.GetTempPath(), "sims-applog-watchdog-" + Guid.NewGuid().ToString("N"));
         try
         {
