@@ -756,6 +756,26 @@ flows = {
         shot {shots}/mystery-man.png
         quit
     """,
+    "lot-ambience": """
+        autodismiss
+        waitfor lot 900
+        waitfor quiet
+        key 1
+        waitfor ambience 900
+        key f2
+        wait 30
+        waitfor no-ambience 300
+        shot {shots}/ambience-buy.png
+        key f3
+        wait 30
+        waitfor no-ambience 300
+        shot {shots}/ambience-build.png
+        key f1
+        key 1
+        waitfor ambience 900
+        shot {shots}/ambience-live.png
+        quit
+    """,
     "studio-music": """
         autodismiss
         waitfor neighborhood
@@ -4478,14 +4498,15 @@ quit
         start += ["--width", "1280", "--height", "958"]
     if name in ("ui-small","ui-large"):
         start += ["--width","1280","--height","958","--scale", "1.65" if name == "ui-small" else "3.1"]
-    flow_env = env | {"SDL_AUDIO_DRIVER": "dummy"} if name == "studio-music" else env
+    check_audio = name in ("studio-music", "lot-ambience")
+    flow_env = env | {"SDL_AUDIO_DRIVER": "dummy"} if check_audio else env
     if name in ("shadow-stability", "lot-surroundings", "contact-shadows"):
         flow_env = env | {"SIMS_SDL_CLOUDS": "0,0,0"}
     if name in ("shadow-stability", "contact-shadows", "winter-road-edge"):
         flow_env = flow_env | {"SIMS_EXPORT_SCENE": "1"}
     answer_dialogs = ["--answer-dialogs"] if env["SIMS_ENGINE"] == "legacy" else []
     flow_timeout = int(os.environ.get("SIMS_SDL_TIMEOUT", "120"))
-    result = run_app([str(app), *start, *([] if name == "studio-music" else ["--no-audio"]), *answer_dialogs, *arguments, "--script", str(script)],
+    result = run_app([str(app), *start, *([] if check_audio else ["--no-audio"]), *answer_dialogs, *arguments, "--script", str(script)],
                      flow_env, timeout=flow_timeout)
     output = result.stdout + result.stderr
     (shots / f"{name}.log").write_text(output)

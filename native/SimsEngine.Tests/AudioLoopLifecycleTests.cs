@@ -1,9 +1,76 @@
+using System.Text.Json;
 using SimsEngine.Simulation;
 
 namespace SimsEngine.Tests;
 
 public class AudioLoopLifecycleTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WeatherMixControlsUpdateOneVoiceAndStopLeavesNone(bool scripted)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var game = root.CreateSubdirectory("game").FullName;
+            File.WriteAllBytes(Path.Combine(game, "rain.wav"), HitAudioRuntime.CreateWav(22050, 1, 16, new byte[44100]));
+            File.WriteAllText(Path.Combine(game, "weather.hot"), """
+                [TrackData]
+                10=16
+                11=21
+                [EventMapping]
+                rain=kSndobPlay,101,0,0,0
+                quieter=kSndobSetVolume,101,512,0,0
+                left=kSndobSetPan,101,256,0,0
+                clear=kSndobPlay,102,0,0,0
+                [Track]
+                101=0,rain,1024,kArgsNormal,10,1,20,@10,201
+                102=0,clear,1024,kArgsNormal,10,1,20,@11,0
+                [Patch]
+                201=0,rain,"rain.wav",1,0,0,0,0
+                """);
+            byte[] play = scripted ? [0x21, 0x02, 5, 0x0b, 0x20] : [0x0c, 0, 0, 0, 0];
+            File.WriteAllBytes(Path.Combine(game, "weather.hit"),
+                [.. new byte[16], .. play, 0x05, 5, 101, 0, 0, 0, 0x33, 5, 0x0c]);
+            var events = new List<JsonElement>();
+            using var audio = new HitAudioRuntime(root.CreateSubdirectory("audio").FullName, root.FullName,
+                message => events.Add(JsonSerializer.SerializeToElement(message)), game);
+            Assert.True(audio.Play("quieter"));
+            Assert.Empty(events);
+            Assert.True(audio.Play("rain"));
+            Assert.True(audio.Play("quieter"));
+            Assert.True(audio.Play("left"));
+            Assert.Single(events, e => e.GetProperty("command").GetString() == "play");
+            Assert.Equal(0.4f, events[^1].GetProperty("volume").GetSingle(), 3);
+            Assert.Equal(-0.5f, events[^1].GetProperty("pan").GetSingle(), 3);
+            Assert.True(audio.Play("clear"));
+            audio.Tick();
+            Assert.Equal(0, audio.ActiveVoiceCount);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void AmbienceStartedInBuildModeWaitsForLivePlay()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var commands = new List<string>();
+            using var audio = new HitAudioRuntime(root.FullName, root.FullName,
+                message => commands.Add(JsonSerializer.SerializeToElement(message).GetProperty("command").GetString()!));
+            audio.SetMusicModeActive(true);
+            audio.PlayLotAmbience(5);
+            audio.SetSimulationPaused(true);
+            audio.SetMusicModeActive(false);
+            Assert.Equal(["play", "pause"], commands);
+            audio.SetSimulationPaused(false);
+            Assert.Equal(["play", "pause", "resume"], commands);
+        }
+        finally { root.Delete(true); }
+    }
+
     [Fact]
     public void LoopedSoundStartsAndMaintainsActiveStateAcrossTicks()
     {

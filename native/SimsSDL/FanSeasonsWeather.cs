@@ -151,17 +151,19 @@ internal sealed class FanSeasonsWeather
         Draw(canvas, uiScale, draws);
     }
 
-    public void UpdateSound(Action<string> play)
+    public void UpdateSound(Action<string> play, bool liveLot)
     {
         long now = Environment.TickCount64;
-        if (!_active || !_renderer.LiveMode)
+        if (!_active || !liveLot)
         {
             if (_loop != LoopNone) Stop(play, now);
+            _sounds.Clear();
             _lastSoundTicks = 0;
             _gain = -1f;
             return;
         }
-        if (_lastSoundTicks != 0 && now - _lastSoundTicks > 2000) _loop = LoopNone;
+        if (_loop != LoopNone && _lastSoundTicks != 0 && now - _lastSoundTicks > 2000)
+            Stop(play, now);
         float dtSec = _lastSoundTicks == 0 ? 0f : (now - _lastSoundTicks) / 1000f;
         _lastSoundTicks = now;
         while (_sounds.TryDequeue(out var queued)) play(queued);

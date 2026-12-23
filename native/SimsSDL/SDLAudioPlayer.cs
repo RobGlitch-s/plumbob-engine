@@ -70,6 +70,15 @@ internal sealed class AudioMixer
         }
     }
 
+    internal bool PlayingAmbience
+    {
+        get
+        {
+            lock (_lock)
+                return _voices.Values.Any(v => v.Outdoors && !v.Paused);
+        }
+    }
+
     public void SetMuffle(float gain, float coefficient)
     {
         lock (_lock)
@@ -575,6 +584,8 @@ public sealed class SDLAudioPlayer : IDisposable
             _audioSubSystemInitialized = false;
         }
     }
+
+    internal bool PlayingAmbience => _mixer.PlayingAmbience;
 
     internal bool MusicPlaying(string track) => _events.Values.Any(evt =>
         evt.Group == "MUSIC" && evt.File?.Contains(track, StringComparison.OrdinalIgnoreCase) == true);
