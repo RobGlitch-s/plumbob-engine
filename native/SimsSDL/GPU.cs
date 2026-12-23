@@ -1530,7 +1530,58 @@ public sealed class GPUContext : IDisposable
         nint texture = SDL_CreateGPUTexture(Device, in info);
         if (texture == nint.Zero)
             throw new SDLError("SDL_CreateGPUTexture");
+        if (_clearNewTargets && (usage & (SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) != 0)
+            ClearNewTarget(texture, usage, clampedLevels);
         return new GPUTexture(texture, width, height, format, _owner, numLevels: clampedLevels, sampleCount: sampleCount);
+    }
+
+    // Direct3D 12 hands out new render targets zero-filled; Vulkan leaves whatever was in that memory
+    // before, often pixels of earlier frames. Several passes (the Seasons pack's cached layers in
+    // particular) start from a fresh target and showed those leftovers as dots and ghosts, so on Vulkan
+    // new targets are cleared to zero once, like Direct3D does.
+    private bool? _clearNewTargetsCached;
+    private bool _clearNewTargets => _clearNewTargetsCached ??=
+        string.Equals(DriverName, "vulkan", StringComparison.OrdinalIgnoreCase);
+
+    private unsafe void ClearNewTarget(nint texture, uint usage, uint levels)
+    {
+        nint command = SDL_AcquireGPUCommandBuffer(Device);
+        if (command == nint.Zero)
+            return;
+        bool depth = (usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) != 0;
+        for (uint level = 0; level < levels; level++)
+        {
+            nint pass;
+            if (depth)
+            {
+                var target = new SDL_GPUDepthStencilTargetInfo
+                {
+                    texture = texture,
+                    clear_depth = 0f,
+                    load_op = SDL_GPU_LOADOP_CLEAR,
+                    store_op = SDL_GPU_STOREOP_STORE,
+                    stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+                    stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+                    mip_level = (byte)level,
+                };
+                pass = SDL_BeginGPURenderPass(command, null, 0, &target);
+            }
+            else
+            {
+                var target = new SDL_GPUColorTargetInfo
+                {
+                    texture = texture,
+                    mip_level = level,
+                    clear_color = new SDL_FColor { r = 0f, g = 0f, b = 0f, a = 0f },
+                    load_op = SDL_GPU_LOADOP_CLEAR,
+                    store_op = SDL_GPU_STOREOP_STORE,
+                };
+                pass = SDL_BeginGPURenderPass(command, &target, 1, null);
+            }
+            if (pass != nint.Zero)
+                SDL_EndGPURenderPass(pass);
+        }
+        _ = SDL_SubmitGPUCommandBuffer(command);
     }
 
     public GPUTexture UploadDataTexture(int width, int height, ReadOnlySpan<byte> pixels)
