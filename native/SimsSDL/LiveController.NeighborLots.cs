@@ -21,6 +21,9 @@ internal sealed partial class LiveController
     private int _neighborLotsGeneration;
     private readonly Dictionary<NeighborLotsKey, IReadOnlyList<LotThumbnailGenerator.NeighborLotImage>> _neighborLotsCache = [];
 
+    // The exported lots of the last view (any quality), so changing the Lot Impostors level only redraws them.
+    private (NeighborLotsKey Key, IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> Jobs)? _neighborLotsJobs;
+
     private static readonly bool NeighborLotsDisabled =
         string.Equals(Environment.GetEnvironmentVariable("SIMS_NEIGHBOR_LOTS"), "0", StringComparison.Ordinal);
 
@@ -64,6 +67,13 @@ internal sealed partial class LiveController
         if (EnsureLotThumbnailGenerator() is not { } generator)
             return;
 
+        if (_neighborLotsJobs is { } exported && exported.Key with { Quality = key.Quality } == key)
+        {
+            _neighborLotsRendering = new NeighborLotsBuild(key, exported.Jobs);
+            RenderNextNeighborLot(_neighborLotsRendering);
+            return;
+        }
+
         _neighborLotsBuilding = key;
         int generation = ++_neighborLotsGeneration;
         var weakSelf = new WeakReference<LiveController>(this);
@@ -101,6 +111,7 @@ internal sealed partial class LiveController
                 self._neighborLotsBuilding = null;
                 AppLog.Info($"Neighbor lots: {jobs.Count} around house {key.House} (camera {key.Orientation}, quality {key.Quality}): " +
                     string.Join(", ", jobs.Select(j => $"house {j.House} at {j.CellX},{j.CellY} turned {j.Turns}")));
+                self._neighborLotsJobs = (key, jobs);
                 self._neighborLotsRendering = new NeighborLotsBuild(key, jobs);
             });
         }

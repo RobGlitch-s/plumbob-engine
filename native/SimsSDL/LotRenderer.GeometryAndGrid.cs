@@ -1549,7 +1549,7 @@ public sealed partial class LotRenderer
 
                 if (pass == 0)
                 {
-                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes();
+                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes() || (Scene is { } overlayScene && DrawsNeighborLots(overlayScene));
                     pass = BeginPass(
                         command,
                         color,
@@ -1586,6 +1586,7 @@ public sealed partial class LotRenderer
 
             if (DrawsLot && Viewport(canvas) is { } overlayViewport)
             {
+                EncodeNeighborLots(pass, command, overlayViewport, canvas, activePassSamples);
                 EncodePostAmbientOverlaySprites(pass, command, overlayViewport, canvas, activePassSamples, includeIndicators: needsPluginPasses);
             }
             EncodeOverlayRuns(0, overlayBatchBuffer, pass, command, canvas, activePassSamples);

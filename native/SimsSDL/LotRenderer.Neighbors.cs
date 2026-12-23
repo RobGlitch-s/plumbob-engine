@@ -91,6 +91,55 @@ public sealed partial class LotRenderer
     private bool DrawsNeighborLots(LotScene scene) =>
         _neighborLots.Count > 0 && _neighborLotsOrientation == (int)scene.Camera && _neighborLotsHouse == scene.House && !scene.ViewingBasement;
 
+    // Draws the neighboring lots after the lighting and effects passes: those rebuild positions from the depth
+    // buffer, and the pictures carry one ground depth per column, which they would turn into stripes. The
+    // pictures are drawn unlit at noon and tinted with the live outdoor light instead.
+    private unsafe void EncodeNeighborLots(nint pass, nint command, SimsSDL.Core.SceneViewport viewport, Vector2 canvas, int sampleCount)
+    {
+        if (pass == 0 || Scene is not { } scene || !DrawsNeighborLots(scene))
+            return;
+
+        var scissor = new SDL_Rect { x = 0, y = 0, w = (int)canvas.X, h = (int)canvas.Y };
+        SDL_SetGPUScissor(pass, in scissor);
+        Vector4 tint = EffectiveOutsideTint(ActiveLighting(scene));
+        float scale = viewport.Scale;
+        float coreCutoff = scale < 0.14f ? 0.45f : 0.985f;
+        foreach (var neighbor in _neighborLots)
+        {
+            if (!NeighborLotScreenRect(neighbor, scene, viewport.Origin, scale, 0f, 0f, canvas.X, canvas.Y, out Vector4 rect))
+                continue;
+
+            bool minified = scale / Math.Max(0.01f, neighbor.Scale) < 0.99f;
+            nint sampler = AntiAliasedSprites ? (minified ? GPU.AnisoSampler : GPU.Sampler) : GPU.PixelSampler;
+
+            void DrawPass(GPUContext.DepthMode mode, Vector4 interval)
+            {
+                nint pipeline = GPU.Pipeline(GPUContext.Program.SpriteDepth, mode, sampleCount);
+                if (pipeline == 0)
+                    return;
+                SDL_BindGPUGraphicsPipeline(pass, pipeline);
+                SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[2];
+                bindings[0] = new SDL_GPUTextureSamplerBinding { texture = neighbor.Color.Handle, sampler = sampler };
+                bindings[1] = new SDL_GPUTextureSamplerBinding { texture = neighbor.Depth.Handle, sampler = GPU.PixelSampler };
+                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
+                var quad = new Quad(rect, canvas)
+                {
+                    DepthInterval = interval,
+                    Tint = tint,
+                };
+                SDL_PushGPUVertexUniformData(command, 0, (nint)(&quad), (uint)sizeof(Quad));
+                SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+            }
+
+            DrawPass(GPUContext.DepthMode.Mesh, new Vector4(neighbor.DepthNear, neighbor.DepthFar, coreCutoff, SpriteCoreModeFlag));
+            if (scale >= 0.14f)
+            {
+                DrawPass(GPUContext.DepthMode.Mesh, new Vector4(neighbor.DepthNear, neighbor.DepthFar, -0.985f, SpriteFringeModeFlag));
+                DrawPass(GPUContext.DepthMode.MeshEdge, new Vector4(neighbor.DepthNear, neighbor.DepthFar, 1.985f, SpriteFringeModeFlag));
+            }
+        }
+    }
+
     // Renders the installed scene into a reused target at least minWidth x minHeight (grown in 256-pixel steps, so
     // the picture of every neighbor does not allocate a new target) and returns the target's pixels.
     internal unsafe byte[] RenderLotImpostor(int minWidth, int minHeight, Vector2 origin, float renderScale, LotZoom zoom,

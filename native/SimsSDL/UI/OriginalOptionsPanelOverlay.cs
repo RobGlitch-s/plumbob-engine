@@ -1494,8 +1494,8 @@ public sealed partial class OriginalOptionsPanelOverlay
     private const double SecondPlayColumnX = 392;
     private const double ResetTutorialX = 548;
     private const double PlayLabelInset = 23;
-    private const double GraphicsDetailStartY = 39.0;
-    private const double GraphicsDetailPitchY = 25.0;
+    private const double GraphicsDetailStartY = 36.0;
+    private const double GraphicsDetailPitchY = 20.0;
     private const double GraphicsLeftStartY = 25.0;
     private const double GraphicsLeftPitchY = 24.0;
 

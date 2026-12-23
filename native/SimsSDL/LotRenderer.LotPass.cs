@@ -1138,51 +1138,6 @@ public sealed partial class LotRenderer
             }
 
             DrawGround();
-            DrawNeighborLots();
-        }
-
-        // Neighboring lots (static, unlit) around the active lot, tinted with the live outdoor light.
-        void DrawNeighborLots()
-        {
-            if (shadowDepthOnly || skipTerrainAndRoads || !DrawsNeighborLots(scene))
-            {
-                return;
-            }
-
-            Vector4 neighborTint = EffectiveOutsideTint(lighting);
-            float coreCutoff = scale < 0.14f ? 0.45f : 0.985f;
-            for (int n = 0; n < _neighborLots.Count; n++)
-            {
-                NeighborLotSprite neighbor = _neighborLots[n];
-                if (!NeighborLotScreenRect(neighbor, scene, origin, scale, clipLeft, clipTop, clipRight, clipBottom, out Vector4 neighborRect))
-                {
-                    continue;
-                }
-
-                void DrawNeighborPass(GPUContext.DepthMode mode, Vector4 interval)
-                {
-                    Bind(GPUContext.Program.SpriteDepth, mode);
-                    if (!BindTextures(neighbor.Color, colorSpriteSampler, neighbor.Depth, GPU.PixelSampler))
-                    {
-                        return;
-                    }
-
-                    var quad = new Quad(neighborRect, canvas)
-                    {
-                        DepthInterval = interval,
-                        Tint = neighborTint,
-                    };
-                    Push(in quad);
-                    Draw(6);
-                }
-
-                DrawNeighborPass(GPUContext.DepthMode.Mesh, new Vector4(neighbor.DepthNear, neighbor.DepthFar, coreCutoff, SpriteCoreModeFlag));
-                if (scale >= 0.14f)
-                {
-                    DrawNeighborPass(GPUContext.DepthMode.Mesh, new Vector4(neighbor.DepthNear, neighbor.DepthFar, -0.985f, SpriteFringeModeFlag));
-                    DrawNeighborPass(GPUContext.DepthMode.MeshEdge, new Vector4(neighbor.DepthNear, neighbor.DepthFar, 1.985f, SpriteFringeModeFlag));
-                }
-            }
         }
 
         int sliceStart = 0;
