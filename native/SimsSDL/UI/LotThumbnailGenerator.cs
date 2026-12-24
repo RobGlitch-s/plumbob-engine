@@ -312,6 +312,8 @@ internal sealed partial class LotThumbnailGenerator : IDisposable
                 break;
         }
 
+        if (pending.IsComplete)
+            ReleaseGpuResources();
         return pending.IsComplete;
     }
 
@@ -792,6 +794,11 @@ internal sealed partial class LotThumbnailGenerator : IDisposable
             return;
         _disposed = true;
         _preparedCpuScenes.Clear();
+        ReleaseGpuResources();
+    }
+
+    private void ReleaseGpuResources()
+    {
         _colorClosed?.Dispose();
         _colorClosed = null;
         _colorOpen?.Dispose();

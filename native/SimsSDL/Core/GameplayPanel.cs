@@ -527,6 +527,9 @@ public sealed record GameplayPanelState
         [JsonPropertyName("household")]
         public required bool Household { get; init; }
 
+        [JsonPropertyName("controllable")]
+        public bool Controllable { get; init; }
+
         [JsonPropertyName("portrait")]
         public Image? Portrait { get; init; }
 
@@ -718,7 +721,7 @@ public sealed record GameplayPanelState
     public IReadOnlyList<Sim> Household => Sims.Where(s => s.Household).ToArray();
 
     [JsonIgnore]
-    public Sim? Selected => Sims.FirstOrDefault(s => s.Household && s.Id == SelectedSim);
+    public Sim? Selected => Sims.FirstOrDefault(s => (s.Household || s.Controllable) && s.Id == SelectedSim);
 
     public void Validate()
     {

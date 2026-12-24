@@ -33,6 +33,8 @@ internal sealed partial class LiveController
     private readonly record struct PlacementKey(
         BuySelection.SelectionTarget Target,
         GroundTile Tile,
+        int PlacementX,
+        int PlacementY,
         int Direction,
         long Revision,
         int Level,
@@ -180,7 +182,6 @@ internal sealed partial class LiveController
     private HashSet<string> _pendingSaveRequests = new(StringComparer.Ordinal);
     internal bool HasPendingSaves => _pendingSaveRequests.Count > 0;
     private Dictionary<string, Action<bool>> _pendingSaveCompletions = new(StringComparer.Ordinal);
-    private HashSet<string> _pendingLoadRequests = new(StringComparer.Ordinal);
     private HashSet<string> _pendingScriptTileTraversals = new(StringComparer.Ordinal);
     private Dictionary<string, (List<int>? ObjectIDs, string? Error)> _scriptTileTraversalResults = new(StringComparer.Ordinal);
     private string? _pendingAudioState;
@@ -242,6 +243,7 @@ internal sealed partial class LiveController
     private (bool Deleting, ushort Pattern, HashSet<LotScene.WallSide> Visited)? _wallpaperStroke;
     private int? _lastWallpaperCursorDirection;
     private ushort _lastBuildModifiers;
+    private bool _lastOffGridModifier;
     private TerrainBrushMode? _terrainStrokeMode;
     private CGPoint? _terrainStrokeStartPoint;
     private string? _terrainStrokeID;
@@ -432,6 +434,7 @@ internal sealed partial class LiveController
     private bool _scriptDeleteModifier;
     public bool ScriptCtrlModifier { get; set; }
     public bool ScriptShiftModifier { get; set; }
+    public bool ScriptAltModifier { get; set; }
     private double _lastTutorialPanelCheck;
     private LotZoom? _simulatorZoom;
     private string? _simulatorMode;
@@ -2586,15 +2589,6 @@ internal sealed partial class LiveController
         {
             FullscreenChangeRequested?.Invoke(updated.Fullscreen);
         }
-        if (option == OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer && !updated.VulkanRenderer)
-        {
-            // Choosing Direct3D 12 again also forgets an old automatic Vulkan fallback, so the choice sticks.
-            try { File.Delete(Path.Combine(Path.GetDirectoryName(PlayOptionsURL)!, "gpu-driver-fallback.txt")); } catch { }
-        }
-        if (option == OriginalOptionsPanelOverlay.PlayOption.VulkanRenderer)
-        {
-            Log($"Vulkan Renderer option set to {updated.VulkanRenderer}; takes effect after a restart.");
-        }
 
         SavePlayOptions(updated);
     }
@@ -2717,70 +2711,6 @@ internal sealed partial class LiveController
         {
             _pendingSaveCompletions[id] = completion;
         }
-    }
-
-    public void LoadGame()
-    {
-        if (Ui.GameDialog is not null)
-        {
-            return;
-        }
-
-        DismissMenu();
-        PresentLocalConfirmation(
-            Strings.LoadHouseTitle(),
-            Strings.LoadConfirmationMessage(),
-            Strings.YesButton(),
-            Strings.NoButton(),
-            response: code =>
-            {
-                if (code != 0)
-                {
-                    return;
-                }
-
-                SendLoad(removingPacks: false);
-            });
-    }
-
-    private void SendLoad(bool removingPacks)
-    {
-        var parameters = new Dictionary<string, object?> { ["slot"] = "manual" };
-        if (removingPacks)
-        {
-            parameters["removePacks"] = true;
-        }
-
-        string? id = Send("load", parameters);
-        if (id is null)
-        {
-            PresentLocalFeedback(Strings.LoadHouseTitle(), Strings.LoadFailedMessage());
-            return;
-        }
-
-        _pendingLoadRequests.Add(id);
-    }
-
-    private void ConfirmPackRemoval(IReadOnlyList<string> packs)
-    {
-        string names = string.Join(
-            ", ",
-            packs.Select(p => p.Split('@', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? p));
-        PresentLocalConfirmation(
-            Strings.LoadHouseTitle(),
-            $"This house uses custom content that is not installed: {names}. Load it anyway? "
-            + "Objects from that content will be removed and refunded. A backup of the save is kept.",
-            Strings.YesButton(),
-            Strings.NoButton(),
-            response: code =>
-            {
-                if (code != 0)
-                {
-                    return;
-                }
-
-                SendLoad(removingPacks: true);
-            });
     }
 
     private void PresentLocalFeedback(string title, string message, Action<byte>? response = null, SimsBitmap? image = null)

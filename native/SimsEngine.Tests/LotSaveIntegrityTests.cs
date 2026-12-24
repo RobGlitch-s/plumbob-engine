@@ -9,6 +9,7 @@ using Xunit;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class LotSaveIntegrityTests
 {
     private static (string TempRoot, string Profile, string UserData, string Session) CreateIsolatedProfile(

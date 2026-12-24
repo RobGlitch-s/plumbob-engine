@@ -25,10 +25,6 @@ public sealed class OriginalBuildOverlay
         public sealed record RoofTrim(int Choice) : Action;
         public sealed record RoofDraw(int Shape) : Action;
         public sealed record History(ConstructionHistoryAction Value) : Action;
-        public sealed record Eyedropper : Action
-        {
-            public static readonly Eyedropper Instance = new();
-        }
         public sealed record FoundationHeight(int Index) : Action;
         public sealed record FoundationMode(int Mode) : Action;
     }
@@ -265,11 +261,6 @@ public sealed class OriginalBuildOverlay
     }
 
     public void Hover(CGPoint? point) => HoveredPoint = point;
-
-    // Conta-gotas ligado (fica ciano no painel).
-    public bool EyedropperActive { get; set; }
-
-    public CGRect EyedropperRect(CGSize canvas) => OriginalBuildLayout.EyedropperControl(canvas, _historyIcons[0].Size);
 
     public void ClearHover() => HoveredPoint = null;
 
@@ -602,10 +593,6 @@ public sealed class OriginalBuildOverlay
         if (canRedo && Contains(redoRect, point))
             return NonEmpty(_strings.BuildToolTip(13, "Redo Last"), redoRect);
 
-        var eyedropperRect = EyedropperRect(canvas);
-        if (Contains(eyedropperRect, point))
-            return NonEmpty("Eyedropper (E)", eyedropperRect);
-
         if (ShowsRoofPanel)
         {
             for (int i = 0; i < 4; i++)
@@ -713,7 +700,6 @@ public sealed class OriginalBuildOverlay
         }
         result.Add(("Undo construction", OriginalBuildLayout.HistoryControl(0, canvas, _historyIcons[0].Size)));
         result.Add(("Redo construction", OriginalBuildLayout.HistoryControl(1, canvas, _historyIcons[1].Size)));
-        result.Add(("Eyedropper", EyedropperRect(canvas)));
 
         if (ShowsRoofPanel)
         {
@@ -794,8 +780,6 @@ public sealed class OriginalBuildOverlay
             return new Action.History(ConstructionHistoryAction.Undo);
         if (Contains(OriginalBuildLayout.HistoryControl(1, canvas, _historyIcons[1].Size), point))
             return new Action.History(ConstructionHistoryAction.Redo);
-        if (Contains(EyedropperRect(canvas), point))
-            return Action.Eyedropper.Instance;
 
         if (ShowsRoofPanel)
         {
@@ -1154,12 +1138,6 @@ public sealed class OriginalBuildOverlay
             var rect = OriginalBuildLayout.HistoryControl(index, canvas, _historyIcons[index].Size);
             bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
             result.Add(ClassicUi.Frame(_historyIcons[index], rect, ClassicUi.ButtonState(hovered, disabled: !enabled)));
-        }
-
-        {
-            var rect = EyedropperRect(canvas);
-            bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-            result.Add(new OriginalGameplayOverlay.Part(EditorToolIcons.PanelEyedropper(_device, EyedropperActive || hovered), rect));
         }
 
         if (ShowsRoofPanel)

@@ -414,24 +414,10 @@ internal sealed partial class LiveController
     private readonly Queue<string> _pendingCheatQueue = new();
     private (string Id, string Command)? _pendingCheatRequest;
 
-    private static readonly (string Name, string Description)[] CoreCheatHelpEntries =
-    [
-        ("rosebud", "Adds 1000 Simoleons to household funds"),
-        ("klapaucius", "Adds 1000 Simoleons to household funds"),
-        ("motherlode", "Adds 100000 Simoleons to household funds"),
-        ("move_objects on|off", "Move locked objects or delete a household Sim to reset their needs"),
-        ("autonomy <0-100>", "Sets Sim autonomy level"),
-        ("set_hour <0-23>", "Sets current hour of day"),
-        ("water_tool", "Activates pond water terrain tool"),
-        ("map_edit on|off", "Allows editing lot perimeter tiles"),
-        ("nessie", "Summons Nessie in neighborhood view"),
-        ("cars [speed] [count]", "Spawns neighborhood road cars"),
-    ];
-
     private IReadOnlyList<(string Name, string Description)> GetCheatHelpEntries()
     {
-        var list = new List<(string Name, string Description)>(CoreCheatHelpEntries.Length + 4);
-        list.AddRange(CoreCheatHelpEntries);
+        var list = new List<(string Name, string Description)>(SimsEngine.Simulation.ClassicCheats.Entries.Count + 4);
+        list.AddRange(SimsEngine.Simulation.ClassicCheats.Entries);
         foreach (var pack in Content.Packs.Ordered)
         {
             if (pack.Manifest.Cheats is not { Count: > 0 } cheats)
@@ -485,6 +471,7 @@ internal sealed partial class LiveController
                     waitForAllPending ? TimeSpan.MaxValue : NeighborhoodThumbnailFrameBudget))
             {
                 _pendingNeighborhoodReveal = null;
+                LoadMemory.ReleaseIfGrown();
                 pending.Reveal();
             }
         }
@@ -509,6 +496,9 @@ internal sealed partial class LiveController
 
     private bool IsShiftHeld() =>
         (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
+
+    private bool IsAltHeld() =>
+        (SDL_GetModState() & SDL_KMOD_ALT) != 0 || ScriptAltModifier;
 
     private bool IsCheatShortcutHeld() => IsCtrlHeld() && IsShiftHeld();
 
@@ -645,10 +635,29 @@ internal sealed partial class LiveController
                 }
                 else
                 {
-                    string body = string.Join("\n", matches.Select(m => $"{m.Name} - {m.Description}"));
+                    string body = matches.Count > 10
+                        ? string.Join(", ", matches.Select(m => m.Name.Split(' ')[0])) + "\n\nType help followed by a command for details."
+                        : string.Join("\n", matches.Select(m => $"{m.Name} - {m.Description}"));
+                    Ui.CheatConsole.Close();
                     PresentLocalFeedback("Cheat Help", body);
                 }
 
+                return;
+            }
+
+            try
+            {
+                if (TryClientCheat(tokens))
+                {
+                    Ui.CheatConsole.RecordExecutedCommand(cmd);
+                    if (Ui.GameDialog != null) _pendingCheatQueue.Clear();
+                    continue;
+                }
+            }
+            catch (ArgumentException error)
+            {
+                _pendingCheatQueue.Clear();
+                PresentLocalFeedback(Strings.SorryTitle(), error.Message);
                 return;
             }
 
@@ -692,6 +701,13 @@ internal sealed partial class LiveController
 
     private bool HandleCheatResponse(string id, bool ok, IReadOnlyDictionary<string, JsonElement> evt)
     {
+        if (id == _editCharacterRequest)
+        {
+            _editCharacterRequest = null;
+            if (ok) CloseCharacterEditor();
+            else Ui.HouseholdCreation?.Failed(evt.JsonString("error") ?? "Could not save this Sim.");
+            return true;
+        }
         if (_pendingCheatRequest is not { } pending || !string.Equals(pending.Id, id, StringComparison.Ordinal))
         {
             return false;
@@ -701,6 +717,13 @@ internal sealed partial class LiveController
         if (ok)
         {
             Ui.CheatConsole.RecordExecutedCommand(pending.Command);
+            if (evt.JsonDict("result") is { } result && result.JsonString("code") == "edit_char")
+            {
+                _pendingCheatQueue.Clear();
+                Ui.CheatConsole.Close();
+                OpenCharacterEditor(result);
+                return true;
+            }
             DispatchNextCheatCommand();
         }
         else

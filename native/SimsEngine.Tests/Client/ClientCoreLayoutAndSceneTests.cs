@@ -172,6 +172,23 @@ public sealed class ClientCoreLayoutAndSceneTests
         Assert.Equal(2, diamonds[1].Level);
         Assert.Equal(100f - PlacementPreview.StoryLiftPerLevel, diamonds[1].Top.Y);
 
+        var shiftedDiamonds = multiLevelPreview.TileDiamonds(placementScene, new Vector2(0.25f, -0.25f));
+        Assert.Equal(116f, shiftedDiamonds[0].Top.X, 3);
+        Assert.Equal(100f, shiftedDiamonds[0].Top.Y, 3);
+
+        var picker = GroundTilePicker.Create(placementScene)!;
+        var hitTri1 = picker.Hit(new Vector2(116f, 116f));
+        Assert.NotNull(hitTri1);
+        Assert.Equal(12, hitTri1!.Value.SubX);
+        Assert.Equal(4, hitTri1.Value.SubY);
+        Assert.Equal(12, hitTri1.Value.PlacementX);
+        Assert.Equal(4, hitTri1.Value.PlacementY);
+
+        var hitTri2 = picker.Hit(new Vector2(84f, 116f));
+        Assert.NotNull(hitTri2);
+        Assert.Equal(4, hitTri2!.Value.SubX);
+        Assert.Equal(12, hitTri2.Value.SubY);
+
         Assert.True(HouseholdCreationRequest.AllowsFamilyNameInput("Goth"));
         Assert.False(HouseholdCreationRequest.AllowsFamilyNameInput("Bad/Name"));
         Assert.True(HouseholdCreationRequest.CanInsert("Bella", "", HouseholdCreationRequest.TextField.FirstName));

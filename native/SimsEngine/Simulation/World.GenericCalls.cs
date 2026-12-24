@@ -575,7 +575,7 @@ public sealed partial class SimulationWorld
     {
         ArgumentNullException.ThrowIfNull(person);
         if (person.LastObservedRoomIdAFC == unchecked((ushort)person.RoomWord84)) return;
-        UpdatePersonRoomMotive(person);
+        if (MotivesEnabled) UpdatePersonRoomMotive(person);
     }
 
     internal void RefreshPersonPlacementCallbacksAfterMovement(XPerson person)
@@ -912,12 +912,12 @@ public sealed partial class SimulationWorld
         if (unchecked(person.MotiveDecayLastTickCounter + 60) <= tickCounter)
         {
             person.MotiveDecayLastTickCounter = tickCounter;
-            if (person[PersonData.MotivesStatic] == 0 && person[ObjectData.Hidden] == 0)
+            if (MotivesEnabled && person[PersonData.MotivesStatic] == 0 && person[ObjectData.Hidden] == 0)
                 PersonMotiveDecayTuning?.Apply(person, Clock.Hour, NeedsDecayRate?.Invoke(person) ?? 1f);
         }
-        UpdatePersonRoomMotive(person);
+        if (MotivesEnabled) UpdatePersonRoomMotive(person);
         person[PersonData.TickCounter] = unchecked((short)(person[PersonData.TickCounter] + 1));
-        person.ApplyMotiveChanges();
+        if (MotivesEnabled) person.ApplyMotiveChanges();
         ProcessPersonMoneyOverhead(person);
     }
 

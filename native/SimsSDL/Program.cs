@@ -421,7 +421,7 @@ internal static unsafe partial class Program
         With --png it renders one frame offscreen and writes it out; otherwise it opens a window where the mouse wheel
         zooms, the arrow keys or a right drag pan, and a left click prints the object and wall under the cursor. A live lot
         plays with the original control panel, pie menus, dialogs and buy and build tools and the macOS client's keys
-        (P pause, space next Sim, 1-3 speeds, W walls, B buy, F build, R rotate, [ ] camera, S save, Q load, E eyedropper, L view lighting);
+        (P pause, space next Sim, 1-3 speeds, W walls, B buy, F build, R rotate, [ ] camera, S save, E eyedropper, L view lighting);
         --answer-dialogs answers each game dialog with its first choice. --script drives the window from a file of clicks, keys
         and screenshots (`InputScript`) and exits with status 2 when a step fails.
         """;

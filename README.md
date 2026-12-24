@@ -103,13 +103,14 @@ The original controls all work. In addition:
 | Find items by need | Search for `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `fun` or `room` to see the highest ratings first. Combine needs to require both. `social` finds objects with interactions that advertise a Social benefit. `mood` finds items that help any of these needs. |
 | Edit a household Sim’s biography | Hold `Ctrl` and click their portrait in Live Mode. |
 | Rotate a held object | `R` |
+| Place a held object off the grid | Hold `Alt` (`Option` on Mac) |
 | Sell a held object | `Delete` or `Backspace` |
 | Fill a room / draw a box of walls | Hold `Shift` in Build mode |
 | Fullscreen | `Alt+Enter` |
 | UI Scale | `Ctrl/Cmd +`, `Ctrl/Cmd −`, `Ctrl/Cmd 0` to reset |
 | Open the log folder | `Ctrl+Shift+L` (`Cmd+Shift+L` on Mac) |
 
-The classic cheats (such as `rosebud`, `klapaucius`, and `motherlode`) are available too.
+The classic cheats (such as `rosebud`, `klapaucius`, and `motherlode`) are available too. Press `Ctrl+Shift+C` and type `help` for the full list. Enter `edit_char` with a Sim selected at home to change their name, biography, personality and looks.
 
 ## Needs decay
 

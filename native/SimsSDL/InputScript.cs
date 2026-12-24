@@ -491,6 +491,7 @@ internal sealed class InputScript
                     _held = keys;
                     live.ScriptDeleteModifier = _held.Contains("ctrl") || _held.Contains("alt");
                     live.ScriptCtrlModifier = _held.Contains("ctrl");
+                    live.ScriptAltModifier = _held.Contains("alt");
                     live.ScriptShiftModifier = _held.Contains("shift");
                     return new Action.None();
                 }
@@ -1404,7 +1405,7 @@ internal sealed class InputScript
             name.StartsWith("greener ", StringComparison.Ordinal))
         {
             string[] words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (live.Renderer.SceneRevisionNumber <= _revisionBefore ||
+            if (live.Renderer.SceneRevisionNumber == _revisionBefore ||
                 words.Length < 2 ||
                 !_constructionSnapshots.TryGetValue(words[1], out ConstructionSnapshot? saved) ||
                 ConstructionSnapshot.TryCreate(live) is not { } current)

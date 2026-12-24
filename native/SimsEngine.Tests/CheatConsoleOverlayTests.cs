@@ -6,6 +6,7 @@ using SimsSDL.UI;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class CheatConsoleOverlayTests
 {
     private static SimsBitmapFont LoadFont()

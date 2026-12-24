@@ -2,7 +2,7 @@ using SimsSDL.UI;
 
 namespace SimsSDL;
 
-// Ícones desenhados no código: conta-gotas (painel, canto da tela e cursor) e hora de visualização.
+// Ícones desenhados no código: hora de visualização.
 internal static class EditorToolIcons
 {
     private const int Pixels = 52;
@@ -135,130 +135,5 @@ internal static class EditorToolIcons
         if (d < 4.6f && d > 3.7f) return true;
         if (SegmentDistance(x, y, cx, cy, cx, cy - 2.7f) < 0.45f) return true;
         return SegmentDistance(x, y, cx, cy, cx + 2.0f, cy + 0.6f) < 0.45f;
-    }
-
-    // ---------- Conta-gotas do painel de Construir (abaixo de Desfazer/Refazer) e cursor ----------
-
-    public const string EyedropperCursorName = "plumbob-eyedropper";
-    public const double PanelEyedropperSize = 26;
-
-    private const int PanelPixels = 104;
-    private static readonly OriginalGameplayOverlay.Image?[] PanelImages = new OriginalGameplayOverlay.Image?[2];
-    private static OriginalCursors.CursorSprite? s_cursor;
-
-    private readonly record struct DropperColors((byte R, byte G, byte B) Body, (byte R, byte G, byte B) Collar, (byte R, byte G, byte B) Outline);
-
-    private static readonly DropperColors Silver = new((215, 219, 226), (160, 165, 178), (64, 66, 88));
-    private static readonly DropperColors Cyan = new((0, 232, 240), (0, 160, 180), (0, 62, 84));
-
-    // Estado 0: normal (prata). Estado 1: ativo ou com o mouse em cima (ciano), igual ao conta-gotas da DLC Estações.
-    public static OriginalGameplayOverlay.Image PanelEyedropper(UIDevice device, bool highlighted) =>
-        PanelImages[highlighted ? 1 : 0] ??= OriginalGameplayOverlay.CreateImage(
-            device, PanelPixels, PanelPixels,
-            RenderDropper(PanelPixels, 26f, highlighted ? Cyan : Silver, (78, 70, 140), 150),
-            new CGSize(PanelEyedropperSize, PanelEyedropperSize));
-
-    public static OriginalCursors.CursorSprite EyedropperCursor()
-    {
-        if (s_cursor is { } cached)
-        {
-            return cached;
-        }
-
-        const int size = 32;
-        const float unit = 24f;
-        byte[] rgba = RenderDropper(size, unit, Silver, (20, 20, 30), 110);
-        // A ponta do conta-gotas é o ponto do clique.
-        int hotX = (int)MathF.Round(4.6f * size / unit);
-        int hotY = (int)MathF.Round(21.0f * size / unit);
-        var sprite = new OriginalCursors.CursorSprite(size, size, hotX, hotY, rgba);
-        s_cursor = sprite;
-        return sprite;
-    }
-
-    private static void DropperParts(float x, float y, out float bulb, out float collar, out float tube, out float tip)
-    {
-        bulb = Distance(x, y, 18.6f, 7.0f) - 4.3f;
-        collar = SegmentDistance(x, y, 14.6f, 10.9f, 16.4f, 9.1f) - 2.9f;
-        tube = SegmentDistance(x, y, 7.9f, 17.6f, 14.4f, 11.1f) - 1.95f;
-        tip = SegmentDistance(x, y, 4.6f, 21.0f, 8.0f, 17.5f) - 0.95f;
-    }
-
-    private static byte[] RenderDropper(int pixels, float unit, DropperColors colors, (byte R, byte G, byte B) halo, int haloAlpha)
-    {
-        const int sub = 4;
-        const float outlineWidth = 0.75f;
-        const float haloWidth = 1.9f;
-        const float nx = 0.7071f, ny = 0.7071f;
-        float scale = pixels / unit;
-        var rgba = new byte[pixels * pixels * 4];
-        for (int j = 0; j < pixels; j++)
-        {
-            for (int i = 0; i < pixels; i++)
-            {
-                long r = 0, g = 0, b = 0, a = 0;
-                for (int sy = 0; sy < sub; sy++)
-                {
-                    for (int sx = 0; sx < sub; sx++)
-                    {
-                        float x = (i + (sx + 0.5f) / sub) / scale;
-                        float y = (j + (sy + 0.5f) / sub) / scale;
-                        DropperParts(x, y, out float bulb, out float collar, out float tube, out float tip);
-                        float d = MathF.Min(MathF.Min(bulb, collar), MathF.Min(tube, tip));
-                        int cr, cg, cb, ca;
-                        if (d < -outlineWidth)
-                        {
-                            bool isCollar = collar <= MathF.Min(bulb, MathF.Min(tube, tip));
-                            var c = isCollar ? colors.Collar : colors.Body;
-                            bool isBulb = bulb == d;
-                            float off = isBulb
-                                ? (x - 18.6f) * nx + (y - 7.0f) * ny
-                                : (x - 11.5f) * nx + (y - 14.0f) * ny;
-                            float k = Math.Clamp(-off / 3.2f, -1f, 1f);
-                            float f = 1f + 0.22f * k;
-                            if (isBulb && Distance(x, y, 17.2f, 5.6f) < 1.3f)
-                            {
-                                f = 1.35f;
-                            }
-
-                            cr = Math.Min(255, (int)(c.R * f));
-                            cg = Math.Min(255, (int)(c.G * f));
-                            cb = Math.Min(255, (int)(c.B * f));
-                            ca = 255;
-                        }
-                        else if (d < 0)
-                        {
-                            (cr, cg, cb, ca) = (colors.Outline.R, colors.Outline.G, colors.Outline.B, 255);
-                        }
-                        else if (d < haloWidth)
-                        {
-                            (cr, cg, cb, ca) = (halo.R, halo.G, halo.B, haloAlpha);
-                        }
-                        else
-                        {
-                            continue;
-                        }
-
-                        r += cr * ca;
-                        g += cg * ca;
-                        b += cb * ca;
-                        a += ca;
-                    }
-                }
-
-                if (a == 0)
-                {
-                    continue;
-                }
-
-                int o = (j * pixels + i) * 4;
-                rgba[o] = (byte)(r / a);
-                rgba[o + 1] = (byte)(g / a);
-                rgba[o + 2] = (byte)(b / a);
-                rgba[o + 3] = (byte)(a / (sub * sub));
-            }
-        }
-
-        return rgba;
     }
 }

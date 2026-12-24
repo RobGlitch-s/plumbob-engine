@@ -821,10 +821,6 @@ internal sealed partial class LiveController
                 SaveGame();
                 break;
 
-            case Key.Character { Value: "q" }:
-                LoadGame();
-                break;
-
             case Key.Character { Value: "l" } when Ui.BuyMode || Ui.BuildMode:
                 CycleTimePreview();
                 break;

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using SimsEngine.Content;
@@ -73,7 +74,7 @@ public static class WardrobeSuitService
         return context;
     }
 
-    internal static void PopulateContextFromEntry(
+    public static void PopulateContextFromEntry(
         ObjectRegistry? registry,
         ObjectEntry? entry,
         byte language,
@@ -172,7 +173,7 @@ public static class WardrobeSuitService
             : file.WithAddedChunk(ResourceType.Str, bodyStringsId, encoded);
     }
 
-    internal static void CommitContext(
+    public static void CommitContext(
         ObjectRegistry? registry,
         ObjectEntry? entry,
         byte language,
@@ -192,6 +193,97 @@ public static class WardrobeSuitService
         if (person is not null)
             RefreshPersonCharacterFromContext(person, context);
     }
+
+    private static void SetBody(InteractionBehaviorRuntimeContext context, int genderMode, string body)
+    {
+        foreach (var slot in GrownUpClearedSlots) context.SetString(slot, string.Empty);
+        context.SetString(0x02, body);
+        var build = ExtractAdultBuild(body);
+        if (build.Length != 3) return;
+        var genderChar = genderMode == 0 ? 'm' : 'f';
+        var skin = NormalizeSkin(context.StringAt(0x0f));
+        context.SetString(0x1c, $"f{genderChar}{build}_01,BODY=f{genderChar}{build}{skin}_01");
+    }
+
+    public static bool Transform(SimulationWorld world, XPerson person, string form)
+    {
+        if (form is not ("adult" or "child" or "cat" or "dog") || world.ObjectRegistry is not { } registry ||
+            ResolvePersonEntry(registry, person) is not { Scan: ObjectScan.People } original ||
+            world.PlacementPreviewFactory == null)
+            return false;
+        uint templateId = form switch { "dog" => 0x4a70df92u, "cat" => 0x7bea0977u, _ => 0x7fd96b54u };
+        if (registry.Find(templateId) is not { } template) return false;
+        var source = new InteractionBehaviorRuntimeContext();
+        PopulateContextFromEntry(registry, original, world.Language, source, false);
+        var target = new InteractionBehaviorRuntimeContext();
+        PopulateContextFromEntry(registry, template, world.Language, target, false);
+        int sex = person[PersonData.Gender] & 1;
+        int species = form switch { "dog" => 2, "cat" => 4, _ => 0 };
+        short age = form == "child" ? (short)9 : (short)27;
+        target.SetString(1, form);
+        target.SetString(13, (species == 0 ? "" : form) + (sex == 0 ? "male" : "female"));
+        target.SetString(14, age.ToString(CultureInfo.InvariantCulture));
+        target.SetString(15, NormalizeSkin(source.StringAt(15)));
+        foreach (var slot in GrownUpClearedSlots) target.SetString(slot, "");
+        if (GetActionList(world, null, target, 0) is not { Entries.Count: > 0 } bodies) return false;
+        var body = InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(bodies.Entries[(int)(world.NextRandom() % bodies.Entries.Count)]);
+        if (species == 0)
+        {
+            if (GetActionList(world, null, target, 0, true) is not { Entries.Count: > 0 } heads) return false;
+            target.SetString(3, InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(heads.Entries[(int)(world.NextRandom() % heads.Entries.Count)]));
+            SetBody(target, sex, body);
+        }
+        else target.SetString(2, body);
+
+        var description = original.File.Find(ResourceType.Ctss, original.Definition[ObjdField.CatalogStringsId]);
+        if (description == null || template.Chunk.Id != original.Chunk.Id) return false;
+        var definition = template.Chunk.Data.ToArray();
+        if (definition.Length < 0x90) return false;
+        BinaryPrimitives.WriteUInt32LittleEndian(definition.AsSpan(0x1c), original.Guid);
+        BinaryPrimitives.WriteUInt32LittleEndian(definition.AsSpan(0x8c), templateId);
+        var file = template.File.WithChunkData(ResourceType.Objd, template.Chunk.Id, definition)
+            .WithAddedOrReplacedChunk(ResourceType.Ctss, template.Definition[ObjdField.CatalogStringsId], description.Data.ToArray());
+        file = CommitContextToFile(registry, file, template.Definition[ObjdField.BodyStringsId], template.BodyStringLanguage(world.Language), target);
+        if (!registry.ReplaceEntryFile(original.Guid, file, markDirty: false)) return false;
+        XPerson? instance = null;
+        try
+        {
+            instance = world.PlacementPreviewFactory(unchecked((int)original.Guid)) as XPerson;
+        }
+        finally
+        {
+            if (instance == null) registry.ReplaceEntryFile(original.Guid, original.File, markDirty: false);
+        }
+        if (instance == null) return false;
+        registry.DirtyPeopleGuids.Add(original.Guid);
+        RecordPendingPortraitRefresh(registry, original.Guid);
+        world.ResetPersonState(person);
+        person.TypeRecord = instance.TypeRecord;
+        instance.Definition.CopyTo(person.Definition, 0);
+        person.Attributes = instance.Attributes;
+        person.TypeAttributes = instance.TypeAttributes;
+        person.GenericSimsCallPersonTypeRecords.Clear();
+        person.GenericSimsCallPersonTypeRecords.AddRange(instance.GenericSimsCallPersonTypeRecords);
+        person.GenericSimsCallPersonTypeRecordIndex = 0;
+        person[PersonData.Gender] = (short)(species + sex);
+        person[PersonData.PersonAge] = age;
+        person[PersonData.CurrentOutfit] = 0;
+        foreach (var field in GrownUpJobFields) person[field] = 0;
+        person.ClearExtraParts();
+        person.PresentationCharacter = null;
+        person.SavedCharacter = instance.SavedCharacter;
+        RefreshPersonCharacterFromContext(person, target);
+        world.SavePersonRecord(person);
+        return true;
+    }
+
+    private static readonly int[] GrownUpClearedSlots = [0x1c, 0x1f, 0x20, 0x21, 0x22, 0x23];
+
+    private static readonly PersonData[] GrownUpJobFields =
+    [
+        PersonData.JobType, PersonData.JobPromotionLevel, PersonData.JobPerformance, PersonData.JobData,
+        PersonData.IsPersonAtWorkSchool,
+    ];
 
     private static void RecordPendingPortraitRefresh(ObjectRegistry registry, uint guid)
     {

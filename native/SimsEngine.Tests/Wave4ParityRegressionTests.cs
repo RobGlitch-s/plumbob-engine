@@ -6,6 +6,7 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class Wave4ParityRegressionTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();

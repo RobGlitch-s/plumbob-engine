@@ -394,39 +394,11 @@ public static class OriginalBuildLayout
     public static int Columns(CGSize canvas) => Grid(canvas).Columns;
     public static int Capacity(CGSize canvas) => Grid(canvas).Capacity;
 
-    // Desfazer, Refazer e o conta-gotas empilhados na mesma coluna (como na DLC Estações).
-    private const double HistoryColumnTop = 3.0;
-    private const double HistoryColumnHeight = 95.0;
-    private const double HistoryColumnMaxGap = 6.0;
-
-    private static (double Gap, double Top) HistoryStack(double iconHeight)
-    {
-        double eye = EditorToolIcons.PanelEyedropperSize;
-        double gap = Math.Clamp((HistoryColumnHeight - 2 * iconHeight - eye) / 2.0, 0.0, HistoryColumnMaxGap);
-        double used = 2 * iconHeight + eye + 2 * gap;
-        double top = HistoryColumnTop + Math.Max(0.0, (HistoryColumnHeight - used) / 2.0);
-        return (gap, top);
-    }
-
     public static CGRect HistoryControl(int index, CGSize canvas, CGSize imageSize)
     {
         if (index < 0 || index >= HistoryPositions.Count || imageSize.Width <= 0 || imageSize.Height <= 0)
             return CGRect.Zero;
-        var (gap, top) = HistoryStack(imageSize.Height);
-        double y = top + index * (imageSize.Height + gap);
-        return new CGRect(HistoryPositions[index].X, y, imageSize.Width / 4.0, imageSize.Height)
-            .OffsetBy(0, canvas.Height - 100);
-    }
-
-    public static CGRect EyedropperControl(CGSize canvas, CGSize historyImageSize)
-    {
-        if (historyImageSize.Width <= 0 || historyImageSize.Height <= 0)
-            return CGRect.Zero;
-        double size = EditorToolIcons.PanelEyedropperSize;
-        var (gap, top) = HistoryStack(historyImageSize.Height);
-        double centerX = HistoryPositions[0].X + historyImageSize.Width / 8.0;
-        double y = top + 2 * (historyImageSize.Height + gap);
-        return new CGRect(Math.Round(centerX - size / 2.0), y, size, size)
+        return new CGRect(HistoryPositions[index], new CGSize(imageSize.Width / 4.0, imageSize.Height))
             .OffsetBy(0, canvas.Height - 100);
     }
 

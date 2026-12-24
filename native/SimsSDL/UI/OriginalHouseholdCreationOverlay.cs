@@ -135,6 +135,29 @@ public sealed class OriginalHouseholdCreationOverlay
 
     public bool Submitting { get; private set; }
 
+    public Action<HouseholdCreationRequest.Member>? SaveExisting { get; set; }
+    private int _originalHead;
+    private int _originalBody;
+    private string? _originalSkin;
+
+    public void EditExisting(IReadOnlyDictionary<string, JsonElement> data)
+    {
+        _page = Page.Sim;
+        _originalSkin = data["skin"].GetString()!;
+        _originalHead = data["headIndex"].GetInt32();
+        _originalBody = data["bodyIndex"].GetInt32();
+        int sign = data["zodiac"].GetInt32();
+        _draft = new Draft
+        {
+            Name = data["name"].GetString()!, Bio = data["bio"].GetString()!,
+            Female = data["gender"].GetString() == "f", Child = data["age"].GetString() == "child",
+            Skin = _originalSkin, HeadIndex = Math.Max(0, _originalHead), BodyIndex = Math.Max(0, _originalBody),
+            Personality = data["personality"].EnumerateArray().Select(v => v.GetInt32()).ToArray(),
+            Zodiac = sign is >= 1 and <= 12 ? sign : null
+        };
+        FocusName();
+    }
+
     public void BeginSubmission() => Submitting = true;
 
     public Action<string>? PlaySound { get; set; }
@@ -745,6 +768,8 @@ public sealed class OriginalHouseholdCreationOverlay
 
     private int SimButtonFrame(string key)
     {
+        if (SaveExisting != null && key is "adult" or "child" or "male" or "female")
+            return key == (_draft.Child ? "child" : "adult") || key == (_draft.Female ? "female" : "male") ? 1 : 3;
         int baseFrame = key switch
         {
             "addPerson" => CanAddMember ? 0 : 3,
@@ -991,6 +1016,7 @@ public sealed class OriginalHouseholdCreationOverlay
                     continue;
                 }
 
+                if (SaveExisting != null && control.Key is "adult" or "child" or "male" or "female") return;
                 switch (control.Key)
                 {
                     case "light":
@@ -1080,6 +1106,7 @@ public sealed class OriginalHouseholdCreationOverlay
             if (_tileButton.Contains(CancelRect, logical))
             {
                 PlaySound?.Invoke("ui_click");
+                if (SaveExisting != null) { cancel?.Invoke(); return; }
                 ClearPreview?.Invoke();
                 _page = Page.Family;
                 FocusName();
@@ -1094,6 +1121,17 @@ public sealed class OriginalHouseholdCreationOverlay
                 {
                     try
                     {
+                        if (SaveExisting != null)
+                        {
+                            var draft = _draft.Clone();
+                            if (draft.Skin == _originalSkin)
+                            {
+                                if (_originalHead < 0 && draft.HeadIndex == 0) draft.HeadChoice = null;
+                                if (_originalBody < 0 && draft.BodyIndex == 0) draft.BodyChoice = null;
+                            }
+                            SaveExisting(draft.ToMember());
+                            return;
+                        }
                         _draft.ToMember().Validate();
                         Draft saved = _draft.Clone();
                         if (_editingMember is { } editingIdx && editingIdx >= 0 && editingIdx < _members.Count)
@@ -1117,7 +1155,7 @@ public sealed class OriginalHouseholdCreationOverlay
                     }
                 }
 
-                if (RemainingPoints > 0 && ConfirmUnspent is not null)
+                if (SaveExisting == null && RemainingPoints > 0 && ConfirmUnspent is not null)
                 {
                     ConfirmUnspent(Finish);
                 }
@@ -1157,6 +1195,7 @@ public sealed class OriginalHouseholdCreationOverlay
     {
         if (key == "\u001b")
         {
+            if (SaveExisting != null) { cancel?.Invoke(); return true; }
             if (_page == Page.Sim)
             {
                 ClearPreview?.Invoke();

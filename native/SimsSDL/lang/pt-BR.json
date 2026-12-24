@@ -164,10 +164,6 @@
     "Fullscreen": "Tela Cheia",
     "Smooth Edges": "Bordas Suaves",
     "FSR Upscaling": "Ampliação FSR",
-    "Experimental. Draws the game with Vulkan instead of Direct3D 12, which avoids a crash in some NVIDIA drivers when zooming out. With the Seasons pack on, stray dots and ghosts of earlier frames can appear. Takes effect the next time you start the game.": "Experimental. Desenha o jogo com Vulkan em vez de Direct3D 12, o que evita um travamento de alguns drivers NVIDIA ao afastar o zoom. Com o pacote Estações ligado, podem aparecer pontinhos e fantasmas de quadros anteriores. Vale a partir da próxima vez que você abrir o jogo.",
-    "Quality & Renderer": "Qualidade e Renderizador",
-    "About Vulkan Renderer (Experimental)": "Sobre o Renderizador Vulkan (Experimental)",
-    "Vulkan (Experimental)": "Vulkan (Experimental)",
     "Lot Impostors": "Lotes Vizinhos",
     "Neighbor Lots": "Mostrar Vizinhos",
     "About Neighbor Lots": "Sobre Mostrar Vizinhos",
@@ -576,11 +572,6 @@
     "Original untouched autonomy": "Autonomia original, sem mudanças",
     "CC Folder Browser": "Navegador de Pastas de CC",
     "Adds a Buy Mode Folders tab (F) that groups Custom Content from Downloads/ and UserObjects/ by subfolder.": "Adiciona uma aba Pastas (F) no Modo Comprar, que agrupa o Conteúdo Personalizado de Downloads/ e UserObjects/ por subpasta.",
-    "Eyedropper: click anything on the lot to copy it.": "Conta-gotas: clique em qualquer coisa do lote para copiar.",
-    "Eyedropper off.": "Conta-gotas desligado.",
-    "There is nothing here to copy.": "Não há nada aqui para copiar.",
-    "This can't be copied.": "Isto não pode ser copiado.",
-    "That pattern isn't in the catalog.": "Esse padrão não está no catálogo.",
     "Eyedropper (E)": "Conta-gotas (E)",
     "View lighting: real time": "Luz da visualização: hora real",
     "View lighting: day": "Luz da visualização: dia",
@@ -670,10 +661,6 @@
     {
       "match": "^Downloading version (\\S+)\\.\\.\\.",
       "replace": "Baixando a versão $1..."
-    },
-    {
-      "match": "^This house uses custom content that is not installed: (.+)\\. Load it anyway\\? ?$",
-      "replace": "Esta casa usa conteúdo personalizado que não está instalado: $1. Carregar mesmo assim?"
     },
     {
       "match": "^About (.+)$",

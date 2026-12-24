@@ -7,6 +7,7 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class Wave10TerrainSmoothTests
 {
     private sealed class Budget(int funds) : IFamilyBudget

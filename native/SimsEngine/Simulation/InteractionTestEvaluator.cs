@@ -19,6 +19,9 @@ public static class InteractionTestEvaluator
                 EvaluateOne(world, person, action, autonomy);
                 if (menu is not null && menu.Choices.Count == previousCount && (action.Flags & (Passed | Hidden)) == Passed)
                     menu.AddBase(action);
+                else if (menu != null && !autonomy && (world.AllMenus || world.AllowInUse && action.Owner?[ObjectData.UseCount] > 0) && menu.Choices.Count == previousCount &&
+                         action.Owner?.TypeRecord?.Interactions?.Interactions.Any(i => i.TtaIndex == action.RawDword10 && !string.IsNullOrEmpty(i.Name)) == true)
+                    menu.AddBase(action);
             }
         }
         finally { savedTemps.CopyTo(person.Temporaries, 0); }

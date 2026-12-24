@@ -489,10 +489,7 @@ public sealed class GPUContext : IDisposable
             (dxil ? SDL_GPU_SHADERFORMAT_DXIL : 0);
         string? interrupted = TryReadTrimmedFile(probePath);
         string?[] drivers = windowsAuto
-            // Settings > Graphics > Vulkan Renderer (experimental, off by default) puts Vulkan first: Direct3D 12
-            // can crash inside some NVIDIA drivers when many textures are uploaded at once (zooming out).
-            ? WindowsDriverOrder(dxil, PrefersVulkanRenderer(settingsDir) ? "vulkan" : TryReadTrimmedFile(fallbackPath),
-                interrupted)
+            ? WindowsDriverOrder(dxil, TryReadTrimmedFile(fallbackPath), interrupted)
             : new string?[] { driverHint };
         if (interrupted is not null)
             AppLog.Warn($"GPU recovery after failure or interruption of {interrupted}. Trying {string.Join(", ", drivers)}.");
@@ -574,23 +571,6 @@ public sealed class GPUContext : IDisposable
         ReleaseNative();
         Interlocked.Exchange(ref _disposed, 0);
         _owner = null!;
-    }
-
-    private static bool PrefersVulkanRenderer(string? settingsDir)
-    {
-        if (settingsDir is null) return false;
-        try
-        {
-            string path = Path.Combine(settingsDir, "options.json");
-            if (!File.Exists(path)) return false;
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
-            return document.RootElement.TryGetProperty("vulkanRenderer", out var value) &&
-                   value.ValueKind == System.Text.Json.JsonValueKind.True;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private void InitializeDevice(uint requestedFormats, string? driverHint, bool validateCorePipeline)

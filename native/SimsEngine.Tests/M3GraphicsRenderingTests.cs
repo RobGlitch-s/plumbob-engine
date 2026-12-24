@@ -6,6 +6,7 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class M3GraphicsRenderingTests
 {
     [InstalledFact]

@@ -474,6 +474,7 @@ public sealed partial class LotRenderer : IDisposable
     public bool AmbientEnabled { get; set; } = true;
     internal bool PluginEffectsActive => AmbientEnabled && Scene?.ViewingBasement != true;
     public bool ShadowsEnabled { get; set; } = true;
+    public bool BuildGridEnabled { get; set; } = true;
     public int AmbientDebug { get; set; }
     public Vector3? SunOverride { get; set; }
     public float? TimeOverrideSeconds { get; set; }

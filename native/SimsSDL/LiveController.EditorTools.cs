@@ -5,8 +5,6 @@ using SimsSDL.UI;
 namespace SimsSDL;
 
 // Ferramentas extras dos modos Comprar/Construir (Plumbob Engine – versão em português):
-//  - O conta-gotas (tecla E) é o do Plumbob Engine 0.9.10 (LiveController.Eyedropper.cs); aqui só fica o
-//    botão extra dele no painel do modo Construir, abaixo de Desfazer/Refazer (OriginalBuildOverlay).
 //  - Hora de visualização (tecla L ou botão): alterna a luz entre hora real, dia, pôr do sol e noite,
 //    só para enxergar melhor a casa. O relógio dos Sims não muda.
 internal sealed partial class LiveController
@@ -96,9 +94,6 @@ internal sealed partial class LiveController
         }
 
         _editorToolsShown = show;
-
-        // O botão do conta-gotas no painel do modo Construir acompanha o conta-gotas do motor.
-        Ui.Build.EyedropperActive = Ui.Eyedropper.Active && Ui.BuildMode;
 
         var current = Ui.Gameplay.PluginHudWidgets;
         bool hasOurs = false;

@@ -455,8 +455,6 @@ public sealed class OriginalUIStrings
             ),
         };
     }
-    public string LoadHouseTitle() => Value(153, 19, "Load House");
-    public string LoadConfirmationMessage() => Value(131, 8, "Are you sure?");
 
     public string QuitTitle() => Value(153, 1, "Quit?");
 
@@ -469,7 +467,6 @@ public sealed class OriginalUIStrings
     public string QuitMessage() => Value(153, 2, "Are you sure you want to quit?");
     public string SaveBeforeQuitMessage() => Value(153, 6, "Do you want to save before quitting?");
     public string SaveFailedMessage() => Value(153, 14, "An error was encountered saving the house.");
-    public string LoadFailedMessage() => Value(153, 18, "The house could not be loaded.");
 
     public string PickFamily(int index, string fallback) => Value(128, index, fallback);
 

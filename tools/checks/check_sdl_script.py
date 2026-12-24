@@ -1462,6 +1462,84 @@ flows = {
         shot {shots}/modes-4-walls-down.png
         quit
     """,
+    "classic-cheats": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        autodismiss off
+        key p
+        key ctrl+shift+c
+        type money 4321;rosebud;motives off;rotation 1
+        key enter
+        wait 60
+        snapshot classic-funds
+        key ctrl+shift+c
+        type edit_char
+        key enter
+        waitfor creation 600
+        waitfor preview 600
+        shot {shots}/original.png
+        control Next Head
+        waitfor preview 600
+        key escape
+        wait 20
+        key ctrl+shift+c
+        type edit_char
+        key enter
+        waitfor creation 600
+        waitfor preview 600
+        shot {shots}/cancelled.png
+        control Next Body
+        waitfor preview 600
+        shot {shots}/changed.png
+        control Done
+        wait 90
+        shot {shots}/live.png
+        key ctrl+shift+c
+        type edit_char
+        key enter
+        waitfor creation 600
+        waitfor preview 600
+        shot {shots}/reopened.png
+        key escape
+        wait 15
+        key ctrl+shift+c
+        type help
+        key enter
+        waitfor dialog 300
+        shot {shots}/commands.png
+        key escape
+        waitfor nodialog 300
+        key ctrl+shift+c
+        type interests
+        key enter
+        waitfor dialog 300
+        shot {shots}/interests.png
+        key escape
+        waitfor nodialog 300
+        key ctrl+shift+c
+        type dog_me
+        key enter
+        wait 60
+        shot {shots}/dog.png
+        key ctrl+shift+c
+        type person_me
+        key enter
+        wait 60
+        shot {shots}/person.png
+        key ctrl+shift+c
+        type water_tool
+        key enter
+        waitfor catalog 300
+        wait 25
+        shot {shots}/pond.png
+        key ctrl+shift+c
+        type edit_grass 12;grid off
+        key enter
+        wait 45
+        shot {shots}/grass.png
+        quit
+    """,
     "cheat-console": """
         autodismiss
         waitfor lot
@@ -2271,7 +2349,7 @@ flows = {
         shot {shots}/build-tools-5-painted-grass.png
         key s
         waitfor nodialog 120
-        key l
+        cheat load 5
         waitfor nodialog 120
         waitfor matches painted-terrain 600
         shot {shots}/build-tools-6-reloaded-grass.png
@@ -2581,7 +2659,7 @@ flows = {
         shot {shots}/foundation-2b-styles.png
         key s
         waitfor nodialog 120
-        key l
+        cheat load 5
         waitfor nodialog 120
         wait 120
         shot {shots}/foundation-3-reloaded.png
@@ -3676,6 +3754,36 @@ flows = {
         wait 90
         quit
     """,
+    "view-lighting": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        autodismiss off
+        key p
+        key l
+        waitfor nodialog 60
+        key f2
+        waitfor catalog 120
+        wait 60
+        shot {shots}/view-lighting-0-real.png
+        key l
+        wait 60
+        shot {shots}/view-lighting-1-day.png
+        key l
+        wait 60
+        shot {shots}/view-lighting-2-sunset.png
+        key l
+        wait 60
+        shot {shots}/view-lighting-3-night.png
+        key q
+        wait 10
+        waitfor nodialog 60
+        shot {shots}/view-lighting-4-after-q.png
+        key f1
+        wait 60
+        shot {shots}/view-lighting-5-live.png
+        quit
+    """,
     "options": """
         autodismiss
         waitfor lot
@@ -3686,6 +3794,12 @@ flows = {
         control Graphics Options
         wait 30
         shot {shots}/options-2-graphics.png
+        control Next Graphics Page
+        wait 15
+        shot {shots}/options-2b-display.png
+        control Next Graphics Page
+        wait 15
+        shot {shots}/options-2c-quality.png
         control Sound Options
         wait 30
         shot {shots}/options-3-sound.png
@@ -4630,6 +4744,8 @@ quit
         budgets = re.findall(r"snapshot (?:before|after)-winter-walk: budget (\d+)", result.stdout + result.stderr)
         if len(budgets) != 2 or budgets[0] != budgets[1]:
             return "the winter walk changed household funds"
+    if name == "classic-cheats" and "snapshot classic-funds: budget 5321" not in result.stdout + result.stderr:
+        return "money and rosebud did not set the expected budget"
     if name == "cheat-console":
         import re
         budgets = re.findall(r"snapshot (?:before|after)-cheat: budget (\d+)", result.stdout + result.stderr)

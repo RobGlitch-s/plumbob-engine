@@ -329,23 +329,6 @@ internal sealed partial class LiveController
                 }
             }
 
-            if (type == "response" && id is not null && _pendingLoadRequests.Remove(id) && !ok)
-            {
-                if (evt.JsonString("error") is { } reason)
-                {
-                    Log($"Load: {reason}");
-                }
-
-                if (evt.JsonStringArray("missingPacks") is { Count: > 0 } missing)
-                {
-                    ConfirmPackRemoval(missing);
-                }
-                else
-                {
-                    PresentLocalFeedback(Strings.LoadHouseTitle(), Strings.LoadFailedMessage());
-                }
-            }
-
             if (type == "response" && id is not null)
             {
                 NeighborhoodResponse(id, ok, evt);
@@ -426,24 +409,6 @@ internal sealed partial class LiveController
                 {
                     Ui.HudStrips.RemoveAll(s => s.PackId == pluginPackID);
                     if (Ui.PluginPanel?.PackId == pluginPackID) Ui.PluginPanel = null;
-                }
-            }
-
-            if (type == "saveMigrated")
-            {
-                var removedObjects = evt.JsonArray("removedObjects") ?? [];
-                var upgraded = evt.JsonStringArray("upgraded") ?? [];
-                var removed = evt.JsonStringArray("removed") ?? [];
-                string backup = evt.JsonString("backup") ?? "none";
-                Log($"Save migrated: {string.Join(", ", upgraded)}; removed {string.Join(", ", removed)}; {removedObjects.Count} objects; backup {backup}");
-                if (removed.Count > 0)
-                {
-                    int refund = evt.JsonInt("refund") ?? 0;
-                    string plural = removedObjects.Count == 1 ? string.Empty : "s";
-                    string refundText = refund > 0 ? $" and refunded {refund} Simoleons" : string.Empty;
-                    PresentLocalFeedback(
-                        Strings.LoadHouseTitle(),
-                        $"Removed {removedObjects.Count} object{plural} from content that is no longer installed{refundText}. A backup of the save was kept.");
                 }
             }
 
@@ -653,7 +618,10 @@ internal sealed partial class LiveController
                             _snappedPlacementDirection = null;
                         }
 
-                        Renderer.UpdatePlacement(preview);
+                        var subTileOffset = new Vector2(
+                            (pendingPlacement.Key.PlacementX - pendingPlacement.Key.Tile.PlacementX) / 16f,
+                            (pendingPlacement.Key.PlacementY - pendingPlacement.Key.Tile.PlacementY) / 16f);
+                        Renderer.UpdatePlacement(preview, subTileOffset);
                         if (desired.Target.IsCatalog && preview.WallArt is { } wallArt &&
                             _previewMount != (desired.Target.CatalogGuid, wallArt))
                         {
@@ -1602,8 +1570,9 @@ internal sealed partial class LiveController
             DismissMenu();
         }
 
+        _mapEdit = state.JsonBool("mapEdit") == true;
         _simIDs = sims
-            .Where(static s => s.JsonBool("household") == true && s.JsonInt("id").HasValue)
+            .Where(static s => (s.JsonBool("household") == true || s.JsonBool("controllable") == true) && s.JsonInt("id").HasValue)
             .Select(static s => s.JsonInt("id")!.Value)
             .ToList();
         var nextLotSims = new Dictionary<int, LotSimInfo>();

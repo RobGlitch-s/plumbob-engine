@@ -575,7 +575,7 @@ public sealed record PlacementPreview
         System.Numerics.Vector2 Left,
         int Level);
 
-    public List<TileDiamond> TileDiamonds(LotScene scene)
+    public List<TileDiamond> TileDiamonds(LotScene scene, System.Numerics.Vector2 subTileOffset = default)
     {
         if (SchemaVersion != 1 || Status is null || Status.Length > 128
             || Tiles is null || Tiles.Count == 0 || Tiles.Count > 128
@@ -611,6 +611,14 @@ public sealed record PlacementPreview
                 var right = new System.Numerics.Vector2(baseTerrain[start + 1].X, baseTerrain[start + 1].Y - lift);
                 var bottom = new System.Numerics.Vector2(baseTerrain[start + 2].X, baseTerrain[start + 2].Y - lift);
                 var left = new System.Numerics.Vector2(baseTerrain[start + 4].X, baseTerrain[start + 4].Y - lift);
+                if (subTileOffset != System.Numerics.Vector2.Zero)
+                {
+                    var shift = (right - top) * subTileOffset.X + (left - top) * subTileOffset.Y;
+                    top += shift;
+                    right += shift;
+                    bottom += shift;
+                    left += shift;
+                }
                 if (System.Numerics.Vector2.DistanceSquared(top, bottom) > 1f)
                 {
                     result.Add(new TileDiamond(top, right, bottom, left, tile.Level));

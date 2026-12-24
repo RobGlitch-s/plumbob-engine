@@ -407,6 +407,12 @@ public sealed partial class SimulationWorld
     public Dictionary<int, byte[]> PlacementEligibilityGrids { get; } = [];
     public Dictionary<int, byte[]> LotRoomLightMaps { get; } = [];
     public SimsEngine.World.RoomLightCoordinateGrid RoomLightCandidates { get; } = new();
+    public bool MotivesEnabled { get; set; } = true;
+    public bool AllMenus { get; set; }
+    public bool PetControl { get; set; }
+    public bool VisitorControl { get; set; }
+    public bool AllowInUse { get; set; }
+    public bool MapEdit { get; set; }
     public bool FindLocationWaterOverride { get; set; }
     public bool MoveObjects
     {
