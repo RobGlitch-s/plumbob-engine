@@ -128,7 +128,7 @@ internal sealed partial class LotThumbnailGenerator
                     StreetBand? neighborStreet = null;
                     try
                     {
-                        var neighborBands = StreetBands(LotFloors.Read(lot, 1), neighborSize, neighborSize, out _, out _);
+                        var neighborBands = StreetBands(lot, neighborSize, neighborSize, out _, out _);
                         neighborStreet = neighborBands.Count > 0 ? neighborBands[0] : null;
                     }
                     catch
@@ -173,6 +173,8 @@ internal sealed partial class LotThumbnailGenerator
                     Vector2 delta = activeCorner - neighborCorner;
                     var projectedDelta = new Vector2((delta.X - delta.Y) * 32f, (delta.X + delta.Y) * 16f);
 
+                    projectedDelta.Y += placement.ElevationOffset;
+
                     jobs[i] = new NeighborLotJob(
                         neighbor.House,
                         neighbor.CellX,
@@ -200,7 +202,7 @@ internal sealed partial class LotThumbnailGenerator
 
     // A street running along one side of a lot: Outward points from the lot to that side (one of the four axis
     // directions) and Center is the street's middle line on that axis, in tile units.
-    internal readonly record struct StreetBand(Vector2 Outward, float Center, int Tiles);
+    internal readonly record struct StreetBand(Vector2 Outward, float Center, int Tiles, float Elevation, float SidewalkDistance, float? PathDistance);
 
     // The active lot's streets: bands ordered by size (the first is the main street), plus every row (y) and
     // column (x) that carries a street across most of the lot. The scenery continues those streets past the lot,
@@ -213,7 +215,7 @@ internal sealed partial class LotThumbnailGenerator
             string? path = SimsSimulation.NeighborhoodExport.ResolveUserFile(userPath, gameRoot, Path.Combine("Houses", $"House{house:D2}.iff"));
             if (path is not null && File.Exists(path))
             {
-                var bands = StreetBands(LotFloors.Read(IffFile.Open(path), 1), lotWidth, lotHeight, out var rows, out var columns);
+                var bands = StreetBands(IffFile.Open(path), lotWidth, lotHeight, out var rows, out var columns);
                 return (bands, rows, columns);
             }
         }
@@ -225,48 +227,94 @@ internal sealed partial class LotThumbnailGenerator
         return (Array.Empty<StreetBand>(), new HashSet<int>(), new HashSet<int>());
     }
 
-    private static IReadOnlyList<StreetBand> StreetBands(LotFloors floors, int lotWidth, int lotHeight,
+    internal static IReadOnlyList<StreetBand> StreetBands(IffFile lot, int lotWidth, int lotHeight,
         out HashSet<int> rows, out HashSet<int> columns)
     {
+        var floors = LotFloors.Read(lot, 1);
+        var terrain = lot.Find(ResourceType.Parse("Arry"), 0) is null ? null : LotTerrain.Read(lot);
         rows = [];
         columns = [];
         int width = Math.Min(lotWidth, LotFloors.Size);
         int height = Math.Min(lotHeight, LotFloors.Size);
-        static bool Street(ushort pattern) => pattern is >= 9 and <= 12;
-        var rowTiles = new Dictionary<int, int>();
-        var columnTiles = new Dictionary<int, int>();
-        for (int y = 0; y < height; y++)
-        {
-            int count = 0;
-            for (int x = 0; x < width; x++)
-                if (Street(floors[x, y])) count++;
-            if (count >= width * 0.6f) { rows.Add(y); rowTiles[y] = count; }
-        }
-        for (int x = 0; x < width; x++)
-        {
-            int count = 0;
-            for (int y = 0; y < height; y++)
-                if (Street(floors[x, y])) count++;
-            if (count >= height * 0.6f) { columns.Add(x); columnTiles[x] = count; }
-        }
-
         var bands = new List<StreetBand>();
-        void AddBands(Dictionary<int, int> lines, int size, bool alongY)
+        void AddBands(int size, int length, bool alongY, HashSet<int> occupied)
         {
-            foreach (bool high in new[] { false, true })
+            ushort Pattern(int line, int i) => alongY ? floors[i, line] : floors[line, i];
+            var sidewalks = new int[size];
+            var asphalt = new int[size];
+            var markings = new int[size];
+            for (int line = 0; line < size; line++)
             {
-                var side = lines.Where(l => high ? l.Key >= size / 2 : l.Key < size / 2).ToList();
-                if (side.Count == 0)
-                    continue;
-                float center = (float)side.Average(l => l.Key) + 0.5f;
-                int tiles = side.Sum(l => l.Value);
-                Vector2 outward = alongY ? new Vector2(0f, high ? 1f : -1f) : new Vector2(high ? 1f : -1f, 0f);
-                bands.Add(new StreetBand(outward, center, tiles));
+                for (int i = 0; i < length; i++)
+                {
+                    var pattern = Pattern(line, i);
+                    if (pattern is 10 or 11) markings[line]++;
+                    if (pattern is >= 9 and <= 11) asphalt[line]++;
+                    if (pattern == 12) sidewalks[line]++;
+                }
+                if (asphalt[line] + sidewalks[line] >= length * 0.6f) occupied.Add(line);
+            }
+
+            for (int start = 0; start < size; start++)
+            {
+                if (asphalt[start] < length * 0.6f) continue;
+                int end = start;
+                while (end + 1 < size && asphalt[end + 1] >= length * 0.6f) end++;
+                int middle = (start + end) / 2;
+                int tiles = 0;
+                for (int line = start; line <= end; line++)
+                {
+                    tiles += asphalt[line];
+                    if (markings[line] > markings[middle]) middle = line;
+                }
+                float center = markings[middle] >= length / 6f ? middle + 0.5f : (start + end + 1) * 0.5f;
+                int direction = center < size / 2f ? -1 : 1;
+                var outward = (alongY ? Vector2.UnitY : Vector2.UnitX) * direction;
+                int curb = direction > 0 ? start : end;
+                float sidewalkDistance = MathF.Abs(center - (curb + 0.5f)) + 0.5f;
+                float? pathDistance = null;
+                for (int step = 1; step <= 2; step++)
+                {
+                    int walk = curb - direction * step;
+                    if ((uint)walk >= size || sidewalks[walk] < length * 0.6f) continue;
+                    sidewalkDistance += step;
+                    pathDistance = PathDistance(walk, direction, length, size, sidewalkDistance, Pattern);
+                    break;
+                }
+                float elevation = 0;
+                if (terrain is not null && length > 2)
+                {
+                    int axis = (int)center;
+                    var heights = new byte[length - 2];
+                    for (int i = 1; i < length - 1; i++)
+                        heights[i - 1] = alongY ? terrain.Height(i, axis) : terrain.Height(axis, i);
+                    Array.Sort(heights);
+                    elevation = (heights[heights.Length / 2] - terrain.Height(0, 0)) * LotFoundation.UnitHeight;
+                }
+                bands.Add(new StreetBand(outward, center, tiles, elevation, sidewalkDistance, pathDistance));
+                start = end;
             }
         }
-        AddBands(rowTiles, height, alongY: true);
-        AddBands(columnTiles, width, alongY: false);
+        AddBands(height, width, true, rows);
+        AddBands(width, height, false, columns);
         return bands.OrderByDescending(b => b.Tiles).ToList();
+    }
+
+    private static float? PathDistance(int walk, int direction, int length, int size, float sidewalkDistance,
+        Func<int, int, ushort> pattern)
+    {
+        static bool Paved(ushort tile) => tile is > 0 and < 65534 and not (>= 9 and <= 12);
+        for (int gap = 0; gap <= 1; gap++)
+        {
+            int edge = walk - direction * (gap + 1);
+            if ((uint)(edge - direction) >= size) break;
+            for (int i = 1; i < length - 1; i++)
+            {
+                if (pattern(walk, i) == 12 && Paved(pattern(edge, i)) && Paved(pattern(edge - direction, i)))
+                    return sidewalkDistance + gap;
+            }
+        }
+        return null;
     }
 
     // Turns a vector a quarter turn per step, the same way a camera step turns the lot: (x, y) -> (-y, x).
@@ -284,7 +332,7 @@ internal sealed partial class LotThumbnailGenerator
     // way and moved so its street lies on the active lot's street line: lots beside the active lot share its
     // street, lots across the street face it from the other side, and lots behind face away. Without streets it
     // keeps the old placement: one lot over in the map's direction.
-    private static (int Turns, Vector2 Offset) PlaceNeighbor(int cellX, int cellY, int lotWidth, int lotHeight,
+    internal static (int Turns, Vector2 Offset, float ElevationOffset) PlaceNeighbor(int cellX, int cellY, int lotWidth, int lotHeight,
         StreetBand? activeStreet, HashSet<int> streetRows, HashSet<int> streetColumns,
         int neighborWidth, int neighborHeight, StreetBand? neighborStreet, (int MinX, int MinY, int MaxX, int MaxY)? bounds)
     {
@@ -297,7 +345,7 @@ internal sealed partial class LotThumbnailGenerator
                 worldY = ClearOfStreets(worldY, b.MinY, b.MaxY, cellY, streetRows);
                 worldX = ClearOfStreets(worldX, b.MinX, b.MaxX, cellX, streetColumns);
             }
-            return (0, new Vector2(worldX, worldY));
+            return (0, new Vector2(worldX, worldY), 0);
         }
 
         Vector2 normal = street.Outward;
@@ -353,7 +401,10 @@ internal sealed partial class LotThumbnailGenerator
             cellTangent, crossing);
 
         Vector2 offset = normalIsX ? new Vector2(offsetNormal, offsetTangent) : new Vector2(offsetTangent, offsetNormal);
-        return (turns, offset);
+        if (cellNormal < 0) return (turns, offset, 0);
+        if (own.PathDistance is float path)
+            offset += facing * (path - street.SidewalkDistance);
+        return (turns, offset, own.Elevation - street.Elevation);
     }
 
     // The part of a neighbor's lot that is drawn: its buildable tiles, without its own street.

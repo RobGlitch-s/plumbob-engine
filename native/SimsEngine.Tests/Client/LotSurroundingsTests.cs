@@ -1,3 +1,5 @@
+using SimsEngine.Formats;
+using SimsSDL.UI;
 using System.Numerics;
 using SimsSDL.Core;
 using LotCamera = SimsSDL.Core.LotCamera;
@@ -6,6 +8,23 @@ namespace SimsEngine.Tests.Client;
 
 public sealed class LotSurroundingsTests
 {
+    [InstalledTheory]
+    [InlineData(7, 48, 0, 3, 36, 41)]
+    [InlineData(10, 50, 1, 0, 11, 52)]
+    public void NeighborPathsMeetHouseFiveSidewalks(int house, int size, int cellX, int turns, int pathEdge, int sidewalkEdge)
+    {
+        var game = TestGameLocator.Locate();
+        Assert.NotNull(game);
+        IffFile Read(int number) => IffFile.Open(Path.Combine(game, "UserData", "Houses", $"House{number:D2}.iff"));
+        var active = LotThumbnailGenerator.StreetBands(Read(5), 52, 52, out var rows, out var columns)[0];
+        var own = LotThumbnailGenerator.StreetBands(Read(house), size, size, out _, out _)[0];
+        var placement = LotThumbnailGenerator.PlaceNeighbor(cellX, 1, 52, 52, active, rows, columns, size, size, own, null);
+        Assert.Equal(46.5f, active.Center);
+        Assert.Equal(turns, placement.Turns);
+        Assert.Equal(sidewalkEdge, pathEdge + placement.Offset.X);
+        Assert.Equal(150f, placement.ElevationOffset);
+    }
+
     private static LotScene BuildTestScene(
         int width,
         int height,
