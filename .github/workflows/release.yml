@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version string (e.g. 0.9.21)
+        description: Release version string (e.g. 0.9.22)
         required: false
-        default: '0.9.21'
+        default: '0.9.22'
   push:
     branches: [main]
     paths:
@@ -84,7 +84,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.21" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.22" >> "${GITHUB_ENV}"
           fi
 
       - name: Package macOS arm64 bundle
@@ -108,32 +108,23 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Download SDL3 VC development zip
+      - name: Cache patched SDL3
+        id: sdl3-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-windows-${{ hashFiles('tools/build_windows_sdl.ps1', 'native/SDL3/*.patch') }}
+
+      - name: Build patched SDL3
+        if: steps.sdl3-cache.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/build_windows_sdl.ps1 -OutDir "$env:RUNNER_TEMP/sdl3"
+
+      - name: Export SDL3 paths
+        shell: pwsh
         run: |
-          $headers = @{ "User-Agent" = "sims-native-ci" }
-          if ($env:GH_TOKEN) { $headers["Authorization"] = "Bearer $($env:GH_TOKEN)" }
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/libsdl-org/SDL/releases/latest" -Headers $headers
-          $asset = $release.assets | Where-Object { $_.name -match '^SDL3-devel-.*-VC\.zip$' } | Select-Object -First 1
-          if (-not $asset) { throw "Could not find the SDL3 VC development package" }
-          $zipPath = Join-Path $env:RUNNER_TEMP $asset.name
-          $extractDir = Join-Path $env:RUNNER_TEMP "sdl3"
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $headers
-          if (Test-Path $extractDir) { Remove-Item $extractDir -Recurse -Force }
-          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-          $sdlNested = Get-ChildItem -Path $extractDir -Directory -Filter "SDL3-*" | Select-Object -First 1
-          $sdlRoot = if ($sdlNested) { $sdlNested.FullName } else { $extractDir }
-          $sdlDll = Get-ChildItem -Path $sdlRoot -Recurse -Filter "SDL3.dll" -File |
-            Where-Object { $_.FullName -notmatch 'arm64|x86' } |
-            Select-Object -First 1
-          if (-not $sdlDll) {
-            $sdlDll = Get-ChildItem -Path $sdlRoot -Recurse -Filter "SDL3.dll" -File | Select-Object -First 1
-          }
-          if (-not $sdlDll) { throw "SDL3.dll not found inside extracted archive" }
-          "SDL3_DIR=$sdlRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "SIMS_SDL3_PATH=$($sdlDll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SDL3_DIR=$env:RUNNER_TEMP/sdl3" >> $env:GITHUB_ENV
+          "SIMS_SDL3_PATH=$env:RUNNER_TEMP/sdl3/lib/x64/SDL3.dll" >> $env:GITHUB_ENV
 
       - name: Test shader cache invalidation
         run: python tools/checks/check_windows_shader_cache.py
@@ -157,6 +148,10 @@ jobs:
           "key=$key" >> $env:GITHUB_OUTPUT
           "DXC_PATH=$dxc" >> $env:GITHUB_ENV
           "PLUMBOB_SHADER_CACHE=$env:RUNNER_TEMP/direct3d" >> $env:GITHUB_ENV
+
+      - name: Test Direct3D 12 descriptor heaps
+        shell: pwsh
+        run: ./tools/checks/check_windows_sdl.ps1 -SdlDir $env:SDL3_DIR -Dxc $env:DXC_PATH
 
       - name: Cache compiled Direct3D shaders
         uses: actions/cache@v4
@@ -192,7 +187,7 @@ jobs:
           } elseif ("${{ inputs.version }}") {
             "${{ inputs.version }}"
           } else {
-            "0.9.21"
+            "0.9.22"
           }
           "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -302,7 +297,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.21" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.22" >> "${GITHUB_ENV}"
           fi
 
       - name: Package Linux x64 bundle

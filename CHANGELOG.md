@@ -2,6 +2,12 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.22] - 2026-12-24
+
+### Windows
+
+- Fixed a likely cause of the game closing without a message on Direct3D 12, usually after zooming out or moving around a busy lot.
+
 ## [0.9.21] - 2026-12-24
 
 ### Memory use

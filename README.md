@@ -159,7 +159,7 @@ Use the [Plumbob Engine UI guide](native/SimsPluginApi/PlumbobUI.md) to build cl
 
 Plumbob Engine uses C# (.NET 9) and SDL3. SDL GPU provides Metal on macOS, Direct3D 12 and Vulkan on Windows, and Vulkan on Linux. A Windows C++ renderer implements the same rendering operations on Direct3D 11.
 
-The Windows package build needs CMake, Visual Studio with Desktop development with C++, the Windows SDK with DXC, and the SDL3 VC development archive. Point `-SdlDir` at the directory containing `include` and `lib/x64`. Packaging compiles the core and pack shaders to both DXBC and DXIL before sealing each pack.
+The Windows package build needs CMake, Visual Studio with Desktop development with C++, and the Windows SDK with DXC. `tools/build_windows_sdl.ps1` prepares SDL 3.4.22 with [a fix for a Direct3D 12 crash](native/SDL3/d3d12-descriptor-heaps.patch). Point `-SdlDir` at its output. Packaging compiles the core and pack shaders to both DXBC and DXIL before sealing each pack.
 
 Requirements: the .NET 9 SDK and SDL3 (`brew install sdl3` on macOS; `SDL3_DIR` / `-SdlDir` on Windows; `SDL3_DIR` or `SDL3_LIB` on Linux).
 
@@ -174,6 +174,7 @@ SIMS_GAME_DIR="/path/to/The Sims 1" ./tools/play_sdl.command
 
 # Package release archives into dist/
 ./tools/package_release.command <version>
+pwsh -File tools/build_windows_sdl.ps1 -OutDir C:\path\to\SDL3
 pwsh -File tools/package_windows.ps1 -Version <version> -SdlDir C:\path\to\SDL3
 ./tools/package_linux.sh <version>
 
