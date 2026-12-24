@@ -471,6 +471,7 @@ internal sealed partial class LiveController
                     waitForAllPending ? TimeSpan.MaxValue : NeighborhoodThumbnailFrameBudget))
             {
                 _pendingNeighborhoodReveal = null;
+                LoadMemory.ReleaseIfGrown();
                 pending.Reveal();
             }
         }

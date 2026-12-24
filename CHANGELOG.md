@@ -2,6 +2,13 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.21] - 2026-12-24
+
+### Memory use
+
+- The game uses much less memory after drawing a neighborhood's house pictures for the first time.
+- Loading a neighborhood returns unused memory to your computer when the game has grown a lot.
+
 ## [0.9.20] - 2026-12-24
 
 ### Free placement

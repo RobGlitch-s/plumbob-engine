@@ -11,11 +11,16 @@ using TownExport = SimsSimulation.NeighborhoodExport;
 
 namespace SimsEngine.Tests.Client;
 
+[Collection("Neighborhoods")]
 public sealed class NeighborhoodImportTests : IDisposable
 {
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("plumbob-town-");
     private string Profile => SaveManager.ProfileDirectory(_temp.FullName, "player");
-    public void Dispose() => _temp.Delete(true);
+    public void Dispose()
+    {
+        Town.Current = 1;
+        _temp.Delete(true);
+    }
 
     private static void Add(ZipArchive zip, string name, byte[] bytes)
     {

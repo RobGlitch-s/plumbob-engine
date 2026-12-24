@@ -236,6 +236,7 @@ internal sealed partial class LiveController
             || thumbnails.IsComplete
             || _neighborhoodLoadGeneration != requestGen)
         {
+            LoadMemory.ReleaseIfGrown();
             reveal();
             return;
         }
