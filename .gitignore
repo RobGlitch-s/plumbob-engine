@@ -52,6 +52,7 @@ __pycache__/
 !/tools/build_all.command
 !/tools/build_native_app.command
 !/tools/build_windows_shaders.py
+!/tools/build_windows_sdl.ps1
 !/tools/build_sdl_hlsl_shaders.py
 !/tools/build_sdl_msl_shaders.py
 !/tools/build_sdl_shaders.sh
@@ -65,6 +66,7 @@ __pycache__/
 /tools/checks/*
 !/tools/checks/check_release_bundle.py
 !/tools/checks/check_windows_shader_cache.py
+!/tools/checks/check_windows_sdl.ps1
 
 *.iso
 **/GameData/
