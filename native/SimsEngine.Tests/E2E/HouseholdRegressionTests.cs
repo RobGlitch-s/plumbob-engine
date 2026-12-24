@@ -110,4 +110,95 @@ public sealed class HouseholdRegressionTests
             server.HandleJson("dialogResponse", new { token = blocking.Token, code = (byte)0, text = "Alexander" });
         }
     }
+
+    [Fact]
+    public void ClassicCheatsEditExistingSimAndRespectLotBoundaries()
+    {
+        var game = E2EHarness.RequireGameDir(5);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var world = server.World!;
+        var child = world.WalkOrder.OfType<XPerson>().First(PersonAgeCategory.IsChild);
+        var neighbor = child[PersonData.NeighborId];
+        var family = child[PersonData.FamilyNumber];
+        var age = child[PersonData.PersonAge];
+        var count = world.Neighbors.Count;
+        var name = world.SimDisplayName(child);
+        System.Text.Json.JsonElement Run(string op, object args)
+        {
+            var response = server.HandleJson(op, args);
+            Assert.True(response.GetProperty("ok").GetBoolean(), response.ToString());
+            return response.GetProperty("result");
+        }
+        System.Text.Json.JsonElement Cheat(string code) => Run("cheat", new { code });
+        Run("selectSim", new { objectID = child.Id });
+        var draft = Cheat("edit_char");
+        Assert.Equal("child", draft.GetProperty("age").GetString());
+        Assert.Equal(name, draft.GetProperty("name").GetString());
+        var skin = draft.GetProperty("skin").GetString();
+        var catalog = Run("appearanceCatalog", new { gender = draft.GetProperty("gender").GetString(), age = "child", skin });
+        var member = new
+        {
+            name = "Robin", bio = "A new bio", skin, personality = new[] { 200, 400, 600, 800, 500 },
+            headChoice = catalog.GetProperty("heads")[1].GetProperty("id").GetString(),
+            bodyChoice = catalog.GetProperty("bodies")[1].GetProperty("id").GetString()
+        };
+        Assert.False(server.HandleJson("editCharacter", new { objectID = child.Id, guid = 0, member }).GetProperty("ok").GetBoolean());
+        Assert.Equal(name, world.SimDisplayName(child));
+        Run("editCharacter", new { objectID = child.Id, guid = draft.GetProperty("guid").GetUInt32(), member });
+        var after = Cheat("edit_char");
+        Assert.Equal("Robin", after.GetProperty("name").GetString());
+        Assert.Equal("A new bio", after.GetProperty("bio").GetString());
+        Assert.Equal(1, after.GetProperty("bodyIndex").GetInt32());
+        Assert.Equal(1, after.GetProperty("headIndex").GetInt32());
+        Assert.Equal(200, child[PersonData.NeatQuietPersonality]);
+        Assert.Equal(count, world.Neighbors.Count);
+        Assert.Equal(neighbor, child[PersonData.NeighborId]);
+        Assert.Equal(family, child[PersonData.FamilyNumber]);
+        Assert.Equal(age, child[PersonData.PersonAge]);
+        Assert.Same(child, world.ObjectById(child.Id));
+        Run("save", new { canonical = true });
+        Run("openLot", new { house = 5 });
+        world = server.World!;
+        child = world.WalkOrder.OfType<XPerson>().Single(p => p[PersonData.NeighborId] == neighbor);
+        Run("selectSim", new { objectID = child.Id });
+        var reopened = Cheat("edit_char");
+        Assert.Equal("Robin", reopened.GetProperty("name").GetString());
+        Assert.Equal("A new bio", reopened.GetProperty("bio").GetString());
+        Assert.Equal(1, reopened.GetProperty("bodyIndex").GetInt32());
+        Assert.Equal(1, reopened.GetProperty("headIndex").GetInt32());
+        Assert.Equal(200, child[PersonData.NeatQuietPersonality]);
+        Cheat("money 1200;rosebud;!;set_hour 0 15;autonomy 42;motives off;sim_speed 888");
+        Assert.Equal(3200, world.FamilyBudget!.ReadFamilyBudget());
+        Assert.Equal(0, world.Clock.Hour);
+        Assert.Equal(15, world.Clock.Minute);
+        Assert.Equal(42, child[PersonData.AutonomyLevel]);
+        Assert.False(world.MotivesEnabled);
+        Assert.Equal(888, world[SimulationGlobal.Speed]);
+        Cheat("motives on;pet_control on;visitor_control on;all_menus on;allow_inuse on;map_edit on");
+        Assert.True(world.MotivesEnabled && world.PetControl && world.VisitorControl && world.AllMenus && world.AllowInUse && world.MapEdit);
+        Cheat("ct toga 1");
+        Assert.Equal(8, child[PersonData.CurrentOutfit]);
+        foreach (var code in new[] { "money -1", "sim_speed 1001", "motives yes", "set_hour 25", "ct toga 9",
+                     "edit_size 0", "lot_border 64 64 64 64", "grow_grass 300", "crash", "fam_test 1", "core_dump" })
+            Assert.False(server.HandleJson("cheat", new { code }).GetProperty("ok").GetBoolean(), code);
+        Cheat("grow_grass 20;edit_size 8;lot_border 3 3 3 3");
+        Assert.Equal(3200, world.FamilyBudget.ReadFamilyBudget());
+        foreach (var (command, species) in new[] { ("dog_me", 2), ("cat_me", 4), ("person_me", 0), ("kid_me", 0) })
+        {
+            Cheat($"{command} {child.Id}");
+            server.BatchRun(30);
+            Answer(server, world, []);
+            world.DismissVisibleDialogRecords();
+            Assert.Equal(species, child[PersonData.Gender] & 6);
+            Assert.Equal(species, child.AnimatorBodyStringMode & 6);
+            Assert.Equal(neighbor, child[PersonData.NeighborId]);
+            Assert.Equal(family, child[PersonData.FamilyNumber]);
+            Assert.Equal("Robin", world.SimDisplayName(child));
+            Assert.Empty(world.ThreadErrors);
+        }
+        Run("selectSim", new { objectID = child.Id });
+        Cheat("magic_book");
+        Assert.Contains(world.DialogRecords, dialog => dialog.BookMode == 0);
+    }
 }

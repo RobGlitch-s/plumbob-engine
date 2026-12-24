@@ -9,6 +9,7 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class FloorShadowTests
 {
     [Fact]

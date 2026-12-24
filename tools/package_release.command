@@ -5,7 +5,7 @@
 #   tools/package_release.command [VERSION]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${1:-0.9.19}"
+version="${1:-0.9.20}"
 build="$(date +%Y%m%d%H%M)"
 dist="$root/dist"
 target_app="$dist/Plumbob Engine.app"

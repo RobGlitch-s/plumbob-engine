@@ -491,6 +491,7 @@ internal sealed class InputScript
                     _held = keys;
                     live.ScriptDeleteModifier = _held.Contains("ctrl") || _held.Contains("alt");
                     live.ScriptCtrlModifier = _held.Contains("ctrl");
+                    live.ScriptAltModifier = _held.Contains("alt");
                     live.ScriptShiftModifier = _held.Contains("shift");
                     return new Action.None();
                 }

@@ -1171,7 +1171,7 @@ public sealed partial class LotRenderer
         _foundationSideBrush = key;
     }
 
-    public void UpdatePlacement(PlacementPreview? preview)
+    public void UpdatePlacement(PlacementPreview? preview, Vector2 subTileOffset = default)
     {
         if (preview is null || Scene is null || SceneRoot is null)
         {
@@ -1181,7 +1181,7 @@ public sealed partial class LotRenderer
         }
 
         PlacementIsValid = preview.Valid;
-        List<PlacementPreview.TileDiamond> diamonds = preview.TileDiamonds(Scene);
+        List<PlacementPreview.TileDiamond> diamonds = preview.TileDiamonds(Scene, subTileOffset);
         var lower = new List<TerrainVertex>(diamonds.Count * 24);
         var upper = new List<TerrainVertex>();
         var yellow = new Vector4(1f, 1f, 0f, 1f);

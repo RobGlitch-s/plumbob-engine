@@ -641,7 +641,10 @@ internal sealed partial class LiveController
                             _snappedPlacementDirection = null;
                         }
 
-                        Renderer.UpdatePlacement(preview);
+                        var subTileOffset = new Vector2(
+                            (pendingPlacement.Key.PlacementX - pendingPlacement.Key.Tile.PlacementX) / 16f,
+                            (pendingPlacement.Key.PlacementY - pendingPlacement.Key.Tile.PlacementY) / 16f);
+                        Renderer.UpdatePlacement(preview, subTileOffset);
                         if (desired.Target.IsCatalog && preview.WallArt is { } wallArt &&
                             _previewMount != (desired.Target.CatalogGuid, wallArt))
                         {
@@ -1590,8 +1593,9 @@ internal sealed partial class LiveController
             DismissMenu();
         }
 
+        _mapEdit = state.JsonBool("mapEdit") == true;
         _simIDs = sims
-            .Where(static s => s.JsonBool("household") == true && s.JsonInt("id").HasValue)
+            .Where(static s => (s.JsonBool("household") == true || s.JsonBool("controllable") == true) && s.JsonInt("id").HasValue)
             .Select(static s => s.JsonInt("id")!.Value)
             .ToList();
         var nextLotSims = new Dictionary<int, LotSimInfo>();

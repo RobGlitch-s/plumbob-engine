@@ -42,7 +42,7 @@ internal sealed partial class SimulationServer
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
-    private static double TickIntervalSeconds(int speed) => speed switch
+    private double TickIntervalSeconds(int speed) => customSimSpeed is short rate ? (172.0 - 171.0 * rate / 1000.0) / 1000.0 : speed switch
     {
         3 => (172.0 - 171.0 * 924.0 / 1000.0) / 1000.0,
         10 => (172.0 - 171.0 * 994.0 / 1000.0) / 1000.0,
@@ -918,7 +918,7 @@ internal sealed partial class SimulationServer
             away = IsVisitingAwayLot,
             simless = world is not null && world[SimulationGlobal.SimlessBuildMode] != 0,
             loadError,
-            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "biography", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "sampleCatalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "needsDecay", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "sharpPortraits", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit" }
+            commands = new[] { "state", "audio", "audioEvent", "audioStopOwner", "audioEnded", "audioVolume", "audioState", "editCharacter", "modeMusic", "speed", "blockSimulator", "tutorialInfo", "uiButton", "relationshipPopup", "biography", "tutorialPanelCheck", "step", "scene", "stream", "sceneAck", "selectSim", "setMotive", "menu", "groundMenu", "groundInteract", "interact", "catalog", "sampleCatalog", "catalogPage", "buyCatalogViews", "buildCatalogPage", "previewObject", "buildCursor", "pieHeadPreview", "buyObject", "sellObject", "moveObject", "architecture", "architectureBatch", "wallPreview", "foundationPreview", "roof", "undo", "redo", "cancelAction", "dialogResponse", "genericSimsCallPersonPicker", "appearanceCatalog", "appearancePreview", "createHousehold", "moveInFamily", "neighborhood", "saveBackups", "restoreBackup", "outfitChoices", "outfitPreview", "needsDecay", "freeWill", "fanSeasonsOptions", "fanSeasonsCalendar", "cheat", "pictureInPicture", "sharpPortraits", "voxelMap", "walls", "cutaway", "roofs", "cameraOrientation", "level", "view", "viewScrolling", "cursorObjectCreated", "tutorialResetState", "save", "load", "travelFilter", "plugins", "pluginPanels", "pluginAction", "warmup", "openLot", "closeLot", "quit" }
                 .Concat(testFixtureEnabled ? ["setTestPersonTile", "testTileContents"] : []).ToArray(),
         });
         if (world is not null)
@@ -1308,6 +1308,8 @@ internal sealed partial class SimulationServer
     {
         var saved = false;
         var hadOpenWorld = world is not null;
+        customSimSpeed = null;
+        fameUi = null;
         if (save && world is not null && lot is not null)
         {
             SaveLotToSlot("manual", isCanonical: false, saveLot: true);
@@ -1490,7 +1492,7 @@ internal sealed partial class SimulationServer
         audio?.SetSimulationSpeed(speed);
         audio?.SetSimulationPaused(speed == 0, blockingDialog);
         if (world is not { } current) return;
-        if (speed > 0) current[SimulationGlobal.Speed] = speed switch { 3 => 924, 10 => 994, _ => 760 };
+        if (speed > 0) current[SimulationGlobal.Speed] = customSimSpeed ?? (short)(speed switch { 3 => 924, 10 => 994, _ => 760 });
         current[SimulationGlobal.Paused] = (short)(speed == 0 ? 1 : 0);
     }
 

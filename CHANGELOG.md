@@ -2,6 +2,22 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.20] - 2026-12-24
+
+### Free placement
+
+- Hold **Alt** (**Option** on Mac) while placing or moving an object to position it freely in steps of 1/16 of a tile. Release it to return to the grid. Doors, windows, wall-mounted items and stairs stay on the grid.
+
+### Sim editor
+
+- Select a Sim at home and enter `edit_char` in the cheat console to change their name, biography, personality, skin tone, head or outfit. The game pauses while you edit.
+
+### Classic cheats
+
+- Many more original cheats work in the console, including `money`, `motives`, `sim_speed`, `all_menus`, `visitor_control`, `pet_control`, `lot_size` and `map_edit`. Type `help` for the full list.
+- Turn a Sim into an adult, child, dog or cat with `transform_me`, or open their spellbook with `magic_book`.
+- In a neighborhood, use `move_lots` to rearrange lots until you leave the map, or `show_zones` to outline residential and community lots.
+
 ## [0.9.19] - 2026-12-23
 
 ### Ambient sound and weather

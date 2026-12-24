@@ -821,7 +821,7 @@ public sealed partial class LotRenderer
             }
         }
 
-        if (!shadowDepthOnly && ShowsPlacement && _buildGridLevel1Buffer is not null && !scene.ViewingBasement)
+        if (!shadowDepthOnly && ShowsPlacement && BuildGridEnabled && _buildGridLevel1Buffer is not null && !scene.ViewingBasement)
         {
             var gridQuad = new Quad(new Vector4(origin.X, origin.Y, scale, scale), canvas);
             Bind(GPUContext.Program.Placement, GPUContext.DepthMode.Flat);
@@ -1050,7 +1050,7 @@ public sealed partial class LotRenderer
 
         void DrawLevel2BuildGridIfNeeded()
         {
-            if (shadowDepthOnly || !ShowsPlacement || drewLevel2BuildGrid || scene.SelectedLevel < 2 || _buildGridLevel2Buffer is null)
+            if (shadowDepthOnly || !ShowsPlacement || !BuildGridEnabled || drewLevel2BuildGrid || scene.SelectedLevel < 2 || _buildGridLevel2Buffer is null)
             {
                 return;
             }
@@ -1069,7 +1069,7 @@ public sealed partial class LotRenderer
 
         void DrawFoundationBuildGridIfNeeded()
         {
-            if (shadowDepthOnly || !ShowsPlacement || drewFoundationBuildGrid || _buildGridFoundationBuffer is null)
+            if (shadowDepthOnly || !ShowsPlacement || !BuildGridEnabled || drewFoundationBuildGrid || _buildGridFoundationBuffer is null)
             {
                 return;
             }

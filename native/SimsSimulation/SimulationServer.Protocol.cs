@@ -68,6 +68,19 @@ internal sealed partial class SimulationServer
                 if (world is not null) world[SimulationGlobal.LastGZButtonID] = (short)(lastButtonImage ?? 0);
                 result = new { recorded = true };
                 break;
+            case "toggleBuildTile":
+            {
+                int x = request.GetProperty("x").GetInt32(), y = request.GetProperty("y").GetInt32();
+                if (world?.MapEdit != true || speed != 0 || x is < 0 or >= 64 || y is < 0 or >= 64 ||
+                    lot == null || !LotTiles.Read(lot).InsideLot(x, y)) throw new ArgumentException("Invalid map edit.");
+                ChangeBuildFlags((tx, ty, buildable) => tx == x && ty == y ? !buildable : buildable);
+                Export();
+                result = State();
+                break;
+            }
+            case "editCharacter":
+                result = EditCharacter(request);
+                break;
             case "biography":
             {
                 short objectId = request.GetProperty("objectID").GetInt16();
@@ -181,6 +194,7 @@ internal sealed partial class SimulationServer
                 var requestedSpeed = request.TryGetProperty("value", out var speedValue) && speedValue.ValueKind == JsonValueKind.Number && speedValue.TryGetInt32(out var requested) ? requested : 0;
                 if (!testFixtureEnabled && (world is null || world[SimulationGlobal.SimlessBuildMode] != 0) && requestedSpeed > 0)
                     requestedSpeed = 0;
+                if (requestedSpeed > 0 && speed > 0 && requestedSpeed != speed) customSimSpeed = null;
                 if (autoSpeedSaved > -1)
                     autoSpeedSaved = requestedSpeed > 0 ? requestedSpeed : -1;
                 if (HasBlockingDialog(world))
@@ -426,7 +440,7 @@ internal sealed partial class SimulationServer
             case "selectSim":
                 var requestedSim = request.TryGetProperty("objectID", out var simValue) && simValue.ValueKind == JsonValueKind.Number && simValue.TryGetInt16(out var sim)
                     ? sim : throw new ArgumentException("objectID must be a person object ID.");
-                if (world?.ObjectById(requestedSim) is not XPerson requestedPerson || !IsHouseholdPerson(requestedPerson))
+                if (world?.ObjectById(requestedSim) is not XPerson requestedPerson || !CanSelectPerson(requestedPerson))
                     throw new ArgumentException("Select a Sim in the active household");
                 var selectionChanged = selectedSim != requestedSim;
                 selectedSim = requestedSim;
@@ -1281,8 +1295,7 @@ internal sealed partial class SimulationServer
 
                 string[] knownCheats =
                 [
-                    "rosebud", "klapaucius", "motherlode", "move_objects", "autonomy", "set_hour",
-                    "water_tool", "map_edit", "magic_tokens", "nessie", "cars",
+                    .. ClassicCheats.Entries.Select(e => e.Name.Split(' ')[0]),
                     .. (plugins?.CheatCommands ?? []),
                     "help"
                 ];
@@ -1339,6 +1352,12 @@ internal sealed partial class SimulationServer
                             lastResult = new { applied = true, code = cmd, amount = 100000, budget = budget.ReadFamilyBudget() };
                             break;
                         }
+                        case "edit_char":
+                        {
+                            if (tokens.Length != 1) throw new ArgumentException("Cheat Error: Usage: edit_char");
+                            lastResult = EditCharacter();
+                            break;
+                        }
                         case "move_objects":
                         {
                             if (tokens.Length != 2 ||
@@ -1358,6 +1377,8 @@ internal sealed partial class SimulationServer
                                 throw new ArgumentException("Cheat Error: Usage: autonomy <0-100>");
                             if (world is null) throw new InvalidOperationException("There is no loaded native lot.");
                             world.AutonomyForced = level > 0;
+                            foreach (var person in world.WalkOrder.OfType<XPerson>())
+                                person[PersonData.AutonomyLevel] = (short)level;
                             Export();
                             lastResult = new { applied = true, code = $"autonomy {level}", autonomy = level, freeWill = world.AutonomyForced };
                             break;
@@ -1366,13 +1387,13 @@ internal sealed partial class SimulationServer
                         {
                             if ((tokens.Length is not (2 or 3)) ||
                                 !int.TryParse(tokens[1], out var parsedHour) ||
-                                parsedHour is < 1 or > 24)
-                                throw new ArgumentException("Cheat Error: Usage: set_hour <1-24> [0-59]");
+                                parsedHour is < 0 or > 24)
+                                throw new ArgumentException("Cheat Error: Usage: set_hour <0-24> [0-59]");
                             int? parsedMinute = null;
                             if (tokens.Length == 3)
                             {
                                 if (!int.TryParse(tokens[2], out var m) || m is < 0 or > 59)
-                                    throw new ArgumentException("Cheat Error: Usage: set_hour <1-24> [0-59]");
+                                    throw new ArgumentException("Cheat Error: Usage: set_hour <0-24> [0-59]");
                                 parsedMinute = m;
                             }
                             if (world is null) throw new InvalidOperationException("There is no loaded native lot.");
@@ -1409,16 +1430,29 @@ internal sealed partial class SimulationServer
                             lastResult = new { applied = true, code = "water_tool" };
                             break;
                         }
+                        case "kid_me":
+                        case "person_me":
+                        case "dog_me":
+                        case "cat_me":
+                        case "magic_book":
+                        case "cook_book":
+                        case "ct":
+                        case "fame_ui":
+                        case "alt_add":
+                        case "money":
+                        case "sim_speed":
+                        case "motives":
+                        case "allow_inuse":
+                        case "all_menus":
+                        case "visitor_control":
+                        case "pet_control":
                         case "map_edit":
-                        {
-                            if (tokens.Length != 2 ||
-                                (!string.Equals(tokens[1], "on", StringComparison.OrdinalIgnoreCase) &&
-                                 !string.Equals(tokens[1], "off", StringComparison.OrdinalIgnoreCase)))
-                                throw new ArgumentException("Cheat Error: Usage: map_edit <on|off>");
-                            var enabled = string.Equals(tokens[1], "on", StringComparison.OrdinalIgnoreCase);
-                            lastResult = new { applied = true, code = enabled ? "map_edit on" : "map_edit off", mapEdit = enabled };
+                        case "grow_grass":
+                        case "lot_size":
+                        case "lot_border":
+                        case "edit_size":
+                            lastResult = ApplyClassicCheat(cmd, tokens);
                             break;
-                        }
                         case "magic_tokens":
                         {
                             if (tokens.Length > 2)

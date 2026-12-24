@@ -47,8 +47,8 @@ internal sealed partial class LiveController
                         new Dictionary<string, object?>(StringComparer.Ordinal)
                         {
                             ["guid"] = target.CatalogGuid,
-                            ["x"] = tile.PlacementX,
-                            ["y"] = tile.PlacementY,
+                            ["x"] = resolved.PlacementX,
+                            ["y"] = resolved.PlacementY,
                             ["level"] = Renderer.ViewLevel,
                             ["direction"] = placementDirection,
                         });
@@ -76,8 +76,8 @@ internal sealed partial class LiveController
                     new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
                         ["objectID"] = obj.Id,
-                        ["x"] = tile.PlacementX,
-                        ["y"] = tile.PlacementY,
+                        ["x"] = resolved.PlacementX,
+                        ["y"] = resolved.PlacementY,
                         ["level"] = Renderer.ViewLevel,
                         ["direction"] = placementDirection,
                     });
@@ -935,7 +935,7 @@ internal sealed partial class LiveController
         ushort mods = SDL_GetModState();
         bool shiftHeld = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
         bool ctrlHeld = (mods & SDL_KMOD_CTRL) != 0 || ScriptDeleteModifier;
-        short grassStep = (shiftHeld || ctrlHeld) ? (short)32 : (short)-32;
+        short grassStep = (shiftHeld || ctrlHeld) ? _grassIncrement : (short)-_grassIncrement;
         try
         {
             List<ArchitectureCommandRequest> requests = TerrainBrushRequest.MakeStroke(
@@ -1064,7 +1064,7 @@ internal sealed partial class LiveController
                 ushort mods = SDL_GetModState();
                 bool shiftHeld = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
                 bool ctrlHeld = (mods & SDL_KMOD_CTRL) != 0 || ScriptDeleteModifier;
-                short grassStep = (shiftHeld || ctrlHeld) ? (short)32 : (short)-32;
+                short grassStep = (shiftHeld || ctrlHeld) ? _grassIncrement : (short)-_grassIncrement;
                 bool smooth = (mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower) && ctrlHeld;
                 List<ArchitectureCommandRequest> requests;
                 if ((mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower)
@@ -1685,27 +1685,41 @@ internal sealed partial class LiveController
         (Ui.BuildMode && Ui.Build.ObjectTool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window or OriginalBuildObjectTool.Fireplace)
         || (target.IsPlaced && target.PlacedObject?.CatalogCategory is 8 or 9 or 12);
 
-    private (GroundTile Tile, int? WallDirection, int? DiagonalFacing)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target)
+    private bool IsStairPlacementTarget(BuySelection.SelectionTarget target) =>
+        (Ui.BuildMode && Ui.Build.ObjectTool == OriginalBuildObjectTool.Stairs)
+        || (target.IsPlaced && target.PlacedObject?.CatalogCategory == 10);
+
+    private (GroundTile Tile, int PlacementX, int PlacementY, int? WallDirection, int? DiagonalFacing)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target)
     {
         var portal = IsWallPortalPlacementTarget(target);
         var painting = target.IsPlaced ? target.PlacedObject?.WallArt == true :
             _previewMount is { } mount && mount.Guid == target.CatalogGuid ? mount.WallArt : Ui.Buy.SelectedItem?.WallArt == true;
         if ((portal || painting) && Renderer.WallAt(Simd(point), SimdCanvas) is { } wall && wall.Level == Renderer.ViewLevel)
         {
+            var wallTile = new GroundTile(wall.X, wall.Y);
             if (wall.Edge is 0x10 or 0x20 && wall.Side is int side &&
                 (painting || target.PlacedObject?.CatalogCategory is 8 or 9 ||
                  Ui.Build.ObjectTool is OriginalBuildObjectTool.Door or OriginalBuildObjectTool.Window))
             {
                 var facing = side switch { 2 => 1, 3 => 4, 4 => 16, _ => 64 };
-                return (new GroundTile(wall.X, wall.Y), null, facing);
+                return (wallTile, wallTile.PlacementX, wallTile.PlacementY, null, facing);
             }
             if (portal && wall.Edge is null && wall.Direction is >= 0 and <= 3)
-                return (new GroundTile(wall.X, wall.Y), wall.Direction, null);
+                return (wallTile, wallTile.PlacementX, wallTile.PlacementY, wall.Direction, null);
         }
 
-        return Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } ground
-            ? (ground, null, null)
-            : null;
+        if (Renderer.FloorHitAt(Simd(point), SimdCanvas) is not { } hit)
+        {
+            return null;
+        }
+
+        bool offGrid = IsAltHeld() && !portal && !painting && !IsStairPlacementTarget(target);
+        return (
+            hit.Tile,
+            offGrid ? hit.PlacementX : hit.Tile.PlacementX,
+            offGrid ? hit.PlacementY : hit.Tile.PlacementY,
+            null,
+            null);
     }
 
     private void UpdatePlacement(CGPoint point)
@@ -1718,7 +1732,9 @@ internal sealed partial class LiveController
         var currentTarget = Ui.Buy.Selection.Target;
         var resolvedTarget = currentTarget is { } activeTarget
             ? ResolveObjectPlacementTarget(point, activeTarget)
-            : (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } fallbackTile ? (fallbackTile, (int?)null, (int?)null) : null);
+            : (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } fallbackTile
+                ? (fallbackTile, fallbackTile.PlacementX, fallbackTile.PlacementY, (int?)null, (int?)null)
+                : null);
 
         bool insufficientFunds = Ui.Buy.Selected is not null
             && (Ui.SelectedCatalogPrice ?? 0) > (Ui.Gameplay.State?.Budget ?? 0);
@@ -1809,6 +1825,8 @@ internal sealed partial class LiveController
         var key = new PlacementKey(
             target,
             resolved.Tile,
+            resolved.PlacementX,
+            resolved.PlacementY,
             Ui.Buy.Direction,
             Renderer.SceneRevisionNumber,
             Renderer.ViewLevel,
@@ -1847,8 +1865,8 @@ internal sealed partial class LiveController
 
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["x"] = key.Tile.PlacementX,
-            ["y"] = key.Tile.PlacementY,
+            ["x"] = key.PlacementX,
+            ["y"] = key.PlacementY,
             ["level"] = key.Level,
             ["direction"] = key.Direction,
         };
@@ -1887,7 +1905,19 @@ internal sealed partial class LiveController
         }
 
         SyncDisposePanel();
-        if (Ui.BuildMode && !Ui.ObjectEditing)
+        if (Ui.ObjectEditing)
+        {
+            bool offGrid = IsAltHeld();
+            if (offGrid != _lastOffGridModifier)
+            {
+                _lastOffGridModifier = offGrid;
+                if (Pointer is { } pointer)
+                {
+                    UpdatePlacement(pointer);
+                }
+            }
+        }
+        else if (Ui.BuildMode)
         {
             ushort mods = SDL_GetModState();
             if (ScriptShiftModifier)
@@ -2009,11 +2039,11 @@ internal sealed partial class LiveController
                 ["doorWindowTool"] = true,
             });
         }
-        else if (tool == OriginalBuildObjectTool.Plants && EffectiveViewLevel != 1)
+        else if (_autoLevel && tool == OriginalBuildObjectTool.Plants && EffectiveViewLevel != 1)
         {
             SelectStory(1, doorWindowTool: false);
         }
-        else if (tool == OriginalBuildObjectTool.Stairs && Renderer.StoryCount > 1 && (EffectiveViewLevel < 2 || EffectiveRoofsVisible))
+        else if (_autoLevel && tool == OriginalBuildObjectTool.Stairs && Renderer.StoryCount > 1 && (EffectiveViewLevel < 2 || EffectiveRoofsVisible))
         {
             SelectStory(Math.Max(2, EffectiveViewLevel), doorWindowTool: false);
         }

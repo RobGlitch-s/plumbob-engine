@@ -33,6 +33,8 @@ internal sealed partial class LiveController
     private readonly record struct PlacementKey(
         BuySelection.SelectionTarget Target,
         GroundTile Tile,
+        int PlacementX,
+        int PlacementY,
         int Direction,
         long Revision,
         int Level,
@@ -242,6 +244,7 @@ internal sealed partial class LiveController
     private (bool Deleting, ushort Pattern, HashSet<LotScene.WallSide> Visited)? _wallpaperStroke;
     private int? _lastWallpaperCursorDirection;
     private ushort _lastBuildModifiers;
+    private bool _lastOffGridModifier;
     private TerrainBrushMode? _terrainStrokeMode;
     private CGPoint? _terrainStrokeStartPoint;
     private string? _terrainStrokeID;
@@ -432,6 +435,7 @@ internal sealed partial class LiveController
     private bool _scriptDeleteModifier;
     public bool ScriptCtrlModifier { get; set; }
     public bool ScriptShiftModifier { get; set; }
+    public bool ScriptAltModifier { get; set; }
     private double _lastTutorialPanelCheck;
     private LotZoom? _simulatorZoom;
     private string? _simulatorMode;

@@ -105,7 +105,8 @@ internal sealed partial class LiveController
     {
         if (!string.IsNullOrWhiteSpace(code))
         {
-            _ = Send("cheat", new Dictionary<string, object?> { ["code"] = code });
+            _pendingCheatQueue.Enqueue(code);
+            DispatchNextCheatCommand();
         }
     }
 
@@ -935,7 +936,7 @@ internal sealed partial class LiveController
 
             if (PressCatalogSearch(point) || PressEyedropper(point)) return;
 
-            if (deleting && DeleteBuildObject(point))
+            if (deleting && (!Ui.ObjectEditing || Ui.Buy.Selection.Target is null) && DeleteBuildObject(point))
             {
                 PrimaryGesture = false;
                 return;
@@ -1833,6 +1834,10 @@ internal sealed partial class LiveController
                             break;
                     }
                 }
+                else if (_mapEdit && Renderer.Speed == 0 && Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } mapTile)
+                {
+                    _ = Send("toggleBuildTile", new Dictionary<string, object?> { ["x"] = mapTile.X, ["y"] = mapTile.Y });
+                }
                 else if (Ui.ObjectEditing && Renderer.Speed == 0)
                 {
                     EditObject(point);
@@ -2634,6 +2639,7 @@ internal sealed partial class LiveController
             if ((DeleteModifier || ScriptDeleteModifier)
                 && (string.Equals(HoverCursor, "Arrow", StringComparison.Ordinal) || string.Equals(HoverCursor, "SimsMove", StringComparison.Ordinal))
                 && Ui.BuildMode && Ui.Build.TerrainMode is null
+                && (!Ui.ObjectEditing || Ui.Buy.Selection.Target is null)
                 && Pointer is { } point
                 && Ui.PieMenu is null && Ui.GameDialog is null
                 && Local(point).Y < LogicalCanvas.Height - 150

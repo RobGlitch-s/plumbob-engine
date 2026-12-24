@@ -9,6 +9,7 @@ using Xunit;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class Wave15PerfAndSearchTests
 {
     private static byte[] Operand(byte mode, bool explicitTarget = false, byte owner = 0, byte data = 0, int guid = 0, byte local = 0) =>

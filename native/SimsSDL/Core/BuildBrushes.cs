@@ -10,9 +10,11 @@ public readonly record struct GroundTile(int X, int Y)
     public int PlacementY => Y * 16 + 8;
 }
 
-public readonly record struct FloorTileHit(GroundTile Tile, int Half)
+public readonly record struct FloorTileHit(GroundTile Tile, int Half, int SubX = 8, int SubY = 8)
 {
     public ushort Style => Half == 1 ? (ushort)1 : Half == 4 ? (ushort)2 : (ushort)0;
+    public int PlacementX => Tile.X * 16 + SubX;
+    public int PlacementY => Tile.Y * 16 + SubY;
 }
 
 public sealed class GroundTilePicker
@@ -104,13 +106,13 @@ public sealed class GroundTilePicker
             {
                 int raised = firstLift > secondLift ? first : first + 1;
                 int lowered = raised == first ? first + 1 : first;
-                if (InHalf(start, raised, point + new Vector2(0f, MathF.Max(firstLift, secondLift))))
+                if (HalfLocal(start, raised, point + new Vector2(0f, MathF.Max(firstLift, secondLift))) is { } raisedLocal)
                 {
-                    return new FloorTileHit(tile, raised);
+                    return MakeHit(tile, raised, raisedLocal);
                 }
 
-                return InHalf(start, lowered, point + new Vector2(0f, MathF.Min(firstLift, secondLift)))
-                    ? new FloorTileHit(tile, lowered)
+                return HalfLocal(start, lowered, point + new Vector2(0f, MathF.Min(firstLift, secondLift))) is { } loweredLocal
+                    ? MakeHit(tile, lowered, loweredLocal)
                     : null;
             }
         }
@@ -135,14 +137,37 @@ public sealed class GroundTilePicker
             : diag == 16
                 ? (local.X + local.Y <= 1f ? 3 : 4)
                 : 0;
-        return new FloorTileHit(tile, half);
+        return MakeHit(tile, half, local);
     }
 
-    private bool InHalf(int start, int half, Vector2 p)
+    private static FloorTileHit MakeHit(GroundTile tile, int half, Vector2 local) =>
+        new(
+            tile,
+            half,
+            Math.Clamp((int)MathF.Floor(local.X * 16f), 0, 15),
+            Math.Clamp((int)MathF.Floor(local.Y * 16f), 0, 15));
+
+    private Vector2? HalfLocal(int start, int half, Vector2 p)
     {
         int[] corners = FloorBrushRectangle.HalfCorners(half);
-        return Coordinates(_vertices[start + corners[0]], _vertices[start + corners[1]], _vertices[start + corners[2]], p) is not null;
+        if (Coordinates(_vertices[start + corners[0]], _vertices[start + corners[1]], _vertices[start + corners[2]], p) is not { } w)
+        {
+            return null;
+        }
+
+        Vector2 c0 = CornerLocal(corners[0]);
+        Vector2 c1 = CornerLocal(corners[1]);
+        Vector2 c2 = CornerLocal(corners[2]);
+        return c0 * (1f - w.X - w.Y) + c1 * w.X + c2 * w.Y;
     }
+
+    private static Vector2 CornerLocal(int corner) => corner switch
+    {
+        1 => new Vector2(1f, 0f),
+        2 or 3 => new Vector2(1f, 1f),
+        4 => new Vector2(0f, 1f),
+        _ => Vector2.Zero,
+    };
 
     private static Vector2? Coordinates(
         LotScene.TerrainVertex a,

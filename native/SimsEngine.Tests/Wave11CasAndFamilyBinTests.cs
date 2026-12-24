@@ -6,6 +6,7 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class Wave11CasAndFamilyBinTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();

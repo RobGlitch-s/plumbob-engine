@@ -422,8 +422,13 @@ internal sealed partial class SimulationServer
         (person[PersonData.IsGhost] & 1) == 0 &&
         ActiveFamily()?.Members.Contains(PersonGuid(person)) == true;
 
+    private bool CanSelectPerson(XPerson person) => IsHouseholdPerson(person) ||
+        (world?.VisitorControl == true && person[PersonData.PersonType] == 0 && person[PersonData.IsGhost] == 0 &&
+         person[ObjectData.Hidden] == 0 && person.Position.X >= 0 && person.Position.Y >= 0 &&
+         (IsControllableHuman(person) || world.PetControl));
+
     private bool IsValidSelectedSim(SimulationWorld? target, short simId) =>
-        simId > 0 && target?.ObjectById(simId) is XPerson p && IsHouseholdPerson(p);
+        simId > 0 && target?.ObjectById(simId) is XPerson p && CanSelectPerson(p);
 
     private bool ReconcileSelectedSim(SimulationWorld target)
     {
@@ -621,6 +626,8 @@ internal sealed partial class SimulationServer
 
     private bool IsFamePanelEligible(XPerson person)
     {
+        if (fameUi is bool enabled) return enabled && IsControllableHuman(person) && person[PersonData.PersonType] == 0 &&
+            PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) && HasSuperstarPack();
         if (person[PersonData.PersonType] is < 0 or > 1 || person[PersonData.FameScore] <= 0 || !HasSuperstarPack()) return false;
         var career = world?.CareerHost as CareerCatalog;
         var jobType = person[PersonData.JobType];
@@ -775,6 +782,7 @@ internal sealed partial class SimulationServer
         roofTrimColor = lot is null ? null : (int?)LotRoofPlan.Read(lot).TrimColor,
         roofSelected = SelectedRoofState(),
         simlessBuildMode = world is not null && world[SimulationGlobal.SimlessBuildMode] != 0,
+        mapEdit = world?.MapEdit == true,
         canUndo = undoStack.Count > 0,
         canRedo = redoStack.Count > 0,
         viewLevel,
@@ -865,6 +873,7 @@ internal sealed partial class SimulationServer
             tooltipName = world!.SimDisplayName(person),
             neighborID = (int)person[PersonData.NeighborId],
             household = IsHouseholdPerson(person),
+            controllable = CanSelectPerson(person),
             child = PersonAgeCategory.IsChild(person),
             mood = (short)person[Motive.Mood],
             personType = (int)person[PersonData.PersonType],
@@ -1144,7 +1153,7 @@ internal sealed partial class SimulationServer
         token = $"native-{person.Id}-{action.Sequence}",
         active = active && person[PersonData.RoutingComplete] != 0,
         visible = true,
-        cancellable = person[PersonData.Gender] < 2,
+        cancellable = person[PersonData.Gender] < 2 || world!.PetControl,
         cancelRequested = (action.Flags & 0x100) != 0 ||
             world!.InteractionLifecycle.ExitRequested(person, action.Sequence) ||
             (active && person.ActiveActionCancelRequested),

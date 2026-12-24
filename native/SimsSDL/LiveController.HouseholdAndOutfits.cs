@@ -448,8 +448,50 @@ internal sealed partial class LiveController
         }
     }
 
+    private string? _editCharacterRequest;
+    private int _editorSpeed;
+
+    private void OpenCharacterEditor(IReadOnlyDictionary<string, JsonElement> data)
+    {
+        _editorSpeed = Renderer.Speed;
+        if (_editorSpeed > 0) SendSpeed(0);
+        OpenHouseholdCreationOverlay(_currentHouse ?? 0);
+        var creation = Ui.HouseholdCreation!;
+        creation.SaveExisting = member =>
+        {
+            if (_editCharacterRequest != null) return;
+            _editCharacterRequest = Send("editCharacter", new Dictionary<string, object?>
+            {
+                ["guid"] = data["guid"].GetUInt32(), ["objectID"] = data["objectID"].GetInt32(), ["member"] = member
+            });
+            if (_editCharacterRequest != null) creation.BeginSubmission();
+            else creation.Failed("Could not save this Sim.");
+        };
+        creation.EditExisting(data);
+        RequestHouseholdAppearanceCatalog(data["gender"].GetString()!, data["age"].GetString()!, data["skin"].GetString()!, creation);
+    }
+
+    private void CloseCharacterEditor()
+    {
+        Ui.HouseholdCreation?.ClearPreview?.Invoke();
+        Ui.HouseholdCreation = null;
+        _queuedAppearanceCatalogRequest = null;
+        _queuedAppearancePreviewRequest = null;
+        _pendingHouseholdPreviewRequest = null;
+        _deferredAppearanceCatalogRequest = null;
+        _pendingHouseholdAppearanceRequest = null;
+        _pendingAppearanceCatalogKey = null;
+        if (_editorSpeed > 0 && IsInLiveMode) SendSpeed(_editorSpeed);
+        _editorSpeed = 0;
+    }
+
     private void ConfirmCancelHouseholdCreation()
     {
+        if (Ui.HouseholdCreation?.SaveExisting != null)
+        {
+            if (_editCharacterRequest == null) CloseCharacterEditor();
+            return;
+        }
         if (Ui.HouseholdCreation is null)
         {
             return;
@@ -1616,6 +1658,11 @@ internal sealed partial class LiveController
 
         if (Ui.Neighborhood is { } neighborhood)
         {
+            if (neighborhood.MovingLots)
+            {
+                neighborhood.MoveLotClick(point, _canvas, Renderer.UIScale);
+                return true;
+            }
             if (neighborhood.ClickTravelFilter(point, _canvas, Renderer.UIScale))
             {
                 return true;
@@ -1803,6 +1850,11 @@ internal sealed partial class LiveController
 
         if (Ui.Neighborhood is not null || !HasActiveLot)
         {
+            if (key is Key.Escape && Ui.Neighborhood is { MovingLots: true } moving)
+            {
+                moving.MoveLots(false);
+                return true;
+            }
             if (key is Key.Escape && (_rezoneMode || _evictMode))
             {
                 _rezoneMode = false;

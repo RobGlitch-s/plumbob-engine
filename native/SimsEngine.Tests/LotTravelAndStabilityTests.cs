@@ -7,6 +7,7 @@ using Xunit;
 
 namespace SimsEngine.Tests;
 
+[Collection("Neighborhoods")]
 public sealed class LotTravelAndStabilityTests
 {
     private static string? LocateGameDirectory() => TestGameLocator.Locate();

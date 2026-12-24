@@ -351,7 +351,7 @@ public static class InteractionMenus
         InteractionMenuContext context)
     {
         // Pets only expose pie-menu interactions on Destination.iff (GUID 0x7C4).
-        if ((person.AnimatorBodyStringMode & 6) != 0)
+        if (!world.PetControl && (person.AnimatorBodyStringMode & 6) != 0)
         {
             var guid = (ushort)target.Definition[(int)ObjdField.Guid1] | ((uint)(ushort)target.Definition[(int)ObjdField.Guid2] << 16);
             if (target.TypeRecord?.Key != 0x7c4 && guid != 0x7c4u)

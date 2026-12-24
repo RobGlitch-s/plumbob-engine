@@ -522,14 +522,15 @@ public sealed class OriginalNeighborhoodOverlay
         CGRect hitRect,
         IReadOnlyList<OriginalGameplayOverlay.Image?> memberPortraits)
     {
-        public Manifest.Entry Entry { get; } = entry;
+        public Manifest.Entry Entry { get; set; } = entry;
         public OriginalGameplayOverlay.Image Closed { get; set; } = closed;
         public OriginalGameplayOverlay.Image Open { get; set; } = open;
         public double XOff { get; set; } = entry.XOff;
         public double BaseYOff { get; set; } = entry.BaseYOff;
         public double AddYOff { get; set; } = entry.AddYOff;
         public bool HasHighResThumbnail { get; set; }
-        public CGRect HitRect { get; } = hitRect;
+        public CGRect HitRect { get; set; } = hitRect;
+        public OriginalGameplayOverlay.Image? Zone { get; set; }
         public OriginalGameplayOverlay.Image? Highlight { get; init; }
         public IReadOnlyList<OriginalGameplayOverlay.Image?> MemberPortraits { get; } = memberPortraits;
     }
@@ -658,7 +659,7 @@ public sealed class OriginalNeighborhoodOverlay
     public string? Music { get; }
     public string? AmbientSound { get; }
     private readonly House[] _houses;
-    private readonly House[] _housesBackToFront;
+    private House[] _housesBackToFront;
     private readonly IReadOnlyList<Manifest.Entry> _entries;
 
     internal IReadOnlyList<Manifest.Entry> HouseEntries => _entries;
@@ -1504,6 +1505,76 @@ public sealed class OriginalNeighborhoodOverlay
             .Select(static e => e.FilterFlags ?? 0)
             .ToArray();
         _travelFilter = new ModeTravelFilter(_filterMasks, _filterPositions, communityFlags, _savedTravelFilter);
+    }
+
+    public bool ShowZones { get; set; }
+    public bool MovingLots { get; private set; }
+    private House? _movingHouse;
+
+    public void MoveLots(bool enabled)
+    {
+        MovingLots = enabled;
+        _movingHouse = null;
+    }
+
+    public void MoveLotClick(CGPoint point, CGSize canvas, float scale)
+    {
+        if (_movingHouse is not { } house)
+        {
+            int? id = HouseAt(point, canvas, scale);
+            _movingHouse = _houses.FirstOrDefault(item => item.Entry.House == id);
+            return;
+        }
+        var target = Logical(point, canvas, scale);
+        var rect = house.HitRect;
+        double x = target.X - rect.Width / 2, y = target.Y - rect.Height / 2;
+        if (x < 0 || y < 0 || x + rect.Width > _canvasWidth || y + rect.Height > _canvasHeight) return;
+        house.Entry = house.Entry with { X = (float)target.X, Y = (float)target.Y };
+        house.HitRect = new CGRect(x, y, rect.Width, rect.Height);
+        _housesBackToFront = _houses.OrderBy(h => h.Entry.Y).ThenBy(h => h.Entry.X).ThenBy(h => h.Entry.House).ToArray();
+        _movingHouse = null;
+        UpdateHover(point, canvas, scale);
+    }
+
+    private OriginalGameplayOverlay.Image ZoneOutline(House house)
+    {
+        if (house.Highlight is { } existing) return existing;
+        if (house.Zone is { } cached) return cached;
+        int w = Math.Clamp((int)house.HitRect.Width, 4, 1024);
+        int h = Math.Clamp((int)house.HitRect.Height, 4, 1024);
+        var pixels = new byte[w * h * 4];
+        for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+        {
+            double d = 1 - Math.Abs((2.0 * i + 1) / w - 1) - Math.Abs((2.0 * j + 1) / h - 1);
+            if (d < 0 || d * h > 4) continue;
+            int k = (j * w + i) * 4;
+            pixels[k] = 110;
+            pixels[k + 1] = house.Entry.Residential ? (byte)255 : (byte)201;
+            pixels[k + 2] = house.Entry.Residential ? (byte)113 : (byte)255;
+            pixels[k + 3] = 232;
+        }
+        var image = OriginalGameplayOverlay.CreateImage(_device, w, h, pixels);
+        house.Zone = image;
+        return image;
+    }
+
+    public bool SetTravelFilter(int number)
+    {
+        if (number == 0)
+        {
+            _travelFilter = null;
+            return true;
+        }
+        var previous = _travelFilter;
+        if (_travelFilter == null) EnableTravelFilter();
+        if (_travelFilter == null || !_travelFilter.IsEnabled(number - 1))
+        {
+            _travelFilter = previous;
+            return false;
+        }
+        _travelFilter.Select(number - 1);
+        return true;
     }
 
     public int? TravelFilterMode => _travelFilter?.SelectedMask;
@@ -2385,9 +2456,10 @@ public sealed class OriginalNeighborhoodOverlay
             double closedH = house.Closed.Size.Height;
             double x = left + entry.X * factor + (house.XOff / 2.0 - closedW / 2.0) * scale;
             double y = top + entry.Y * factor + (house.BaseYOff / 2.0 - closedH / 2.0) * scale;
-            bool isHovered = HoveredHouse == entry.House;
-            if (isHovered && house.Highlight is { } highlight)
+            bool isHovered = HoveredHouse == entry.House || house == _movingHouse;
+            if (ShowZones || MovingLots || isHovered && house.Highlight != null)
             {
+                var highlight = ZoneOutline(house);
                 var rect = house.HitRect;
                 items.Add(new DrawItem(highlight, new CGRect(left + rect.X * factor, top + rect.Y * factor, rect.Width * factor, rect.Height * factor)));
             }
