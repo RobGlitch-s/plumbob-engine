@@ -231,6 +231,17 @@ public sealed class OriginalDialogOverlay
         ArgumentNullException.ThrowIfNull(font);
         ArgumentNullException.ThrowIfNull(content);
 
+        if (dialog.Caller == 0 && !dialog.Biography && !dialog.IsBookScreen && dialog.PhoneBook is null)
+        {
+            dialog = dialog with
+            {
+                Title = UiText.T(dialog.Title),
+                Message = UiText.T(dialog.Message),
+                Yes = dialog.Yes is null ? null : UiText.T(dialog.Yes),
+                No = dialog.No is null ? null : UiText.T(dialog.No),
+                Cancel = dialog.Cancel is null ? null : UiText.T(dialog.Cancel),
+            };
+        }
         dialog.Validate();
         Dialog = dialog;
         _currentMessageText = dialog.Message;

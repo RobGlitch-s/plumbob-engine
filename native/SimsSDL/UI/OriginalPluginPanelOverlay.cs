@@ -195,8 +195,8 @@ public sealed partial class OriginalPluginPanelOverlay
         if (description.Window is not null) _layout = new(description, _font, _values);
         _titleText = DisplayTitle();
         _title = OriginalGameplayOverlay.Text(_titleText, loadedTitleFont, device, TitleTextColor);
-        _close = OriginalGameplayOverlay.Text(closeLabel, loadedButtonFont, device, NormalTextColor);
-        _closeHover = OriginalGameplayOverlay.Text(closeLabel, loadedButtonFont, device, HoverTextColor);
+        _close = OriginalGameplayOverlay.Text(UiText.T(closeLabel), loadedButtonFont, device, NormalTextColor);
+        _closeHover = OriginalGameplayOverlay.Text(UiText.T(closeLabel), loadedButtonFont, device, HoverTextColor);
 
         foreach (var element in description.Elements)
         {
@@ -731,7 +731,7 @@ public sealed partial class OriginalPluginPanelOverlay
                     break;
                 case PanelDescription.Kind.CreationButton:
                 {
-                    var parts = _creationButton!.Draw(area, element.Text!, IconState(element));
+                    var parts = _creationButton!.Draw(area, UiText.T(element.Text!), IconState(element));
                     items.Add(parts.Face);
                     items.Add(parts.Label);
                     break;
@@ -776,7 +776,7 @@ public sealed partial class OriginalPluginPanelOverlay
                 {
                     bool hover = element.Id == Hovered;
                     items.Add(ClassicUi.CheckBox(area, Checked(element), hover));
-                    items.Add(_ui.Label(element.Text ?? "", new CGRect(area.X + 19, area.Y, area.Width - 19, area.Height),
+                    items.Add(_ui.Label(UiText.T(element.Text ?? ""), new CGRect(area.X + 19, area.Y, area.Width - 19, area.Height),
                         hover ? HoverTextColor : NormalTextColor));
                     break;
                 }

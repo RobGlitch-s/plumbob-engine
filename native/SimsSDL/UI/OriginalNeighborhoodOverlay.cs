@@ -2283,7 +2283,7 @@ public sealed class OriginalNeighborhoodOverlay
                 _bannerTipStartedAt = null;
                 try
                 {
-                    var image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(text, font));
+                    var image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(UiText.T(text), font));
                     _bannerTip = (action, text, image);
                 }
                 catch

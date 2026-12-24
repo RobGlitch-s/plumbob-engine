@@ -448,9 +448,9 @@ public sealed class SimulationBuildSaveE2ETests
         var sim = FirstHouseholdSim(world);
         var ctx = new TreeContext(world, sim, new StackFrame(0, [], [0, 0]));
 
-        var ex2C = Assert.Throws<SimulationException>(() =>
-            GenericSimsCallPrimitive.Execute(ctx, GenericCallOperand(0x2c)));
-        Assert.Equal(SimulationError.InvalidGlobalSimCall, ex2C.Error);
+        var ex2E = Assert.Throws<SimulationException>(() =>
+            GenericSimsCallPrimitive.Execute(ctx, GenericCallOperand(0x2e)));
+        Assert.Equal(SimulationError.InvalidGlobalSimCall, ex2E.Error);
 
         var ex99 = Assert.Throws<SimulationException>(() =>
             GenericSimsCallPrimitive.Execute(ctx, GenericCallOperand(99)));
@@ -465,7 +465,7 @@ public sealed class SimulationBuildSaveE2ETests
         world.ClockManager.SetTickEnabled(runner, true);
         DismissBlockingDialogs(server);
 
-        var badTree = BuildBhav(0, (1, BhavInstruction.ReturnTrue, BhavInstruction.ReturnFalse, GenericCallOperand(0x2c)));
+        var badTree = BuildBhav(0, (1, BhavInstruction.ReturnTrue, BhavInstruction.ReturnFalse, GenericCallOperand(0x2e)));
         var stack = TreeRunner.StartObjectTree(world, runner, new SingleTreeTable(4096, badTree), 4096, runner.Id, runner.Id, []);
         Assert.NotNull(stack);
         world.SavedExecutionStacks[runner.Id] = stack!;

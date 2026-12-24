@@ -352,7 +352,7 @@ public sealed partial class OriginalGameplayOverlay
                 if (!_pluginTooltips.TryGetValue(cacheKey, out var cached) ||
                     !string.Equals(cached.Text, widget.Tooltip, StringComparison.Ordinal))
                 {
-                    cached = (widget.Tooltip!, CreateImage(Device, PlacementTooltip.RasterizeHiDpi(widget.Tooltip!, _careerFont)));
+                    cached = (widget.Tooltip!, CreateImage(Device, PlacementTooltip.RasterizeHiDpi(UiText.T(widget.Tooltip!), _careerFont)));
                     _pluginTooltips[cacheKey] = cached;
                 }
                 var control = ResolvePluginWidgetRect(widget, canvas, top);

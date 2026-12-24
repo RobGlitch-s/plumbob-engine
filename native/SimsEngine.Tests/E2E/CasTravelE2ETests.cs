@@ -19,6 +19,70 @@ namespace SimsEngine.Tests.E2E;
 [Trait("Area", "CasTravel")]
 public sealed class CasTravelE2ETests
 {
+    [Fact]
+    public void NeighborVisitSaveAndReturnPreserveHostLot()
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5, 7), 5, 7);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var hostPath = Path.Combine(profile.UserData, "Houses", "House07.iff");
+        var before = File.ReadAllBytes(hostPath);
+
+        void Choose(string entry)
+        {
+            var objectID = server.State().GetProperty("selectedSim").GetInt16();
+            var menu = server.HandleJson("menu", new { objectID });
+            Assert.Contains(menu.GetProperty("result").EnumerateArray(),
+                item => item.TryGetProperty("entry", out var key) && key.GetString() == entry);
+            var answer = server.HandleJson("interact", new { objectID, plugin = "plumbob.visit", entry });
+            Assert.True(answer.GetProperty("ok").GetBoolean(), answer.ToString());
+        }
+
+        Choose("visit:7");
+        Assert.Equal(7, server.State().GetProperty("house").GetInt32());
+        Assert.True(server.HandleJson("save", new { slot = "visit", lot = true }).GetProperty("ok").GetBoolean());
+        Choose("goHome");
+        Assert.Equal(5, server.State().GetProperty("house").GetInt32());
+        Assert.Equal(before, File.ReadAllBytes(hostPath));
+    }
+
+    [Fact]
+    public void BusMapCancellationRestoresPausedAndRunningSpeeds()
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5, 7), 5, 7);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var phone = server.State().GetProperty("objects").EnumerateArray()
+            .First(o => o.GetProperty("name").GetString()?.Contains("Phone", StringComparison.OrdinalIgnoreCase) == true);
+        var objectID = phone.GetProperty("id").GetInt16();
+        foreach (var value in new[] { 3, 0, 1 })
+        {
+            Assert.True(server.HandleJson("speed", new { value }).GetProperty("ok").GetBoolean());
+            var answer = server.HandleJson("interact", new { objectID, plugin = "plumbob.visit", entry = "bus" });
+            Assert.True(answer.GetProperty("ok").GetBoolean(), answer.ToString());
+            Assert.Equal(0, server.State().GetProperty("speed").GetInt32());
+            Assert.True(server.HandleJson("busTravel", new { house = -1 }).GetProperty("ok").GetBoolean());
+            Assert.Equal(value, server.State().GetProperty("speed").GetInt32());
+        }
+    }
+
+    [Fact]
+    public void LightingPreviewLeavesSimulationTimeIntactAndEndsInLiveMode()
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var world = server.World!;
+        var actual = world.Clock.Hour * 60 + world.Clock.Minute;
+        Assert.True(server.HandleJson("view", new { editing = true }).GetProperty("ok").GetBoolean());
+        foreach (var minutes in new[] { 720, 1110, 1320 })
+        {
+            Assert.True(server.HandleJson("lightingPreview", new { minutes }).GetProperty("ok").GetBoolean());
+            Assert.Equal(minutes, SimsSimulation.SceneLighting.EffectiveMinutes(world));
+            Assert.Equal(actual, world.Clock.Hour * 60 + world.Clock.Minute);
+        }
+        Assert.True(server.HandleJson("view", new { editing = false }).GetProperty("ok").GetBoolean());
+        Assert.Null(SimsSimulation.SceneLighting.PreviewMinutes);
+        Assert.Equal(actual, SimsSimulation.SceneLighting.EffectiveMinutes(world));
+    }
+
     private static bool IsHousehold(XPerson person) =>
         person[PersonData.FamilyNumber] > 0 && person.TypeRecord is not null;
 

@@ -5,8 +5,5 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <!-- The NVIDIA shader compiler throws and catches C++ exceptions inside GPU calls; with .NET 9's
-         default CET shadow stack enforcement that terminates the process (crash in coreclr.dll). -->
-    <CETCompat>false</CETCompat>
   </PropertyGroup>
 </Project>

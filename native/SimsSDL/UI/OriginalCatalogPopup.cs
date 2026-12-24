@@ -187,7 +187,7 @@ public sealed class OriginalCatalogPopup
         _placementErrorImage = null;
         if (text is not null)
         {
-            _placementErrorImage = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(text, _placementFont));
+            _placementErrorImage = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(UiText.T(text), _placementFont));
         }
     }
 

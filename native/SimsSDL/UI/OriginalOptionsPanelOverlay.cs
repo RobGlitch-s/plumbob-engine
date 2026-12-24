@@ -525,7 +525,7 @@ public sealed partial class OriginalOptionsPanelOverlay
         }
 
         OriginalGameplayOverlay.Image MakeText(string text, SimsBitmapFont f, (byte R, byte G, byte B) color) =>
-            OriginalGameplayOverlay.CreateImage(_device, f.RasterizeHiDpi(text, color));
+            OriginalGameplayOverlay.CreateImage(_device, f.RasterizeHiDpi(UiText.T(text), color));
 
         List<OriginalGameplayOverlay.Image> MakeLines(string raw)
         {
@@ -533,7 +533,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             var wrapped = new List<string>();
             foreach (var paragraph in normalized.Split('\n'))
             {
-                var lines = _popupBodyFont.WrappedLines(paragraph, 357);
+                var lines = _popupBodyFont.WrappedLines(UiText.T(paragraph), 357);
                 if (lines.Count == 0)
                 {
                     wrapped.Add(string.Empty);
@@ -610,7 +610,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             : option.FallbackLabel();
         static double PlayWidth(PlayOption option) =>
             (option.IsColumnA() ? ResetTutorialX - SecondPlayColumnX : SecondPlayColumnX - FirstPlayColumnX) - PlayLabelInset - 2;
-        var playFont = AllPlayOptions.Any(o => o.Page() == Page.Play && _labelFont.TextWidth(Caption(o)) + 6 > PlayWidth(o))
+        var playFont = AllPlayOptions.Any(o => o.Page() == Page.Play && _labelFont.TextWidth(UiText.T(Caption(o))) + 6 > PlayWidth(o))
             ? _levelFont : _labelFont;
         foreach (var option in AllPlayOptions)
         {
@@ -713,7 +713,7 @@ public sealed partial class OriginalOptionsPanelOverlay
     }
 
     private OriginalGameplayOverlay.Image CreateTextImage(string text, SimsBitmapFont font, (byte R, byte G, byte B) color) =>
-        OriginalGameplayOverlay.CreateImage(_device, font.RasterizeHiDpi(text, color));
+        OriginalGameplayOverlay.CreateImage(_device, font.RasterizeHiDpi(UiText.T(text), color));
 
     public void SetPluginSubpagesFromContent(GameContent content)
     {
@@ -808,7 +808,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             }
         }
 
-        var wrapped = _popupBodyFont.WrappedLines(popupBody, 357);
+        var wrapped = _popupBodyFont.WrappedLines(UiText.T(popupBody), 357);
         var bodyLines = new List<OriginalGameplayOverlay.Image>(wrapped.Count);
         foreach (var line in wrapped)
         {
@@ -1480,7 +1480,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             }
             else
             {
-                image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(_tooltipText, _tooltipFont));
+                image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(UiText.T(_tooltipText), _tooltipFont));
                 _tooltipImage = (_tooltipText, image);
             }
 

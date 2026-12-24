@@ -30,7 +30,7 @@ internal sealed class ClassicPanelLayout
                 Kind.Checkbox => PlumbobUI.CheckInset,
                 _ => 0
             });
-            string text = item.Kind == Kind.Checkbox ? item.Text ?? "" : panel.DisplayText(item, values);
+            string text = item.Kind == Kind.Checkbox ? Core.UiText.T(item.Text ?? "") : panel.DisplayText(item, values);
             List<string> lines;
             try { lines = font.WrappedLines(text, Math.Max(1, width)); }
             catch (ContentError) { lines = [text]; }

@@ -2051,9 +2051,18 @@ public sealed class GenericSimsCallPrimitiveTests
     }
 
     [Theory]
+    [InlineData(0x2c)]
+    [InlineData(0x2d)]
+    public void LegacyVisitorCallsReturnTrue(short call)
+    {
+        var (context, _, _) = PrimitiveTestWorld.Create();
+        Assert.Equal(PrimitiveResult.True, GenericSimsCallPrimitive.Execute(context, Operand(call)));
+    }
+
+    [Theory]
     [InlineData(7)]
     [InlineData(0x16)]
-    [InlineData(0x2c)]
+    [InlineData(0x2e)]
     [InlineData(-1)]
     public void UnlistedCallsRaiseInvalidGlobalSimCall(short call)
     {

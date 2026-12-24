@@ -307,7 +307,7 @@ public sealed partial class OriginalGameplayOverlay
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
-        _pluginToastBanner = (CreateImage(Device, PlacementTooltip.RasterizeHiDpi(text, _careerFont)), MonotonicNowSeconds() + durationSeconds);
+        _pluginToastBanner = (CreateImage(Device, PlacementTooltip.RasterizeHiDpi(UiText.T(text), _careerFont)), MonotonicNowSeconds() + durationSeconds);
     }
 
     // Tutorial triggers match the active popup client name (e.g. "per.ity") rather than the selected subpanel.

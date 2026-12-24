@@ -1333,6 +1333,7 @@ internal sealed partial class SimulationServer
         neighborhood = null;
         neighborhoodPath = null;
         suspendedHomeLot = null;
+        busResumeSpeed = null;
         committedVacationState = null;
         refreshedPersonFiles.Clear();
         simulationError = null;

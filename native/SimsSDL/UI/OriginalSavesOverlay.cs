@@ -383,7 +383,7 @@ public sealed class OriginalSavesOverlay
         }
 
         Add(ClassicUi.Panel(new(0, 0, PanelW, PanelH)));
-        Add(_captions.Draw(Title, Bounds("title"), Frames["title"].Control.LabelStyle!, TextNormal));
+        Add(_captions.Draw(UiText.T(Title), Bounds("title"), Frames["title"].Control.LabelStyle!, TextNormal));
         Well("list");
         Well("preview");
 
@@ -400,19 +400,19 @@ public sealed class OriginalSavesOverlay
             var line = new CGRect(row.X + 20, row.Y + 5, row.Width - 40, 22);
             var name = new CGRect(line.X, line.Y, line.Width - (town.IsActive ? 60 : 0), line.Height);
             Add(_captions.Draw(town.Name, name, new(12), selected ? TextSelected : hover ? TextHover : TextNormal));
-            if (town.IsActive) Add(_captions.Draw("Current", line, new(9, "right"), TextSelected));
+            if (town.IsActive) Add(_captions.Draw(UiText.T("Current"), line, new(9, "right"), TextSelected));
             string families = town.FamilyCount switch { 0 => "Empty Town", 1 => "1 Family", _ => $"{town.FamilyCount} Families" };
             string population = town.SimCount > 0 ? $"{families} · {town.SimCount} {(town.SimCount == 1 ? "Sim" : "Sims")}" : families;
-            Add(_captions.Draw(population, line.OffsetBy(0, 19), new(10), selected ? TextHover : TextNormal));
+            Add(_captions.Draw(UiText.T(population), line.OffsetBy(0, 19), new(10), selected ? TextHover : TextNormal));
             var time = FormatLastPlayed(town.LastModifiedUtc, town.HasSavedLots);
-            if (time.Length > 0) Add(_captions.Draw(time, line.OffsetBy(0, 36), new(9), selected ? TextNormal : TextMuted));
+            if (time.Length > 0) Add(_captions.Draw(UiText.T(time), line.OffsetBy(0, 36), new(9), selected ? TextNormal : TextMuted));
         }
         if (MaxScroll > 0)
             _scrollbar.Draw(Bar, _scroll, MaxScroll, _thumbGrab.HasValue || _menuIndex.HasValue ? null : _pointer, (image, rect) => Add(new(image, rect)));
 
         if (Selected is { } current) DrawPreview(current, Add);
         var hint = new CGRect(250, ButtonBounds[Command.Play].Y, 392, ButtonBounds[Command.Play].Height);
-        Add(_captions.Draw("Drop a .nhood file, folder or ZIP here to install it.", hint, new(9, "center"), TextNormal));
+        Add(_captions.Draw(UiText.T("Drop a .nhood file, folder or ZIP here to install it."), hint, new(9, "center"), TextNormal));
         foreach (var b in Buttons)
         {
             var rect = ButtonBounds[b.Id];
@@ -421,7 +421,7 @@ public sealed class OriginalSavesOverlay
             bool disabled = !Enabled(b.Id);
             ClassicUi.DrawDialogButton(rect, ClassicUi.ButtonState(hover, pressed, disabled), _buttonSheet, Add);
             var color = disabled ? TextDialogDisabled : pressed ? TextSelected : hover ? TextHover : TextNormal;
-            Add(_captions.Draw(b.Label, pressed ? rect.OffsetBy(1, 1) : rect, new(9, "center"), color));
+            Add(_captions.Draw(UiText.T(b.Label), pressed ? rect.OffsetBy(1, 1) : rect, new(9, "center"), color));
         }
         if (_menuIndex is { } hot)
         {
@@ -430,7 +430,7 @@ public sealed class OriginalSavesOverlay
             {
                 var (id, label) = Menu[i];
                 var color = !Enabled(id) ? TextDisabled : i != hot ? TextNormal : _pressed == id ? TextSelected : TextHover;
-                Add(_captions.Draw(label, MenuRow(i).InsetBy(6, 0), new(9), color));
+                Add(_captions.Draw(UiText.T(label), MenuRow(i).InsetBy(6, 0), new(9), color));
             }
         }
         if (!suppressTooltips) AppendTooltipItem(left, top, factor, items);
@@ -450,7 +450,7 @@ public sealed class OriginalSavesOverlay
                 ? OriginalGameplayOverlay.CreateImage(_device, r.Width, r.Height, r.Rgba, new CGSize(map.Width, map.Height)) : null;
         }
         if (preview is { } image) add(new(image, map));
-        else add(_captions.Draw("Map unavailable", map, new(10, "center"), TextMuted));
+        else add(_captions.Draw(UiText.T("Map unavailable"), map, new(10, "center"), TextMuted));
 
         var portraits = GetOrLoadPortraits(town);
         int count = Math.Min(portraits.Count, town.SimCount > MaxPortraits ? MaxPortraits - 1 : MaxPortraits);
@@ -470,7 +470,7 @@ public sealed class OriginalSavesOverlay
             }
         }
         var names = string.Join(", ", town.FamilyNames);
-        if (names.Length == 0) names = town.FamilyCount == 0 ? "Ready for new Sims" : town.Name;
+        if (names.Length == 0) names = town.FamilyCount == 0 ? UiText.T("Ready for new Sims") : town.Name;
         var lines = _body.WrappedLines(names, (int)map.Width);
         double y = (slots == 0 ? map.MaxY + 48 : map.MaxY + 74) - (lines.Count > 1 ? 8 : 0);
         for (int i = 0; i < Math.Min(lines.Count, 2); i++)
@@ -558,7 +558,7 @@ public sealed class OriginalSavesOverlay
         {
             try
             {
-                image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(tip.Text, _tooltipFont));
+                image = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(UiText.T(tip.Text), _tooltipFont));
                 _tooltipCache[tip.Text] = image;
             }
             catch

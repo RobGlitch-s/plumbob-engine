@@ -19,7 +19,7 @@ internal sealed partial class SimulationServer
     private const string VisitGoHomeEntry = "goHome";
     private const string VisitBusEntry = "bus";
     private const int BusTravelMapMode = 1;
-    private int busResumeSpeed;
+    private int? busResumeSpeed;
     private const string VisitEntryPrefix = "visit:";
     private const int MaxVisitMenuEntries = 24;
 
@@ -145,7 +145,8 @@ internal sealed partial class SimulationServer
         {
             if (!CanStartVisitFromHome(out _)) throw new InvalidOperationException("The bus only leaves from home.");
             // Pause while the player chooses a house on the map; the client opens it on this event.
-            busResumeSpeed = speed > 0 ? speed : lastRunningSpeed;
+            if (busResumeSpeed.HasValue) throw new InvalidOperationException("The bus map is already open.");
+            busResumeSpeed = speed;
             SetSimulationSpeed(0);
             Write(new { type = "busTravelMap", mode = BusTravelMapMode });
             return State();
@@ -169,10 +170,11 @@ internal sealed partial class SimulationServer
     {
         var targetHouse = request.TryGetProperty("house", out var houseValue) && houseValue.TryGetInt16(out var parsedHouse)
             ? parsedHouse : throw new ArgumentException("house must be a lot number or -1.");
+        if (busResumeSpeed is not int previousSpeed) throw new InvalidOperationException("The bus map is closed.");
         if (targetHouse == -1)
         {
-            if (busResumeSpeed > 0) SetSimulationSpeed(busResumeSpeed);
-            busResumeSpeed = 0;
+            SetSimulationSpeed(previousSpeed);
+            busResumeSpeed = null;
             return State();
         }
 
@@ -181,8 +183,8 @@ internal sealed partial class SimulationServer
             throw new InvalidOperationException("That lot cannot be visited right now.");
         var traveller = SelectedPerson();
         if (!IsHouseholdPerson(traveller)) throw new InvalidOperationException("Only household Sims can travel.");
-        if (busResumeSpeed > 0) lastRunningSpeed = busResumeSpeed;
-        busResumeSpeed = 0;
+        if (previousSpeed > 0) lastRunningSpeed = previousSpeed;
+        busResumeSpeed = null;
         StartHouseholdTravel(traveller, targetHouse, wholeGroup: true);
         PlaceArrivingHousehold();
         return State();

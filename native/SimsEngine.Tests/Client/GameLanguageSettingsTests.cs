@@ -7,8 +7,26 @@ using SimsSimulation;
 
 namespace SimsEngine.Tests.Client;
 
+[Collection("UI rendering")]
 public sealed class GameLanguageSettingsTests
 {
+    [InstalledFact]
+    public void PortugueseVisitMenuKeepsFamilyNamesAndFontInputLiteral()
+    {
+        var game = TestGameLocator.Locate();
+        Assert.NotNull(game);
+        var content = new GameContent(game, languageCode: 14);
+        var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
+        Assert.Equal("Verão", UiText.T("Summer"));
+        Assert.Equal("Summer", Assert.Single(font.WrappedLines("Summer", 200)));
+        var action = new SimInteraction(0, 0, false, "Visit.../Summer", plugin: "plumbob.visit", entry: "visit:2");
+        var root = Assert.Single(OriginalPieNode.Build([action]));
+        Assert.Equal("Visitar...", root.Label);
+        var family = Assert.Single(root.Children);
+        Assert.Equal("Summer", family.Label);
+        Assert.Same(action, family.Action);
+    }
+
     [InstalledTheory]
     [InlineData(14)]
     [InlineData(17)]
