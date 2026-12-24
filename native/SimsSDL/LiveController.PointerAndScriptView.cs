@@ -627,6 +627,9 @@ internal sealed partial class LiveController
                 foreach (var control in strip.Controls(LogicalCanvas))
                     combinedPanelAndUniversal.Add((control.Label, ScriptScreenRect(control.Rect)));
 
+            if (CanPreviewTime && Ui.Gameplay.ViewLightingRect(LogicalCanvas) is { } lightingRect)
+                combinedPanelAndUniversal.Add(("View lighting", ScriptScreenRect(lightingRect)));
+
             foreach (OriginalUniversalControl control in OriginalUniversalControl.All)
             {
                 if (Ui.UsesStoryStack && control.Kind is OriginalUniversalControl.Action.Story1 or OriginalUniversalControl.Action.Story2)
@@ -885,8 +888,9 @@ internal sealed partial class LiveController
                 return;
             }
 
-            if (!HasBlockingDialog && TryEditorToolWidgetClick(point))
+            if (!HasBlockingDialog && CanPreviewTime && Ui.Gameplay.ViewLightingRect(LogicalCanvas)?.Contains(Local(point)) == true)
             {
+                CycleTimePreview();
                 PrimaryGesture = false;
                 return;
             }
@@ -2497,6 +2501,9 @@ internal sealed partial class LiveController
                 }
             }
 
+            if (!suppressHover && CanPreviewTime && Ui.Gameplay.ViewLightingRect(LogicalCanvas) is { } clock && clock.Contains(local))
+                storyTip = (UiText.T(TimePreviewTips[_timePreviewIndex]), clock);
+
             Ui.Gameplay.PanelTip = panelTip;
             Ui.Gameplay.HoveredNeed = suppressHover || Ui.BuyMode || Ui.BuildMode || Ui.OptionsMode || Ui.Camera.Visible || Ui.PanelMinimized
                 ? null
@@ -2764,7 +2771,7 @@ internal sealed partial class LiveController
                 widgets[^1] = FanSeasonsPanelIcon.Widget(fanPack.PackId, fanSeason, Ui.Device);
             }
         }
-        UpdateEditorToolWidgets();
+        KeepTimePreview();
         EnsureSimlessEditingMode();
         if (Ui.Loading && Ui.TravelLoadScreen is null && _splashProgressQueue.Count > 0)
         {

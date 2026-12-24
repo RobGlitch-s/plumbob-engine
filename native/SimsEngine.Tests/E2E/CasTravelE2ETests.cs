@@ -37,8 +37,14 @@ public sealed class CasTravelE2ETests
             Assert.True(answer.GetProperty("ok").GetBoolean(), answer.ToString());
         }
 
+        var tutorialProgress = server.World!.NeighborhoodData[1];
         Choose("visit:7");
         Assert.Equal(7, server.State().GetProperty("house").GetInt32());
+        for (int i = 0; i < 20; i++)
+            Assert.True(server.HandleJson("step", new { count = 30 }).GetProperty("ok").GetBoolean());
+        Assert.Null(server.World!.TutorialOwner);
+        Assert.DoesNotContain(server.World.WalkOrder, o => o.TypeRecord?.Key is TutorialEvents.ControllerGuid or ExpansionBootstrap.HelpSystemGuid);
+        Assert.Equal(tutorialProgress, server.World.NeighborhoodData[1]);
         Assert.True(server.HandleJson("save", new { slot = "visit", lot = true }).GetProperty("ok").GetBoolean());
         Choose("goHome");
         Assert.Equal(5, server.State().GetProperty("house").GetInt32());

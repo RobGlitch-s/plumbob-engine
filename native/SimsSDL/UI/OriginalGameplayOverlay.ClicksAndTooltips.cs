@@ -903,12 +903,16 @@ public sealed partial class OriginalGameplayOverlay
     {
         double top = canvas.Height - 150.0;
         var parts = new List<Part>(_statusBody.Count + 4);
+        var lighting = LightingLayout();
         foreach (var part in _statusBody)
         {
-            parts.Add(new Part(part.Image, Offset(part.Rect, 0, top), part.UV, part.Opacity));
+            var rect = lighting is { } placed && part.Image == _clockPart?.Image ? placed.Clock : part.Rect;
+            parts.Add(new Part(part.Image, Offset(rect, 0, top), part.UV, part.Opacity));
         }
 
         AppendPluginHudWidgets(canvas, top, panelMinimized: false, parts);
+        if (lighting is { } layout && ViewLighting is { } index)
+            parts.Add(new Part(LightingPanelIcon.Image(index, Device), Offset(layout.Icon, 0, top)));
         return parts;
     }
 }

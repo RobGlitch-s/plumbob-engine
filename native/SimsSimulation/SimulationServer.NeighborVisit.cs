@@ -96,6 +96,7 @@ internal sealed partial class SimulationServer
         neighborVisit = null;
         if (world is not { } current || !IsVisitingNeighborHome || HostFamily(house) is not { } hosts) return;
 
+        RemoveTutorial(current);
         var guests = current.WalkOrder.OfType<XPerson>().Where(IsHouseholdPerson).ToArray();
         var visit = new NeighborVisit
         {
@@ -129,6 +130,14 @@ internal sealed partial class SimulationServer
         // Rested and fed, fun and social low: with full motives the hosts want nothing and would never greet.
         foreach (var host in current.WalkOrder.OfType<XPerson>().Where(p => p[PersonData.FamilyNumber] == visit.OwnersFamily && IsHumanSim(p)))
             PresetHostMotives(host);
+    }
+
+    private static void RemoveTutorial(SimulationWorld current)
+    {
+        current[SimulationGlobal.IsTutorialHouseNoYes] = 0;
+        foreach (var controller in current.WalkOrder.Where(o => o.TypeRecord?.Key is TutorialEvents.ControllerGuid or ExpansionBootstrap.HelpSystemGuid).ToArray())
+            current.Remove(controller.Id);
+        current.TutorialOwner = null;
     }
 
     private static void PresetHostMotives(XPerson host)

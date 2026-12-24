@@ -3754,6 +3754,22 @@ flows = {
         wait 90
         quit
     """,
+    "view-lighting-seasons": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        key f2
+        waitfor catalog 120
+        wait 60
+        control View lighting
+        wait 60
+        shot {shots}/view-lighting-seasons.png
+        cheat set_hour 12 33
+        wait 60
+        shot {shots}/view-lighting-seasons-wide.png
+        quit
+    """,
     "view-lighting": """
         autodismiss
         waitfor lot
@@ -3766,15 +3782,19 @@ flows = {
         waitfor catalog 120
         wait 60
         shot {shots}/view-lighting-0-real.png
-        key l
+        control View lighting
         wait 60
         shot {shots}/view-lighting-1-day.png
-        key l
+        control View lighting
         wait 60
         shot {shots}/view-lighting-2-sunset.png
         key l
         wait 60
         shot {shots}/view-lighting-3-night.png
+        cheat set_hour 12 33
+        hover View lighting
+        wait 60
+        shot {shots}/view-lighting-3b-tip.png
         key q
         wait 10
         waitfor nodialog 60
@@ -4494,7 +4514,7 @@ def run(name, work):
             return "trust timed out after 30s"
         if trust.returncode != 0:
             return f"trust failed: {trust.stderr[-400:]}"
-    if name in ("winter-clothing", "winter-road-edge", "shadow-stability", "lot-surroundings", "contact-shadows", "seasons-forecast", "seasons-rink-buy", "tso-objects", "snowman-build", "snow-angel"):
+    if name in ("winter-clothing", "winter-road-edge", "shadow-stability", "lot-surroundings", "contact-shadows", "seasons-forecast", "view-lighting-seasons", "seasons-rink-buy", "tso-objects", "snowman-build", "snow-angel"):
         packs = work / "packs"
         shutil.copytree(root / "packs/seasons", packs / "seasons")
         config = packs / "seasons/plugin/seasons.json"

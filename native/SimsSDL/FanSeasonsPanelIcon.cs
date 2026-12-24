@@ -40,7 +40,7 @@ internal static class FanSeasonsPanelIcon
         return rgba;
     }
 
-    private static float SegmentDistance(float px, float py, float ax, float ay, float bx, float by)
+    internal static float SegmentDistance(float px, float py, float ax, float ay, float bx, float by)
     {
         float vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
         float t = Math.Clamp((wx * vx + wy * vy) / (vx * vx + vy * vy), 0f, 1f);

@@ -25,6 +25,10 @@ public class NeighborhoodPopulationTests : IDisposable
             Directory.CreateDirectory(Path.Combine(town, "Houses"));
             File.WriteAllText(Path.Combine(town, "Neighborhood.iff"), source);
         }
+        Directory.CreateDirectory(Path.Combine(legacy.FullName, "UserData9", "Houses"));
+        File.WriteAllText(Path.Combine(legacy.FullName, "UserData9", "Neighborhood.iff"), "");
+        Assert.True(ProfileBootstrap.HasNeighborhoodSource(game, 9));
+        Assert.False(ProfileBootstrap.HasNeighborhoodSource(game, 3));
         Assert.True(ProfileBootstrap.EnsureNeighborhoodImported(game, profile, 2));
         var copy = Path.Combine(profile, "UserData2", "Neighborhood.iff");
         Assert.Equal(legacy.FullName, File.ReadAllText(copy));

@@ -328,6 +328,24 @@ public sealed partial class OriginalGameplayOverlay
         }
     }
 
+    public int? ViewLighting { get; set; }
+    private Part? _clockPart;
+
+    private (CGRect Icon, CGRect Clock)? LightingLayout()
+    {
+        if (ViewLighting is null || _clockPart is not { } clock) return null;
+        double limit = double.PositiveInfinity;
+        foreach (var widget in PluginHudWidgets)
+            if (widget.Anchor == SimsNative.Plugins.PluginHudAnchor.ControlPanel
+                && widget.Rect.X >= clock.Rect.MidX && widget.Rect.Y < clock.Rect.MaxY && widget.Rect.MaxY > clock.Rect.Y)
+                limit = Math.Min(limit, widget.Rect.X);
+        return LightingPanelIcon.Place(clock.Rect, limit);
+    }
+
+    public CGRect? ViewLightingRect(CGSize canvas) => LightingLayout() is { } layout
+        ? new CGRect(layout.Icon.X, 86, layout.Clock.MaxX - layout.Icon.X, 13).OffsetBy(0, canvas.Height - 150.0)
+        : null;
+
     public (string PackId, string WidgetId)? HoveredPluginWidget
     {
         get => _hoveredPluginWidget;
@@ -1488,7 +1506,8 @@ public sealed partial class OriginalGameplayOverlay
             cachedClock = (clockText, Text(clockText, _clockFont, Device, ClassicUi.Captions.LcdColor));
             _cachedClockText = cachedClock;
         }
-        statusParts.Add(Clock.Draw(cachedClock.Image));
+        _clockPart = Clock.Draw(cachedClock.Image);
+        statusParts.Add(_clockPart.Value);
 
         if (next.FamilyFriends is { } familyFriends)
         {

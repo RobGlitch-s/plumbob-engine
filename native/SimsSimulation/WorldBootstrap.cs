@@ -425,7 +425,7 @@ public static class ExpansionBootstrap
     private const int VillageNpcControllerGuid = unchecked((int)0xC2F1EBCE);
     private const int NeighborhoodPedMarkerGuid = unchecked((int)0x3F79F92C);
     private const int VisitorTrolleyGuid = 0x5DA82330;
-    private const int HelpSystemGuid = unchecked((int)0x8963D7C1);
+    internal const int HelpSystemGuid = unchecked((int)0x8963D7C1);
     private const int DowntownHelpSystemGuid = unchecked((int)0xF9EDB066);
     private const int MagicHelpSystemGuid = unchecked((int)0xD557147B);
     private const int StudioTownHelpSystemGuid = unchecked((int)0x96149594);

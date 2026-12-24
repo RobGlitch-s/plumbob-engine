@@ -119,7 +119,7 @@ public static partial class SaveManager
             !(seedNumber == 1 && Directory.Exists(Path.Combine(profileDir, "UserData1"))) &&
             !deleted.Contains(seedNumber) &&
             !string.IsNullOrWhiteSpace(gameRoot) &&
-            Directory.Exists(Path.Combine(SimsSimulation.OriginalSaves.Root(gameRoot), seedFolder)))
+            SimsSimulation.ProfileBootstrap.HasNeighborhoodSource(gameRoot, seedNumber))
         {
             SimsSimulation.ProfileBootstrap.EnsureNeighborhoodImported(gameRoot, profileDir, seedNumber);
         }
@@ -335,7 +335,7 @@ public static partial class SaveManager
                 SimsSimulation.ProfileBootstrap.DeleteProfileDirectory(alt);
         }
 
-        if (!string.IsNullOrWhiteSpace(gameRoot) && SimsSimulation.Neighborhoods.Installed(SimsSimulation.OriginalSaves.Root(gameRoot)).Contains(neighborhood))
+        if (!string.IsNullOrWhiteSpace(gameRoot) && SimsSimulation.ProfileBootstrap.HasNeighborhoodSource(gameRoot, neighborhood))
         {
             MarkDeletedNeighborhood(profileDir, neighborhood);
         }
@@ -984,10 +984,6 @@ public static partial class SaveManager
             if (File.Exists(communityHouse))
                 return communityHouse;
         }
-
-        string savedFallback = Path.Combine(SimsSimulation.OriginalSaves.Root(gameRoot), "UserData", relativePath);
-        if (File.Exists(savedFallback))
-            return savedFallback;
 
         string fallback = Path.Combine(gameRoot, "UserData", relativePath);
         return File.Exists(fallback) ? fallback : null;

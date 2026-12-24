@@ -329,6 +329,9 @@ internal static class ProfileBootstrap
         return result;
     }
 
+    internal static bool HasNeighborhoodSource(string game, int neighborhood) =>
+        NeighborhoodSources(game).Any(source => Neighborhoods.Number(source.Name) == neighborhood);
+
     private static UserDataSource[] NeighborhoodSources(string game)
     {
         var installed = FindUserDataDirectories(game);
