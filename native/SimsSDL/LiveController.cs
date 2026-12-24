@@ -1644,10 +1644,28 @@ internal sealed partial class LiveController
         }
 
         ushort? pattern = Ui.Build.SelectedItem?.Id;
+        // An object held in Buy/Build mode stays in hand on the new floor; only Esc or Delete (sell) drop it.
+        var heldObject = Ui.Buy.Selection.Target;
+        int heldDirection = Ui.Buy.Selection.Direction;
         DismissMenu();
         if (pattern is { } kept)
         {
             Ui.Build.Choose(kept);
+        }
+
+        if (heldObject is { } held)
+        {
+            if (held.IsPlaced && held.PlacedObject is { } placed)
+            {
+                Ui.Buy.Selection.ChooseObject(placed);
+            }
+            else if (held.IsCatalog)
+            {
+                Ui.Buy.Selection.ChooseCatalog(held.CatalogGuid);
+            }
+
+            Ui.Buy.Selection.SetDirection(heldDirection);
+            SyncDisposePanel();
         }
 
         CancelRoofStroke();
@@ -1656,7 +1674,6 @@ internal sealed partial class LiveController
             _levelBeforeRoofTool = null;
         }
 
-        Ui.Buy.Selection.Cancel();
         try { Renderer.UpdateFloorBrush(null); } catch { }
         _pendingViewLevel = level;
         _pendingRoofsVisible = keepRoofs;
