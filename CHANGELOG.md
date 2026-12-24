@@ -2,6 +2,37 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.23] - 2026-12-24
+
+Thank you to [RobGlitch-s](https://github.com/RobGlitch-s) for adding the features in this release: neighbor visits, the bus to Old Town, view lighting, neighboring houses, Brazilian Portuguese and the Legacy Collection fixes.
+
+### Visit the neighbors
+
+- Click your own Sim at home and choose **Visit...** to call on another family. Wait at the mailbox until someone greets you, and choose **Go Home** when you are done.
+- Use the phone to call the bus to Old Town. The whole household rides along, and you pick the house on the map.
+- Your visit never changes the neighbors' house. Guests head home when they are starving or worn out, or when the hosts leave or go to bed.
+
+### Buy and Build
+
+- See your lot in daylight, at sunset or at night while you build. Click the clock or press **L**. The game's time stays the same.
+- An object you are holding stays in your hand when you change floors.
+
+### Neighborhood
+
+- Neighboring houses now appear around your lot. Turn them off or change their detail in **Options → Graphics**.
+- Bulldozing a lot also clears foundations, basements and drawn roofs, and leaves lakes in place.
+
+### Languages and the Legacy Collection
+
+- Plumbob Engine's own menus and messages are available in Brazilian Portuguese.
+- The game follows the language you chose for The Sims Legacy Collection on Steam.
+- Fixed Sims acting late or dropping actions with The Sims Legacy Collection.
+- Deleting a neighborhood that exists only in your Legacy Collection saves now keeps it deleted.
+
+### Controls
+
+- **L** no longer loads the house. Leave without saving to go back to your last save.
+
 ## [0.9.22] - 2026-12-24
 
 ### Windows

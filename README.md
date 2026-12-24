@@ -61,7 +61,9 @@ The pack is enabled by default, with all four effects off. In **Options → Grap
 ### A world around your lot
 
 - Streets, sidewalks, hills, and trees continue past the edge of the lot, matched to your neighborhood.
+- Neighboring houses appear around your lot. Turn them off or change their detail in **Options → Graphics**.
 - Cars, the school bus, carpools, and people pass by on the street.
+- Visit another family: click your own Sim at home and choose **Visit...**, or call the bus to Old Town from the phone.
 
 ### Neighborhoods and saving
 
@@ -96,7 +98,8 @@ The original controls all work. In addition:
 | Change floor | `Page Up` / `Page Down` |
 | Walls up, cutaway, down | `W`, or `Home` / `End` for walls and roofs |
 | Live / Buy / Build / Camera / Options | `F1` – `F5` |
-| Save / Load | `S` / `L` |
+| Save | `S` |
+| Preview the lot in daylight, at sunset or at night | Click the clock or press `L` in Buy or Build mode |
 | Copy an object or finish in Buy or Build | Press `E` or click the eyedropper. Hold the mouse button to preview the name and price, then release to select. |
 | Search the Buy and Build catalogs | Click **Search catalog** beside the eyedropper. Combine a name, category, expansion (`EP1`–`EP7`) or need. Try `Hot Date energy` or `EP2 wallpaper`. Click a thumbnail or use ↑ and ↓ with `Enter`. Browse with the arrows or mouse wheel. Results stay visible while you place items. Clear the field with × to restore the catalog. |
 | Find custom content | Type `custom`, `custom content` or `cc` to browse player-made items available on this lot. Search by catalog name or filename, or combine filters like `cc chair` and `custom wallpaper`. Type `maxis` to browse official bonus downloads separately. |
