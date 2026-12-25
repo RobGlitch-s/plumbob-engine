@@ -523,47 +523,11 @@ internal sealed partial class SimulationServer
                 break;
             }
             case "menu":
-            {
-                var actor = SelectedPerson();
-                var clicked = RequestObject(request, "objectID");
-                var target = InteractionMenus.Target(world!, clicked);
-                if (world!.OffLotTransit.IsEntityOutsideLotBounds(world, clicked.Id) ||
-                    world.OffLotTransit.IsEntityOutsideLotBounds(world, target.Id))
-                {
-                    result = Array.Empty<object>();
-                    break;
-                }
-                var describedTarget = pluginWorld?.Describe(target);
-                var nativeEntries = InteractionMenus.Read(world!, actor, clicked)
-                    .Select(choice => (choice, interaction: MenuIndex(choice)))
-                    .Where(item => plugins is null || describedTarget is null ||
-                        plugins.AllowInteraction(actor.Id, describedTarget, new(item.interaction, item.choice.ActionText ?? "", item.choice.Parameters[0], false) { FromPlayerMenu = true }))
-                    .Select(item => (object)new
-                    {
-                        name = item.choice.ActionText ?? throw new NotSupportedException("Native interaction name is unavailable."),
-                        interaction = item.interaction,
-                        param0 = item.choice.Parameters[0],
-                        global = false,
-                        objectID = item.choice.Owner?.Id,
-                    });
-                var pluginEntries = (plugins is not null && describedTarget is not null && IsHouseholdPerson(actor)
-                    ? plugins.MenuEntries(actor.Id, describedTarget)
-                    : [])
-                    .Select(entry => (object)new
-                    {
-                        name = entry.Name,
-                        interaction = 0,
-                        param0 = 0,
-                        global = false,
-                        plugin = entry.PackId,
-                        entry = entry.Entry,
-                    });
-                result = nativeEntries.Concat(pluginEntries)
-                    .Concat(VisitMenuEntries(actor, clicked))
-                    .Concat(PhoneMenuEntries(actor, target))
-                    .ToArray();
+                result = ObjectMenu(SelectedPerson(), RequestObject(request, "objectID")).Entries;
                 break;
-            }
+            case "hoverObject":
+                result = HoverHighlight(request);
+                break;
             case "groundMenu":
             {
                 var actor = SelectedPerson();

@@ -193,6 +193,18 @@ internal sealed partial class PluginWorld(
     private static short DefWord(XObject item, int index) =>
         index >= 0 && index < item.Definition.Length ? item.Definition[index] : (short)0;
 
+    private const int FoliageBuildMode = 4;
+
+    private bool IsPlant(XObject item)
+    {
+        if (DefWord(item, (int)ObjdField.BuildModeType) == FoliageBuildMode ||
+            item.TypeRecord?.AutonomyAlternativeTypeFlag == FoliageBuildMode ||
+            Objd.IsDecorativePlant(DefWord(item, (int)ObjdField.FunctionFlags), DefWord(item, (int)ObjdField.FunctionSubsort)))
+            return true;
+        return item.TypeRecord?.AlternativeTypeKey is { } parent &&
+            registry()?.Find(unchecked((uint)parent))?.Definition.DecorativePlant == true;
+    }
+
     internal PluginObject Describe(XObject item) => Describe(item, null);
 
     private PluginObject Describe(XObject item, SceneExporter.ShelterQuery? shelter)
@@ -254,6 +266,7 @@ internal sealed partial class PluginWorld(
             PrimaryAttribute = root.Attributes.Length > 0 ? root.Attributes[0] : (item.Attributes.Length > 0 ? item.Attributes[0] : (short)0),
             AttributeCount = item.Attributes.Length,
             IsPerson = item is XPerson,
+            IsPlant = IsPlant(item),
         };
     }
 

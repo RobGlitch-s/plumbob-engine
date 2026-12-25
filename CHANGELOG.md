@@ -4,7 +4,23 @@ All notable changes to **Plumbob Engine** are documented in this file.
 
 ## [0.9.25] - 2026-12-26
 
+### Generations
+
+- When an elder dies of old age, the Grim Reaper opens a new gate flanked by two stone Reapers.
+
+### Live, Buy and Build
+
+- Point at a Sim or object to see whether your Sim can interact with it. The whole object lights up and stays lit while its menu is open. In Buy mode, the hand highlights objects you can pick up.
+- Point at a search result to see its picture, price, description, ratings and pack.
+- Objects you can’t place turn red. Large objects stay level over uneven ground.
+- Wide windows stay open across all their panels when you rotate the camera.
+- Corner counters fit together again when an older save resets them.
+
 ### Lighting and weather
+
+- Dining tables cast one continuous shadow across their tiles.
+- Autumn leaves fall under trees from both Buy and Build mode. Rugs no longer count as plants.
+- Sims who grow up in winter get a coat that fits.
 
 - **Enhanced Graphics is on by default again.** Enhanced Lighting, Dynamic Shadows, Ambient Occlusion and the Day / Night Cycle all start on. Any effect you have switched off stays off. To change them, open **Options → Graphics → Enhanced Graphics**.
 - **Ambient Occlusion** has been rebuilt. Soft shading now gathers where surfaces meet: between pillows, under countertops, on stair treads and around the base of furniture. The dark smudges on countertops and stairs are gone.

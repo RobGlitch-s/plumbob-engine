@@ -119,6 +119,7 @@ internal sealed partial class LiveController
             && CatalogSearchOverlay.InGrid(Local(cursorPoint), CatalogSearchOverlay.Grid(LogicalCanvas))))
         {
             Ui.CatalogSearch.Page(CatalogSearchOverlay.Grid(LogicalCanvas), notches > 0 ? -1 : notches < 0 ? 1 : 0);
+            RefreshSearchHover();
             return;
         }
         if (Ui.HelpVisible)
@@ -1110,6 +1111,7 @@ internal sealed partial class LiveController
         if (Ui.CatalogSearch.Focused && CanSample && !Ui.CheatConsole.Visible)
         {
             Ui.CatalogSearch.Insert(text);
+            RefreshSearchHover();
             return;
         }
 

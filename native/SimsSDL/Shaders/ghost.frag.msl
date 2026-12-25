@@ -1,3 +1,5 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
 #include <metal_stdlib>
 #include <simd/simd.h>
 
@@ -11,13 +13,54 @@ struct main0_out
 struct main0_in
 {
     float2 inUV [[user(locn0)]];
+    float4 inTint [[user(locn1), flat]];
     float inOpacity [[user(locn3), flat]];
 };
+
+static inline __attribute__((always_inline))
+float3 toSrgb(thread const float3& c)
+{
+    return mix(c * 12.9200000762939453125, (powr(fast::max(c, float3(0.003130800090730190277099609375)), float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), step(float3(0.003130800090730190277099609375), c));
+}
+
+static inline __attribute__((always_inline))
+float3 toLinear(thread const float3& c)
+{
+    return mix(c / float3(12.9200000762939453125), powr((c + float3(0.054999999701976776123046875)) / float3(1.05499994754791259765625), float3(2.400000095367431640625)), step(float3(0.040449999272823333740234375), c));
+}
+
+static inline __attribute__((always_inline))
+float3 unplaceable(thread const float3& c)
+{
+    float3 param = fast::clamp(c, float3(0.0), float3(1.0));
+    float grey = dot(toSrgb(param), float3(0.300000011920928955078125));
+    float3 param_1 = float3(fast::min(grey + 0.18823529779911041259765625, 1.0), grey, grey);
+    return toLinear(param_1);
+}
 
 fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[texture(0)]], sampler artSmplr [[sampler(0)]])
 {
     main0_out out = {};
     float4 sampled = art.sample(artSmplr, in.inUV);
+    bool _103 = in.inTint.y < 0.5;
+    bool _110;
+    if (_103)
+    {
+        _110 = sampled.w > 0.0;
+    }
+    else
+    {
+        _110 = _103;
+    }
+    if (_110)
+    {
+        float3 param = sampled.xyz / float3(sampled.w);
+        float _122 = sampled.w;
+        float3 _123 = unplaceable(param) * _122;
+        sampled.x = _123.x;
+        sampled.y = _123.y;
+        sampled.z = _123.z;
+    }
     out.color = sampled * in.inOpacity;
     return out;
 }

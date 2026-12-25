@@ -87,12 +87,7 @@ internal sealed partial class LiveController
         }
         else if (Ui.Buy.Selection.Target is null
                  && Renderer.ObjectAt(Simd(point), SimdCanvas) is { } id
-                 && _editableObjects.FirstOrDefault(candidate =>
-                     candidate.Id == id
-                     && (candidate.Level == Renderer.ViewLevel
-                         || ((candidate.MultiTileMasterID ?? 0) != 0
-                             && (candidate.CatalogCategory == 10 || candidate.CatalogCategory == 12)))
-                     && CanEditBuildObject(candidate)) is { } obj)
+                 && HandToolObject(id) is { } obj)
         {
             Ui.Buy.Selection.ChooseObject(obj);
             PlayUISound("ui_object_move");
@@ -1954,6 +1949,7 @@ internal sealed partial class LiveController
                 || (Ui.Build.Kind == BuildCatalogPage.CatalogKind.WallStyle && !IsFoundationTool)
                 || Ui.Build.Kind == BuildCatalogPage.CatalogKind.Wall);
         Renderer.DrawsLot = Ui.ShowsLot;
+        UpdateHoverHighlight();
         SyncFamilyPortraits();
     }
 

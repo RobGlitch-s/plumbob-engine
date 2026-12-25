@@ -34,12 +34,26 @@ internal static class SpecialBuildCatalogPage
         ("Tall Foundation", "Lifts the house well above the yard, with a longer flight of steps."),
     ];
 
-    internal static (string Name, int Price)? WallStyleInfo(string game, byte language, int id)
+    internal static (string Name, int Price, string Description)? WallStyleInfo(string game, byte language, int id)
     {
         int index = Array.IndexOf(WallStyleIds, id);
         if (index < 0 || FloorCatalog.TryOpenCoreIff(game, "Build.iff") is not { } build ||
             build.Find(ResourceType.Str, 129) is not { } chunk) return null;
-        return (StringTable.Read(build, chunk).GetString(index * 3 + 1, language), WallCatalog.Read(build, language).Price(id));
+        var strings = StringTable.Read(build, chunk);
+        return (strings.GetString(index * 3 + 1, language), WallCatalog.Read(build, language).Price(id),
+            strings.GetString(index * 3 + 2, language));
+    }
+
+    internal static object? WallStyleImages(string game, ushort id, string session)
+    {
+        int index = Array.IndexOf(WallStyleIds, (int)id);
+        if (index < 0 || FloorCatalog.TryOpenCoreIff(game, "walls.iff") is not { } walls) return null;
+        return new
+        {
+            icon = ObjectCatalog.SafeCatalogImage(() => Store(walls.Find(ResourceType.Parse("BMP_"), id)?.Data.ToArray(), 2, session)),
+            preview = ObjectCatalog.SafeCatalogImage(() => WallCatalogPage.WallSegmentPreview(walls, walls, id,
+                checked((ushort)(1792 + (WallTool.FencePattern(id) ?? 0))), session)),
+        };
     }
 
     public static object WallStyles(string game, ObjectRegistry registry, byte language, int offset, int count, string session, CatalogFocus focus = default)

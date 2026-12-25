@@ -356,6 +356,7 @@ public sealed class GPUContext : IDisposable
         SurfaceInfoMesh,
         FloorDepth,
         SpriteDepthAtlas,
+        HighlightSprite,
     }
 
     public const uint ColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
@@ -809,6 +810,10 @@ public sealed class GPUContext : IDisposable
                 new ShaderSpec("spriteAtlas.vert", SDL_GPU_SHADERSTAGE_VERTEX),
                 new ShaderSpec("spriteDepthAtlas.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
                 true, false, false),
+            Program.HighlightSprite => (
+                new ShaderSpec("sprite.vert", SDL_GPU_SHADERSTAGE_VERTEX),
+                new ShaderSpec("highlightSprite.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
+                true, false, false),
             _ => throw new ArgumentOutOfRangeException(nameof(program), program, null),
         };
 
@@ -1246,6 +1251,8 @@ public sealed class GPUContext : IDisposable
         (Program.SpriteDepth, DepthMode.MeshEdge, false),
         (Program.Sprite, DepthMode.Flat, false),
         (Program.Avatar, DepthMode.Mesh, false),
+        (Program.HighlightSprite, DepthMode.MeshEdge, true),
+        (Program.HighlightSprite, DepthMode.MeshEdge, false),
     ];
 
     public void PrewarmPipelines(TimeSpan budget)

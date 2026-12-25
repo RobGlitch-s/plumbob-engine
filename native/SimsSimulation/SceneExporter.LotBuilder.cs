@@ -1348,24 +1348,16 @@ internal static partial class SceneExporter
             var dir = (direction & 7) >> 1;
             void Apply(int side)
             {
-                switch (side & 3)
+                side &= 3;
+                var ownerX = side == 1 ? tileX + 1 : tileX;
+                var ownerY = side == 2 ? tileY + 1 : tileY;
+                if (ownerX >= Size || ownerY >= Size) return;
+                var key = (level, ownerX, ownerY, 1 - (side & 1));
+                var preferredSide = kind == 2 ? (side + camera.Orientation) & 3 : side;
+                if (preferredSide is 0 or 3 || !objectStyles.ContainsKey(key))
                 {
-                    case 0:
-                        objectStyles[(level, tileX, tileY, 1)] = art;
-                        if (kind != 0) wallObjectKinds[(level, tileX, tileY, 1)] = kind;
-                        break;
-                    case 1 when tileX + 1 < Size:
-                        objectStyles.TryAdd((level, tileX + 1, tileY, 0), art);
-                        if (kind != 0) wallObjectKinds.TryAdd((level, tileX + 1, tileY, 0), kind);
-                        break;
-                    case 2 when tileY + 1 < Size:
-                        objectStyles.TryAdd((level, tileX, tileY + 1, 1), art);
-                        if (kind != 0) wallObjectKinds.TryAdd((level, tileX, tileY + 1, 1), kind);
-                        break;
-                    case 3:
-                        objectStyles[(level, tileX, tileY, 0)] = art;
-                        if (kind != 0) wallObjectKinds[(level, tileX, tileY, 0)] = kind;
-                        break;
+                    objectStyles[key] = art;
+                    wallObjectKinds[key] = kind;
                 }
             }
             if ((wallPlacement & 1) != 0) Apply(dir);
@@ -2333,8 +2325,7 @@ internal static partial class SceneExporter
                 var isBuildFoliage = effectiveBuildModeType == 4;
                 var isBuyPlant = !isBuildFoliage &&
                     entry.Definition[ObjdField.RoomSort] != 0 &&
-                    (entry.Definition[ObjdField.FunctionFlags] & 0x20) != 0 &&
-                    (entry.Definition[ObjdField.FunctionSubsort] & 0x04) != 0;
+                    entry.Definition.DecorativePlant;
                 var groundAoScale = FanSeasons.IsSnowDrift(entry.Guid) ? 0f : isBuildFoliage ? 0.90f : isBuyPlant ? 0.65f : 1f;
                 voxelStamps.Add(new VoxelStamp(entry.File, selGraphic, entry.Definition, direction, dynamicSpriteFlags, origin.X, origin.Y, origin.Z, level, groundAoScale, isBuildFoliage));
             }

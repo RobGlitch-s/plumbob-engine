@@ -1127,7 +1127,7 @@ public sealed partial class SimulationWorld
         }
     }
 
-    private void ResetObjectAfterScriptError(XObject item, TreeStack? activeStack)
+    private void ResetObjectAfterScriptError(XObject item, TreeStack? activeStack, List<XObject>? deferredFirstTicks = null)
     {
         if (item.MultiTileMasterId != 0 || item.MultiTileNextId != 0)
         {
@@ -1189,13 +1189,25 @@ public sealed partial class SimulationWorld
         var singleSnapshot = CaptureResetObjectSnapshot(item);
         DetachAndInitializeResetObject(singleSnapshot);
         // Runs init (function 0) and the initial tick only for lead/single objects (cXObject::Reset 00431c90.c:70).
-        FinishObjectInitializer(item, runTick: true, finishMultiTileMember: false);
+        FinishObjectInitializer(item, runTick: deferredFirstTicks is null, finishMultiTileMember: false);
 
         if (singleSnapshot.RestoreParentSlot || singleSnapshot.ValidPriorTile)
             PlaceObject(item, singleSnapshot.PreviousPosition, activeStack,
                 singleSnapshot.RestoreParentSlot ? singleSnapshot.Parent : null,
                 singleSnapshot.RestoreParentSlot ? checked((short)singleSnapshot.ParentSlot) : (short)0);
+        deferredFirstTicks?.Add(item);
         StopObjectSounds(item.Id);
+    }
+
+    private void RunDeferredFirstTick(XObject item)
+    {
+        if (!ReferenceEquals(item, ObjectById(item.Id)) || !SavedExecutionStacks.ContainsKey(item.Id) ||
+            (item.Definition is { Length: > (int)ObjdField.MasterId } definition && definition[(int)ObjdField.MasterId] != 0)) return;
+        var callerLocation = CaptureExecutionLocation();
+        try { TreeRunner.RunRestoredObjectStack(this, item); }
+        finally { RestoreExecutionLocation(callerLocation); }
+        if (item.ClockManagerIndex > 0 && ReferenceEquals(item, ObjectById(item.Id)))
+            ClockManager.SetFlag(item.ClockManagerIndex, 1, item[ObjectData.SimulateOnPause] != 0);
     }
 
     private static Dictionary<ObjectData, short> PreservedInitializerData(XObject item) => new()
@@ -1789,6 +1801,8 @@ public sealed partial class SimulationWorld
     public void ResetObjectsWithChangedCode()
     {
         var resetIds = new HashSet<short>();
+        // Counters from an older save pick straight or corner pieces from neighbors that are placed and already reset.
+        var deferredFirstTicks = new List<XObject>();
         foreach (var item in WalkOrder.ToArray())
         {
             if (!ReferenceEquals(item, ObjectById(item.Id)) || resetIds.Contains(item.Id)) continue;
@@ -1841,11 +1855,12 @@ public sealed partial class SimulationWorld
             NotifyPersonObjectReferenceRecipients(item);
             SavedExecutionStacks.Remove(item.Id);
             if (item is XPerson person) ResetPersonForChangedCode(person);
-            else ResetObjectForChangedCode(item);
+            else ResetObjectForChangedCode(item, deferredFirstTicks);
             resetIds.Add(item.Id);
             if (item.ClockManagerIndex > 0) ClockManager.SetWaitTicksAt(item.ClockManagerIndex, -1);
             if (changed && (item is XPerson || FunctionTreeId(item, 3) != 0)) RunFunctionToCompletion(item, 0);
         }
+        foreach (var item in deferredFirstTicks) RunDeferredFirstTick(item);
         foreach (var (typeIndex, updatedType) in CurrentObjectTypes)
             SavedObjectTypes[typeIndex] = updatedType;
         CurrentObjectTypes.Clear();
@@ -2115,7 +2130,7 @@ public sealed partial class SimulationWorld
         for (var i = 0; i < item.FootprintSlots.Count; i++) item.FootprintSlots[i].OccupantObjectId = 0;
     }
 
-    public void ResetObjectForChangedCode(XObject item)
+    public void ResetObjectForChangedCode(XObject item, List<XObject>? deferredFirstTicks = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (!Objects.TryGetValue(item.Id, out var live) || !ReferenceEquals(live, item)) return;
@@ -2135,7 +2150,7 @@ public sealed partial class SimulationWorld
                 StopObjectSounds(item.Id);
                 return;
             }
-            ResetObjectAfterScriptError(item, TreeRunner.CreateTransientStack(this, item));
+            ResetObjectAfterScriptError(item, TreeRunner.CreateTransientStack(this, item), deferredFirstTicks);
             StopObjectSounds(item.Id);
             return;
         }

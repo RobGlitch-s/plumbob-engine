@@ -156,6 +156,30 @@ public sealed class M3GraphicsRenderingTests
     }
 
     [InstalledFact]
+    public void HoverObject_LightsEveryTileOfAnObjectOnlyWhenTheSelectedSimCanUseIt()
+    {
+        var gameDir = E2EHarness.RequireGameDir(5);
+        using var profile = E2EHarness.CreateIsolatedProfile(gameDir, 5);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var state = server.State();
+        var objects = state.GetProperty("objects").EnumerateArray()
+            .Select(obj => (Id: obj.GetProperty("id").GetInt16(), Name: obj.TryGetProperty("name", out var name) ? name.GetString() ?? "" : ""))
+            .ToArray();
+        int[] Lit(int id) => server.HandleJson("hoverObject", new { objectID = id }).GetProperty("result")
+            .EnumerateArray().Select(part => part.GetInt32()).ToArray();
+        int Entries(int id) => server.HandleJson("menu", new { objectID = id }).GetProperty("result").GetArrayLength();
+
+        var sofa = objects.Where(obj => obj.Name.StartsWith("Sofa - Loveseat", StringComparison.Ordinal)).Select(obj => (int)obj.Id).ToArray();
+        Assert.Equal(2, sofa.Length);
+        Assert.All(sofa, part => Assert.Equal(sofa.Order(), Lit(part).Order()));
+
+        var selected = state.GetProperty("selectedSim").GetInt16();
+        Assert.Equal(Entries(selected) > 0, Lit(selected).Contains(selected));
+        Assert.Empty(Lit(short.MaxValue));
+        Assert.All(objects, obj => Assert.Equal(Entries(obj.Id) > 0, Lit(obj.Id).Length > 0));
+    }
+
+    [InstalledFact]
     public void BookcaseStudy_DismissingStartupDialogs_ExportsSkillGainProgressMeter()
     {
         var gameDir = E2EHarness.RequireGameDir(5);

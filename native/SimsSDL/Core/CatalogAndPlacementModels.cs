@@ -467,6 +467,9 @@ public sealed record PlacementPreview
 
         [JsonPropertyName("level")]
         public required int Level { get; init; }
+
+        [JsonPropertyName("lift")]
+        public float? Lift { get; init; }
     }
 
     public sealed record GhostData
@@ -611,6 +614,14 @@ public sealed record PlacementPreview
                 var right = new System.Numerics.Vector2(baseTerrain[start + 1].X, baseTerrain[start + 1].Y - lift);
                 var bottom = new System.Numerics.Vector2(baseTerrain[start + 2].X, baseTerrain[start + 2].Y - lift);
                 var left = new System.Numerics.Vector2(baseTerrain[start + 4].X, baseTerrain[start + 4].Y - lift);
+                if (tile.Lift is { } raise && float.IsFinite(raise))
+                {
+                    var center = (top + right + bottom + left) * 0.25f - new System.Numerics.Vector2(0f, raise);
+                    top = center - new System.Numerics.Vector2(0f, 16f);
+                    right = center + new System.Numerics.Vector2(32f, 0f);
+                    bottom = center + new System.Numerics.Vector2(0f, 16f);
+                    left = center - new System.Numerics.Vector2(32f, 0f);
+                }
                 if (subTileOffset != System.Numerics.Vector2.Zero)
                 {
                     var shift = (right - top) * subTileOffset.X + (left - top) * subTileOffset.Y;

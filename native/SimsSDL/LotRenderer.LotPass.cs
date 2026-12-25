@@ -1635,7 +1635,7 @@ public sealed partial class LotRenderer
             }
         }
 
-        void DrawGhost(PlacementPreview.GhostData ghost, IReadOnlyList<GPUTexture> textures, float opacity, Vector2? tip = null)
+        void DrawGhost(PlacementPreview.GhostData ghost, IReadOnlyList<GPUTexture> textures, float opacity, Vector2? tip = null, bool unplaceable = false)
         {
             nint lastTex = 0;
             Vector2 shift = Vector2.Zero;
@@ -1682,6 +1682,7 @@ public sealed partial class LotRenderer
                     opacity)
                 {
                     DepthInterval = new Vector4(0f, 0f, 0f, SpriteCoreModeFlag),
+                    Tint = unplaceable ? new Vector4(1f, 0f, 0f, 1f) : Vector4.One,
                 };
                 PushTail(in quad);
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
@@ -1691,7 +1692,7 @@ public sealed partial class LotRenderer
         if (ShowsGhost && _placementGhost is { } placementGhost && _ghostTextures.Count == placementGhost.Scene.Textures.Count)
         {
             BindTail(GPUContext.Program.Ghost, GPUContext.DepthMode.Flat);
-            DrawGhost(placementGhost, _ghostTextures, 0.6f);
+            DrawGhost(placementGhost, _ghostTextures, 0.6f, unplaceable: PlacementIsValid == false);
         }
 
         if (ShowsPlacement && _upperPlacementBuffer is not null)

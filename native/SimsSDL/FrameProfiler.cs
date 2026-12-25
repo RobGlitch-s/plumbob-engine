@@ -9,6 +9,7 @@ public sealed class FrameProfiler
     private const double SlowFrameMs = 100.0;
     private const double SlowFrameLogGapSeconds = 2.0;
     private const double LateFrameMs = 34.0;
+    private const double WorkBudgetMs = 1000.0 / 120.0;
 
     public bool Enabled { get; } = Environment.GetEnvironmentVariable("SIMS_PROFILE") is not null;
     public bool SyncGpu { get; } = Environment.GetEnvironmentVariable("SIMS_PROFILE") == "gpu";
@@ -28,6 +29,8 @@ public sealed class FrameProfiler
     private int _lateFrames;
     private int _slowFrames;
     private double _worstMs;
+    private double _worstWorkMs;
+    private int _overBudgetFrames;
 
     public void Begin()
     {
@@ -80,6 +83,17 @@ public sealed class FrameProfiler
         }
         _previousEnd = now;
 
+        if (Enabled)
+        {
+            long work = 0;
+            foreach (var (_, ticks) in _frame)
+                work += ticks;
+            double workMs = work * 1000.0 / Stopwatch.Frequency;
+            _worstWorkMs = Math.Max(_worstWorkMs, workMs);
+            if (workMs > WorkBudgetMs)
+                _overBudgetFrames++;
+        }
+
         double elapsedSeconds = (now - _windowStart) / (double)Stopwatch.Frequency;
         if (Enabled ? _frames < 120 : elapsedSeconds < ReportSeconds)
             return;
@@ -93,7 +107,7 @@ public sealed class FrameProfiler
         {
             EventProfiler.Flush(toAppLog: false);
             Console.Error.WriteLine(
-                $"SimsSDL: profile: {fps.ToString("F1", CultureInfo.InvariantCulture)} fps, ms/frame: {phases}, rss {ResidentMegabytes()} MB");
+                $"SimsSDL: profile: {fps.ToString("F1", CultureInfo.InvariantCulture)} fps, ms/frame: {phases}, worst {_worstWorkMs.ToString("F2", CultureInfo.InvariantCulture)} ms, over 8.3 ms: {_overBudgetFrames}, rss {ResidentMegabytes()} MB");
         }
         else
         {
@@ -108,6 +122,8 @@ public sealed class FrameProfiler
         _lateFrames = 0;
         _slowFrames = 0;
         _worstMs = 0;
+        _worstWorkMs = 0;
+        _overBudgetFrames = 0;
         _worstFrame = [];
         _windowStart = Stopwatch.GetTimestamp();
     }
