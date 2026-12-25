@@ -5,7 +5,7 @@
 #   tools/package_release.command [VERSION]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${1:-0.9.23}"
+version="${1:-0.9.24}"
 build="$(date +%Y%m%d%H%M)"
 dist="$root/dist"
 target_app="$dist/Plumbob Engine.app"
@@ -40,7 +40,7 @@ fi
 cp -R "$publish_dir/Shaders" "$app/Contents/Resources/Shaders"
 cp "$root/LICENSE" "$root/NOTICE.md" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/Packs"
-for pack_name in lighting seasons cc-browser smart-free-will; do
+for pack_name in lighting seasons cc-browser smart-free-will generations; do
   pack_src="$root/packs/$pack_name"
   if [[ ! -f "$pack_src/pack.json" ]]; then
     echo "error: missing bundled pack at $pack_src" >&2

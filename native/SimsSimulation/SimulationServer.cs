@@ -242,6 +242,10 @@ internal sealed partial class SimulationServer
             () => this.FamilyFriends(),
             () => this.selectedSim,
             () => this.language,
+            (person, keepSkills, withoutLooks, afterAnimation) => this.world is { } lotWorld &&
+                (EnsureAppearanceTransitions()?.BeginGrowUp(lotWorld, person, keepSkills, withoutLooks, afterAnimation) ?? false),
+            (person, headLooks, bodyLooks, afterAnimation) => this.world is { } lotWorld &&
+                (EnsureAppearanceTransitions()?.BeginGrowOld(lotWorld, person, headLooks, bodyLooks, afterAnimation) ?? false),
             guid => this.images?.PortraitFile(guid));
         plugins = PluginHost.Create(game, dataRoot, Write, () => this.house,
             host => this.pluginWorld, userData: Neighborhoods.UserData(profile), world: this.pluginWorld,
@@ -373,8 +377,20 @@ internal sealed partial class SimulationServer
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SimulationWorld, Action<short, AvatarInventory>> neighborInventoryHandlers = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SimulationWorld, object> attachedNoticeWorlds = new();
 
+    private const string BabyParentsTree = "create DNA";
+    private static readonly HashSet<int> BabyTypeKeys = [0x76f256c5, unchecked((int)0xc5f45aa3), 0x39e377cf];
+
     private void AttachNoticeListener(SimulationWorld target)
     {
+        target.AreRelatives = (first, second) => plugins?.AreRelatives(first, second) == true;
+        target.NamedTreeCalled = (name, callee, parameters) =>
+        {
+            if (!ReferenceEquals(world, target) || plugins is null || name != BabyParentsTree ||
+                callee.TypeRecord?.Key is not { } key || !BabyTypeKeys.Contains(key) || parameters.Count < 2)
+                return;
+            if (target.ObjectById(parameters[0]) is XPerson first && target.ObjectById(parameters[1]) is XPerson second)
+                plugins.NotifyBabyParents(callee.Id, first.Id, second.Id);
+        };
         target.GlobalSubroutineInterceptor = (subroutineId, caller, stackObjectId, _) =>
         {
             if (!ReferenceEquals(world, target) || plugins is null || pluginWorld is null || !plugins.InterceptsGlobalCall(subroutineId))

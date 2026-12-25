@@ -350,14 +350,22 @@ internal sealed class HitAudioRuntime : IDisposable
                 {
                     if (ownerVoices.TryGetValue(ownerID, out var activeForOwner) && activeForOwner.Count > 0)
                     {
+                        long? idleSigh = null;
                         foreach (var vid in activeForOwner)
                         {
                             if (!activeVoices.TryGetValue(vid, out var existing)) continue;
                             if (existing.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                                 return true;
-                            if (isVox && existing.Group.Equals("VOX", StringComparison.OrdinalIgnoreCase))
+                            if (!isVox || !existing.Group.Equals("VOX", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (existing.SourceOwnerId == ownerID && existing.FromSimulation &&
+                                existing.Name.Equals("hungry_sated_vox", StringComparison.OrdinalIgnoreCase) &&
+                                name.StartsWith("vox_", StringComparison.OrdinalIgnoreCase) &&
+                                lastWorld?.ObjectById(ownerID) is XPerson { ElderMotion: true })
+                                idleSigh = vid;
+                            else
                                 return true;
                         }
+                        if (idleSigh.HasValue) StopVoice(idleSigh.Value);
                     }
 
                     foreach (var existing in activeVoices.Values)
@@ -1317,9 +1325,14 @@ internal sealed class HitAudioRuntime : IDisposable
             list.Add(id);
         }
 
+        var elderVoice = fromSimulation && group == "VOX" && !isLoop && !isPlaylist && owner > 0 &&
+            sourceOwner is > 0 and <= short.MaxValue &&
+            lastWorld?.ObjectById((short)sourceOwner) is XPerson { ElderMotion: true } speaker &&
+            !PersonAgeCategory.IsPet(speaker) && !PersonAgeCategory.IsChild(speaker) &&
+            soundBank.IsDemographicVoxEvent(name);
         if (LogAudio)
         {
-            Console.Error.WriteLine($"[Audio] play cue={name} file={voice.File} group={voice.Group} loop={voice.IsLoop} owner={voice.OwnerId} spatial={voice.Spatial} pitch={voice.PitchScale:0.###}");
+            Console.Error.WriteLine($"[Audio] play cue={name} file={voice.File} group={voice.Group} loop={voice.IsLoop} owner={voice.OwnerId} speaker={sourceOwner} elder={elderVoice} spatial={voice.Spatial} pitch={voice.PitchScale:0.###}");
         }
         write(new
         {
@@ -1335,6 +1348,7 @@ internal sealed class HitAudioRuntime : IDisposable
             ownerID = voice.OwnerId,
             spatial = voice.Spatial,
             zoom = voice.Zoom,
+            elderVoice,
             pitchScale = voice.PitchScale
         });
         if (pauseForSimulation)

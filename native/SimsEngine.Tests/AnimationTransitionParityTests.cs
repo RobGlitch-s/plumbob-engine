@@ -120,6 +120,28 @@ public sealed class AnimationTransitionParityTests
     }
 
     [Fact]
+    public void WalkingLeanMovesShouldersForwardWithoutMovingFeetOrChangingTheBindPose()
+    {
+        var skeleton = new Skeleton("walk", [
+            MakeBone("ROOT", "NULL", Vector3.Zero),
+            MakeBone("PELVIS", "ROOT", Vector3.UnitY),
+            MakeBone("SPINE", "PELVIS", Vector3.UnitY),
+            MakeBone("SPINE2", "SPINE", Vector3.UnitY),
+            MakeBone("NECK", "SPINE2", Vector3.UnitY),
+            MakeBone("HEAD", "NECK", Vector3.UnitY),
+            MakeBone("L_FOOT", "PELVIS", -Vector3.UnitY),
+            MakeBone("R_FOOT", "PELVIS", -Vector3.UnitY + Vector3.UnitZ),
+        ]);
+        var bind = Pose.BindPose(skeleton);
+        var walk = Pose.ApplyHeadAdjustment(skeleton, bind, 0, walkingLean: MathF.PI / 18);
+        Assert.Equal(bind[6], walk[6]);
+        Assert.Equal(bind[7], walk[7]);
+        Assert.InRange(walk[4].WorldTranslation.Z, 0.24f, 0.32f);
+        Assert.InRange(Vector3.Transform(Vector3.UnitY, walk[5].WorldRotation).Z, 0.02f, 0.05f);
+        Assert.Equal(0f, bind[4].WorldTranslation.Z);
+    }
+
+    [Fact]
     public void PoseSample_WithAllowUnblendedOverrideFalse_SkipsCanBlendZeroBonesSoPrimaryRootAndPelvisWin()
     {
         var skeleton = new Skeleton("test", [

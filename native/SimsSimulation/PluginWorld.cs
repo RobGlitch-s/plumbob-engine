@@ -6,7 +6,7 @@ using SimsNative.Plugins;
 
 namespace SimsSimulation;
 
-internal sealed class PluginWorld(
+internal sealed partial class PluginWorld(
     Func<SimulationWorld?> world,
     Func<short> house,
     Func<ushort?> family,
@@ -21,6 +21,8 @@ internal sealed class PluginWorld(
     Func<int>? familyFriends = null,
     Func<short>? selectedSim = null,
     Func<byte>? language = null,
+    Func<XPerson, bool, IReadOnlyList<string>?, bool, bool>? growUp = null,
+    Func<XPerson, IReadOnlyList<string>, IReadOnlyList<string>, bool, bool>? growOld = null,
     Func<uint, (string File, int Columns, int Rows)?>? portraitFile = null) : IPluginSimulation, PluginHost.IPluginWorld
 {
     public (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => portraitFile?.Invoke(simGuid);
@@ -28,7 +30,46 @@ internal sealed class PluginWorld(
     public short SelectedSimId => world() is null ? (short)0 : selectedSim?.Invoke() ?? 0;
     public int LanguageCode => language?.Invoke() ?? 1;
 
+    public bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation)
+    {
+        var person = HouseholdSim(simId);
+        return !AwayLot && growUp is not null && growUp(person, keepSkills, withoutLooks, afterAnimation);
+    }
+
+    public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation)
+    {
+        var person = HouseholdSim(simId);
+        return !AwayLot && growOld is not null && growOld(person, headLooks, bodyLooks, afterAnimation);
+    }
+
+    public void SetWalkingPace(short simId, float pace) => HouseholdSim(simId).WalkingPace = pace;
+
+    public void SetElderMotion(short simId, bool enabled)
+    {
+        var sim = HouseholdSim(simId);
+        sim.ElderMotion = enabled;
+        if (!enabled) sim.ElderPerformance = null;
+        else if (sim.ElderPerformance is null && registry() is { GameRoot: { } root } catalog)
+            sim.ElderPerformance = ElderMovement.Performances(AvatarAnimations.GetCatalog(root, catalog));
+    }
+
+    public void SetWalkingLean(short simId, float degrees) => HouseholdSim(simId).WalkingLean = degrees * (MathF.PI / 180f);
+
     internal ObjectRegistry? ObjectRegistry => registry();
+
+    internal bool BindSocialGesture(short actorId, short partnerId, int sequence, bool onPartner, string source,
+        SocialGestures.Clip gesture, bool additive) =>
+        SocialGestures.Bind(HouseholdSim(actorId), HouseholdSim(partnerId), sequence, onPartner, source, gesture, additive);
+
+    public bool TryRetire(short simId) => !AwayLot && World.TryRetire(HouseholdSim(simId));
+
+    public void ShowNotice(short simId, string title, string message) => HouseholdSim(simId).Notices.Enqueue((title, message));
+
+    public bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null)
+    {
+        var person = HouseholdSim(simId);
+        return !AwayLot && PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) && World.TryBeginNaturalDeath(person, caption, hungerBefore, notice);
+    }
 
     private const int AutonomousPriority = 2;
     private static readonly HashSet<int> ChangeableMotives = [5, 6, 7, 8, 9, 14, 15];
@@ -80,6 +121,8 @@ internal sealed class PluginWorld(
         .Select(person => new PluginSim(person.Id, person[PersonData.NeighborId], Name(person), PersonAgeCategory.IsChild(person))
         {
             Animation = person.AnimationPlayback?.Clip.Name,
+            AnimationPhase = person.AnimationPlayback is { Clip.FrameCount: > 1 } playback
+                ? Math.Clamp(playback.Frame / (playback.Clip.FrameCount - 1f), 0f, 1f) : -1f,
             WearingOutdoorSuit = wearingOutdoorSuit?.Invoke(person) ?? false,
         })
         .ToArray();
@@ -286,18 +329,51 @@ internal sealed class PluginWorld(
     }
 
     public bool TryQueueInteraction(short simId, short objectId, int interactionId, short param0 = 0, bool global = false)
+        => QueueInteraction(simId, objectId, interactionId, param0, global, null) is not null;
+
+    public int? QueueNamedInteraction(short simId, short objectId, PluginInteraction interaction, string name)
     {
-        if (global || interactionId is < 0 or > byte.MaxValue || World.HasVisibleBlockingDialog) return false;
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 64 || name.Any(char.IsControl))
+            throw new ArgumentException("Invalid action name", nameof(name));
+        return QueueInteraction(simId, objectId, interaction.Id, interaction.Param0, interaction.Global, name);
+    }
+
+    private int? QueueInteraction(short simId, short objectId, int interactionId, short param0, bool global, string? name)
+    {
+        if (global || interactionId is < 0 or > byte.MaxValue || World.HasVisibleBlockingDialog) return null;
         var sim = HouseholdSim(simId);
         var clicked = World.ObjectById(objectId);
-        if (clicked is null) return false;
+        if (clicked is null) return null;
         var target = InteractionMenus.Target(World, clicked);
-        var described = Describe(target);
         var choice = InteractionMenus.Read(World, sim, target).FirstOrDefault(action =>
             action.RawDword10 == interactionId && action.Parameters[0] == param0);
-        if (choice is null) return false;
-        var offered = DescribeInteraction(sim, target, choice);
-        return interactionAllowed(simId, described, offered) && World.EnqueueInteractionAction(sim, choice);
+        if (choice is null || !interactionAllowed(simId, Describe(target), DescribeInteraction(sim, target, choice))) return null;
+        ActionQueueSlot? queued;
+        if (name is not null && World.IsImmediateMenuInteraction(choice))
+        {
+            var previous = sim.ActionQueue.Select(slot => slot.Sequence).ToHashSet();
+            if (!World.RunImmediateMenuInteraction(sim, choice)) return null;
+            queued = sim.ActionQueue.FirstOrDefault(slot => slot.Owner is not null && !previous.Contains(slot.Sequence));
+            if (queued is null) return null;
+        }
+        else
+        {
+            if (!World.EnqueueInteractionAction(sim, choice)) return null;
+            queued = sim.ActionQueue[(sim.ActionQueueEnd - 1) & 7];
+        }
+        if (name is not null)
+        {
+            queued.ActionText = name;
+            queued.Flags |= 0x80;
+        }
+        return queued.Sequence;
+    }
+
+    public void PracticeCreativity(short simId, int points)
+    {
+        if (points is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(points));
+        var sim = HouseholdSim(simId);
+        sim[PersonData.CreativitySkill] = (short)Math.Min(1000, sim[PersonData.CreativitySkill] + points);
     }
 
     private static bool HasPlayerOrderedWork(XPerson sim)
@@ -346,13 +422,28 @@ internal sealed class PluginWorld(
         return World.CancelInteractionAction(sim, current.Sequence);
     }
 
+    internal bool TryRegisterBalloonIcon(int spriteId, byte[] coverage)
+    {
+        if (world() is not { GlobalSprites: { } sprites } current || spriteId is < 1000 or > short.MaxValue ||
+            coverage is not { Length: 48 * 32 } || sprites.Find(ResourceType.Palt, 9) is not { } palette) return false;
+        var id = (ushort)spriteId;
+        var data = BalloonIcon.Encode(coverage, Palette.Read(sprites, palette).Colors);
+        if (sprites.Find(ResourceType.Spr1, id) is { } existing) return existing.Data.Span.SequenceEqual(data);
+        current.GlobalSprites = sprites.WithAddedChunk(ResourceType.Spr1, id, data);
+        return true;
+    }
+
     public bool TryShowSimBalloon(
         short simId,
         PluginBalloonStyle style,
         short? targetObjectId = null,
         int? spriteId = null,
         bool crossedOut = false,
-        int durationTicks = 90)
+        int durationTicks = 90) =>
+        ShowBalloon(simId, style, targetObjectId, spriteId, crossedOut, durationTicks, null);
+
+    private bool ShowBalloon(short simId, PluginBalloonStyle style, short? targetObjectId,
+        int? spriteId, bool crossedOut, int durationTicks, int? selector)
     {
         if (world() is not { } currentWorld) return false;
         var person = Persons().FirstOrDefault(p => p.Id == simId && p[PersonData.IsGhost] == 0);
@@ -381,9 +472,11 @@ internal sealed class PluginWorld(
                 ? (currentWorld.ObjectById(clicked.MultiTileMasterId) ?? clicked)
                 : clicked;
             if (root.TypeRecord is not { } type) return false;
-            var typeKey = type.AlternativeTypeKey ?? ResolveBalloonMasterTypeKey(currentWorld, type.Key);
-            if (typeKey == 0) return false;
+            selector = type.AlternativeTypeKey ?? ResolveBalloonMasterTypeKey(currentWorld, type.Key);
+        }
 
+        if (selector is { } typeKey && typeKey != 0)
+        {
             slot.WriteWord(0x34, 1);
             slot.SetSelectorSprite(typeKey);
             slot.WriteWord(0x2c, balloonSpriteId);
@@ -820,6 +913,7 @@ internal sealed class PluginWorld(
             }
         }
     }
+
     public void SetObjectGraphic(short objectId, short graphic)
     {
         var item = LotObject(objectId, null);

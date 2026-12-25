@@ -196,6 +196,8 @@ public sealed class ClientPluginHost : IDisposable
     private readonly Dictionary<(string PackId, string Resource), (LoadedClientPlugin? Plugin, string? Path)> _shaderBasePaths = new();
 
     public bool HasClientPlugins => _plugins.Any(static p => !p.Failed);
+    public string? ElderCreationLabel(int languageCode) => _plugins.Where(p => !p.Failed)
+        .Select(p => p.Instance).OfType<IPluginElderCreationClient>().FirstOrDefault()?.ElderLabel(languageCode);
     public IReadOnlyDictionary<string, float> Blackboard => _mergedBlackboard;
 
     public bool SuppressVanillaRoomLighting

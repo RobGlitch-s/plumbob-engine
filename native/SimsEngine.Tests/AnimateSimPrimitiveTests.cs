@@ -295,7 +295,7 @@ public sealed class AnimateSimPrimitiveTests
         walk.SetPracticeScale(1.6f);
         walk.Tick(animatorMils: 42);
         Assert.True(walk.InterpolatePose);
-        Assert.InRange(SimsSimulation.AvatarSceneGeometry.SampleFrame(walk, 0.5f), 3.02f, 3.03f);
+        Assert.InRange(SimsSimulation.SocialGestures.SampleFrame(walk, 0.5f), 3.02f, 3.03f);
         Assert.InRange(walk.Frame, 2.01f, 2.02f);
     }
 

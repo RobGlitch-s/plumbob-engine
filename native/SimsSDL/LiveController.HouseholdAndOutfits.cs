@@ -754,6 +754,7 @@ internal sealed partial class LiveController
                             ["skin"] = member.Skin,
                             ["personality"] = member.Personality,
                         };
+                        if (member.Age is { } age) fields["age"] = age;
                         if (member.HeadChoice is { } headChoice)
                         {
                             fields["headChoice"] = headChoice;
@@ -864,7 +865,7 @@ internal sealed partial class LiveController
             return;
         }
 
-        var creation = new OriginalHouseholdCreationOverlay(Content, Ui.Device);
+        var creation = new OriginalHouseholdCreationOverlay(Content, Ui.Device, _clientPlugins?.ElderCreationLabel(Content.Language.Code));
         var weakSelf = new WeakReference<LiveController>(this);
         creation.PlaySound = name =>
         {

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "generations-settings",
+  "title": "Aging",
+  "frame": { "x": 190, "y": 160, "width": 420, "height": 220 },
+  "elements": [
+    { "id": "summary", "kind": "label", "frame": { "x": 24, "y": 48, "width": 372, "height": 44 }, "binding": "summary" },
+    { "id": "off", "kind": "button", "frame": { "x": 24, "y": 110, "width": 90, "height": 30 }, "text": "Off", "action": "off" },
+    { "id": "short", "kind": "button", "frame": { "x": 118, "y": 110, "width": 90, "height": 30 }, "text": "Short", "action": "short" },
+    { "id": "normal", "kind": "button", "frame": { "x": 212, "y": 110, "width": 90, "height": 30 }, "text": "Normal", "action": "normal" },
+    { "id": "long", "kind": "button", "frame": { "x": 306, "y": 110, "width": 90, "height": 30 }, "text": "Long", "action": "long" }
+  ]
+}

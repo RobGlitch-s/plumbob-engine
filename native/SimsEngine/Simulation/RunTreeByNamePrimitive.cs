@@ -35,6 +35,7 @@ public static class RunTreeByNamePrimitive
             world.NamedTreeLookupTrace[^1] = world.NamedTreeLookupTrace[^1] with
             { ScopeKey = stackObject.TypeRecord?.Key, ResolvedTree = treeId };
         if (treeId == 0) return PrimitiveResult.False;
+        world.NamedTreeCalled?.Invoke(name, stackObject, mode == ModeStackObject ? stackObject.Temporaries : stack.DefaultParameters);
 
         if (mode == ModePush)
         {

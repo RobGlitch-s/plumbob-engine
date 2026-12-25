@@ -810,7 +810,18 @@ public sealed partial class SimulationWorld
                 continue;
             }
 
-            if (host is null && !AutoProcessGenericSimsCallRequests) continue;
+            if (host is null && !AutoProcessGenericSimsCallRequests)
+            {
+                if (request.Kind != GenericSimsCallRequestKind.First || ObjectRegistry is null) continue;
+                var grown = WardrobeSuitService.GrowUp(this, target);
+                if (grown) GlobalPerson.ByteE0 = 1;
+                GenericSimsCallRequests.TryComplete(
+                    request.Id,
+                    request.Temporary0,
+                    grown ? target.StackObjectKey : (short)0,
+                    grown ? GenericSimsCallRequestStatus.Succeeded : GenericSimsCallRequestStatus.Failed);
+                continue;
+            }
 
             GenericSimsCallRequestCompletion result;
             if (host is not null)

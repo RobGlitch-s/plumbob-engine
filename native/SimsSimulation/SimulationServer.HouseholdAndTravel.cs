@@ -11,6 +11,7 @@ using SimsEngine.Content;
 using SimsEngine.Formats;
 using SimsEngine.Simulation;
 using SimsEngine.World;
+using SimsNative.Plugins;
 
 namespace SimsSimulation;
 
@@ -477,13 +478,17 @@ internal sealed partial class SimulationServer
                 (code.Length >= 2 && char.ToLowerInvariant(code[1]) == 'c') ||
                 code.StartsWith("child", StringComparison.OrdinalIgnoreCase) ||
                 (m.TryGetProperty("age", out var ageProp) && ageProp.ValueKind == JsonValueKind.String && string.Equals(ageProp.GetString(), "child", StringComparison.OrdinalIgnoreCase));
+            var isElder = m.TryGetProperty("age", out var elderProp) && elderProp.ValueKind == JsonValueKind.String &&
+                string.Equals(elderProp.GetString(), "elder", StringComparison.OrdinalIgnoreCase);
+            if (isElder && (isChild || plugins?.ElderAppearance == null))
+                throw new ArgumentException("Elder creation requires Generations and an adult Sim.");
             var isFemale = (code.Length >= 1 && char.ToLowerInvariant(code[0]) == 'f') ||
                 (string.IsNullOrEmpty(code) && m.TryGetProperty("gender", out var gProp) && gProp.ValueKind == JsonValueKind.String &&
                  gProp.GetString() is { Length: > 0 } genderText && char.ToLowerInvariant(genderText[0]) == 'f');
             var personality = m.TryGetProperty("personality", out var p) && p.ValueKind == JsonValueKind.Array
                 ? p.EnumerateArray().Select(v => checked((short)v.GetInt32())).ToArray()
                 : [500, 500, 500, 500, 500];
-            return (Name: name, Bio: bio, Code: code, Skin: skin, Child: isChild, Female: isFemale, HeadChoice: headChoice, BodyChoice: bodyChoice, Zodiac: zodiac, Personality: personality);
+            return (Name: name, Bio: bio, Code: code, Skin: skin, Child: isChild, Elder: isElder, Female: isFemale, HeadChoice: headChoice, BodyChoice: bodyChoice, Zodiac: zodiac, Personality: personality);
         }).ToArray();
 
         if (!members.Any(member => !member.Child))
@@ -533,6 +538,7 @@ internal sealed partial class SimulationServer
 
         var templateIff = IffFile.Open(templatePath);
         var memberGuids = new List<uint>();
+        var createdElders = new List<PluginCreatedElder>();
         var memberNeighborIds = new List<short>();
 
         if (world is null)
@@ -622,6 +628,7 @@ internal sealed partial class SimulationServer
             } while (newGuid == 0 || !existingGuids.Add(newGuid));
 
             memberGuids.Add(newGuid);
+            if (member.Elder) createdElders.Add(new(newGuid, member.Name, member.Female));
 
             var objdChunk = templateIff.Find(ResourceType.Parse("OBJD"), 128)
                 ?? throw new InvalidDataException("Template person has no OBJD #128 chunk.");
@@ -635,7 +642,16 @@ internal sealed partial class SimulationServer
             var isFemale = member.Female;
             var strChunk = templateIff.Find(ResourceType.Parse("STR#"), 200);
             var strTable = strChunk is not null ? StringTable.Read(templateIff, strChunk) : null;
-            var strBytes = UpdateBodystrings(strTable, isChild, isFemale, member.BodyChoice, member.HeadChoice, member.Skin);
+            var genderCode = isFemale ? "f" : "m";
+            var ageCode = member.Elder ? "elder" : isChild ? "child" : "adult";
+            var elderAppearance = member.Elder ? plugins?.ElderAppearance : null;
+            var elderCatalog = member.Elder ? HouseholdAppearance.Catalog(game, registry, genderCode, ageCode, member.Skin, elderAppearance) : null;
+            if (elderCatalog != null &&
+                (member.HeadChoice is { } head && !elderCatalog.Heads.Any(choice => choice.Id.Equals(head, StringComparison.OrdinalIgnoreCase)) ||
+                 member.BodyChoice is { } body && !elderCatalog.Bodies.Any(choice => choice.Id.Equals(body, StringComparison.OrdinalIgnoreCase))))
+                throw new ArgumentException("Selected appearance is not available for this elder.");
+            var strBytes = HouseholdAppearance.BuildCharacterBodyStrings(strTable, game, registry, isChild, isFemale,
+                member.BodyChoice, member.HeadChoice, member.Skin, elderCatalog);
 
             var newCharIff = templateIff.WithChunkDataResized(ResourceType.Parse("OBJD"), 128, objdBytes);
             newCharIff = newCharIff.WithAddedOrReplacedChunk(ResourceType.Ctss, 2000, ctssBytes);
@@ -647,12 +663,10 @@ internal sealed partial class SimulationServer
             {
                 try
                 {
-                    var genderCode = isFemale ? "f" : "m";
-                    var ageCode = isChild ? "child" : "adult";
-                    var catalog = HouseholdAppearance.Catalog(game, registry, genderCode, ageCode, member.Skin);
+                    var catalog = elderCatalog ?? HouseholdAppearance.Catalog(game, registry, genderCode, ageCode, member.Skin);
                     var headChoice = !string.IsNullOrWhiteSpace(member.HeadChoice) ? member.HeadChoice! : catalog.Heads[0].Id;
                     var bodyChoice = !string.IsNullOrWhiteSpace(member.BodyChoice) ? member.BodyChoice! : catalog.Bodies[0].Id;
-                    var previewPerson = HouseholdAppearancePreview.CreatePreviewPerson(game, registry, genderCode, ageCode, member.Skin, headChoice, bodyChoice);
+                    var previewPerson = HouseholdAppearancePreview.CreatePreviewPerson(game, registry, genderCode, ageCode, member.Skin, headChoice, bodyChoice, elderAppearance);
                     var headMeshes = AvatarSceneGeometry.For(game, registry).BuildHeadMeshes(previewPerson, 1, 0, (_, _) => 0, new LotCamera(0, 128, 128));
                     newCharIff = SimPortrait.WithPortraits(newCharIff, headMeshes);
                 }
@@ -718,6 +732,7 @@ internal sealed partial class SimulationServer
             neighborEntries.Add(neighbor);
         }
 
+        var originalNeighborhood = neighborhood;
         if (neighborhood is not null)
         {
             var newFamily = Family.CreateNew(checked((short)familyNumber), targetHouse, memberGuids, familyBudget)
@@ -741,7 +756,16 @@ internal sealed partial class SimulationServer
             }
         }
 
-        AtomicSaveCommitter.Commit(profile, stagedHouseholdWrites);
+        try
+        {
+            if (plugins != null) plugins.CommitCreatedHousehold(profile, stagedHouseholdWrites, createdElders);
+            else AtomicSaveCommitter.Commit(profile, stagedHouseholdWrites);
+        }
+        catch
+        {
+            neighborhood = originalNeighborhood;
+            throw;
+        }
         if (registry is not null)
         {
             foreach (var (charFile, charPath) in pendingRegisteredChars)
@@ -854,9 +878,6 @@ internal sealed partial class SimulationServer
         writer.Flush();
         return output.ToArray();
     }
-
-    private byte[] UpdateBodystrings(StringTable? table, bool isChild, bool isFemale, string? bodyChoice, string? headChoice, string skin) =>
-        HouseholdAppearance.BuildCharacterBodyStrings(table, game, registry, isChild, isFemale, bodyChoice, headChoice, skin);
 
     private bool IsAwayLot(string userData, short targetHouse) =>
         suspendedHomeLot is not null && suspendedHomeLot.HomeHouse != targetHouse ||

@@ -194,6 +194,31 @@ public static class WardrobeSuitService
             RefreshPersonCharacterFromContext(person, context);
     }
 
+    private static bool HasLook(string? spec, IReadOnlyList<string> looks)
+    {
+        if (spec is null) return false;
+        var texture = spec[(spec.LastIndexOf('=') + 1)..];
+        return looks.Any(look => look.Length > 0 && texture.Contains(look, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static List<InteractionBehaviorAction> WithLook(InteractionBehaviorActionList? list, IReadOnlyList<string> looks) =>
+        list?.Entries.Where(entry => HasLook(InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(entry), looks)).ToList() ?? [];
+
+    private static List<InteractionBehaviorAction> WithoutLook(InteractionBehaviorActionList list, IReadOnlyList<string>? looks)
+    {
+        if (looks is not { Count: > 0 }) return list.Entries.ToList();
+        var kept = list.Entries.Where(entry => !HasLook(InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(entry), looks)).ToList();
+        return kept.Count > 0 ? kept : list.Entries.ToList();
+    }
+
+    private static string ChosenHead(SimulationWorld world, string? current, List<InteractionBehaviorAction> heads,
+        Func<string?, IReadOnlyList<string>, string>? chooseHead)
+    {
+        var specs = heads.Select(InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate).ToList();
+        if (chooseHead?.Invoke(current, specs) is { } chosen && specs.Contains(chosen)) return chosen;
+        return specs[(int)(world.NextRandom() % (uint)specs.Count)];
+    }
+
     private static void SetBody(InteractionBehaviorRuntimeContext context, int genderMode, string body)
     {
         foreach (var slot in GrownUpClearedSlots) context.SetString(slot, string.Empty);
@@ -203,6 +228,47 @@ public static class WardrobeSuitService
         var genderChar = genderMode == 0 ? 'm' : 'f';
         var skin = NormalizeSkin(context.StringAt(0x0f));
         context.SetString(0x1c, $"f{genderChar}{build}_01,BODY=f{genderChar}{build}{skin}_01");
+    }
+
+    public static bool CanGrowOld(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks)
+    {
+        var registry = world.ObjectRegistry;
+        if (registry is null || ResolvePersonEntry(registry, person) is not { } entry || GetCatalog(registry) is null) return false;
+        var context = new InteractionBehaviorRuntimeContext();
+        PopulateContextFromEntry(registry, entry, world.Language, context, persistInitializedDefaults: false);
+        return ResolveGenderMode(context, person) is 0 or 1 && !HasLook(context.StringAt(0x03), headLooks) &&
+               WithLook(GetActionList(world, null, context, 0, headsList: true), headLooks).Count > 0;
+    }
+
+    public static bool GrowOld(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks,
+        Func<string?, IReadOnlyList<string>, string>? chooseHead = null)
+    {
+        if (!PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) || PersonAgeCategory.IsPet(person) || person[PersonData.IsGhost] != 0)
+            return false;
+        var registry = world.ObjectRegistry;
+        var entry = ResolvePersonEntry(registry, person);
+        if (registry is null || entry is null || GetCatalog(registry) is null) return false;
+
+        var context = new InteractionBehaviorRuntimeContext();
+        PopulateContextFromEntry(registry, entry, world.Language, context, persistInitializedDefaults: false);
+        var genderMode = ResolveGenderMode(context, person);
+        if (genderMode is < 0 or > 1) return false;
+        if (HasLook(context.StringAt(0x03), headLooks)) return true;
+
+        var heads = WithLook(GetActionList(world, null, context, 0, headsList: true), headLooks);
+        if (heads.Count == 0) return false;
+        var bodies = WithLook(GetActionList(world, null, context, 0), bodyLooks);
+        context.SetString(0x03, ChosenHead(world, context.StringAt(0x03), heads, chooseHead));
+        if (bodies.Count > 0)
+            SetBody(context, genderMode, InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(
+                bodies[(int)(world.NextRandom() % (uint)bodies.Count)]));
+
+        person[PersonData.CurrentOutfit] = 0;
+        person.ClearExtraParts();
+        person.PresentationCharacter = null;
+        CommitContext(registry, entry, world.Language, context, person);
+        world.SavePersonRecord(person);
+        return true;
     }
 
     public static bool Transform(SimulationWorld world, XPerson person, string form)
@@ -277,12 +343,55 @@ public static class WardrobeSuitService
         return true;
     }
 
+    public static bool GrowUp(SimulationWorld world, XPerson person, bool keepSkills = false, IReadOnlyList<string>? withoutLooks = null,
+        Func<string?, IReadOnlyList<string>, string>? chooseHead = null)
+    {
+        if (!PersonAgeCategory.IsChild(person) || person[PersonData.IsGhost] != 0) return false;
+        var registry = world.ObjectRegistry;
+        var entry = ResolvePersonEntry(registry, person);
+        if (registry is null || entry is null || GetCatalog(registry) is null) return false;
+
+        var context = new InteractionBehaviorRuntimeContext();
+        PopulateContextFromEntry(registry, entry, world.Language, context, persistInitializedDefaults: false);
+        var genderMode = ResolveGenderMode(context, person);
+        if (genderMode is < 0 or > 1) return false;
+        var childHead = context.StringAt(0x03);
+        context.SetString(0x0d, genderMode == 0 ? "male" : "female");
+        context.SetString(0x01, "adult");
+        context.SetString(0x0e, "27");
+        foreach (var slot in GrownUpClearedSlots) context.SetString(slot, string.Empty);
+
+        if (GetActionList(world, null, context, 0, headsList: true) is not { Entries.Count: > 0 } allHeads ||
+            GetActionList(world, null, context, 0) is not { Entries.Count: > 0 } allBodies)
+            return false;
+        var heads = WithoutLook(allHeads, withoutLooks);
+        var bodies = WithoutLook(allBodies, withoutLooks);
+        context.SetString(0x03, ChosenHead(world, childHead, heads, chooseHead));
+        SetBody(context, genderMode, InteractionBehaviorActionQueryBuilder.BuildSelectedActionUpdate(
+            bodies[(int)(world.NextRandom() % (uint)bodies.Count)]));
+
+        person[PersonData.PersonAge] = 27;
+        person[PersonData.CurrentOutfit] = 0;
+        person.ClearExtraParts();
+        person.PresentationCharacter = null;
+        foreach (var field in keepSkills ? GrownUpJobFields : GrownUpJobAndSkillFields) person[field] = 0;
+        CommitContext(registry, entry, world.Language, context, person);
+        world.SavePersonRecord(person);
+        return true;
+    }
+
     private static readonly int[] GrownUpClearedSlots = [0x1c, 0x1f, 0x20, 0x21, 0x22, 0x23];
 
     private static readonly PersonData[] GrownUpJobFields =
     [
         PersonData.JobType, PersonData.JobPromotionLevel, PersonData.JobPerformance, PersonData.JobData,
         PersonData.IsPersonAtWorkSchool,
+    ];
+
+    private static readonly PersonData[] GrownUpJobAndSkillFields =
+    [
+        .. GrownUpJobFields, PersonData.CleaningSkill, PersonData.CookingHouseBrokenSkill, PersonData.CharismaObedienceSkill,
+        PersonData.MechanicalTricksSkill, PersonData.CreativitySkill, PersonData.BodyFurnitureSkill, PersonData.LogicSkill,
     ];
 
     private static void RecordPendingPortraitRefresh(ObjectRegistry registry, uint guid)

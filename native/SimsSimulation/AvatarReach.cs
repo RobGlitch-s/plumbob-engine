@@ -59,7 +59,7 @@ internal sealed partial class AvatarSceneGeometry
 
     private static float PaperGrip(AvatarAnimationPlayback playback, float alpha)
     {
-        var time = SampleFrame(playback, alpha);
+        var time = SocialGestures.SampleFrame(playback, alpha);
         return Ease((time - 13) / 15) * (1 - Ease((time - 32) / 15));
     }
 
@@ -94,7 +94,7 @@ internal sealed partial class AvatarSceneGeometry
         Pose.ApplyHeadAdjustment(skeleton, pose, 0, pose);
     }
 
-    private static Quaternion Swing(Vector3 from, Vector3 to)
+    internal static Quaternion Swing(Vector3 from, Vector3 to)
     {
         var cross = Vector3.Cross(from, to);
         var w = MathF.Sqrt(from.LengthSquared() * to.LengthSquared()) + Vector3.Dot(from, to);
@@ -122,13 +122,36 @@ internal sealed partial class AvatarSceneGeometry
         return AimLimb(pose, parent, upper, lower, wrist, target, weight, outward);
     }
 
+    internal static bool TurnStep(Skeleton skeleton, BonePose[] pose, float phase, float delta)
+    {
+        var index = GetSkeletonInfo(skeleton).IndexByNameIgnoreCase;
+        bool Step(bool left)
+        {
+            var (start, middle, tip) = left ? ("L_LEG", "L_LEG1", "L_FOOT") : ("R_LEG", "R_LEG1", "R_FOOT");
+            if (!index.TryGetValue(start, out var upper) || !index.TryGetValue(middle, out var lower) ||
+                !index.TryGetValue(tip, out var end) ||
+                !index.TryGetValue(pose[upper].Parent, out var parent)) return false;
+            var first = left == (delta < 0);
+            float swing = Math.Clamp((phase - (first ? 0 : .46f)) / .54f, 0, 1);
+            var angle = delta * (MathF.PI / 4) * (Ease(swing) - Ease(phase));
+            var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+            var lift = MathF.Sin(swing * MathF.PI);
+            var target = Vector3.Transform(pose[end].WorldTranslation, yaw);
+            target.Y = float.Lerp(target.Y, Pose.BindPose(skeleton)[end].WorldTranslation.Y,
+                Ease(phase * 8) * Ease((1 - phase) * 8));
+            target.Y += .19f * lift * lift;
+            return AimLimb(pose, parent, upper, lower, end, target, 1, Vector3.UnitZ * lift, yaw);
+        }
+        return Step(true) | Step(false);
+    }
+
     private static float Ease(float value)
     {
         value = Math.Clamp(value, 0f, 1f);
         return value * value * (3 - 2 * value);
     }
 
-    private static bool AimLimb(BonePose[] pose, int parent, int upper, int lower, int wrist,
+    internal static bool AimLimb(BonePose[] pose, int parent, int upper, int lower, int wrist,
         Vector3 target, float weight, Vector3 outward, Quaternion? endTurn = null, float twist = 0)
     {
         var shoulder = pose[upper].WorldTranslation;

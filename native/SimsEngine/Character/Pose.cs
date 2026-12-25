@@ -7,6 +7,9 @@ namespace SimsEngine.Character;
 public readonly record struct BonePose(string Name, string Parent, bool Animated, Vector3 LocalTranslation, Quaternion LocalRotation,
     Vector3 WorldTranslation, Quaternion WorldRotation);
 
+public readonly record struct UpperBodyMotion(Vector3 Head = default, Vector3 Spine = default,
+    float LeftElbow = 0f, float RightElbow = 0f, float SoftSwing = 0f);
+
 public static class Pose
 {
     [ThreadStatic]
@@ -53,7 +56,7 @@ public static class Pose
     }
 
     public static IReadOnlyList<BonePose> ApplyHeadAdjustment(Skeleton skeleton, IReadOnlyList<BonePose> pose,
-        float adjustment, BonePose[]? destination = null)
+        float adjustment, BonePose[]? destination = null, float walkingLean = 0f, UpperBodyMotion movement = default)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         ArgumentNullException.ThrowIfNull(pose);
@@ -82,6 +85,57 @@ public static class Pose
             var bone = pose[index];
             local[index] = new Local(bone.LocalTranslation, index == headBoneId ? adjustedRotation : bone.LocalRotation, bone.Animated);
         }
+        if (walkingLean > 0 && layout.IndexByName.TryGetValue("SPINE", out var spine) &&
+            layout.IndexByName.TryGetValue("SPINE2", out var chest) && layout.IndexByName.TryGetValue("NECK", out var neck))
+        {
+            var stride = layout.IndexByName.TryGetValue("L_FOOT", out var left) && layout.IndexByName.TryGetValue("R_FOOT", out var right)
+                ? Math.Clamp(pose[left].WorldTranslation.Z - pose[right].WorldTranslation.Z, -1f, 1f)
+                : 0f;
+            var pitch = walkingLean * (0.92f + 0.16f * stride * stride);
+            Bend(spine, pitch * 0.55f);
+            Bend(chest, pitch * 0.45f);
+            Bend(neck, -pitch * 0.8f);
+        }
+        if (movement != default)
+        {
+            Rotate(headBoneId, movement.Head);
+            if (movement.Spine != default && layout.IndexByName.TryGetValue("SPINE1", out var back))
+                Rotate(back, movement.Spine);
+            RelaxArm("L_ARM1", "L_ARM2", "L_HAND", movement.LeftElbow);
+            RelaxArm("R_ARM1", "R_ARM2", "R_HAND", movement.RightElbow);
+        }
+
+        void Rotate(int index, Vector3 angles)
+        {
+            if (angles == default) return;
+            var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, angles.X) *
+                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angles.Z) *
+                Quaternion.CreateFromAxisAngle(Vector3.UnitY, angles.Y);
+            local[index] = local[index] with { Rotation = rotation * local[index].Rotation };
+        }
+
+        void RelaxArm(string upper, string lower, string hand, float elbow)
+        {
+            if (movement.SoftSwing == 0f && elbow == 0f) return;
+            if (!layout.IndexByName.TryGetValue(lower, out var forearm)) return;
+            if (movement.SoftSwing > 0f && layout.IndexByName.TryGetValue(upper, out var shoulder) &&
+                layout.IndexByName.TryGetValue(hand, out var wrist))
+            {
+                var reach = pose[wrist].WorldTranslation.Z - pose[shoulder].WorldTranslation.Z;
+                Bend(shoulder, movement.SoftSwing * ((reach - 0.15f) * 0.85f + 0.45f));
+                elbow -= movement.SoftSwing * 1.35f;
+            }
+            Rotate(forearm, new Vector3(0f, elbow, 0f));
+        }
+
+        void Bend(int index, float angle)
+        {
+            var parent = layout.ParentIndices[index];
+            if (parent < 0) return;
+            var axis = Vector3.Transform(Vector3.UnitX, Quaternion.Conjugate(pose[parent].WorldRotation));
+            local[index] = local[index] with { Rotation = local[index].Rotation * Quaternion.CreateFromAxisAngle(axis, -angle) };
+        }
+
         return Recompose(skeleton, layout, local, destination);
     }
 
@@ -171,7 +225,7 @@ public static class Pose
 
     public static IReadOnlyList<BonePose> Sample(Skeleton skeleton, Animation animation, AnimationCurves curves, double frame,
         IReadOnlyList<BonePose>? basePose = null, float practiceWeight = 1f, bool loop = false,
-        bool interpolateFrame = true, bool allowUnblendedOverride = true, BonePose[]? destination = null)
+        bool interpolateFrame = true, bool allowUnblendedOverride = true, BonePose[]? destination = null, bool additive = false)
     {
         var bones = skeleton.Bones;
         if (basePose is not null && basePose.Count != bones.Count)
@@ -236,6 +290,8 @@ public static class Pose
                 var sampledRotation = motion.Integers[3] >= 0
                     ? Blend(Rotation(curves, motion, motionFirst, animation.Name), Rotation(curves, motion, motionSecond, animation.Name), motionWeight)
                     : current.Rotation;
+                if (additive && motion.Integers[3] >= 0)
+                    sampledRotation = Quaternion.Normalize(sampledRotation * current.Rotation);
                 var rotation = motion.Integers[3] >= 0
                     ? (!canBlend || practiceWeight >= 1f
                         ? sampledRotation

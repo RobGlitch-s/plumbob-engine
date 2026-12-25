@@ -1,6 +1,7 @@
 using SimsEngine.Character;
 using SimsEngine.Content;
 using SimsEngine.Formats;
+using SimsNative.Plugins;
 
 namespace SimsSimulation;
 
@@ -19,10 +20,11 @@ internal static class HouseholdAppearance
 
     private static readonly Dictionary<string, LoadedCatalog> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    internal static AppearanceCatalog Catalog(string game, ObjectRegistry? registry, string gender, string age, string skin)
+    internal static AppearanceCatalog Catalog(string game, ObjectRegistry? registry, string gender, string age, string skin, PluginElderAppearance? elderAppearance = null)
     {
         if (gender is not ("m" or "f")) throw new ArgumentException("Gender must be m or f", nameof(gender));
-        if (age is not ("adult" or "child")) throw new ArgumentException("Age must be adult or child", nameof(age));
+        if (age is not ("adult" or "child" or "elder")) throw new ArgumentException("Invalid age", nameof(age));
+        if (age == "elder" && elderAppearance == null) throw new ArgumentException("Elder creation requires Generations", nameof(age));
         if (skin is not ("lgt" or "med" or "drk")) throw new ArgumentException("Skin must be lgt, med or drk", nameof(skin));
 
         var child = age == "child";
@@ -59,6 +61,14 @@ internal static class HouseholdAppearance
             .SelectMany(item => MakeChoices(item, skin, loaded.Textures, true, loaded))
             .DistinctBy(choice => choice.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+        if (age == "elder")
+        {
+            static bool Matches(AppearanceChoice choice, string[] looks) =>
+                looks.Any(look => look.Length > 0 && choice.Texture.Contains(look, StringComparison.OrdinalIgnoreCase));
+            heads = heads.Where(choice => Matches(choice, elderAppearance!.Heads)).ToArray();
+            bodies = bodies.OrderByDescending(choice => Matches(choice, elderAppearance!.Bodies)).ToArray();
+        }
 
         if (heads.Length == 0 || bodies.Length == 0)
             throw new InvalidOperationException($"No installed head or clothing choices are available for {gender}/{age}/{skin}");

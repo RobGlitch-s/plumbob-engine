@@ -178,8 +178,10 @@ public sealed class ObjectRegistry
         var updatedFolders = Folders.Where(item => item.Item1 != ObjectScan.People).ToList();
         if (!string.IsNullOrEmpty(peopleFolder))
             updatedFolders.Add((ObjectScan.People, peopleFolder));
-        return new ObjectRegistry(merged, byGuid, updatedFolders, Archives.ToList(), Unreadable.ToList(),
+        var refreshed = new ObjectRegistry(merged, byGuid, updatedFolders, Archives.ToList(), Unreadable.ToList(),
             GameEditionMask, UiText, GameRoot, _archiveCachePin);
+        refreshed.RegisterCharacterFolders(_characterFolders);
+        return refreshed;
     }
 
     public string? UiTextString(ushort tableId, int index, byte language)
@@ -248,6 +250,12 @@ public sealed class ObjectRegistry
             candidate.Definition[ObjdField.MasterId] == masterId &&
             candidate.Definition[ObjdField.SubIndex] == ushort.MaxValue);
     }
+
+    private readonly List<string> _characterFolders = [];
+    public IReadOnlyList<string> CharacterFolders => _characterFolders;
+
+    public void RegisterCharacterFolders(IEnumerable<string> folders) =>
+        _characterFolders.AddRange(folders.Except(_characterFolders, StringComparer.OrdinalIgnoreCase).ToArray());
 
     public void RegisterLinkedObjects(IEnumerable<string> paths)
     {

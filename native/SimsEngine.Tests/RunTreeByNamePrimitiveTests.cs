@@ -138,6 +138,25 @@ public class RunTreeByNamePrimitiveTests
     }
 
     [Fact]
+    public void FoundTreeIsAnnouncedWithItsStackObjectAndTheCallersTemporaries()
+    {
+        var (context, host) = Lot();
+        host.Strings[(TableWord, 0)] = "Greet";
+        AttachNamedScope(context);
+        context.Me.Temporaries[0] = 11;
+        context.Me.Temporaries[1] = 12;
+        var calls = new List<(string Name, short StackObject, short First, short Second)>();
+        context.World.NamedTreeCalled = (name, callee, parameters) => calls.Add((name, callee.Id, parameters[0], parameters[1]));
+
+        TreeRunner.Run(context, Caller(mode: 2), 0, new TreeTable());
+        Assert.Equal([("Greet", StackObjectId, (short)11, (short)12)], calls);
+
+        host.Strings[(TableWord, 0)] = "Missing";
+        Assert.False(TreeRunner.Run(context, Caller(mode: 2), 0, new TreeTable()));
+        Assert.Single(calls);
+    }
+
+    [Fact]
     public void LocalNameComesFromTheCallingBehaviorScopeWhileTreeComesFromTheStackObject()
     {
         var (context, _) = Lot();

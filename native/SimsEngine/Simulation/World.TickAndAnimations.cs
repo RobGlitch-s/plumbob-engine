@@ -39,6 +39,10 @@ public sealed partial class SimulationWorld
         {
             OffLotTransit.StepAfterTick(this);
             if (Clock.Ticks % 30 == 0) DismissIndoorStrays();
+            foreach (var item in WalkOrder)
+                if (item is XPerson { Farewell: { } farewell } &&
+                    (item == farewell.Reaper || item == farewell.Elder && !farewell.Started))
+                    farewell.Tick(this);
         }
         return callbacks;
 
@@ -54,8 +58,12 @@ public sealed partial class SimulationWorld
                 }
                 if (item.TypeRecord?.Key == unchecked((int)0x3F79F92C) && ActivePersonIndex(0) == -1)
                     return true;
+                if (item is XPerson { NaturalDeathCaption: not null } dying) StepNaturalDeath(dying);
+                if (item is XPerson { Notices.Count: > 0 } announced) ShowNotice(announced);
                 var outfitTransition = item is XPerson { NativeOutfitTransitionActive: true };
-                var completed = outfitTransition || !SavedExecutionStacks.ContainsKey(item.Id) || TreeRunner.RunRestoredObjectStack(this, item);
+                var attendingFarewell = item is XPerson { Farewell: { } farewell } attending && farewell.Suspends(attending);
+                var completed = outfitTransition || attendingFarewell || !SavedExecutionStacks.ContainsKey(item.Id) ||
+                    TreeRunner.RunRestoredObjectStack(this, item);
                 if (item is XPerson scalingPerson) UpdateAnimatorBodyScale(scalingPerson, tickCounter);
                 if (completed) FinishObjectSimulation(item);
                 if (completed && item is XPerson animatingPerson)
@@ -136,6 +144,13 @@ public sealed partial class SimulationWorld
         UpdateCarryPractice(person);
         UpdateBackgroundPractice(person);
         UpdateAnimatorWalkingScale(person);
+        if (person.WalkingLean != 0 || person.AnimatorWalkingLean != 0)
+        {
+            var lean = RegularWalk(person) ? person.WalkingLean : 0f;
+            if (person.ElderMotion) lean *= 1f - 0.4f * Briskness(person);
+            var step = person.ElderMotion ? 0.025f : 0.035f;
+            person.AnimatorWalkingLean += Math.Clamp(lean - person.AnimatorWalkingLean, -step, step);
+        }
         if (!AnimatorOutOfBounds(person) && !person.NativeOutfitTransitionActive)
         {
             var firstFollowTick = person.NativeRoute is { BeginFollowPendingTick: true };
@@ -240,6 +255,7 @@ public sealed partial class SimulationWorld
                 if (string.IsNullOrEmpty(sound.PackId) &&
                     sound.Resource is "anchor" or "discontinuity")
                     continue;
+                if (person.Farewell?.Muffles(person) == true) continue;
                 AnimationSound?.Invoke(person.Id, sound);
             }
             playback.SoundEventQueue.Clear();
@@ -410,6 +426,12 @@ public sealed partial class SimulationWorld
     internal const int StopPracticeFadeDurationMilliseconds = 200;
     private const float LastPracticePruneWeightThreshold = 1e-6f;
 
+    private static void PutAwayProps(XPerson person, AvatarAnimationClip clip)
+    {
+        foreach (var prop in clip.SoundEvents ?? [])
+            if (prop.Resource == "undress") person.UndressAccessory(prop.Cue);
+    }
+
     // Matches Sims.exe FUN_00586ed8.
     internal void StopCurrentAnimation(XPerson person)
     {
@@ -417,6 +439,7 @@ public sealed partial class SimulationWorld
         {
             current.EventQueue.Clear();
             current.SoundEventQueue.Clear();
+            if (current.Clip.IsScene) PutAwayProps(person, current.Clip);
             if (current.PracticeWeight > LastPracticePruneWeightThreshold)
             {
                 current.RouteDriven = false;
@@ -901,6 +924,16 @@ public sealed partial class SimulationWorld
         };
     }
 
+    private static bool RegularWalk(XPerson person) =>
+        person.NativeRoute is { MotionAnimationIndex: 19 or 20 } &&
+        person.AnimationPlayback is { RouteDriven: true } && !person.AnimatorPoolTile &&
+        person.CarryAnimationPlayback is null && person.NativeRouteParents.Count == 0 &&
+        person[ObjectData.WalkStyle] == 0 && person[PersonData.Sitting] == 0 &&
+        person[PersonData.WalkingUpStairs] == 0 && person[PersonData.IsSwimming] == 0;
+
+    private static float Briskness(XPerson person) =>
+        Math.Clamp((person[PersonData.ActivePlayfulPersonality] - 500) / 500f, 0f, 1f);
+
     private static void UpdateAnimatorWalkingScale(XPerson person)
     {
         var scaleSelector = 1f;
@@ -911,7 +944,13 @@ public sealed partial class SimulationWorld
             else if (person.AnimatorControlState is >= 4 and <= 9)
                 scaleSelector = person.AnimatorBodyStringMode <= 1 ? 8f : 0f;
         }
-        var target = 1.2f + scaleSelector * (scaleSelector < 0.5f ? 0.2f : 0.4f);
+        var pace = person.WalkingPace;
+        if (person.ElderMotion)
+        {
+            const float briskPace = 1.56f / 1.6f;
+            pace = RegularWalk(person) ? pace + (briskPace - pace) * Briskness(person) : 1f;
+        }
+        var target = (1.2f + scaleSelector * (scaleSelector < 0.5f ? 0.2f : 0.4f)) * pace;
         const float step = 0.2f;
         var current = person.AnimatorWalkingScale;
         if (current >= target - step && current <= target + step)

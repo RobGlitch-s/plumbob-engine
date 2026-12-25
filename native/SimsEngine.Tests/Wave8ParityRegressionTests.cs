@@ -86,6 +86,15 @@ public sealed class Wave8ParityRegressionTests
             var (bmpW, bmpH, _) = BitmapCodec.Read(File.ReadAllBytes(bmpFile));
             Assert.Equal(45, bmpW);
             Assert.Equal(45, bmpH);
+
+            byte[] Shown() => File.ReadAllBytes(Path.Combine(tempDir,
+                JsonSerializer.SerializeToElement(images.DialogImage(record)).GetProperty("file").GetString()!));
+            var before = Shown();
+            var other = boot.World.WalkOrder.OfType<XPerson>().First(person => person != bella && person.TypeRecord is not null &&
+                boot.Registry.Find((uint)person.TypeRecord.Key)?.File.Find(ResourceType.Parse("BMP_"), 2002) is not null);
+            boot.Registry.ReplaceEntryFile((uint)bella.TypeRecord!.Key, boot.Registry.Find((uint)other.TypeRecord!.Key)!.File, markDirty: false);
+            images.SetRegistry(boot.Registry);
+            Assert.NotEqual(before, Shown());
         }
         finally
         {
@@ -153,6 +162,23 @@ public sealed class Wave8ParityRegressionTests
             var speechRgba = File.ReadAllBytes(Path.Combine(tempDir, speechTexFile));
             Assert.Equal(0, speechRgba[3]);
             Assert.Contains(Enumerable.Range(0, speechRgba.Length / 4), px => speechRgba[px * 4 + 3] == 255);
+
+            string[] Thoughts(long revision)
+            {
+                using var scene = JsonDocument.Parse(File.ReadAllBytes(
+                    SceneExporter.Export(boot.Lot, boot.World, boot.Registry, gameDir, tempDir, 5, revision)));
+                return scene.RootElement.GetProperty("textures").EnumerateArray().Select(texture => texture.GetProperty("file").GetString()!)
+                    .Where(file => file.Contains("runtime-slot-speech-", StringComparison.Ordinal)).ToArray();
+            }
+            var type = ResourceType.Parse("BMP_");
+            var people = boot.World.WalkOrder.OfType<XPerson>().Where(person => person.TypeRecord is not null &&
+                boot.Registry.Find((uint)person.TypeRecord.Key)?.File.Find(type, 2005) is not null).Take(2).ToArray();
+            slot.SetSelectorSprite(people[0].TypeRecord!.Key);
+            var young = Thoughts(2);
+            Assert.NotEmpty(young);
+            Assert.Equal(young, Thoughts(3));
+            boot.Registry.ReplaceEntryFile((uint)people[0].TypeRecord!.Key, boot.Registry.Find((uint)people[1].TypeRecord!.Key)!.File, markDirty: false);
+            Assert.Empty(young.Intersect(Thoughts(4)));
         }
         finally
         {
@@ -272,5 +298,17 @@ public sealed class Wave8ParityRegressionTests
         Assert.True(SimulationWorld.ApplyAnimationTimeProperty(
             bella, playback, new AvatarAnimationSoundEvent(0, "", "undress", "accessory-paparazzicamera.cmx", false, false)));
         Assert.Empty(bella.TransientExtraParts);
+
+        foreach (var (name, kept) in new[] { ("a2d-pettub-brush-loop1", 1), ("a2c-hugger-tent+purse", 0) })
+        {
+            var clip = new AvatarAnimationClip(name, 60, [], [
+                new(500, "", "dress", "tub-adult-brush", false, false),
+                new(1500, "", "undress", "tub-adult-brush", false, false)]);
+            boot.World.BeginPrimaryAnimation(bella, new(clip, backwards: false, loop: false));
+            SimulationWorld.ApplyAnimationTimeProperty(bella, bella.AnimationPlayback!, clip.SoundEvents![0]);
+            boot.World.StopCurrentAnimation(bella);
+            Assert.Equal(kept, bella.TransientExtraParts.Count);
+            bella.TransientExtraParts.Clear();
+        }
     }
 }

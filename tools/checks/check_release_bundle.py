@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -120,10 +121,25 @@ def require_bundled_packs(packs_dir: Path, require_direct3d: bool = False, requi
     require_file(cc_browser_dir / "pack.json", "bundled cc-browser pack.json")
     require_file(cc_browser_dir / "plugin" / "LocalCcBrowser.dll", "bundled cc-browser plugin dll")
 
+    generations_dir = packs_dir / "generations"
+    require_file(generations_dir / "pack.json", "bundled generations pack.json")
+    require_file(generations_dir / "plugin" / "LocalGenerations.dll", "bundled generations plugin dll")
+
+    check_sealed_resources(packs_dir)
+
     smart_fw_dir = packs_dir / "smart-free-will"
     require_file(smart_fw_dir / "pack.json", "bundled smart-free-will pack.json")
     require_file(smart_fw_dir / "plugin" / "LocalSmartFreeWill.dll", "bundled smart-free-will plugin dll")
 
+
+
+def check_sealed_resources(packs_dir: Path) -> None:
+    for manifest in packs_dir.glob("*/plugin/resources.json"):
+        files = manifest.parent.parent / "files"
+        present = {item.relative_to(files).as_posix().lower(): item for item in files.rglob("*") if item.is_file()}
+        for name, digest in json.loads(manifest.read_text(encoding="utf-8")).items():
+            if name not in present or sha256_file(present[name]) != digest:
+                raise SystemExit(f"Pack resource is missing or differs from its sealed digest: {files / name}")
 
 
 def check_plugin_api_version(api_dll: Path) -> None:
@@ -134,16 +150,29 @@ def check_plugin_api_version(api_dll: Path) -> None:
         )
 
 
+def own_animation_hashes(bundle: Path) -> dict[Path, str]:
+    own: dict[Path, str] = {}
+    for manifest in bundle.rglob("Packs/generations/plugin/resources.json"):
+        files = manifest.parent.parent / "files"
+        hashes = json.loads(manifest.read_text(encoding="utf-8"))
+        for item in files.rglob("gen-*.cfp"):
+            digest = hashes.get(item.relative_to(files).as_posix().lower())
+            if digest is not None:
+                own[item] = digest
+    return own
+
+
 def check_common(bundle: Path, game_dirs: list[Path]) -> None:
     if not bundle.is_dir():
         raise SystemExit(f"Release bundle directory not found: {bundle}")
 
     game_hashes = collect_game_hashes(game_dirs)
+    own_animations = own_animation_hashes(bundle)
     for item in bundle.rglob("*"):
         if not item.is_file():
             continue
         name = item.name
-        if item.suffix.lower() in GAME_ASSET_EXTENSIONS:
+        if item.suffix.lower() in GAME_ASSET_EXTENSIONS and own_animations.get(item) != sha256_file(item):
             raise SystemExit(f"Original game asset extension leaked into bundle: {item}")
         if item.suffix.lower() in FORBIDDEN_BUNDLE_EXTENSIONS:
             raise SystemExit(f"Forbidden debug/log artifact leaked into bundle: {item}")

@@ -47,6 +47,17 @@ def tests(run, expression, e2e, timeout, asset_free=False):
                 print("  " + failure)
 
 
+def motion(run, scene):
+    os.environ["PLUMBOB_MOTION"] = scene or ""
+    names = "EveryRecipeStarts" if scene else "MotionCheckTests|FullyQualifiedName~PerformanceSceneTests"
+    try:
+        tests(run, f"FullyQualifiedName~{names}", True, None)
+    finally:
+        report = run.path / "motion.txt"
+        if report.is_file():
+            print(report.read_text())
+
+
 def flow(run, app, names):
     env = {"PLUMBOB_CLIENT": str(app), "PLUMBOB_SHOTS": str(run.path / "shots"),
            "SIMS_GAME_DIR": str(game()), "SIMS_SDL_TIMEOUT": os.environ.get("SIMS_SDL_TIMEOUT", "360")}
@@ -68,6 +79,8 @@ def main():
     mode.add_argument("--e2e", action="store_true", help="include installed-game tests")
     mode.add_argument("--asset-free", action="store_true", help="test without accessing the installed game")
     t.add_argument("--timeout", type=int)
+    m = sub.add_parser("motion", help="find snaps, sliding and clipping in the pack's joined animations")
+    m.add_argument("scene", nargs="?", help="check only recipes whose name contains this")
     f = sub.add_parser("play", help="run isolated gameplay checks with fresh captures")
     f.add_argument("flows", nargs="+")
     f.add_argument("--signed", action="store_true")
@@ -145,6 +158,8 @@ def main():
             run.data["artifacts"] = artifacts(app)
             if args.action == "test":
                 tests(run, args.filter, args.e2e, args.timeout, args.asset_free)
+            elif args.action == "motion":
+                motion(run, args.scene)
             elif args.action == "play":
                 flow(run, app, args.flows)
                 screenshots(run, args.before)

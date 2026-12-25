@@ -13,10 +13,25 @@ public static class PluginApi
     /// objects, pie menus, queued interactions and motive changes; version 4 adds reciprocal social roles, recipient
     /// response and per-role lifecycle status; version 5 adds Buy Mode catalog browser and filtering hooks; version 6
     /// adds rich Sim/object profiles, relationship queries, safe autonomous queuing/cancellation, and full-lot autonomy directors.
-    /// Version 7 adds native windows, panel portraits, object sounds, the selected Sim and the game language.
+    /// Version 7 adds life stages (growing a child up, death of old age, baby parentage), the selected Sim, the game
+    /// language and panel portraits.
     /// Older plugins keep the version-specific throwing defaults.
     /// </summary>
     public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6, 7];
+}
+
+public sealed record PluginElderAppearance(string[] Heads, string[] Bodies);
+public sealed record PluginCreatedElder(uint Guid, string Name, bool Female);
+
+public interface IPluginElderCreationClient
+{
+    string ElderLabel(int languageCode);
+}
+
+public interface IPluginElderCreation
+{
+    PluginElderAppearance ElderAppearance { get; }
+    void OnEldersCreated(IReadOnlyList<PluginCreatedElder> elders);
 }
 
 /// <summary>
@@ -77,6 +92,8 @@ public interface ISimsPlugin
     /// </summary>
     bool AllowInteraction(short simId, PluginObject target, PluginInteraction interaction) => true;
 
+    bool AreRelatives(uint firstGuid, uint secondGuid) => false;
+
     /// <summary>
     /// API version 4: extra pie menu entries when clicking terrain/ground while a household Sim is selected.
     /// Return at most 8 entries. A "/" in a name opens a submenu.
@@ -100,6 +117,12 @@ public interface ISimsPlugin
     /// </summary>
     IReadOnlyCollection<ushort>? InterceptedGlobalCalls => null;
 
+    /// <summary>
+    /// API version 7: a baby was conceived on this lot. <paramref name="babyObjectId"/> is the crib object that later
+    /// becomes a child; the parents are Sims on the lot. Adopted babies raise no call.
+    /// </summary>
+    void OnBabyParents(short babyObjectId, short firstParentSimId, short secondParentSimId) { }
+
     /// <summary>Called when this pack's client plugin sends a command to the simulation thread.</summary>
     void OnClientCommand(string command, string? payload) { }
 
@@ -116,11 +139,11 @@ public interface ISimsPlugin
 /// <summary>Services the host gives one plugin. Every call is validated by the host; plugins cannot reach the VM directly.</summary>
 public interface IPluginContext
 {
+
     /// <summary>Reads a saved attribute (0..255) on a lot object.</summary>
     short GetObjectAttribute(short objectId, int index) => throw new NotSupportedException("Object attributes need API3");
     /// <summary>Writes a saved attribute (0..255) on a lot object.</summary>
     void SetObjectAttribute(short objectId, int index, short value) => throw new NotSupportedException("Object attributes need API3");
-    /// <summary>Selects an OBJD graphic offset on a lot object.</summary>
     void SetObjectGraphic(short objectId, short graphic) => throw new NotSupportedException("Object graphics need API3");
 
     /// <summary>The contract version the host is serving for this plugin.</summary>
@@ -193,7 +216,68 @@ public interface IPluginContext
     /// <summary>API version 7: the installed game's language code, 1 (US English) to 20 (Korean).</summary>
     int LanguageCode => throw new NotSupportedException("The game language needs API 7");
 
+    /// <summary>
+    /// API version 7: turns a household child at home into an adult in place, as the Makin' Magic Age of Instant charm
+    /// does: the Sim keeps its identity and relationships, gets the adult head closest to its own and a random adult body, and loses its school
+    /// record. Starts at the child's next idle moment; plays the clothes-change spin. False when it is refused.
+    /// Heads and bodies whose name contains one of <paramref name="withoutLooks"/> are left out of the draw.
+    /// With <paramref name="afterAnimation"/> a Sim standing with free hands changes as soon as the animation playing
+    /// when this is called ends, in the middle of what they are doing and keeping what that put on them, such as a party
+    /// hat; otherwise, or if that moment is missed, at the next idle moment.
+    /// </summary>
+    bool TryGrowUp(short simId, bool keepSkills = true, IReadOnlyList<string>? withoutLooks = null, bool afterAnimation = false) =>
+        throw new NotSupportedException("Growing up needs API 7");
+
+    /// <summary>
+    /// API version 7: gives a household adult at home an older look in place, with the clothes-change spin. The new head
+    /// is drawn from the installed heads for the Sim's gender and skin tone whose name contains one of
+    /// <paramref name="headLooks"/> (3 to 32 letters or digits each), and the everyday outfit likewise from
+    /// <paramref name="bodyLooks"/>; with no matching outfit the Sim keeps its clothes. Starts at the Sim's next idle
+    /// moment, or as <see cref="TryGrowUp"/> describes with <paramref name="afterAnimation"/>. False while the change
+    /// is still to come or under way, so ask again later; true once the Sim wears such a head, or when no matching head
+    /// is installed.
+    /// </summary>
+    bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false) =>
+        throw new NotSupportedException("Growing old needs API 7");
+
+    /// <summary>
+    /// API version 7: ends a household adult's career while the Sim is at home, so no carpool comes for them. The Sim
+    /// may take a new job later. False when the Sim has no job or is at work.
+    /// </summary>
+    bool TryRetire(short simId) => throw new NotSupportedException("Retiring needs API 7");
+
+    /// <summary>
+    /// API version 7: slows a household Sim's walking and running to <paramref name="pace"/> (0.5 to 1) of normal; the
+    /// stride animation slows with it. Lasts until the lot is left, so set it again after each load.
+    /// </summary>
+    void SetWalkingPace(short simId, double pace) => throw new NotSupportedException("Walking pace needs API 7");
+
+    void SetElderMotion(short simId, bool enabled) { }
+
+    void SetWalkingLean(short simId, double degrees) { }
+
+    bool TryRegisterBalloonIcon(int spriteId, byte[] coverage48x32) => false;
+
     bool RegisterObjectSound(uint guid, string source, string cue, params string[] resources) => false;
+
+    bool BindSocialGesture(short actorId, short partnerId, int sequence, bool onPartner, string source,
+        string resource, string clip, bool additive = false) => false;
+
+    /// <summary>
+    /// API version 7: lets a household adult at home die of natural causes through the game's own death sequence (collapse,
+    /// Grim Reaper where installed, urn). <paramref name="caption"/> replaces the cause-of-death caption; <c>$Me</c> stands
+    /// for the Sim's name. The Sim dies at its next idle moment and may survive a successful plea. False when refused.
+    /// After a reload, pass the Hunger the Sim had before the first call as <paramref name="hungerBefore"/>.
+    /// <paramref name="notice"/> replaces the text of the game's message box about the death.
+    /// </summary>
+    bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null) =>
+        throw new NotSupportedException("Natural death needs API 7");
+
+    /// <summary>
+    /// API version 7: shows the game's own message box with a household Sim's portrait and pauses until it is closed. It
+    /// waits for the Sim to finish growing up and for any other message box to close.
+    /// </summary>
+    void ShowNotice(short simId, string title, string message) => throw new NotSupportedException("Notices need API 7");
 
     /// <summary>
     /// API version 7: shows the face of any Sim in the neighborhood, by character GUID, in a <c>portrait</c> panel
@@ -218,6 +302,7 @@ public sealed record PluginSim(short ObjectId, short NeighborId, string Name, bo
 {
     /// <summary>The Sim's currently playing clip name when the host can report it.</summary>
     public string? Animation { get; init; }
+    public float AnimationPhase { get; init; } = -1;
     /// <summary>True while the Sim is wearing transient outdoor clothing (such as winter outerwear).</summary>
     public bool WearingOutdoorSuit { get; init; }
 }
@@ -315,9 +400,6 @@ public sealed record PluginInteraction(int Id, string Name, short Param0, bool G
     public float[] MotiveDeltas { get; init; } = [];
 }
 
-/// <summary>One participant's named role in a reciprocal Sim-to-Sim social interaction.</summary>
-public sealed record PluginPairedSocialRole(short SimId, short PartnerId, string Role, PluginInteraction Interaction);
-
 /// <summary>Lifecycle state for the two queued role actions. Finished means the source action trees ended; it does not assert their semantic success.</summary>
 public enum PluginPairedSocialActionState
 {
@@ -385,7 +467,9 @@ public sealed record PluginExternalCalendar(int Season, int DayInSeason, int Sea
     int DaysToWinterLights, int NextSeason, int DaysToNextSeason);
 
 /// <summary>Constrained simulation access. Writes go through the same validation the original game applies.</summary>
-public interface IPluginSimulation
+public sealed record PluginPairedSocialRole(short SimId, short PartnerId, string Role, PluginInteraction Interaction);
+
+public partial interface IPluginSimulation
 {
     /// <summary>The installed seasons expansion's season and weather, or null when none is installed.</summary>
     PluginExternalSeasons? ExternalSeasons => null;
@@ -445,6 +529,10 @@ public interface IPluginSimulation
     /// </summary>
     bool TryQueueInteraction(short simId, short objectId, int interactionId, short param0 = 0, bool global = false) =>
         throw new NotSupportedException("Queuing interactions needs plugin API version 2");
+
+    int? QueueNamedInteraction(short simId, short objectId, PluginInteraction interaction, string name) => null;
+
+    void PracticeCreativity(short simId, int points) => throw new NotSupportedException("Creativity practice needs API 7");
 
     /// <summary>API version 2: the names of the actions in a household Sim's queue, the running one first.</summary>
     IReadOnlyList<string> GetQueuedActions(short simId) => throw new NotSupportedException("Action queues need plugin API version 2");
@@ -753,6 +841,7 @@ public sealed record PluginAutonomyCandidate(
 /// </summary>
 public interface IPluginAutonomyDirector
 {
+
     /// <summary>
     /// Returns true when this plugin wants full-lot candidate scanning and <see cref="SelectAutonomyCandidate"/>
     /// selection for the specified Sim. Returning false preserves 100% original vanilla autonomy for that Sim.

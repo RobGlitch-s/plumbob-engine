@@ -48,7 +48,19 @@ internal sealed partial class AvatarSceneGeometry
 
     private sealed record AppearanceSource(Appearance Appearance, CharacterFile File, CharacterData Data, CharacterSearchPath Path);
     private sealed record TextureSource(byte[] Bytes, string Sha1Hex, string Encoding, int Width, int Height, string FileName);
-    private sealed record AnimationSource(Animation Animation, AnimationCurves Curves);
+    internal sealed record AnimationSource(Animation Animation, AnimationCurves Curves)
+    {
+        public IReadOnlyList<BonePose> SampleBase(Skeleton skeleton, AvatarAnimationPlayback playback, float frame,
+            IReadOnlyList<BonePose> basis, float weight, BonePose[]? scratch = null) =>
+            playback.Clip.UseStandingBase ? basis :
+                Pose.Sample(skeleton, Animation, Curves, frame, basis, weight, playback.Loop,
+                    playback.InterpolatePose, playback.AllowUnblendedOverride, scratch);
+    }
+
+    private AnimationSource? GestureSource(AvatarAnimationClip clip) => ResolveAnimation(clip.UseStandingBase
+        ? clip.Name.StartsWith("c2", StringComparison.Ordinal) ? "c2o-standing-loop" : "a2o-standing-loop"
+        : clip.Name);
+
     private sealed record SkateMesh(Vector3[] Positions, Vector2[] UVs, Vector3[] Normals,
         (int Position, int UV, int Normal)[] Corners, TextureSource Texture);
     private sealed record SkateFrame(float[] Translation, float[] Rotation);
@@ -279,12 +291,14 @@ internal sealed partial class AvatarSceneGeometry
 
     internal bool HasHandPropMesh(uint guid) => ReadHandPropBindings().ContainsKey(guid);
 
+    internal Action<XPerson, Skeleton, IReadOnlyList<BonePose>, Matrix4x4>? Posed { get; set; }
+
     internal IReadOnlyList<Part> Build(XPerson person, int level, int cameraOrientation,
         Func<float, float, float> elevation, LotCamera camera, List<PosedHeadMesh>? headMeshes = null,
         Vector3? attachmentRoot = null, float? inheritedRootDirection = null, int headIndicatorKind = 0,
         float subTickAlpha = 0f, long updates = 0, ISimulationCareerHost? careerHost = null,
         IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false, SceneExporter.VertexArena? vertexArena = null, bool portrait = false, bool worldSpace = false,
-        bool onSteps = false)
+        bool onSteps = false, Func<Skeleton, IReadOnlyList<BonePose>>? studioPose = null)
     {
         var character = person.PresentationCharacter ?? person.SavedCharacter;
         if (character is null)
@@ -440,12 +454,9 @@ internal sealed partial class AvatarSceneGeometry
             skeleton = SelectSkeleton(bodySource, coreRequiredBones, person);
         }
         var skeletonInfo = GetSkeletonInfo(skeleton);
-        var pose = headMeshes is null
-            ? Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, subTickAlpha), person.AnimatorHeadAdjustment,
-                PoseScratch(skeleton.Bones.Count))
-            : Pose.BindPose(skeleton);
-        if (headMeshes is null && person.ReachAnimationActive && person.AnimationPlayback?.FloorPickup is { } floorItem && pose is BonePose[] reaching)
-            ReachFloorObject(person, skeleton, reaching, floorItem, subTickAlpha, elevation);
+        var pose = headMeshes != null ? Pose.BindPose(skeleton) :
+            studioPose?.Invoke(skeleton) ??
+            MovingPose(person, skeleton, subTickAlpha, elevation);
         var boneMatrices = s_boneMatrixScratch;
         if (boneMatrices is null || boneMatrices.Length < pose.Count)
             s_boneMatrixScratch = boneMatrices = new Matrix4x4[Math.Max(pose.Count, 64)];
@@ -494,6 +505,7 @@ internal sealed partial class AvatarSceneGeometry
         var scale = person.AnimatorBodyScale;
         var rootTransform = facingMatrix * Matrix4x4.CreateScale(scale / 3f) *
                            Matrix4x4.CreateTranslation(AvatarCoordinates.RootTranslation(tileX, tileY, altitude));
+        Posed?.Invoke(person, skeleton, pose, rootTransform);
         var bodyStrings = ReadBodyStrings(person);
         CacheHeadSeekRegistrations(person, pose, skeletonInfo, bodyStrings, rootTransform);
         BonePose? FindBoneIgnoreCase(string name) =>
@@ -1697,6 +1709,15 @@ internal sealed partial class AvatarSceneGeometry
         ? position
         : throw new InvalidOperationException($"Sim {person.Id} avatar root position was not prepared");
 
+    private IReadOnlyList<BonePose> MovingPose(XPerson person, Skeleton skeleton, float alpha, Func<float, float, float> elevation)
+    {
+        var pose = Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, alpha), person.AnimatorHeadAdjustment,
+            PoseScratch(skeleton.Bones.Count), person.AnimatorWalkingLean, ElderMovement.Sample(person, alpha));
+        if (person.ReachAnimationActive && person.AnimationPlayback?.FloorPickup is { } item && pose is BonePose[] reaching)
+            ReachFloorObject(person, skeleton, reaching, item, alpha, elevation);
+        return pose;
+    }
+
     internal IReadOnlyList<BonePose> BasePose(XPerson person, Skeleton skeleton)
     {
         if (person.BackgroundAnimationPlayback is null && PersonAgeCategory.IsPet(person))
@@ -1708,42 +1729,24 @@ internal sealed partial class AvatarSceneGeometry
         return Pose.BindPose(skeleton);
     }
 
-    internal static float SampleFrame(AvatarAnimationPlayback playback, float subTickAlpha)
-    {
-        var sampleFrame = playback.Frame;
-        if (subTickAlpha > 0f && !playback.EndReached && playback.InterpolatePose &&
-            playback.Clip.DurationMilliseconds > 0f && playback.Clip.FrameCount > 0)
-        {
-            var frameCount = (float)playback.Clip.FrameCount;
-            sampleFrame += (subTickAlpha * 42f * playback.PracticeScale / playback.Clip.DurationMilliseconds) * frameCount;
-            if (playback.Loop)
-            {
-                sampleFrame %= frameCount;
-                if (sampleFrame < 0f) sampleFrame += frameCount;
-            }
-            else
-            {
-                sampleFrame = Math.Clamp(sampleFrame, 0f, Math.Max(0f, frameCount - 1f));
-            }
-        }
-        return sampleFrame;
-    }
-
     private IReadOnlyList<BonePose> AnimationPose(XPerson person, Skeleton skeleton, float subTickAlpha = 0f)
     {
         var pose = BasePose(person, skeleton);
         foreach (var practice in person.GetAnimationPracticeApplicationOrder()) pose = Sample(practice, pose);
+        if (person.Farewell is { Started: true, Over: false, Reprieved: false } farewell && farewell.MournerFor(person) is { Settled: true } mourner)
+            return FarewellStage.For(farewell, gameRoot, registry).Mourn(farewell, mourner, skeleton, pose, subTickAlpha * OldAgeFarewell.TickSeconds);
         return pose;
 
         IReadOnlyList<BonePose> Sample(AvatarAnimationPlayback playback, IReadOnlyList<BonePose> basis)
         {
-            if (ResolveAnimation(playback.Clip.Name) is not { } source)
+            if (GestureSource(playback.Clip) is not { } source)
                 throw new InvalidDataException($"Sim {person.Id} is playing {playback.Clip.Name}, but its original animation curves are not installed");
 
-            var sampleFrame = SampleFrame(playback, subTickAlpha);
+            var sampleFrame = SocialGestures.SampleFrame(playback, subTickAlpha);
             var weight = playback.EvaluatePracticeWeight(person.AnimatorMilliseconds, subTickAlpha);
-            return Pose.Sample(skeleton, source.Animation, source.Curves, sampleFrame, basis, weight,
-                playback.Loop, playback.InterpolatePose, playback.AllowUnblendedOverride, PoseScratch(skeleton.Bones.Count));
+            var scratch = PoseScratch(skeleton.Bones.Count);
+            var sampled = source.SampleBase(skeleton, playback, sampleFrame, basis, weight, scratch);
+            return SocialGestures.Apply(person, playback, source, sampleFrame, weight, skeleton, sampled, scratch, subTickAlpha);
         }
     }
 
@@ -1805,11 +1808,11 @@ internal sealed partial class AvatarSceneGeometry
             var pose = BasePose(person, skeleton);
             foreach (var practice in person.GetAnimationPracticeApplicationOrder())
             {
-                if (ResolveAnimation(practice.Clip.Name) is not { } animSource)
+                if (GestureSource(practice.Clip) is not { } animSource)
                     continue;
                 var weight = practice.EvaluatePracticeWeight(person.AnimatorMilliseconds);
-                pose = Pose.Sample(skeleton, animSource.Animation, animSource.Curves, practice.Frame, pose,
-                    weight, practice.Loop, practice.InterpolatePose, practice.AllowUnblendedOverride);
+                pose = animSource.SampleBase(skeleton, practice, practice.Frame, pose, weight);
+                pose = SocialGestures.Apply(person, practice, animSource, practice.Frame, weight, skeleton, pose, null);
             }
             return pose[boneIndex].WorldTranslation;
         }
@@ -1896,7 +1899,7 @@ internal sealed partial class AvatarSceneGeometry
         }
     }
 
-    private AnimationSource? ResolveAnimation(string name)
+    internal AnimationSource? ResolveAnimation(string name)
     {
         if (animations.TryGetValue(name, out var cached)) return cached;
         var curvesIndex = curveFiles ?? sharedIndex.CurveFiles;

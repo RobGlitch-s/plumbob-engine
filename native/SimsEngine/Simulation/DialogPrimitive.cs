@@ -172,6 +172,7 @@ public static class DialogPrimitive
         // than leaking hidden controller catalog names like "Tragic Clown Generator".
         var title = ReadDialogString(frame, world, stackIcon, me, operand[6], ref autoToken) ?? "";
         var message = ReadDialogString(frame, world, stackIcon, me, operand[2], ref autoToken) ?? "";
+        if (autoToken == AutoIconToken.Neighbor) message = world.TakeNaturalDeathNotice(me, frame.StackObject) ?? message;
 
         var iconMode = (operand[7] >> 1) & 7;
         var icon = ResolveDialogIcon(world, me, frame, stackIcon, iconMode, autoToken, out var neighborSpec);

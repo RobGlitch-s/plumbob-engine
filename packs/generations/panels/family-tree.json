@@ -1,0 +1,578 @@
+{
+  "schemaVersion": 1,
+  "id": "family-tree",
+  "title": "Family Tree",
+  "titleBinding": "title",
+  "frame": {
+    "x": 190,
+    "y": 138,
+    "width": 420,
+    "height": 324
+  },
+  "centerShown": true,
+  "elements": [
+    {
+      "id": "g0",
+      "kind": "portrait",
+      "frame": {
+        "x": 95,
+        "y": 46,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "g0",
+      "accessibilityLabel": "Grandparent 1",
+      "action": "focus-g0"
+    },
+    {
+      "id": "g1",
+      "kind": "portrait",
+      "frame": {
+        "x": 145,
+        "y": 46,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "g1",
+      "accessibilityLabel": "Grandparent 2",
+      "action": "focus-g1"
+    },
+    {
+      "id": "g2",
+      "kind": "portrait",
+      "frame": {
+        "x": 240,
+        "y": 46,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "g2",
+      "accessibilityLabel": "Grandparent 3",
+      "action": "focus-g2"
+    },
+    {
+      "id": "g3",
+      "kind": "portrait",
+      "frame": {
+        "x": 290,
+        "y": 46,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "g3",
+      "accessibilityLabel": "Grandparent 4",
+      "action": "focus-g3"
+    },
+    {
+      "id": "rule1",
+      "kind": "rule",
+      "frame": {
+        "x": 130,
+        "y": 66,
+        "width": 7,
+        "height": 1
+      },
+      "binding": "lg0a"
+    },
+    {
+      "id": "rule2",
+      "kind": "rule",
+      "frame": {
+        "x": 137,
+        "y": 66,
+        "width": 8,
+        "height": 1
+      },
+      "binding": "lg0b"
+    },
+    {
+      "id": "rule3",
+      "kind": "rule",
+      "frame": {
+        "x": 137,
+        "y": 66,
+        "width": 1,
+        "height": 40
+      },
+      "binding": "lg0"
+    },
+    {
+      "id": "rule4",
+      "kind": "rule",
+      "frame": {
+        "x": 275,
+        "y": 66,
+        "width": 7,
+        "height": 1
+      },
+      "binding": "lg1a"
+    },
+    {
+      "id": "rule5",
+      "kind": "rule",
+      "frame": {
+        "x": 282,
+        "y": 66,
+        "width": 8,
+        "height": 1
+      },
+      "binding": "lg1b"
+    },
+    {
+      "id": "rule6",
+      "kind": "rule",
+      "frame": {
+        "x": 282,
+        "y": 66,
+        "width": 1,
+        "height": 40
+      },
+      "binding": "lg1"
+    },
+    {
+      "id": "p0",
+      "kind": "portrait",
+      "frame": {
+        "x": 120,
+        "y": 106,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "p0",
+      "accessibilityLabel": "Parent 1",
+      "action": "focus-p0"
+    },
+    {
+      "id": "p1",
+      "kind": "portrait",
+      "frame": {
+        "x": 265,
+        "y": 106,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "p1",
+      "accessibilityLabel": "Parent 2",
+      "action": "focus-p1"
+    },
+    {
+      "id": "rule7",
+      "kind": "rule",
+      "frame": {
+        "x": 155,
+        "y": 126,
+        "width": 55,
+        "height": 1
+      },
+      "binding": "lp0"
+    },
+    {
+      "id": "rule8",
+      "kind": "rule",
+      "frame": {
+        "x": 209,
+        "y": 126,
+        "width": 56,
+        "height": 1
+      },
+      "binding": "lp1"
+    },
+    {
+      "id": "rule9",
+      "kind": "rule",
+      "frame": {
+        "x": 209,
+        "y": 126,
+        "width": 1,
+        "height": 40
+      },
+      "binding": "lparents"
+    },
+    {
+      "id": "focus",
+      "kind": "portrait",
+      "frame": {
+        "x": 192,
+        "y": 166,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "focus",
+      "accessibilityLabel": "Selected relative"
+    },
+    {
+      "id": "s0",
+      "kind": "portrait",
+      "frame": {
+        "x": 142,
+        "y": 166,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "s0",
+      "accessibilityLabel": "Sibling 1",
+      "action": "focus-s0"
+    },
+    {
+      "id": "rule10",
+      "kind": "rule",
+      "frame": {
+        "x": 159,
+        "y": 156,
+        "width": 51,
+        "height": 1
+      },
+      "binding": "ls0"
+    },
+    {
+      "id": "rule11",
+      "kind": "rule",
+      "frame": {
+        "x": 159,
+        "y": 156,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "ls0"
+    },
+    {
+      "id": "s1",
+      "kind": "portrait",
+      "frame": {
+        "x": 97,
+        "y": 166,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "s1",
+      "accessibilityLabel": "Sibling 2",
+      "action": "focus-s1"
+    },
+    {
+      "id": "rule12",
+      "kind": "rule",
+      "frame": {
+        "x": 114,
+        "y": 156,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "ls1"
+    },
+    {
+      "id": "rule13",
+      "kind": "rule",
+      "frame": {
+        "x": 114,
+        "y": 156,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "ls1"
+    },
+    {
+      "id": "s2",
+      "kind": "portrait",
+      "frame": {
+        "x": 52,
+        "y": 166,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "s2",
+      "accessibilityLabel": "Sibling 3",
+      "action": "focus-s2"
+    },
+    {
+      "id": "rule14",
+      "kind": "rule",
+      "frame": {
+        "x": 69,
+        "y": 156,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "ls2"
+    },
+    {
+      "id": "rule15",
+      "kind": "rule",
+      "frame": {
+        "x": 69,
+        "y": 156,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "ls2"
+    },
+    {
+      "id": "m",
+      "kind": "portrait",
+      "frame": {
+        "x": 242,
+        "y": 166,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "m",
+      "accessibilityLabel": "Partner",
+      "action": "focus-m"
+    },
+    {
+      "id": "rule16",
+      "kind": "rule",
+      "frame": {
+        "x": 234,
+        "y": 186,
+        "width": 8,
+        "height": 1
+      },
+      "binding": "lm"
+    },
+    {
+      "id": "rule17",
+      "kind": "rule",
+      "frame": {
+        "x": 227,
+        "y": 186,
+        "width": 8,
+        "height": 1
+      },
+      "binding": "lchildren"
+    },
+    {
+      "id": "rule18",
+      "kind": "rule",
+      "frame": {
+        "x": 234,
+        "y": 186,
+        "width": 1,
+        "height": 30
+      },
+      "binding": "lchildren"
+    },
+    {
+      "id": "c0",
+      "kind": "portrait",
+      "frame": {
+        "x": 104,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c0",
+      "accessibilityLabel": "Child 1",
+      "action": "focus-c0"
+    },
+    {
+      "id": "rule20",
+      "kind": "rule",
+      "frame": {
+        "x": 121,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc0"
+    },
+    {
+      "id": "rule21",
+      "kind": "rule",
+      "frame": {
+        "x": 121,
+        "y": 216,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "lb0"
+    },
+    {
+      "id": "c1",
+      "kind": "portrait",
+      "frame": {
+        "x": 149,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c1",
+      "accessibilityLabel": "Child 2",
+      "action": "focus-c1"
+    },
+    {
+      "id": "rule22",
+      "kind": "rule",
+      "frame": {
+        "x": 166,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc1"
+    },
+    {
+      "id": "rule23",
+      "kind": "rule",
+      "frame": {
+        "x": 166,
+        "y": 216,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "lb1"
+    },
+    {
+      "id": "c2",
+      "kind": "portrait",
+      "frame": {
+        "x": 194,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c2",
+      "accessibilityLabel": "Child 3",
+      "action": "focus-c2"
+    },
+    {
+      "id": "rule24",
+      "kind": "rule",
+      "frame": {
+        "x": 211,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc2"
+    },
+    {
+      "id": "rule25",
+      "kind": "rule",
+      "frame": {
+        "x": 211,
+        "y": 216,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "lb2"
+    },
+    {
+      "id": "c3",
+      "kind": "portrait",
+      "frame": {
+        "x": 239,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c3",
+      "accessibilityLabel": "Child 4",
+      "action": "focus-c3"
+    },
+    {
+      "id": "rule26",
+      "kind": "rule",
+      "frame": {
+        "x": 256,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc3"
+    },
+    {
+      "id": "rule27",
+      "kind": "rule",
+      "frame": {
+        "x": 256,
+        "y": 216,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "lb3"
+    },
+    {
+      "id": "c4",
+      "kind": "portrait",
+      "frame": {
+        "x": 284,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c4",
+      "accessibilityLabel": "Child 5",
+      "action": "focus-c4"
+    },
+    {
+      "id": "rule28",
+      "kind": "rule",
+      "frame": {
+        "x": 301,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc4"
+    },
+    {
+      "id": "rule29",
+      "kind": "rule",
+      "frame": {
+        "x": 301,
+        "y": 216,
+        "width": 46,
+        "height": 1
+      },
+      "binding": "lb4"
+    },
+    {
+      "id": "c5",
+      "kind": "portrait",
+      "frame": {
+        "x": 329,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c5",
+      "accessibilityLabel": "Child 6",
+      "action": "focus-c5"
+    },
+    {
+      "id": "rule30",
+      "kind": "rule",
+      "frame": {
+        "x": 346,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc5"
+    },
+    {
+      "id": "c6",
+      "kind": "portrait",
+      "frame": {
+        "x": 217,
+        "y": 226,
+        "width": 35,
+        "height": 41
+      },
+      "binding": "c6",
+      "accessibilityLabel": "Only child",
+      "action": "focus-c6"
+    },
+    {
+      "id": "rule-only",
+      "kind": "rule",
+      "frame": {
+        "x": 234,
+        "y": 216,
+        "width": 1,
+        "height": 10
+      },
+      "binding": "lc6"
+    }
+  ]
+}

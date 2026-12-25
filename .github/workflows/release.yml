@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version string (e.g. 0.9.23)
+        description: Release version string (e.g. 0.9.24)
         required: false
-        default: '0.9.23'
+        default: '0.9.24'
   push:
     branches: [main]
     paths:
@@ -84,7 +84,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.23" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.24" >> "${GITHUB_ENV}"
           fi
 
       - name: Package macOS arm64 bundle
@@ -187,7 +187,7 @@ jobs:
           } elseif ("${{ inputs.version }}") {
             "${{ inputs.version }}"
           } else {
-            "0.9.23"
+            "0.9.24"
           }
           "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -297,7 +297,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             echo "RELEASE_VERSION=${{ inputs.version }}" >> "${GITHUB_ENV}"
           else
-            echo "RELEASE_VERSION=0.9.23" >> "${GITHUB_ENV}"
+            echo "RELEASE_VERSION=0.9.24" >> "${GITHUB_ENV}"
           fi
 
       - name: Package Linux x64 bundle

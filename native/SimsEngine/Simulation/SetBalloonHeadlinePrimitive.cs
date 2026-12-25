@@ -22,6 +22,7 @@ public static class SetBalloonHeadlinePrimitive
         var flags = operand[6] | operand[7] << 8;
         if (value != 0 && operand[6] > 3)
             throw new SimulationException(SimulationError.BalloonTypeIsInvalid);
+        if (value != 0 && world.HidesMotiveFailureBalloon(owner, frame)) return PrimitiveResult.True;
         if (host is null)
         {
             if (owner.RuntimeSlots.Count == 0) return PrimitiveResult.True;
