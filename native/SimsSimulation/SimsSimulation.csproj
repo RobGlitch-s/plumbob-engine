@@ -13,6 +13,9 @@
     <InternalsVisibleTo Include="AnimationStudio" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Paradise/*.png" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../SimsPluginApi/SimsPluginApi.csproj" />
     <ProjectReference Include="../SimsEngine/SimsEngine.csproj" />
   </ItemGroup>

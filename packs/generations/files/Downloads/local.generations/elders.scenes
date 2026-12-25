@@ -1,0 +1,251 @@
+{
+  "big-catch": {
+    "a2c-joker1-tell": [
+      { "clip": "a2a-talk-energetic-vacation", "to": 1.5 },
+      { "clip": "a2o-fishing-cast", "from": 1.2, "to": 3.6, "speed": 0.9, "blend": 0.4, "props": [{"name": "accessory-fishingpole-adult-straight", "from": 1.2, "to": 3.6}] },
+      { "clip": "a2o-fishing-hook-surprize-keep", "from": 1.0, "to": 4.4, "blend": 0.4, "props": [{"name": "accessory-fishingpole-adult-straight", "from": 1.0, "to": 1.566}, {"name": "accessory-fishingpole-adult-bend01", "from": 1.566, "to": 1.766}, {"name": "accessory-fishingpole-adult-bend02", "from": 1.766, "to": 2.266}, {"name": "accessory-fishingpole-adult-bend01", "from": 2.266, "to": 2.6}, {"name": "accessory-fishingpole-adult-straight", "from": 2.6, "to": 4.1}] },
+      { "clip": "a2o-approve", "to": 3.6, "blend": 0.6, "reaches": [{"hand": "right", "in": 0.6, "out": 0.5, "path": [{"at": 0.6, "wrist": [0.32, 3.9, 1.35], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 0.95, "wrist": [0.32, 3.9, 1.35], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 1.35, "wrist": [0.75, 4.0, 1.4], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 1.7, "wrist": [0.75, 4.0, 1.4], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 2.15, "wrist": [1.78, 4.4, 0.75], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 2.5, "wrist": [1.68, 4.33, 0.75], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 2.7, "wrist": [1.78, 4.42, 0.75], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 2.9, "wrist": [1.68, 4.33, 0.75], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}, {"at": 3.3, "wrist": [1.76, 4.4, 0.75], "fingers": [0, 0.12, 1], "palm": [-1, 0, 0]}]}, {"hand": "left", "in": 0.6, "out": 0.5, "path": [{"at": 0.6, "wrist": [-0.32, 3.9, 1.35], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 0.95, "wrist": [-0.32, 3.9, 1.35], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 1.35, "wrist": [-0.75, 4.0, 1.4], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 1.7, "wrist": [-0.75, 4.0, 1.4], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 2.15, "wrist": [-1.78, 4.4, 0.75], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 2.5, "wrist": [-1.68, 4.33, 0.75], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 2.7, "wrist": [-1.78, 4.42, 0.75], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 2.9, "wrist": [-1.68, 4.33, 0.75], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}, {"at": 3.3, "wrist": [-1.76, 4.4, 0.75], "fingers": [0, 0.12, 1], "palm": [1, 0, 0]}]}] },
+      { "clip": "a2o-laugh-watch-guffaw-blast", "to": 1.7, "blend": 0.5, "after": true }
+    ],
+    "a2c-joker1-counterresponse-positive": [
+      { "clip": "a2a-bragger-start", "blend": 0.45 },
+      { "clip": "a2a-bragger-loop-god", "to": 3.0, "loop": true },
+      { "clip": "a2a-bragger-stop", "to": 0.9 }
+    ],
+    "a2c-joker1-counterresponse-negative": [
+      { "clip": "a2o-clown-idle-handside-cough", "to": 1.9, "blend": 0.45 },
+      { "clip": "a2c-sigh-despondent", "speed": 0.7766, "blend": 0.4 }
+    ],
+    "c2a-jokee1-listen": [
+      { "clip": "c2o-enthralled2", "to": 2.35 },
+      { "clip": "c2o-snowball-duck", "speed": 0.7, "blend": 0.25 },
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 3.4, "blend": 0.35 },
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 2.77, "blend": 0.3 }
+    ],
+    "c2a-jokee1-respond-positive": [
+      { "clip": "c2c-soc-prattlee-whoa", "from": 0.6, "to": 2.95, "blend": 0.3 },
+      { "clip": "c2o-celebrate-short", "blend": 0.35 }
+    ],
+    "c2a-jokee1-respond-negative": [
+      { "clip": "c2c-soc-prattlee-noway", "from": 0.6, "blend": 0.3 },
+      { "clip": "c2o-laugh-watch-guffaw-blast", "blend": 0.35 },
+      { "clip": "c2a-giggle-loop", "loop": true, "blend": 0.3, "to": 0.65 }
+    ]
+  },
+  "dance-lesson": {
+    "a2c-joker1-tell": [
+      { "clip": "a2o-npcvaccost-softshoe-start" },
+      { "clip": "a2o-npcvaccost-softshoe-loop-tap", "to": 3.9, "blend": 0.2 },
+      { "clip": "a2o-npcvaccost-softshoe-stop", "blend": 0.3 },
+      { "clip": "a2o-happy-clap", "blend": 0.4 },
+      { "clip": "a2o-happy-clap", "from": 0.7, "to": 2.4, "blend": 0.3 },
+      { "clip": "a2o-happy-clap", "from": 0.7, "to": 2.4, "blend": 0.3, "after": true }
+    ],
+    "a2c-joker1-counterresponse-positive": [
+      { "clip": "a2c-showoff-dancespazzy-reaction-good", "to": 5.8, "blend": 0.45 }
+    ],
+    "a2c-joker1-counterresponse-negative": [
+      { "clip": "a2o-laugh-watch-guffaw-blast", "to": 2.8, "blend": 0.45 },
+      { "clip": "a2o-approve", "speed": 0.6663, "blend": 0.45 }
+    ],
+    "c2a-jokee1-listen": [
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 3.4 },
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 3.4, "blend": 0.3 },
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 0.8, "blend": 0.3 }
+    ],
+    "c2a-jokee1-respond-positive": [
+      { "clip": "c2a-showoff-dancespazzy-start", "blend": 0.45 },
+      { "clip": "c2o-celebrate-short", "from": 0.3, "to": 1.933, "blend": 0.4 }
+    ],
+    "c2a-jokee1-respond-negative": [
+      { "clip": "c2a-showoff-dancespazzy-start", "to": 5.6, "blend": 0.45 },
+      { "clip": "c2o-disapprove", "blend": 0.45, "to": 4.566 }
+    ]
+  },
+  "family-dance": {
+    "a2c-joker1-tell": [
+      { "clip": "a2o-dance-inplace-twistloop", "to": 3.6, "loop": true },
+      { "clip": "a2o-dance-inplace-swimloop", "to": 3.066, "loop": true, "blend": 0.7 },
+      { "clip": "a2o-dance-inplace-handsuploop", "to": 2.997, "loop": true, "blend": 0.7 },
+      { "clip": "a2o-npcvaccost-softshoe-stop", "blend": 1.1 },
+      { "clip": "a2o-happy-clap", "to": 1.7, "blend": 0.5, "after": true }
+    ],
+    "a2c-joker1-counterresponse-positive": [
+      { "clip": "a2o-laugh-watch-guffaw-blast", "blend": 0.45 }
+    ],
+    "a2c-joker1-counterresponse-negative": [
+      { "clip": "a2o-uncomfortable1", "blend": 0.45, "speed": 0.9443 }
+    ],
+    "c2a-jokee1-listen": [
+      { "clip": "c2o-dance-inplace-twistloop", "to": 3.6, "loop": true },
+      { "clip": "c2o-dance-inplace-swimloop", "to": 3.066, "loop": true, "blend": 0.7 }
+    ],
+    "c2a-jokee1-respond-positive": [
+      { "clip": "c2o-dance-inplace-handsuploop", "to": 2.997, "loop": true, "blend": 0.7 },
+      { "clip": "c2o-celebrate-short", "blend": 0.4, "speed": 0.8521 }
+    ],
+    "c2a-jokee1-respond-negative": [
+      { "clip": "c2o-dance-inplace-handsuploop", "to": 1.998, "loop": true, "blend": 0.7 },
+      { "clip": "c2a-sigh-despondent", "blend": 0.8 },
+      { "clip": "c2a-giggle-loop", "loop": true, "to": 3.399, "blend": 0.4 }
+    ]
+  },
+  "measure-up": {
+    "a2c-hugger-tent": [
+      { "clip": "a2k-displaypen-pet-headrub", "from": 0.6, "to": 2.8, "mute": true, "reaches": [{"hand": "right", "in": 0.6, "out": 0.6, "path": [{"at": 0.8, "wrist": [0.12, 4.6, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 1.05, "wrist": [0.12, 4.42, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 2.0, "wrist": [0.12, 4.42, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 3.0, "wrist": [0.42, 4.5, 0.7], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.25, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.45, "wrist": [0.42, 4.5, 0.75], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.65, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.85, "wrist": [0.42, 4.5, 0.75], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 4.9, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}]}] },
+      { "clip": "a2o-approve", "speed": 0.68, "blend": 0.9 },
+      { "clip": "a2o-tv1-watchlaugh-stand", "to": 2.0, "blend": 0.5, "voice": "vox_jokee_laughhard" }
+    ],
+    "c2a-huggee-tent": [
+      { "clip": "c2a-bragger-start" },
+      { "clip": "c2a-bragger-loop-hips", "to": 3.0, "loop": true, "blend": 0.2 },
+      { "clip": "c2o-celebrate-short", "blend": 0.4, "to": 3.141 }
+    ],
+    "a2c-hugger-good": [
+      { "clip": "a2k-displaypen-pet-headrub", "from": 0.6, "to": 2.8, "mute": true, "reaches": [{"hand": "right", "in": 0.6, "out": 0.6, "path": [{"at": 0.8, "wrist": [0.12, 4.6, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 1.05, "wrist": [0.12, 4.42, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 2.0, "wrist": [0.12, 4.42, 2.35], "fingers": [-0.1, -0.05, 1], "palm": [0, -1, 0]}, {"at": 3.0, "wrist": [0.42, 4.5, 0.7], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.25, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.45, "wrist": [0.42, 4.5, 0.75], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.65, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 3.85, "wrist": [0.42, 4.5, 0.75], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}, {"at": 4.9, "wrist": [0.42, 4.5, 0.62], "fingers": [-1, 0, 0.1], "palm": [0, -1, 0]}]}] },
+      { "clip": "a2o-approve", "speed": 0.68, "blend": 0.9 },
+      { "clip": "a2o-tv1-watchlaugh-stand", "to": 2.0, "blend": 0.5, "voice": "vox_jokee_laughhard" }
+    ],
+    "c2a-huggee-good": [
+      { "clip": "c2a-bragger-start" },
+      { "clip": "c2a-bragger-loop-hips", "to": 3.0, "loop": true, "blend": 0.2 },
+      { "clip": "c2o-celebrate-short", "blend": 0.4, "to": 3.141 }
+    ]
+  },
+  "neat-collar": {
+    "a2c-hugger-tent": [
+      { "clip": "a2o-steamer-clean-fast", "to": 1.7, "speed": 0.4, "mute": true, "reaches": [{"hand": "right", "in": 0.6, "out": 0.5, "path": [{"at": 0.8, "wrist": [0.27, 3.17, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.05, "wrist": [0.37, 3.21, 2.12], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.3, "wrist": [0.27, 3.17, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.55, "wrist": [0.37, 3.21, 2.12], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.8, "wrist": [0.28, 3.15, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 2.2, "wrist": [0.26, 3.0, 2.4], "fingers": [-0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 2.75, "wrist": [0.28, 2.6, 2.38], "fingers": [-0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 3.2, "wrist": [0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.4, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.6, "wrist": [0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.8, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.45, "wrist": [0.75, 3.2, 1.5], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}]}, {"hand": "left", "in": 0.6, "out": 0.5, "path": [{"at": 0.8, "wrist": [-0.27, 3.17, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.05, "wrist": [-0.37, 3.21, 2.12], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.3, "wrist": [-0.27, 3.17, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.55, "wrist": [-0.37, 3.21, 2.12], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.8, "wrist": [-0.28, 3.15, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 2.2, "wrist": [-0.26, 3.0, 2.4], "fingers": [0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 2.75, "wrist": [-0.28, 2.6, 2.38], "fingers": [0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 3.2, "wrist": [-0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.4, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.6, "wrist": [-0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.8, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.45, "wrist": [-0.75, 3.2, 1.5], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}]}] },
+      { "clip": "a2o-approve", "blend": 0.7 }
+    ],
+    "c2a-huggee-tent": [
+      { "clip": "c2a-listen-impatient", "to": 4.4, "mute": true },
+      { "clip": "c2c-soc-prattlee-pshaw", "from": 0.3, "blend": 0.4, "to": 2.149 }
+    ],
+    "a2c-hugger-good": [
+      { "clip": "a2o-steamer-clean-fast", "to": 1.7, "speed": 0.4, "mute": true, "reaches": [{"hand": "right", "in": 0.6, "out": 0.5, "path": [{"at": 0.8, "wrist": [0.27, 3.17, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.05, "wrist": [0.37, 3.21, 2.12], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.3, "wrist": [0.27, 3.17, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.55, "wrist": [0.37, 3.21, 2.12], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 1.8, "wrist": [0.28, 3.15, 2.2], "fingers": [-0.25, 0.45, 0.85], "palm": [-1, 0, 0]}, {"at": 2.2, "wrist": [0.26, 3.0, 2.4], "fingers": [-0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 2.75, "wrist": [0.28, 2.6, 2.38], "fingers": [-0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 3.2, "wrist": [0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.4, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.6, "wrist": [0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.8, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.45, "wrist": [0.75, 3.2, 1.5], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}]}, {"hand": "left", "in": 0.6, "out": 0.5, "path": [{"at": 0.8, "wrist": [-0.27, 3.17, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.05, "wrist": [-0.37, 3.21, 2.12], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.3, "wrist": [-0.27, 3.17, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.55, "wrist": [-0.37, 3.21, 2.12], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 1.8, "wrist": [-0.28, 3.15, 2.2], "fingers": [0.25, 0.45, 0.85], "palm": [1, 0, 0]}, {"at": 2.2, "wrist": [-0.26, 3.0, 2.4], "fingers": [0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 2.75, "wrist": [-0.28, 2.6, 2.38], "fingers": [0.1, 1, 0.25], "palm": [0, 0, 1]}, {"at": 3.2, "wrist": [-0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.4, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.6, "wrist": [-0.62, 3.8, 2.35], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 3.8, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.05, "wrist": [-0.6, 3.6, 2.4], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}, {"at": 4.45, "wrist": [-0.75, 3.2, 1.5], "fingers": [0, -0.1, 1], "palm": [0, -1, 0]}]}] },
+      { "clip": "a2o-approve", "blend": 0.7 }
+    ],
+    "c2a-huggee-good": [
+      { "clip": "c2a-listen-impatient", "to": 4.4, "mute": true },
+      { "clip": "c2c-soc-prattlee-pshaw", "from": 0.3, "blend": 0.4, "to": 2.149 }
+    ]
+  },
+  "pocket-money": {
+    "a2c-hugger-tent": [
+      { "clip": "a2o-money-giver-start", "props": [{"name": "accessory-money-left-wad", "from": 0.87, "to": 1.17}, {"name": "accessory-money-left-open", "from": 1.17, "to": 6.0}] },
+      { "clip": "a2o-money-giver-react-good", "from": 0.7, "to": 2.0, "blend": 0.1 },
+      { "clip": "a2c-gift-giver", "from": 3.6, "to": 6.4, "mute": true, "blend": 0.6, "props": [{"name": "accessory-money-right-fistcash", "from": 4.0, "to": 5.0}] },
+      { "clip": "a2o-approve", "speed": 0.68, "blend": 0.45 }
+    ],
+    "c2a-huggee-tent": [
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 3.433 },
+      { "clip": "c2a-gift-getter", "from": 2.7, "to": 7.0, "blend": 0.4, "props": [{"name": "accessory-money-right-fistcash", "from": 5.0, "to": 6.8}] },
+      { "clip": "c2o-organgrindee-kid-change-good", "blend": 0.4, "to": 2.34 }
+    ],
+    "a2c-hugger-good": [
+      { "clip": "a2o-money-giver-start", "props": [{"name": "accessory-money-left-wad", "from": 0.87, "to": 1.17}, {"name": "accessory-money-left-open", "from": 1.17, "to": 6.0}] },
+      { "clip": "a2o-money-giver-react-good", "from": 0.7, "to": 2.0, "blend": 0.1 },
+      { "clip": "a2c-gift-giver", "from": 3.6, "to": 6.4, "mute": true, "blend": 0.6, "props": [{"name": "accessory-money-right-fistcash", "from": 4.0, "to": 5.0}] },
+      { "clip": "a2o-approve", "speed": 0.68, "blend": 0.45 }
+    ],
+    "c2a-huggee-good": [
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 3.433 },
+      { "clip": "c2a-gift-getter", "from": 2.7, "to": 7.0, "blend": 0.4, "props": [{"name": "accessory-money-right-fistcash", "from": 5.0, "to": 6.8}] },
+      { "clip": "c2o-organgrindee-kid-change-good", "blend": 0.4, "to": 2.34 }
+    ]
+  },
+  "elder-birthday": {
+    "a2o-clotheschange": [
+      { "clip": "a2o-mirror-admire-self-disapprove", "to": 3.2 },
+      { "clip": "a2o-clotheschange" },
+      { "clip": "a2o-uncomfortable1", "blend": 0.45 },
+      { "clip": "a2o-npcvaccost-softshoe-start", "blend": 0.45 },
+      { "clip": "a2o-npcvaccost-softshoe-loop-tap", "to": 1.7, "blend": 0.2 },
+      { "clip": "a2o-npcvaccost-softshoe-stop", "blend": 0.3 }
+    ]
+  },
+  "elder-party": {
+    "a2o-happy-clap": [
+      { "clip": "a2o-happy-clap" },
+      { "clip": "a2o-happy-clap", "from": 0.7, "to": 2.4, "blend": 0.3 },
+      { "clip": "a2o-celebrate-short", "blend": 0.45 }
+    ],
+    "c2o-happy-clap": [
+      { "clip": "c2o-celebrate-short" },
+      { "clip": "c2o-happy-clap", "blend": 0.4 },
+      { "clip": "c2o-happy-clap", "from": 0.4, "to": 2.1, "blend": 0.3 }
+    ]
+  },
+  "elder-rise": {
+    "a2o-stand-front": [
+      { "clip": "a2o-stand-front", "to": 1.15, "speed": 0.8 },
+      { "clip": "a2o-stand-front", "to": 1.4, "speed": 0.8, "blend": 0.8 },
+      { "clip": "a2o-stand-front", "speed": 0.72, "blend": 0.8 }
+    ],
+    "a2o-stand-front-comfy": [
+      { "clip": "a2o-stand-front-comfy", "to": 1.15, "speed": 0.8 },
+      { "clip": "a2o-stand-front-comfy", "to": 1.4, "speed": 0.8, "blend": 0.8 },
+      { "clip": "a2o-stand-front-comfy", "speed": 0.72, "blend": 0.8 }
+    ]
+  },
+  "elder-nap": {
+    "a2o-idle-sit-3": [
+      { "clip": "a2o-idle-sit-3", "to": 0.4 },
+      { "clip": "a2o-sit-sleep-start" },
+      { "clip": "a2o-sit-sleep-loop", "to": 6.066, "loop": true, "blend": 0.2 },
+      { "clip": "a2o-sit-sleep-stop", "blend": 0.2 }
+    ],
+    "a2o-sit-relaxed-sofa-loop1": [
+      { "clip": "a2o-sit-relaxed-sofa-loop1", "to": 0.8 },
+      { "clip": "a2o-sit-sleep-start", "blend": 0.6 },
+      { "clip": "a2o-sit-sleep-loop", "to": 6.066, "loop": true, "blend": 0.2 },
+      { "clip": "a2o-sit-sleep-stop", "blend": 0.2 },
+      { "clip": "a2o-sit-relaxed-sofa-loop1", "to": 1.0, "blend": 0.8 }
+    ],
+    "a2o-sit-relaxed-loop1": [
+      { "clip": "a2o-sit-relaxed-situp" },
+      { "clip": "a2o-sit-sleep-start" },
+      { "clip": "a2o-sit-sleep-loop", "to": 6.066, "loop": true, "blend": 0.2 },
+      { "clip": "a2o-sit-sleep-stop", "blend": 0.2 },
+      { "clip": "a2o-sit-relaxed-sitback", "blend": 0.2 }
+    ]
+  },
+  "elder-ache": {
+    "a2o-idle-neutral-trans-stand-lstand": [
+      { "clip": "a2o-uncomfortable1" },
+      { "clip": "a2o-idle-neutral-trans-stand-lstand", "blend": 0.5 }
+    ],
+    "a2o-idle-neutral-trans-stand-rstand": [
+      { "clip": "a2o-uncomfortable1" },
+      { "clip": "a2o-idle-neutral-trans-stand-rstand", "blend": 0.5 }
+    ]
+  },
+  "ghost-story": {
+    "a2c-joker1-tell": [
+      { "clip": "a2a-talk-energetic-vacation", "to": 1.2 },
+      { "clip": "a2c-scarer", "to": 1.0, "speed": 0.3, "blend": 0.4, "voice": "vox_camp_tell_sneak", "reaches": [{"hand": "right", "in": 0.6, "out": 0.45, "path": [{"at": 0.7, "wrist": [0.5, 4.5, 1.75], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 1.15, "wrist": [0.62, 4.3, 1.9], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 1.6, "wrist": [0.42, 4.45, 1.95], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.05, "wrist": [0.62, 4.15, 2.0], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.5, "wrist": [0.42, 4.3, 2.05], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.95, "wrist": [0.6, 4.0, 2.05], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 3.5, "wrist": [0.5, 3.9, 2.0], "fingers": [-0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}]}, {"hand": "left", "in": 0.6, "out": 0.45, "path": [{"at": 0.7, "wrist": [-0.5, 4.5, 1.75], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 1.15, "wrist": [-0.62, 4.3, 1.9], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 1.6, "wrist": [-0.42, 4.45, 1.95], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.05, "wrist": [-0.62, 4.15, 2.0], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.5, "wrist": [-0.42, 4.3, 2.05], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 2.95, "wrist": [-0.6, 4.0, 2.05], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}, {"at": 3.5, "wrist": [-0.5, 3.9, 2.0], "fingers": [0.15, -0.45, 0.9], "palm": [0, -0.9, -0.45]}]}] },
+      { "clip": "a2c-scarer", "from": 1.0, "to": 5.4, "blend": 0.2, "voice": "vox_camp_tell_boo" },
+      { "clip": "a2o-tv1-watchlaugh-stand", "to": 1.75, "blend": 0.6, "voice": "vox_jokee_laughhard", "after": true }
+    ],
+    "a2c-joker1-counterresponse-positive": [
+      { "clip": "a2o-laugh-watch-guffaw-blast", "blend": 0.4 },
+      { "clip": "a2o-approve", "to": 1.8, "blend": 0.5 }
+    ],
+    "a2c-joker1-counterresponse-negative": [
+      { "clip": "a2c-sigh-despondent", "blend": 0.45 }
+    ],
+    "c2a-jokee1-listen": [
+      { "clip": "c2o-enthralled2", "to": 3.4 },
+      { "clip": "c2o-enthralled2", "from": 0.2, "to": 1.5, "blend": 0.3 },
+      { "clip": "c2c-shovee1", "from": 0.3, "to": 3.6, "blend": 0.5 }
+    ],
+    "c2a-jokee1-respond-positive": [
+      { "clip": "c2o-laugh-watch-guffaw-blast", "blend": 0.4 },
+      { "clip": "c2o-celebrate-short", "from": 0.3, "blend": 0.4 }
+    ],
+    "c2a-jokee1-respond-negative": [
+      { "clip": "c2c-soc-prattlee-noway", "from": 0.3, "speed": 0.857, "blend": 0.45 },
+      { "clip": "c2o-laugh-watch-guffaw-blast", "blend": 0.4 }
+    ]
+  }
+}

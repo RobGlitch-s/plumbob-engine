@@ -10,7 +10,11 @@ namespace SimsSimulation;
 
 internal sealed class PanelImages(string directory, ObjectRegistry registry)
 {
-    public void SetRegistry(ObjectRegistry updated) => registry = updated;
+    public void SetRegistry(ObjectRegistry updated)
+    {
+        registry = updated;
+        storedCustom.Clear();
+    }
 
     public bool SharpPortraits { get; set; }
     public Func<ObjectEntry, IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh>?>? HeadMeshes { get; set; }
@@ -324,7 +328,7 @@ internal sealed class PanelImages(string directory, ObjectRegistry registry)
         if (iconObj is XPerson)
         {
             var entryFile = guid != 0 ? registry.Find(guid)?.File : null;
-            return ResolvePersonDialogThumbnail(scopeFile, entryFile);
+            return ResolvePersonDialogThumbnail(entryFile, scopeFile);
         }
 
         if (guid != 0 && registry.Find(guid) is { } objEntry)

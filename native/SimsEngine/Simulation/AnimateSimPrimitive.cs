@@ -143,6 +143,11 @@ public static class AnimateSimPrimitive
             else
             {
                 if (clearCarryWhenPrimaryStarts) ClearCarryForPrimaryStart(person);
+                if (!backwards)
+                {
+                    primaryClip = PairedAnimation.Resolve(person, primaryClip);
+                    if (person.ElderMotion && person.ElderPerformance is { } perform) primaryClip = perform(person, primaryClip);
+                }
                 var primaryPlayback = new AvatarAnimationPlayback(primaryClip, backwards, loop: false,
                     startedAtMils: person.AnimatorMilliseconds)
                 {
@@ -179,7 +184,7 @@ public static class AnimateSimPrimitive
             WriteEventResult(context, flags, localEventIndex, value);
             return PrimitiveResult.False;
         }
-        if (playback is null || playback.EndReached || (playback.Interruptible && IdleForInputPrimitive.ShouldInterrupt(context.World, person)))
+        if (playback is null || playback.Released || (playback.Interruptible && IdleForInputPrimitive.ShouldInterrupt(context.World, person)))
         {
             short? missingEvent;
             if (playback is not null)

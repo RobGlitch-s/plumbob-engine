@@ -53,6 +53,10 @@ public sealed partial class SimulationWorld
             text = ScopeStringTableEntry(scope, treeId, PictureInPictureCaptionTable, index)
                 ?? StringTableEntry(stackObject, me, PictureInPictureCaptionTable, index);
         }
+        if (text is not null && me is XPerson { NaturalDeathUnderway: true, NaturalDeathCaption: { } caption })
+            text = caption;
+        if (text is not null && text.Contains('$', StringComparison.Ordinal))
+            text = new InteractionMenuContext(this).Expand(text, me, new StackFrame(stackObject.Id, null!, null!));
         PictureInPictureEvents.Add(new PictureInPictureEvent(Interlocked.Increment(ref s_pictureInPictureSequence), stackObject.Id,
             (flags & 1) != 0, (flags & PictureInPictureForceFlag) != 0, (flags & PictureInPictureSnapshotFlag) != 0 && TileInsideLotEdge(stackObject),
             request.DurationMs, flags, request.Byte2, request.Byte3, string.IsNullOrEmpty(text) ? null : text));

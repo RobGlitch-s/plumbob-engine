@@ -418,8 +418,11 @@ public sealed record AvatarAnimationClip
     private readonly System.Numerics.Vector3 _standardOffset;
     private readonly IReadOnlyList<System.Numerics.Vector3>? _standardRootMotionSamples;
 
+    public const char SceneMark = '+';
     public string Name { get; init; }
+    public bool IsScene => Name.Contains(SceneMark);
     public int FrameCount { get; init; }
+    public bool UseStandingBase { get; init; }
     public IReadOnlyList<AvatarAnimationEvent> Events { get; init; }
     public IReadOnlyList<AvatarAnimationSoundEvent>? SoundEvents { get; init; }
     public float StandardDistance { get; init; }
@@ -434,6 +437,7 @@ public sealed record AvatarAnimationClip
         init => _standardRootMotionSamples = value;
     }
     public float DurationMilliseconds { get; init; }
+    public float? ReleaseMilliseconds { get; init; }
     public AvatarAnimationMarker? LocomotionMarkerOne { get; init; }
     public AvatarAnimationMarker? LocomotionMarkerTwo { get; init; }
 
@@ -480,9 +484,11 @@ public sealed record AvatarAnimationPlaybackState(string Name, int FrameCount, A
     public AvatarAnimationMarker? LocomotionMarkerOne { get; init; }
     public AvatarAnimationMarker? LocomotionMarkerTwo { get; init; }
     public int? LastPracticeApplyMils { get; init; }
+    public int? EndReachedAtMils { get; init; }
     public float? PracticeScale { get; init; }
     public int PracticePriority { get; init; }
     public bool AllowUnblendedOverride { get; init; } = true;
+    public bool UseStandingBase { get; init; }
     public string? AnchorBone { get; init; }
 }
 
@@ -504,6 +510,9 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
     public float PracticeScale { get; private set; } = backwards ? -1f : 1f;
     public float Frame { get; private set; } = backwards ? clip.FrameCount : 0;
     public bool EndReached { get; private set; } = !loop && clip.FrameCount <= 0;
+    public int? EndReachedAtMils { get; private set; }
+    public bool Released => EndReached || Clip.ReleaseMilliseconds is { } release && Clip.FrameCount > 0 &&
+        Frame / Clip.FrameCount * Clip.DurationMilliseconds >= release;
     public bool InterpolatePose { get; private set; } = true;
     public bool RouteDriven { get; set; }
     public bool Interruptible { get; set; }
@@ -616,10 +625,12 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
         LocomotionMarkerOne = Clip.LocomotionMarkerOne,
         LocomotionMarkerTwo = Clip.LocomotionMarkerTwo,
         LastPracticeApplyMils = LastPracticeApplyMils,
+        EndReachedAtMils = EndReachedAtMils,
         PracticeScale = PracticeScale,
         InterpolatePose = InterpolatePose,
         PracticePriority = PracticePriority,
         AllowUnblendedOverride = AllowUnblendedOverride,
+        UseStandingBase = Clip.UseStandingBase,
         AnchorBone = AnchorBone,
     };
 
@@ -638,13 +649,15 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
         var clip = new AvatarAnimationClip(state.Name, state.FrameCount, state.Events, state.SoundEvents,
             state.StandardDistance, new System.Numerics.Vector3(state.StandardOffset[0], state.StandardOffset[1], state.StandardOffset[2]),
             state.StandardRootMotionSamples?.Select(sample => new System.Numerics.Vector3(sample[0], sample[1], sample[2])).ToArray(),
-            state.DurationMilliseconds, state.LocomotionMarkerOne, state.LocomotionMarkerTwo);
+            state.DurationMilliseconds, state.LocomotionMarkerOne, state.LocomotionMarkerTwo)
+            { UseStandingBase = state.UseStandingBase };
         var result = new AvatarAnimationPlayback(clip, state.Backwards, state.Loop, state.LastPracticeApplyMils)
         {
             Frame = state.Frame,
             InterpolatePose = state.InterpolatePose,
             PracticeScale = state.PracticeScale ?? (state.Backwards ? -1f : 1f),
             EndReached = state.EndReached || (!state.Loop && state.FrameCount <= 0),
+            EndReachedAtMils = state.EndReachedAtMils ?? (state.EndReached ? state.LastPracticeApplyMils : null),
             RouteDriven = state.RouteDriven,
             Interruptible = state.Interruptible,
             PoolSwimExit = state.PoolSwimExit,
@@ -717,6 +730,7 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
         {
             Frame = Math.Clamp(Frame, 0f, Clip.FrameCount);
             EndReached = backwards ? Frame <= 0f : Frame >= Clip.FrameCount;
+            if (EndReached) EndReachedAtMils = animatorMils;
         }
         var time = duration > 0f ? Frame * (duration / Clip.FrameCount) : Frame * (1000f / 30f);
         var processedLoopBoundary = false;
@@ -906,6 +920,12 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public AvatarAnimationPlayback? AnimationPlayback { get; set; }
     public List<short> PendingAnimationEvents { get; } = [];
     public float AnimatorWalkingScale { get; set; } = 1f;
+    public float WalkingPace { get; set; } = 1f;
+    public OldAgeFarewell? Farewell { get; internal set; }
+    public bool ElderMotion { get; set; }
+    public Func<XPerson, AvatarAnimationClip, AvatarAnimationClip>? ElderPerformance { get; set; }
+    public float WalkingLean { get; set; }
+    public float AnimatorWalkingLean { get; set; }
     public bool? AnimatorHeadSeekRegistrationsAvailable { get; set; }
     public float AnimatorHeadAdjustment { get; set; }
     public float AnimatorHeadBaselineDirection { get; set; }
@@ -1016,6 +1036,14 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public ushort LastObservedRoomIdAFC { get; set; }
     public PersonCharacter? SavedCharacter { get; set; }
     public PersonCharacter? PresentationCharacter { get; set; }
+    public string? NaturalDeathCaption { get; set; }
+    public string? NaturalDeathNotice { get; set; }
+    public Queue<(string Title, string Message)> Notices { get; } = [];
+    public bool LifeStageWaiting { get; set; }
+    public bool NaturalDeathUnderway { get; set; }
+    public float HungerBeforeNaturalDeath { get; set; }
+    public bool NaturalDeathPinned { get; set; }
+    public int NaturalDeathAskedMinute { get; set; } = -1;
     public List<(string Appearance, string Texture)> TransientExtraParts { get; } = [];
 
     public void DressAccessory(string appearance, string texture = "")

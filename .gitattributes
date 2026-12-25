@@ -1,1 +1,2 @@
 native/SDL3/*.patch -text
+packs/generations/** -text

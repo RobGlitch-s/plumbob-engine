@@ -85,6 +85,10 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
         [JsonPropertyName("skin")]
         public string Skin { get; }
 
+        [JsonPropertyName("age")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Age { get; }
+
         [JsonPropertyName("personality")]
         public IReadOnlyList<int> Personality { get; }
 
@@ -106,7 +110,8 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
             IReadOnlyList<int> personality,
             string? headChoice = null,
             string? bodyChoice = null,
-            int? zodiac = null)
+            int? zodiac = null,
+            string? age = null)
         {
             Name = name ?? "";
             Bio = bio ?? "";
@@ -116,6 +121,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
             HeadChoice = headChoice;
             BodyChoice = bodyChoice;
             Zodiac = zodiac;
+            Age = age;
         }
 
         public Member(
@@ -138,6 +144,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
                 Encoding.UTF8.GetByteCount(Bio) > 2048 ||
                 ContainsControlRune(Bio, allowNewline: true) ||
                 !IsValidCode(Code) ||
+                (Age is not null && (Age != "elder" || Code[1] != 'a')) ||
                 Skin is not ("lgt" or "med" or "drk") ||
                 !IsValidChoice(HeadChoice) ||
                 !IsValidChoice(BodyChoice) ||
@@ -209,6 +216,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
             Bio == other.Bio &&
             Code == other.Code &&
             Skin == other.Skin &&
+            Age == other.Age &&
             Zodiac == other.Zodiac &&
             HeadChoice == other.HeadChoice &&
             BodyChoice == other.BodyChoice &&
@@ -223,6 +231,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
             hash.Add(Bio);
             hash.Add(Code);
             hash.Add(Skin);
+            hash.Add(Age);
             hash.Add(Zodiac);
             hash.Add(HeadChoice);
             hash.Add(BodyChoice);

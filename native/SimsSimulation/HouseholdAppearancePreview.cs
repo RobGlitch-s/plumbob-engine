@@ -3,6 +3,7 @@ using System.Text.Json;
 using SimsEngine.Content;
 using SimsEngine.Formats;
 using SimsEngine.Simulation;
+using SimsNative.Plugins;
 
 namespace SimsSimulation;
 
@@ -34,9 +35,9 @@ internal static class HouseholdAppearancePreview
         internal sealed record MeshEntry(int Texture, int ObjectID, float Depth, PreviewVertex[] Vertices, int Layer);
     }
 
-    internal static XPerson CreatePreviewPerson(string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice)
+    internal static XPerson CreatePreviewPerson(string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, PluginElderAppearance? elderAppearance = null)
     {
-        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, skin);
+        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, skin, elderAppearance);
         var body = catalog.Bodies.SingleOrDefault(choice => string.Equals(choice.Id, bodyChoice, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException("Selected clothing is not available for this Sim's gender, age and skin");
         var head = catalog.Heads.SingleOrDefault(choice => string.Equals(choice.Id, headChoice, StringComparison.OrdinalIgnoreCase))
@@ -74,9 +75,9 @@ internal static class HouseholdAppearancePreview
         return person;
     }
 
-    internal static object Export(string session, string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, bool portrait = false)
+    internal static object Export(string session, string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, bool portrait = false, PluginElderAppearance? elderAppearance = null)
     {
-        var person = CreatePreviewPerson(game, registry, gender, age, skin, headChoice, bodyChoice);
+        var person = CreatePreviewPerson(game, registry, gender, age, skin, headChoice, bodyChoice, elderAppearance);
         var child = age == "child";
         var geometry = AvatarSceneGeometry.For(game, registry);
         if (portrait)

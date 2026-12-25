@@ -9,6 +9,7 @@ internal sealed class HouseholdCreationLayout
 {
     internal static readonly string[] Traits = ["Neat", "Outgoing", "Active", "Playful", "Nice"];
     internal static readonly HouseholdCreationLayout Sim = new(CreateSim());
+    internal static readonly HouseholdCreationLayout SimWithElder = new(CreateSim(true));
     internal static readonly HouseholdCreationLayout Family = new(CreateFamily());
 
     internal readonly record struct Icon(string Key, string Sheet, string Caption, CGRect Rect);
@@ -35,13 +36,13 @@ internal sealed class HouseholdCreationLayout
         Buttons = frames.Where(f => f.Control.Kind == "icon").Select(f =>
         {
             var c = f.Control;
-            string key = c.Shape ?? c.Id switch
+            string key = PluginSelectorFrame.IsAgeRow(c.Shape) ? c.Id! : c.Shape ?? c.Id switch
             {
                 "prevbody" => "previousBody", "nextbody" => "nextBody",
                 "prevhead" => "previousHead", "nexthead" => "nextHead",
                 _ => c.Id!
             };
-            return new Icon(key, c.Direction ?? key, c.Text!, Bounds(f));
+            return new Icon(key, c.Direction ?? c.Shape ?? key, c.Text!, Bounds(f));
         }).ToArray();
     }
 
@@ -58,7 +59,7 @@ internal sealed class HouseholdCreationLayout
         Label("error", "", 10, vertical: "top", binding: "error").At(family ? 92 : 30, family ? 462 : 398, 680, 18)
     ];
 
-    private static PluginWindow CreateSim()
+    private static PluginWindow CreateSim(bool elder = false)
     {
         List<PluginControl> items =
         [
@@ -67,11 +68,15 @@ internal sealed class HouseholdCreationLayout
             At(Well("remaining"), Wells.Remaining),
             At(Well("bio"), Wells.Biography),
             At(PreviewWell("preview"), Wells.Preview),
+            elder
+                ? SelectorGroup(Selector("child", "Child", "ageChild", "age"),
+                    Selector("adult", "Adult", "ageAdult", "age"), Selector("elder", "Elder", "elder", "age")).At(396, 101, 160)
+                : SelectorGroup(Selector("adult", "Adult", "adult", "age"),
+                    Selector("child", "Child", "child", "age")).At(406, 101, 148),
             SelectorGroup(
-                Selector("adult", "Adult", "adult", "age"), Selector("child", "Child", "child", "age"),
                 Selector("female", "Female", "female", "gender"), Selector("male", "Male", "male", "gender"),
                 Selector("dark", "Dark", "dark", "skin"), Selector("medium", "Medium", "medium", "skin"),
-                Selector("light", "Light", "light", "skin")).At(396, 101, 160),
+                Selector("light", "Light", "light", "skin")).At(396, 202, 160),
             Arrow("prevbody", "Previous Clothes", "left").At(580, 291),
             Arrow("nextbody", "Next Clothes", "right").At(729, 291),
             Arrow("prevhead", "Previous Head", "left").At(597, 160),
@@ -88,7 +93,7 @@ internal sealed class HouseholdCreationLayout
             items.Add(Label($"trait{i}", Traits[i], 14, "right").At(90, y, Meters.TraitX - 102, PointHeight));
             items.Add(PersonalityMeter($"meter{i}", $"meter{i}").At(Meters.TraitX, y));
         }
-        return Screen("createsim", "Create a Sim", items.ToArray());
+        return Screen(elder ? "createsim-elder" : "createsim", "Create a Sim", items.ToArray());
     }
 
     private static PluginWindow CreateFamily()

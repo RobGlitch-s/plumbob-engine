@@ -1059,7 +1059,7 @@ internal sealed partial class SimulationServer
                 var gender = request.GetProperty("gender").GetString()!;
                 var age = request.GetProperty("age").GetString()!;
                 var skin = request.GetProperty("skin").GetString()!;
-                var catalog = HouseholdAppearance.Catalog(game, reg, gender, age, skin);
+                var catalog = HouseholdAppearance.Catalog(game, reg, gender, age, skin, plugins?.ElderAppearance);
                 result = catalog;
                 break;
             }
@@ -1072,7 +1072,7 @@ internal sealed partial class SimulationServer
                 var headChoice = request.GetProperty("headChoice").GetString()!;
                 var bodyChoice = request.GetProperty("bodyChoice").GetString()!;
                 var portrait = request.TryGetProperty("portrait", out var portraitProp) && portraitProp.ValueKind is JsonValueKind.True;
-                result = HouseholdAppearancePreview.Export(session, game, reg, gender, age, skin, headChoice, bodyChoice, portrait);
+                result = HouseholdAppearancePreview.Export(session, game, reg, gender, age, skin, headChoice, bodyChoice, portrait, plugins?.ElderAppearance);
                 break;
             }
             case "createHousehold":

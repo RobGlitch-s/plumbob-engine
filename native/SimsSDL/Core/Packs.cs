@@ -469,7 +469,7 @@ public sealed partial class ContentPack
 {
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "iff", "far", "flr", "wll", "bmp", "png", "tga", "jpg", "jpeg", "skn", "cmx", "bcf", "cfp",
+        "iff", "far", "flr", "wll", "bmp", "png", "tga", "jpg", "jpeg", "skn", "cmx", "bcf", "cfp", "scenes",
         "hit", "hot", "hsm", "wav", "mp3", "xa", "fnt", "pal", "rt", "txt", "bmf", "bco", "msl",
         "spv", "dxil", "dxbc", "metallib", "obj", "mtl"
     };

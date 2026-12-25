@@ -134,6 +134,34 @@ public sealed class CharacterSearchPathTests
     }
 
     [Fact]
+    public void APackWithAnimationsAndNoObjectsIsSearched()
+    {
+        var game = Directory.CreateTempSubdirectory("character-folder").FullName;
+        var pack = Directory.CreateTempSubdirectory("animation-pack").FullName;
+        try
+        {
+            Write(game, @"GameData\Skins\B001.cmx", "base");
+            Write(pack, "B001.cmx", "pack");
+            Write(pack, "moves.bcf", "moves");
+            var registry = ObjectRegistry.Scan(game);
+            registry.RegisterCharacterFolders([pack, pack]);
+            Assert.Equal([pack], registry.CharacterFolders);
+            Assert.Equal("moves", Text(CharacterSearchPath.Animation(game, registry).Find("moves.bcf")!));
+            Assert.Equal("base", Text(CharacterSearchPath.Skins(game, registry).Find("B001.cmx")!));
+            Assert.Null(CharacterSearchPath.Animation(game).Find("moves.bcf"));
+
+            var refreshed = registry.WithRefreshedPeople();
+            Assert.Equal([pack], refreshed.CharacterFolders);
+            Assert.Equal("moves", Text(CharacterSearchPath.Animation(game, refreshed).Find("moves.bcf")!));
+        }
+        finally
+        {
+            Directory.Delete(game, recursive: true);
+            Directory.Delete(pack, recursive: true);
+        }
+    }
+
+    [Fact]
     public void DownloadsFolderDiscoversLooseNestedAndFarSkinsWithoutIffAndRespectsDisabledDownloads()
     {
         var game = Directory.CreateTempSubdirectory("downloads-skins").FullName;

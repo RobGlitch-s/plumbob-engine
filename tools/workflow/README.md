@@ -13,7 +13,7 @@ Run these commands from the repository root on macOS with Python 3.9 or newer, t
 
 | Task | Command |
 | --- | --- |
-| Refresh the executable, shaders and four bundled plugins | `./tools/dev build` |
+| Refresh the executable, shaders and five bundled plugins | `./tools/dev build` |
 | Run a test by name or VSTest expression | `./tools/dev test PlumbobUiTests` |
 | Reproduce the asset-free CI suite locally | `./tools/dev test --asset-free` |
 | Exercise an installed interaction | `./tools/dev test --e2e SharpPortraitE2ETests` |
@@ -41,7 +41,7 @@ Studios take `--no-open` to print the local address. Close them with Ctrl+C or l
 
 For routine changes, use the relevant focused tests and `./tools/dev play --signed <flow>` if a signed app is needed for handoff. Inspect the affected result in play and confirm the necessary shipping outputs are synchronized. Then finish the task. Use full verification for release candidates and changes with broad effects across subsystems.
 
-`./tools/dev verify` runs the workflow checks and rebuilds shaders, the solution, four packs and the signed macOS app. The bundle is staged and signature-checked before replacing the previous app. The installed app then validates the packs. The runner executes the asset-free suite, the installed non-E2E suite, portrait and household integration tests and three live checks covering walking, catalog search and the eyedropper. Run any specific checks still required for your change. Coordinate across workstreams before starting this command so its source snapshot stays stable.
+`./tools/dev verify` runs the workflow checks and rebuilds shaders, the solution, five packs and the signed macOS app. The bundle is staged and signature-checked before replacing the previous app. The installed app then validates the packs. The runner executes the asset-free suite, the installed non-E2E suite, portrait and household integration tests and three live checks covering walking, catalog search and the eyedropper. Run any specific checks still required for your change. Coordinate across workstreams before starting this command so its source snapshot stays stable.
 
 Use `./tools/dev status` in another terminal for the current stage, elapsed time, latest test and log location. Use `./tools/dev test --e2e` with no filter for the complete installed test suite. Set `--timeout` in seconds for a long test job. Use the platform packaging commands in the [contributing guide](../../CONTRIBUTING.md#build-and-test) for release builds.
 

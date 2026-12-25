@@ -56,6 +56,15 @@ public static class InteractionTestEvaluator
             (partner == person || PersonAgeCategory.IsChild(person) || PersonAgeCategory.IsChild(partner) ||
              PersonAgeCategory.IsPet(person) || PersonAgeCategory.IsPet(partner)))
             eligible = false;
+        if (eligible && target is XPerson other && other != person &&
+            (interaction.GuardTree == 8281 || interaction.TtaIndex is 0 or 8 or 17 or 19 or 26 or 29 or 38 or 53 or 55 or 56 or 58 or 59 or 62 or
+                64 or 66 or 68 or 69 or 70 or 80 or 81 or 82 or 83 or 94 or 95 or 135 or 144 or 145 or 157) &&
+            !PersonAgeCategory.IsPet(person) && !PersonAgeCategory.IsPet(other) &&
+            person.TypeRecord?.Key is int first && first != 0 && other.TypeRecord?.Key is int second && second != 0 &&
+            world.AreRelatives?.Invoke(unchecked((uint)first), unchecked((uint)second)) == true)
+            eligible = false;
+        if (eligible && target is XPerson { Farewell: { RefusesPleas: true } farewell } && target == farewell.Reaper)
+            eligible = false;
         if (eligible && autonomy && world.RestrictStray(person) && world.IsInteriorRoom(target.RoomWord84))
             eligible = false;
 

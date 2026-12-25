@@ -901,7 +901,7 @@ internal sealed partial class SimulationServer
             outfitChanging = person.NativeOutfitTransitionActive,
             motives = new Dictionary<string, short>
             {
-                ["Hunger"] = (short)person[Motive.Hunger], ["Comfort"] = (short)person[Motive.Comfort],
+                ["Hunger"] = (short)world!.ShownHunger(person), ["Comfort"] = (short)person[Motive.Comfort],
                 ["Hygiene"] = (short)person[Motive.Hygiene], ["Bladder"] = (short)person[Motive.Bladder],
                 ["Energy"] = (short)person[Motive.Energy], ["Fun"] = (short)person[Motive.Fun],
                 ["Social"] = (short)person[Motive.Social], ["Room"] = (short)person[Motive.Room],

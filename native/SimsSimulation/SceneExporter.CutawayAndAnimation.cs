@@ -241,7 +241,7 @@ internal static partial class SceneExporter
         public List<Texture> Textures = [];
         public int BaseTextureCount;
         public Dictionary<(uint Guid, int SpriteId, int Frame), int> SpriteTextures = [];
-        public Dictionary<(uint Guid, int BitmapId), (int Texture, int Width, int Height)> SpeechImageTextures = [];
+        public Dictionary<(uint Guid, int BitmapId, int Look), (int Texture, int Width, int Height)> SpeechImageTextures = [];
         public Dictionary<(uint Guid, int SpriteId, int Frame), int> SpriteDepthTextures = [];
         public Dictionary<(int Shadow, int Attenuation, int Zoom), int?> FloorShadowTextures = [];
         public Dictionary<string, int> AvatarTextures = new(StringComparer.Ordinal);

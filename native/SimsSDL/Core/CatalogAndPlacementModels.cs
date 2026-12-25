@@ -1316,7 +1316,7 @@ public sealed record PanelDescription
                 case Kind.Icon:
                     if (!IsIdentifier(element.Action) || string.IsNullOrWhiteSpace(element.Text))
                         throw new ContentError($"{name} needs an action and icon label");
-                    if (element.Resource is "plumbob:eyedropper" or "plumbob:foundation") break;
+                    if (element.Resource is "plumbob:eyedropper" or "plumbob:foundation" || SimsNative.Plugins.PluginSelectorFrame.IsAgeRow(element.Shape)) break;
                     goto case Kind.Image;
                 case Kind.Image:
                     if (element.Kind == Kind.Image && element.Resource == "plumbob:toolbar") break;

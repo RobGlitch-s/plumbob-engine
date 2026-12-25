@@ -2,7 +2,30 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
-## [Unreleased]
+## [0.9.24] - 2026-12-25
+
+### Generations
+
+Generations is a new add-on pack. Turn it on in **Mods & Custom Content** on the map.
+
+- Make elders in Create a Sim, with older faces and outfits for every skin tone.
+- Elders walk slower, lean a little, get up from a chair with effort, nod off when they are tired and have voices of their own.
+- Elders have new things to do with the family: Bear Hug, Tall Tale, Juggling, Family Dance, Measure Height, Fix Collar, Ask About Day and Give Allowance. Couples can Serenade, Slow Dance, Reminisce and Renew Vows.
+- See three generations in the family tree. Click the hourglass beside your Sim's portrait.
+- Aging is off until you turn it on. Choose Short, Normal or Long under **Aging** in **Options → Play**, and Sims in the family you play grow older each day.
+- With Aging on, children grow up and adults become elders. Blow out the candles of a birthday cake to celebrate on the day.
+- A message with the Sim's portrait tells you when a child grows up, when an adult becomes an elder and when an elder dies of old age.
+- Working Sims retire when they become elders and get a daily pension.
+- When an elder dies of old age, the Grim Reaper comes to say goodbye and opens a door to paradise. The family gathers, and visits the grave in the days after.
+
+### Packs
+
+- Packs that add only animations now load without needing an object.
+
+### Fixes
+
+- Message boxes and thought bubbles now show a Sim's current face after a change of looks.
+- Animations from add-on packs keep working after you travel or reload.
 
 ### License
 

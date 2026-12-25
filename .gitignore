@@ -41,6 +41,7 @@ __pycache__/
 !/packs/seasons/
 !/packs/cc-browser/
 !/packs/smart-free-will/
+!/packs/generations/
 /ChunkStore/
 /.agents/
 /.claude/

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "local.generations",
+  "name": "Generations",
+  "version": "1.0.0",
+  "baseGameVersion": "1.90",
+  "defaultEnabled": false,
+  "description": "Make elders for your families, with their own faces, moves, voices and family tree. Turn on Aging in the settings and Sims grow older each day, celebrate birthdays and die of old age.",
+  "dependencies": [],
+  "overrides": [],
+  "plugin": {
+    "assembly": "plugin/LocalGenerations.dll",
+    "entryType": "Local.Generations.GenerationsPlugin",
+    "clientEntryType": "Local.Generations.GenerationsClientPlugin",
+    "apiVersion": 7,
+    "stateVersion": 1
+  },
+  "panels": [
+    "panels/family-tree.json",
+    "panels/generations-settings.json"
+  ],
+  "optionsPages": [
+    {
+      "category": "play",
+      "panelId": "generations-settings",
+      "title": "Generations",
+      "items": [
+        {
+          "key": "aging",
+          "label": "Aging",
+          "kind": "stepper",
+          "defaultValue": "off",
+          "hostEnabledWhen": "homeLot",
+          "choices": [
+            { "value": "off", "label": "Off", "action": "off" },
+            { "value": "short", "label": "Short", "action": "short" },
+            { "value": "normal", "label": "Normal", "action": "normal" },
+            { "value": "long", "label": "Long", "action": "long" }
+          ],
+          "popupTitle": "About Aging",
+          "popupBody": "Sims in the family you play grow older each day. Children grow up, adults become elders, and elders die of old age. Off keeps everyone in this neighborhood the age they are. Short is 7 days as a child and 28 as an adult, Normal is 14 and 56, and Long is 28 and 112. Adults spend the last quarter of those days as elders. Everyone keeps their place in life when you change this.",
+          "popupAsset": "UIGraphics/CPanel/Backgrounds/SocialInfoPopup.BMP"
+        }
+      ]
+    }
+  ],
+  "cheats": [
+    {
+      "usage": "age [days]",
+      "description": "Shows the selected Sim's age, or adds days to it"
+    }
+  ]
+}

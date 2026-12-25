@@ -18,6 +18,7 @@ internal sealed class AudioMixer
         public bool Outdoors;
         public float LowLeft;
         public float LowRight;
+        public ElderVoiceFilter? ElderVoice;
 
         public readonly int Frame => (int)FramePosition;
 
@@ -226,7 +227,7 @@ internal sealed class AudioMixer
                     ? Math.Clamp(voice.PitchScale, 0.0625, 4.0)
                     : 1.0;
 
-                if (Math.Abs(step - 1.0) < 1e-6 &&
+                if (voice.ElderVoice is null && Math.Abs(step - 1.0) < 1e-6 &&
                     Math.Abs(voice.FramePosition - Math.Floor(voice.FramePosition)) < 1e-6)
                 {
                     int frame = (int)voice.FramePosition;
@@ -305,13 +306,21 @@ internal sealed class AudioMixer
                             pos -= Math.Floor(pos / total) * total;
                         }
 
-                        int f0 = (int)pos;
-                        float frac = (float)(pos - f0);
-                        int f1 = (f0 + 1 < total) ? f0 + 1 : (voice.Loop ? 0 : f0);
-                        int i0 = f0 * 2;
-                        int i1 = f1 * 2;
-                        float sL = source[i0] + (source[i1] - source[i0]) * frac;
-                        float sR = source[i0 + 1] + (source[i1 + 1] - source[i0 + 1]) * frac;
+                        float sL, sR;
+                        if (voice.ElderVoice is { } elder)
+                        {
+                            elder.Read(source, pos, total, out sL, out sR);
+                        }
+                        else
+                        {
+                            int f0 = (int)pos;
+                            float frac = (float)(pos - f0);
+                            int f1 = (f0 + 1 < total) ? f0 + 1 : (voice.Loop ? 0 : f0);
+                            int i0 = f0 * 2;
+                            int i1 = f1 * 2;
+                            sL = source[i0] + (source[i1] - source[i0]) * frac;
+                            sR = source[i0 + 1] + (source[i1 + 1] - source[i0 + 1]) * frac;
+                        }
                         int output = written * 2;
 
                         if (muffle)
@@ -635,6 +644,8 @@ public sealed class SDLAudioPlayer : IDisposable
 
                 _events[id] = evt;
                 var voice = new AudioMixer.Voice(clip);
+                if (evt.ElderVoice && evt.Group == "VOX" && evt.Loop != true && evt.OwnerID > 0)
+                    voice.ElderVoice = new ElderVoiceFilter();
                 voice.Apply(Settings(evt));
                 _mixer.Set(id, voice);
                 break;

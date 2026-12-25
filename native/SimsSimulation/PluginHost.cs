@@ -29,6 +29,14 @@ internal sealed class PluginHost : IDisposable
         string? ResolveSimSuit(short simId, char categoryPrefix, int bodyStringIndex) => null;
         void SetSimAppearanceOverride(short simId, string? bodySuitSpec, bool animateSpin = true) { }
         int LanguageCode => 1;
+        bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation) => false;
+        bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation) => false;
+        bool TryRetire(short simId) => false;
+        void SetWalkingPace(short simId, float pace) { }
+        void SetElderMotion(short simId, bool enabled) { }
+        void SetWalkingLean(short simId, float degrees) { }
+        bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null) => false;
+        void ShowNotice(short simId, string title, string message) { }
         (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => null;
     }
 
@@ -44,6 +52,8 @@ internal sealed class PluginHost : IDisposable
     private const int MaxValues = 256;
     private const int MaxKeyLength = 64;
     private const int MaxValueLength = 4096;
+    private const int MaxCaptionLength = 256;
+    private const int MaxNoticeLength = 1024;
     private const string PortraitTipSuffix = ".tip";
     private const int MaxStateBytes = 1 << 20;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -74,6 +84,7 @@ internal sealed class PluginHost : IDisposable
     private LoadedPlugin[] scorers = [];
     private LoadedPlugin[] autonomyDirectors = [];
     private LoadedPlugin[] interactionFilters = [];
+    private LoadedPlugin[] familyProviders = [];
     private LoadedPlugin[] menuPlugins = [];
     private LoadedPlugin[] groundMenuPlugins = [];
     private LoadedPlugin[] globalCallPlugins = [];
@@ -363,6 +374,7 @@ internal sealed class PluginHost : IDisposable
     {
         scorers = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 2 && Implements(plugin.Instance, nameof(ISimsPlugin.ScoreAutonomy))).ToArray();
         autonomyDirectors = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 6 && plugin.Instance is IPluginAutonomyDirector).ToArray();
+        familyProviders = loaded.Where(plugin => !plugin.Failed && Implements(plugin.Instance, nameof(ISimsPlugin.AreRelatives))).ToArray();
         interactionFilters = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 2 && Implements(plugin.Instance, nameof(ISimsPlugin.AllowInteraction))).ToArray();
         menuPlugins = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 2 && Implements(plugin.Instance, nameof(ISimsPlugin.GetMenuEntries))).ToArray();
         groundMenuPlugins = loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 4 && Implements(plugin.Instance, nameof(ISimsPlugin.GetGroundMenuEntries))).ToArray();
@@ -511,6 +523,17 @@ internal sealed class PluginHost : IDisposable
         try { return plugin.Instance.PresentsExternalSeasons; }
         catch { return false; }
     });
+
+    public bool AreRelatives(uint first, uint second)
+    {
+        foreach (var plugin in familyProviders)
+        {
+            var related = false;
+            Guard(plugin, nameof(ISimsPlugin.AreRelatives), () => related = plugin.Instance.AreRelatives(first, second));
+            if (related) return true;
+        }
+        return false;
+    }
 
     public bool AllowInteraction(short simId, PluginObject target, PluginInteraction interaction)
     {
@@ -663,6 +686,15 @@ internal sealed class PluginHost : IDisposable
         return new { accepted = !plugin.Failed };
     }
 
+    public void NotifyBabyParents(short babyObjectId, short firstParentSimId, short secondParentSimId)
+    {
+        foreach (var plugin in loaded)
+        {
+            if (plugin.Failed || plugin.Descriptor.ApiVersion < 7) continue;
+            Guard(plugin, "OnBabyParents", () => plugin.Instance.OnBabyParents(babyObjectId, firstParentSimId, secondParentSimId));
+        }
+    }
+
     public object ClientCommand(string packId, string command, string? payload)
     {
         if (string.IsNullOrEmpty(command) || command.Length > MaxKeyLength) throw new ArgumentException("Invalid plugin client command");
@@ -771,10 +803,39 @@ internal sealed class PluginHost : IDisposable
         return views;
     }
 
-    internal IReadOnlyList<AtomicSaveCommitter.StagedWrite> StageNeighborhoodWrites()
+    private LoadedPlugin? ElderCreationPlugin => loaded.FirstOrDefault(p => !p.Failed && p.Instance is IPluginElderCreation);
+
+    internal PluginElderAppearance? ElderAppearance => (ElderCreationPlugin?.Instance as IPluginElderCreation)?.ElderAppearance;
+
+    internal void CommitCreatedHousehold(string profile, List<AtomicSaveCommitter.StagedWrite> writes,
+        IReadOnlyList<PluginCreatedElder> elders)
+    {
+        if (elders.Count == 0)
+        {
+            AtomicSaveCommitter.Commit(profile, writes);
+            return;
+        }
+        var plugin = ElderCreationPlugin ?? throw new InvalidOperationException("Elder creation requires Generations");
+        var store = plugin.Context.NeighborhoodStore;
+        var previous = new Dictionary<string, string>(store);
+        try
+        {
+            ((IPluginElderCreation)plugin.Instance).OnEldersCreated(elders);
+            writes.AddRange(StageNeighborhoodWrites(plugin.Descriptor.PackId));
+            AtomicSaveCommitter.Commit(profile, writes);
+        }
+        catch
+        {
+            store.Clear();
+            foreach (var (key, value) in previous) store[key] = value;
+            throw;
+        }
+    }
+
+    internal IReadOnlyList<AtomicSaveCommitter.StagedWrite> StageNeighborhoodWrites(string? packId = null)
     {
         var writes = new List<AtomicSaveCommitter.StagedWrite>();
-        foreach (var plugin in loaded.Where(plugin => plugin.Descriptor.ApiVersion >= 3))
+        foreach (var plugin in loaded.Where(plugin => plugin.Descriptor.ApiVersion >= 3 && (packId == null || plugin.Descriptor.PackId == packId)))
         {
             if (plugin.Failed) throw new InvalidOperationException($"Plugin {plugin.Descriptor.PackId} failed; neighborhood state cannot be saved");
             var path = NeighborhoodPath(plugin.Descriptor.PackId);
@@ -1118,6 +1179,11 @@ internal sealed class PluginHost : IDisposable
 
         public int LanguageCode => WorldForApi7("The game language").LanguageCode;
 
+        private readonly SocialGestures gestures = new();
+
+        public bool TryRegisterBalloonIcon(int spriteId, byte[] coverage48x32) =>
+            WorldForApi7("Speech icons") is PluginWorld lot && lot.TryRegisterBalloonIcon(spriteId, coverage48x32);
+
         public bool RegisterObjectSound(uint guid, string source, string cue, params string[] resources)
         {
             if (WorldForApi7("Object sounds") is not PluginWorld { ObjectRegistry: { } registry } ||
@@ -1134,6 +1200,61 @@ internal sealed class PluginHost : IDisposable
             }
             host.objectSounds[(entry.File, source)] = cue;
             return true;
+        }
+
+        public bool BindSocialGesture(short actorId, short partnerId, int sequence, bool onPartner, string source,
+            string resource, string clip, bool additive = false)
+        {
+            if (WorldForApi7("Social gestures") is not PluginWorld lot) return false;
+            var gesture = gestures.Load(resource, clip, path => host.ResourcePath(descriptor, path));
+            return lot.BindSocialGesture(actorId, partnerId, sequence, onPartner, source, gesture, additive);
+        }
+
+        public bool TryGrowUp(short simId, bool keepSkills = true, IReadOnlyList<string>? withoutLooks = null, bool afterAnimation = false) =>
+            WorldForApi7("Growing up").TryGrowUp(simId, keepSkills, Looks(withoutLooks ?? []), afterAnimation);
+
+        public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false)
+        {
+            if (Looks(headLooks).Count == 0) throw new ArgumentException("Growing old needs a head look");
+            return WorldForApi7("Growing old").TryGrowOld(simId, headLooks, Looks(bodyLooks), afterAnimation);
+        }
+
+        private static IReadOnlyList<string> Looks(IReadOnlyList<string> looks)
+        {
+            ArgumentNullException.ThrowIfNull(looks);
+            if (looks.Count > 16 || looks.Any(look => look is null || look.Length is < 3 or > 32 || !look.All(char.IsAsciiLetterOrDigit)))
+                throw new ArgumentException("Invalid look");
+            return looks;
+        }
+
+        public bool TryRetire(short simId) => WorldForApi7("Retiring").TryRetire(simId);
+
+        public void SetElderMotion(short simId, bool enabled) => WorldForApi7("Elder motion").SetElderMotion(simId, enabled);
+
+        public void SetWalkingLean(short simId, double degrees)
+        {
+            if (!double.IsFinite(degrees) || degrees is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(degrees));
+            WorldForApi7("Walking posture").SetWalkingLean(simId, (float)degrees);
+        }
+
+        public void SetWalkingPace(short simId, double pace)
+        {
+            if (!double.IsFinite(pace) || pace is < 0.5 or > 1) throw new ArgumentOutOfRangeException(nameof(pace));
+            WorldForApi7("Walking pace").SetWalkingPace(simId, (float)pace);
+        }
+
+        public bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null)
+        {
+            if (string.IsNullOrWhiteSpace(caption) || caption.Length > MaxCaptionLength) throw new ArgumentException("Invalid caption");
+            if (notice is not null && (string.IsNullOrWhiteSpace(notice) || notice.Length > MaxNoticeLength)) throw new ArgumentException("Invalid notice");
+            return WorldForApi7("Natural death").TryBeginNaturalDeath(simId, caption, hungerBefore, notice);
+        }
+
+        public void ShowNotice(short simId, string title, string message)
+        {
+            if (string.IsNullOrWhiteSpace(title) || title.Length > MaxCaptionLength) throw new ArgumentException("Invalid title");
+            if (string.IsNullOrWhiteSpace(message) || message.Length > MaxNoticeLength) throw new ArgumentException("Invalid notice");
+            WorldForApi7("Notices").ShowNotice(simId, title, message);
         }
 
         public void PublishClientState(byte[] data)

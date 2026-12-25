@@ -230,8 +230,8 @@ internal static partial class SceneExporter
         var speechImageTextures = animating
             ? kept.SpeechImageTextures
             : prevStatic is not null
-                ? new Dictionary<(uint Guid, int BitmapId), (int Texture, int Width, int Height)>(prevStatic.SpeechImageTextures)
-                : new Dictionary<(uint Guid, int BitmapId), (int Texture, int Width, int Height)>();
+                ? new Dictionary<(uint Guid, int BitmapId, int Look), (int Texture, int Width, int Height)>(prevStatic.SpeechImageTextures)
+                : new Dictionary<(uint Guid, int BitmapId, int Look), (int Texture, int Width, int Height)>();
         var spriteDepthTextures = animating
             ? kept.SpriteDepthTextures
             : prevStatic is not null
@@ -2072,6 +2072,11 @@ internal static partial class SceneExporter
             BuildAvatar(person);
         }
 
+        if (!lotThumbnail) world.ViewOrientation = cameraOrientation;
+        HashSet<OldAgeFarewell>? farewells = null;
+        foreach (var walkItem in world.WalkOrder)
+            if (walkItem is XPerson { Farewell: { } farewell }) (farewells ??= []).Add(farewell);
+
         void BuildAvatar(XPerson person, bool refreshPose = false, bool poseOnly = false)
         {
             if (!refreshPose && avatarParts.ContainsKey(person.Id)) return;
@@ -2747,11 +2752,18 @@ internal static partial class SceneExporter
                         ? (scale == 2 ? 2005 : 2006)
                         : selector.Definition[ObjdField.CatalogStringsId] + (scale == 2 ? 2000 : 4000);
                     if (bitmapId is <= 0 or > ushort.MaxValue) return null;
-                    var textureKey = (selectorGuid, bitmapId);
+                    var bitmap = selector.File.Find(ResourceType.Parse("BMP_"), (ushort)bitmapId);
+                    var look = 0;
+                    if (isPerson && bitmap is not null)
+                    {
+                        var hash = new HashCode();
+                        hash.AddBytes(bitmap.Data.Span);
+                        look = hash.ToHashCode();
+                    }
+                    var textureKey = (selectorGuid, bitmapId, look);
                     if (speechImageTextures.TryGetValue(textureKey, out var cachedImage))
                         return cachedImage;
 
-                    var bitmap = selector.File.Find(ResourceType.Parse("BMP_"), (ushort)bitmapId);
                     int width;
                     int height;
                     byte[] rgba;
@@ -2791,7 +2803,7 @@ internal static partial class SceneExporter
                     }
 
                     if (!FrameHasPixels(width, height)) return null;
-                    var name = $"runtime-slot-speech-{selectorGuid:x8}-{bitmapId}{(generated ? "-generated" : "")}.rgba";
+                    var name = $"runtime-slot-speech-{selectorGuid:x8}-{bitmapId}{(generated ? "-generated" : "")}{(look != 0 ? $"-{look:x8}" : "")}.rgba";
                     files[name] = rgba;
                     var texture = textures.Count;
                     textures.Add(new Texture(name, width, height, "rgba"));
@@ -2919,7 +2931,7 @@ internal static partial class SceneExporter
             EmitObject(entry, guid, item.Id, item.Position.X / 16f, item.Position.Y / 16f, itemLevel,
                 item[ObjectData.Direction], item[ObjectData.Graphic], item.DynamicSpriteFlags, item,
                 isDynamicShadow: isDynamicShadow, suppressVoxelStamp: lotThumbnail || isDynamicShadow || isFireFlame,
-                visualHidden: lowered);
+                visualHidden: lowered || farewells?.Any(scene => scene.Conceals(item)) == true);
             if (!lowered && !lotThumbnail)
                 EmitRuntimeSlotSprites(item);
         }
@@ -3047,6 +3059,7 @@ internal static partial class SceneExporter
             var rootAlt = EntityTransform.StoryBase(personLevel) + (Elevation(rootTileX + 0.5f, rootTileY + 0.5f) + Lift(rootTileX, rootTileY, personLevel)) / 40f;
             var basePt = camera.Project(rootTileX, rootTileY, rootAlt * 40f);
             personBasePoints[person.Id] = (basePt.X, basePt.Y, EntityTransform.SliceLevel(personLevel, viewLevel));
+            if (person.Farewell?.Draws(person) == true) continue;
             if (person.RuntimeSlots.Count > 0 &&
                 person.RuntimeSlots[0].ReadWord(0x10) != 0 &&
                 person.RuntimeSlots[0].ReadWord(0x14) is >= 800 and <= 829 and var meterSpriteId)
@@ -3130,6 +3143,21 @@ internal static partial class SceneExporter
             if (avatarGeometry.Censor(person) is { } censor)
                 censorRects.Add(new CensorRect(censor.X, censor.Y, censor.Width, censor.Height, censor.Depth));
             EmitRuntimeSlotSprites(person, avatarGeometry.HeadAttachmentPosition(person) ?? avatarRoot);
+        }
+        if (!lotThumbnail && farewells is not null)
+        foreach (var scene in farewells)
+        {
+            if (Hidden(scene.Level) || scene.Over) continue;
+            var stage = FarewellStage.For(scene, gameRoot, registry);
+            var sceneRooms = world.LotRoomMaps.GetValueOrDefault(scene.Level);
+            nonInteractiveIds.Add(DoorIdentity);
+            if (world.ObjectById(scene.Elder.Id) != scene.Elder) nonInteractiveIds.Add(scene.Elder.Id);
+            DrawFarewell(stage, stage.Frame(scene, animating ? subTickAlpha * OldAgeFarewell.TickSeconds : 0), scene.Origin, scene.Heading,
+                camera, gameRoot, id => id == 1 ? scene.Elder.Id : scene.Reaper!.Id, EntityTransform.SliceLevel(scene.Level, viewLevel),
+                textures, files, meshes, kept.AvatarTextures,
+                (x, y) => EntityTransform.StoryBase(scene.Level) + AvatarElevation(x, y, scene.Level) / 40f,
+                (zoom, x, y, height) => FloorShadowAt(0, 75, TileSpriteLightByte(ResolveSubtileRoom(sceneRooms, x, y)), zoom, x, y, height),
+                (x, y) => ResolveSubtileRoom(sceneRooms, x, y));
         }
         if (!lotThumbnail)
         foreach (var depPerson in world.OffLotTransit.DepartingPeople)

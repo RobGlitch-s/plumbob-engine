@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>LocalGenerations</AssemblyName>
+    <RootNamespace>Local.Generations</RootNamespace>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <PathMap>$(MSBuildThisFileDirectory)=/src/</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\SimsPluginApi\SimsPluginApi.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

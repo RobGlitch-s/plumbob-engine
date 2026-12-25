@@ -158,7 +158,7 @@ internal static class AvatarAnimations
         var skins = CharacterSearchPath.Skins(gameRoot, registry);
         var lazyTextures = new Lazy<CharacterSearchPath>(() => CharacterSearchPath.Textures(gameRoot, registry), LazyThreadSafetyMode.ExecutionAndPublication);
         var animationPath = CharacterSearchPath.Animation(gameRoot, registry);
-        var cacheKey = tolerateUnreadable ? SearchPathCacheKey(gameRoot, skins, animationPath) : null;
+        var cacheKey = tolerateUnreadable ? SearchPathCacheKey(gameRoot, skins, animationPath) + PerformanceScenes.Key(registry) : null;
         if (cacheKey is not null && SharedIndicesByKey.TryGetValue(cacheKey, out var cachedIndex))
             return cachedIndex;
 
@@ -228,6 +228,7 @@ internal static class AvatarAnimations
             }
             list.Add(file);
         }
+        PerformanceScenes.Add(skins.Files.Concat(animationPath.Files).Concat(PerformanceScenes.Extra(registry)), parsedFiles, animationPath, animationsByName, curveGroups);
         var curveFiles = new Dictionary<string, CharacterFile[]>(curveGroups.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (key, list) in curveGroups)
             curveFiles[key] = list.ToArray();
@@ -397,7 +398,7 @@ internal static class AvatarAnimations
     internal static Dictionary<string, AvatarAnimationClip> ReadCatalog(string gameRoot, ObjectRegistry? registry)
     {
         var shared = GetSharedIndex(gameRoot, registry);
-        var cacheKey = registry is not null ? SearchPathCacheKey(gameRoot, shared.Skins, shared.Animation) : null;
+        var cacheKey = registry is not null ? SearchPathCacheKey(gameRoot, shared.Skins, shared.Animation) + PerformanceScenes.Key(registry) : null;
         if (cacheKey is not null && CachedCatalogsByKey.TryGetValue(cacheKey, out var cachedCatalog))
             return cachedCatalog;
 
@@ -434,7 +435,7 @@ internal static class AvatarAnimations
                 var markerTwo = FindLocomotionMarker(animation, markerValue: "2");
                 clips[index] = new AvatarAnimationClip(animation.Name, frameCount, events, sounds,
                     animation.Floats[1], default, lazyRootMotion is null ? Array.Empty<Vector3>() : null,
-                    animation.Floats[0], markerOne, markerTwo, lazyRootMotion);
+                    animation.Floats[0], markerOne, markerTwo, lazyRootMotion) { ReleaseMilliseconds = PerformanceScenes.ReleaseOf(animation) };
             }
         });
         for (var index = 0; index < work.Count; index++)

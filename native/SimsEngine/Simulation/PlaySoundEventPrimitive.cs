@@ -38,6 +38,8 @@ public static class PlaySoundEventPrimitive
                 var reader = file.Reader(chunk);
                 var name = reader.CString();
                 if (world.ResolveObjectSound is { } resolve) name = resolve(file, name);
+                if (name.StartsWith("vox_", StringComparison.OrdinalIgnoreCase) && world.ObjectById(ownerId) is XPerson speaker &&
+                    PairedAnimation.ReplacesVoice(speaker, name)) return PrimitiveResult.True;
                 var pan = flags == AnyOwnerFlags || (flags & 8) == 0;
                 var zoom = flags == AnyOwnerFlags || (flags & 4) == 0;
                 if (ReferenceEquals(world.DeferringDialogSoundOwner, me))

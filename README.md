@@ -126,6 +126,7 @@ Plumbob Engine is a free, new engine for *The Sims 1*. It keeps the original art
 | Feature | What it does | Where to find it |
 | :-- | :-- | :-- |
 | **Mods menu** | Turn add-on packs on and off without leaving the game. | **Mods & Custom Content** on the map |
+| **Generations** | Make elders in Create a Sim, with their own faces, moves and voices, and see three generations in the family tree. Turn on **Aging** and Sims grow up, grow old and say goodbye. *Off by default.* | **Mods & Custom Content** on the map, then **Options → Play → Aging** |
 | **Your Downloads folder** | Existing custom content loads, including skins, wallpapers and floors in subfolders. | Automatic |
 | **CC Folder Browser** | Browse custom content in Buy Mode by the folder it came from. *Off by default.* | **Mods & Custom Content** on the map |
 | **The Sims: Seasons** | Play the fan expansion by SimReMods, with its objects, careers and weather. | [Download it](https://github.com/SimReMods/Seasons/releases/latest), then drop the ZIP on the neighborhood screen |

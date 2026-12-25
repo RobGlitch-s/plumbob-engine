@@ -483,6 +483,9 @@ public sealed class CharacterSearchPath
     private static IEnumerable<(string Path, string? ArchivePrefix)> DownloadFolders(ObjectRegistry registry, bool lastRegisteredFirst)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (lastRegisteredFirst)
+            foreach (var folder in registry.CharacterFolders.Reverse())
+                if (seen.Add(folder)) yield return (folder, null);
         var entries = lastRegisteredFirst ? registry.Entries.Reverse() : registry.Entries;
         foreach (var entry in entries)
         {
@@ -498,5 +501,8 @@ public sealed class CharacterSearchPath
             }
             else if (Path.GetDirectoryName(entry.Source) is { } folder && seen.Add(folder)) yield return (folder, null);
         }
+        if (!lastRegisteredFirst)
+            foreach (var folder in registry.CharacterFolders)
+                if (seen.Add(folder)) yield return (folder, null);
     }
 }
