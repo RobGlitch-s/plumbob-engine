@@ -1490,6 +1490,7 @@ public sealed partial class LotRenderer
         int split = previewing ? Math.Min(Overlay.Count, Math.Max(0, PreviewPlacement!.Value.Index + 1)) : Overlay.Count;
         GPUBuffer? overlayBatchBuffer = PrepareOverlayBatch(command, split);
         bool needsPluginPasses = HasActiveRenderPasses && Viewport(canvas) is not null;
+        bool lightsNeighbors = needsPluginPasses && LightsNeighborLots;
         bool needsCensor = DrawsLot && Scene?.CensorRects is { Count: > 0 } && Viewport(canvas) is not null;
         bool useMsaa = msaaColor is not null
             && msaaDepth is not null
@@ -1519,6 +1520,8 @@ public sealed partial class LotRenderer
             if (DrawsLot)
             {
                 EncodeLot(pass, command, canvas, passSamples, deferTranslucentAvatars: needsPluginPasses);
+                if (lightsNeighbors && Viewport(canvas) is { } neighborViewport)
+                    EncodeNeighborLots(pass, command, neighborViewport, canvas, passSamples);
             }
 
             if (needsPluginPasses && Viewport(canvas) is { } viewport)
@@ -1549,7 +1552,7 @@ public sealed partial class LotRenderer
 
                 if (pass == 0)
                 {
-                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes() || (Scene is { } overlayScene && DrawsNeighborLots(overlayScene));
+                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes() || (Scene is { } overlayScene && (lightsNeighbors ? DrawsNeighborWindows(overlayScene) : DrawsNeighborLots(overlayScene)));
                     pass = BeginPass(
                         command,
                         color,
@@ -1586,7 +1589,9 @@ public sealed partial class LotRenderer
 
             if (DrawsLot && Viewport(canvas) is { } overlayViewport)
             {
-                EncodeNeighborLots(pass, command, overlayViewport, canvas, activePassSamples);
+                if (!lightsNeighbors)
+                    EncodeNeighborLots(pass, command, overlayViewport, canvas, activePassSamples);
+                EncodeNeighborWindows(pass, command, overlayViewport, canvas, activePassSamples);
                 EncodePostAmbientOverlaySprites(pass, command, overlayViewport, canvas, activePassSamples, includeIndicators: needsPluginPasses);
             }
             EncodeOverlayRuns(0, overlayBatchBuffer, pass, command, canvas, activePassSamples);

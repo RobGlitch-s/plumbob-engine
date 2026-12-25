@@ -25,7 +25,7 @@
         {
           "key": "enabled",
           "label": "Enhanced Lighting",
-          "defaultValue": "off",
+          "defaultValue": "on",
           "action": "toggle-enabled",
           "hostEnabledWhen": "lighting",
           "popupTitle": "About Enhanced Lighting",
@@ -35,7 +35,7 @@
         {
           "key": "shadows",
           "label": "Dynamic Shadows",
-          "defaultValue": "off",
+          "defaultValue": "on",
           "action": "toggle-shadows",
           "enabledWhen": "enabled",
           "hostEnabledWhen": "shadows",
@@ -46,7 +46,7 @@
         {
           "key": "ao",
           "label": "Ambient Occlusion",
-          "defaultValue": "off",
+          "defaultValue": "on",
           "action": "toggle-ao",
           "enabledWhen": "enabled",
           "hostEnabledWhen": "lighting",
@@ -57,7 +57,7 @@
         {
           "key": "cycle",
           "label": "Day / Night Cycle",
-          "defaultValue": "off",
+          "defaultValue": "on",
           "action": "toggle-cycle",
           "enabledWhen": "enabled",
           "hostEnabledWhen": "lighting",

@@ -2,6 +2,22 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [0.9.25] - 2026-12-26
+
+### Lighting and weather
+
+- **Enhanced Graphics is on by default again.** Enhanced Lighting, Dynamic Shadows, Ambient Occlusion and the Day / Night Cycle all start on. Any effect you have switched off stays off. To change them, open **Options → Graphics → Enhanced Graphics**.
+- **Ambient Occlusion** has been rebuilt. Soft shading now gathers where surfaces meet: between pillows, under countertops, on stair treads and around the base of furniture. The dark smudges on countertops and stairs are gone.
+- **Lightning lights the lot.** With Enhanced Lighting and Dynamic Shadows on, each strike throws shadows from trees, furniture, Sims and the house, from a different direction every time.
+- **Snow settles on more things.** Gravestones, fences, chair backs, posts and hedges now collect snow to match the ground around them.
+- With **Enhanced Lighting** on, neighboring houses now get dark at night and cast shadows like your own.
+- In the evening the neighbors turn their lights on. The rooms go dark one by one until around midnight, and empty houses stay dark.
+- Shading around objects is smoother, and shadows now move with the sun without the small hitch every game minute.
+- Lamps and fires now warm the whole room a little at night, not just the floor beside them.
+- Fixed a pale rim and a jagged edge where objects stand in snow.
+- Snow now covers sidewalks and lawns evenly. Sidewalks no longer show as a paler strip, and the stripe beside snowy roads is gone.
+- Fixed faint diamond-shaped marks left behind on walls and furniture as the selected Sim walked past.
+
 ## [0.9.24] - 2026-12-25
 
 ### Generations

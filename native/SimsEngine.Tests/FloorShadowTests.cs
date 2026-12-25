@@ -773,6 +773,46 @@ public sealed class FloorShadowTests
     }
 
     [InstalledFact]
+    public void House05_RefrigeratorShadesTheFloorBeyondItsFootprint()
+    {
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);
+        var sessionDir = Path.Combine(Path.GetTempPath(), $"sims-floor-occlusion-{Guid.NewGuid():N}");
+        InMemorySessionAssets.EnableRoot(sessionDir);
+
+        try
+        {
+            using var profile = SimsEngine.Tests.E2E.E2EHarness.CreateIsolatedProfile(gameDir, 5);
+            using var server = SimsEngine.Tests.E2E.E2EHarness.StartServer(profile, house: 5);
+            var world = server.World!;
+            var registry = world.ObjectRegistry!;
+            var lot = new IffFile(File.ReadAllBytes(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")), "House05.iff");
+            var path = SceneExporter.Export(
+                lot, world, registry, gameDir, sessionDir,
+                house: 5, revision: 1, viewLevel: 1, wallMode: "down", cameraOrientation: 0);
+            Assert.True(InMemorySessionAssets.TryGetPayload<SceneExporter.ExportedLotScene>(path, out var scene));
+
+            var fridge = world.WalkOrder.First(item =>
+                registry.Find((uint)(item.TypeRecord?.Key ?? 0)) is { } entry &&
+                entry.File.Source.Contains("fridge", StringComparison.OrdinalIgnoreCase));
+            var map = scene!.VoxelMap!;
+            var size = map.Width / 4;
+            var top = map.Height - (map.Height - map.Width - 256) / (512 + size) * size;
+            var reached = 0;
+            for (var y = (fridge.Position.Y / 16 - 1) * 8; y < (fridge.Position.Y / 16 + 2) * 8; y++)
+            for (var x = (fridge.Position.X / 16 - 1) * 8; x < (fridge.Position.X / 16 + 2) * 8; x++)
+            {
+                var pixel = ((top + y) * map.Width + x) * 4;
+                if (map.Pixels[pixel] <= 8 && map.Pixels[pixel + 2] >= 40) reached++;
+            }
+            Assert.True(reached >= 16, $"Only {reached} floor cells beyond the refrigerator's footprint are shaded");
+        }
+        finally
+        {
+            InMemorySessionAssets.DisableAndClearRoot(sessionDir);
+        }
+    }
+
+    [InstalledFact]
     public void House05_ExcludesMultiTileDoorsFromVoxelHull_AndSealsStackedFirstFloorWallTops()
     {
         var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);

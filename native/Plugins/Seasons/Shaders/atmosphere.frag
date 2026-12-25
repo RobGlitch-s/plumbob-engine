@@ -722,13 +722,14 @@ void main() {
         float flash = dt < 0.0 ? 0.0 : exp(-dt * 10.0) + (dt < 0.18 ? 0.0 : 0.7 * exp(-(dt - 0.18) * 9.0));
         thunderFlash = clamp(flash * strikes, 0.0, 1.0) * 0.28;
     }
+    vec3 flashVeil = vec3(0.92, 0.94, 1.0) * thunderFlash * (ambient.params.y < 0.01 ? 1.0 : 0.03);
 
     float dripDrive = (!snowing && rain > 0.02) ? rain : 0.0;
     vec4 eaveDrip = dripDrive > 0.01 ? rooftopEaveDroplets(pixel, q, scale, time, dripDrive, localLight, thunderFlash) : vec4(0.0);
 
     float exposed = exposedAt(pixel);
     if (exposed <= 0.01) {
-        color = eaveDrip + reflection * (1.0 - eaveDrip.a) + vec4(vec3(0.92, 0.94, 1.0) * thunderFlash, 0.0);
+        color = eaveDrip + reflection * (1.0 - eaveDrip.a) + vec4(flashVeil, 0.0);
         return;
     }
     vec4 rainCol = vec4(0.0);
@@ -759,7 +760,7 @@ void main() {
                 ? clamp(ambient.outdoorTint.rgb, vec3(0.0), vec3(1.0))
                 : mix(vec3(0.48), clamp(localLight, vec3(0.32), vec3(1.70)), 0.76) + vec3(0.50, 0.56, 0.66) * thunderFlash;
             vec3 hailTint = vec3(0.95, 0.98, 1.0) * hailShade;
-            vec4 baseCol = vec4(rainCol.rgb + hailTint * hailCover + vec3(0.92, 0.94, 1.0) * thunderFlash,
+            vec4 baseCol = vec4(rainCol.rgb + hailTint * hailCover + flashVeil,
                                 clamp(rainCol.a + hailCover, 0.0, 0.75)) + reflection * (1.0 - rainCol.a);
             color = eaveDrip + baseCol * (1.0 - eaveDrip.a);
             return;

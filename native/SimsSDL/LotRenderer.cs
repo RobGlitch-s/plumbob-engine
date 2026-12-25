@@ -721,6 +721,10 @@ public sealed partial class LotRenderer : IDisposable
             Collect(all, neighbor.Depth);
         }
         _neighborLots.Clear();
+        foreach (var light in _neighborWindows)
+            Collect(all, light.Color);
+        _neighborWindows.Clear();
+        Collect(all, _neighborWindowDepth);
         Collect(all, _terrainBuffer);
         Collect(all, _surroundingsTerrain);
         Collect(all, _surroundingsRoadBuffer);
@@ -1012,7 +1016,9 @@ public sealed partial class LotRenderer : IDisposable
         idle.Clear();
     }
 
-    private SimsSDL.Core.SceneLighting? ActiveLighting(LotScene scene) => LightingEnabled ? scene.Lighting : null;
+    private SimsSDL.Core.SceneLighting? ActiveLighting(LotScene scene) => LightingEnabled ? LightingOverride ?? scene.Lighting : null;
+
+    internal SimsSDL.Core.SceneLighting? LightingOverride { get; set; }
 
     internal bool SuppressVanillaLightingActive => LightingEnabled && PluginEffectsActive && ClientPlugins?.SuppressVanillaRoomLighting == true;
 

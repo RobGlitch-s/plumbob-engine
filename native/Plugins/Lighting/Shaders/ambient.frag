@@ -39,6 +39,7 @@ const int STEPS = 4;
 const int SHADOW_STEPS = 120;
 const float MAX_CASTER_HEIGHT = 10.5;
 const int LAMP_STEPS = 16;
+const float LAMP_ROOM_GLOW = 0.20;
 const int LAMP_MARCH_STEPS = 32;
 const int CONTACT_DIRECTIONS = 8;
 const int CONTACT_STEPS = 3;
@@ -1458,7 +1459,7 @@ float voxelGroundAO(vec3 here, int levelRow, ivec2 vSize, out float outContact) 
     float staticContact = clamp(baked.r * 0.78, 0.0, 1.0);
     float combinedContact = max(staticContact, simContact);
     outContact = staticContact + (combinedContact - staticContact) * mix(1.0, MOVER_SCALE, staticContact);
-    float staticHemi = clamp(baked.g * 0.44 + baked.b * 0.34, 0.0, 1.0);
+    float staticHemi = clamp(baked.b, 0.0, 1.0);
     float combinedHemi = max(staticHemi, clamp(staticHemi + simContact * 0.28, 0.0, 1.0));
     return staticHemi + (combinedHemi - staticHemi) * MOVER_SCALE;
 }
@@ -1629,6 +1630,31 @@ float closeSpritePinholesDepth(ivec2 fullPx, float rawDepth, float scale, ivec2 
     return (bridge < 1.0 && rawDepth - bridge > 0.00035) ? bridge : rawDepth;
 }
 
+float spriteFlatness(vec2 pixel, float hereZ, float scale) {
+    float sxz = 0.0, sxx = 0.0;
+    float hxz = 0.0, hxx = 0.0;
+    for (int i = -3; i <= 3; i++) {
+        if (i == 0) continue;
+        float off = 2.0 * float(i);
+        vec4 v = positionAt(pixel + vec2(0.0, off * scale));
+        if (v.w < 0.25) {
+            float dz = lotPoint(v.xy, v.z / DEPTH_UNIT, false, ambient.frame.xy).z - hereZ;
+            float w = 1.0 - smoothstep(0.10, 0.18, abs(dz));
+            sxz += w * off * dz;
+            sxx += w * off * off;
+        }
+        vec4 h = positionAt(pixel + vec2(off * scale, 0.0));
+        if (h.w < 0.25) {
+            float dz = lotPoint(h.xy, h.z / DEPTH_UNIT, false, ambient.frame.xy).z - hereZ;
+            float w = 1.0 - smoothstep(0.10, 0.18, abs(dz));
+            hxz += w * off * dz;
+            hxx += w * off * off;
+        }
+    }
+    float slope = 40.0 * max(abs(sxz) / max(sxx, 8.0), abs(hxz) / max(hxx, 8.0));
+    return 1.0 - smoothstep(0.35, 0.70, slope);
+}
+
 void main() {
     float ambScale = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
     vec2 rawPx = termPixel(floor(gl_FragCoord.xy), ambScale);
@@ -1640,8 +1666,11 @@ void main() {
     bool builtMeshFace = centre.w > 0.25 && centre.w < 0.75 && int(texelFetch(builtSurfaceMap, ivec2(pixel), 0).a * 4.0 + 0.5) == 2;
     if (centre.w > 0.75) { color = vec4(0.5, 0.5, 0.5, 1.0); return; }
     float scale = ambient.view.z;
+    vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
+    bool onSnow = lift.z > 0.5;
     float closedCentreDepth = builtMeshFace
         ? texelFetch(groundMap, fullPx, 0).r - 0.003 * ambient.view.w
+        : onSnow ? texelFetch(depthMap, fullPx, 0).r
         : closeSpritePinholesDepth(fullPx, texelFetch(depthMap, fullPx, 0).r, scale, limitPx);
     if (closedCentreDepth < 1.0) {
         centre.z = (0.62 - closedCentreDepth) / 0.003 * DEPTH_UNIT;
@@ -1788,13 +1817,12 @@ void main() {
             : riseAt(pixel, p.z);
     }
     float onGround = (1.0 - smoothstep(2.0, 6.0, riseHere))
-        * (centre.w > 0.25 ? 1.0 : smoothstep(0.45, 0.75, dot(nSurf, WORLD_UP)));
-    vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
-    bool onSnow = lift.z > 0.5;
+        * (centre.w > 0.25 || riseHere >= 6.0 ? 1.0 : spriteFlatness(pixel, here.z, scale));
     if (onSnow) {
-        here += vec3(0.5 * lift.x, 0.5 * lift.x, lift.y);
+        here += vec3(1.25, 1.25, 1.0) * lift.y;
         onGround = 1.0;
         occlusion = 1.0;
+        if (centre.w < 0.25) nSurf = normal = bentNormal = WORLD_UP;
     }
     ivec2 hereCell = ivec2(floor(here.xy + ambient.frame.w));
     int storiesCount = indoorStories();
@@ -1912,7 +1940,7 @@ void main() {
                     voxelHemi = max(voxelHemi, offHemi * wOff);
                 }
                 if (!onSnow && ambient.params.y > 0.001) {
-                    float voxelVis = 1.0 - 0.36 * clamp(ambient.params.y, 0.0, 1.0) * voxelHemi;
+                    float voxelVis = 1.0 - 0.90 * clamp(ambient.params.y, 0.0, 1.0) * voxelHemi;
                     occlusion = max(occlusion * voxelVis, 0.30);
                 }
                 if (ambient.contact.y > 0.0) {
@@ -2114,11 +2142,14 @@ void main() {
         litColumn = sunTap.z;
         litShell = sunTap.w;
     }
+    float boltLit = lit;
+    if (ambient.tone.z > 0.5) lit = litColumn = 1.0;
     float shadowStr = clamp(ambient.params.z * mix(1.0, 0.68, inside) * (1.0 + 0.28 * isVertical * (1.0 - 0.55 * inside)) * mix(1.0, 0.72, roofCalm), 0.0, 0.85);
     float shadow = mix(1.0, lit, shadowStr);
 
     vec3 lampLight = vec3(0.0);
     vec3 fireLight = vec3(0.0);
+    vec3 roomGlow = vec3(0.0);
     float maxNearBulb = 0.0;
     int lampCount = int(ambient.lamp.x);
     float reach = ambient.lamp.y;
@@ -2170,6 +2201,7 @@ void main() {
                 sameSide *= lampWallVis(hereSurf, lampLot, onFlatFloor, horizN);
                 if (sameSide <= 0.01) continue;
             }
+            roomGlow += (isFire ? FIRE_COLOR : LAMP_COLOR) * (strength * win * win * sameSide * smoothstep(0.0012, 0.0080, rawContrib * sameSide));
             float contrib = rawContrib * sameSide;
             if (contrib < 0.0012) continue;
             falloff *= smoothstep(0.0012, 0.0035, contrib);
@@ -2199,7 +2231,8 @@ void main() {
         float compressed = 1.35 + (firePeak - 1.35) / (1.0 + (firePeak - 1.35) * 1.6);
         fires *= compressed / firePeak;
     }
-    vec3 totalLamps = lamps + fires;
+    roomGlow *= ambient.lamp.z * LAMP_ROOM_GLOW * inside / (1.0 + 0.6 * max(0.0, roomGlow.r - 1.0));
+    vec3 totalLamps = lamps + fires + roomGlow;
 
     float outdoor = 1.0 - inside;
     float sunWeight = mix(1.0, 0.70, inside);
@@ -2247,12 +2280,14 @@ void main() {
     float effVertGrad = mix(mix(vertSkyLift, mix(vertSkyLift, 1.03, 0.22), lit * shadowActive), 1.0, 0.65 * maxNearBulb);
     vec3 envBase = (dirShade * effVertGrad) * sunBloom * ambient.lamp.w * mix(vec3(1.0), hemiGI, giStrength);
     vec3 skyTerm = (1.0 - shadowStr) * envBase;
-    vec3 sunTerm = (shadowStr * lit) * envBase + 0.22 * ambient.contact.z * window * windowColor;
+    vec3 sunTerm = (shadowStr * lit) * envBase;
+    vec3 windowTerm = 0.22 * ambient.contact.z * window * windowColor;
     vec3 ambOcc = mix(mbOcc * contact, vec3(1.0), maxNearBulb);
-    float sunOccCouple = max(mix(0.08, 0.38, isVertical), 0.68 * isObjectSprite);
-    vec3 sunMicroOcc = mix(mix(vec3(1.0), mbOcc, sunOccCouple) * mix(1.0, contact, 0.26), vec3(1.0), maxNearBulb);
+    float roomFill = 0.85 * inside;
+    float sunOccCouple = max(max(mix(0.08, 0.38, isVertical), 0.68 * isObjectSprite), roomFill);
+    vec3 sunMicroOcc = mix(mix(vec3(1.0), mbOcc, sunOccCouple) * mix(1.0, contact, max(0.26, roomFill)), vec3(1.0), maxNearBulb);
     vec3 lampOcc = mix(mix(vec3(1.0), mbOcc, 0.52) * mix(1.0, contact, 0.58), vec3(1.0), maxNearBulb);
-    vec3 light = ambOcc * skyTerm + sunMicroOcc * sunTerm + lampOcc * totalLamps + giTerm;
+    vec3 light = ambOcc * skyTerm + sunMicroOcc * sunTerm + windowTerm + lampOcc * totalLamps + giTerm;
 
     float daylight = 1.0 - nightFactor;
     vec3 sunTint = mix(coolShade, warmSun, lit);
@@ -2279,15 +2314,12 @@ void main() {
         light += occlusion * 0.70 * nightFactor * spill.x * spillColor;
     }
 
-    if ((ambient.weather.x > 0.6 || ambient.skyExtra.z > 0.5) && ambient.skyExtra.y < 0.5) {
-        float lSlot = floor(ambient.weather.z / 7.0);
-        float lChance = ambient.skyExtra.z > 0.5 ? 0.55 : (ambient.weather.x - 0.6) * 1.6;
-        float lStrikes = step(hash12(vec2(lSlot, 3.0)), lChance);
-        float lDt = ambient.weather.z - lSlot * 7.0 - 1.0 - 4.0 * hash12(vec2(lSlot, 7.0));
-        float lFlash = lDt < 0.0 ? 0.0 : exp(-lDt * 10.0) + (lDt < 0.18 ? 0.0 : 0.7 * exp(-(lDt - 0.18) * 9.0));
-        lFlash = clamp(lFlash * lStrikes, 0.0, 1.0);
-        light += occlusion * vec3(0.85, 0.95, 1.25) * (lFlash * 0.75 * mix(0.55, 1.0, outdoor));
+    float flashLight = 0.75 * mix(0.55, 1.0, outdoor);
+    if (ambient.tone.z > 0.5) {
+        float boltFacing = 0.45 + 0.75 * clamp(dot(mix(nLot, vec3(0.0, 0.0, 1.0), onFlatFloor), ambient.sunLot.xyz), 0.0, 1.0);
+        flashLight = 0.26 * mix(0.45, 1.0, outdoor) + 1.20 * boltLit * mix(boltFacing, 0.85, max(0.6 * isObjectSprite, onDynamicSim));
     }
+    light += occlusion * vec3(0.85, 0.95, 1.25) * (ambient.tone.y * flashLight);
 
     float rawWet = ambient.skyExtra.x > 0.5 ? 0.0 : ambient.weather.y * outdoor;
     float wet = rawWet * architecturalExposure(here);
@@ -2311,14 +2343,7 @@ void main() {
                                 roofFull * 0.65 + smoothstep(0.45, 0.85, roofField) * 0.35);
             light *= mix(vec3(1.0), roofTint, roofSoak);
             standing = clamp(roofSoak * mix(0.35, 0.72, smoothstep(0.35, 0.80, roofField)), 0.0, 0.78);
-            if (ambient.weather.x > 0.0 && roofSoak > 0.20) {
-                vec2 rg = source * 4.2 + vec2(here.z * 0.7, -here.z * 0.5);
-                vec2 rid = floor(rg);
-                vec2 rdrop = rid + 0.25 + 0.5 * vec2(hash12(rid + 11.3), hash12(rid + 23.7));
-                float rage = fract(ambient.weather.z * (1.1 + 0.65 * ambient.weather.x) + hash12(rid + 5.1));
-                float ring = (1.0 - smoothstep(0.0, 0.08, abs(length(rg - rdrop) - rage * 0.32))) * (1.0 - rage);
-                light *= 1.0 + 0.16 * ring * roofSoak * ambient.weather.x;
-            } else {
+            if (ambient.weather.x <= 0.0 || roofSoak <= 0.20) {
                 light *= 1.0 + 0.06 * roofSoak * (1.0 - smoothstep(0.2, 0.6, ambient.weather.w))
                        * (1.0 - clamp(ambient.clouds.x, 0.0, 1.0));
             }

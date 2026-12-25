@@ -394,13 +394,32 @@ internal static partial class SceneExporter
 
         var kContact = MakeGaussianKernel(0.60f, 2);
         var kNear = MakeGaussianKernel(1.15f, 3);
-        var kBroad = MakeGaussianKernel(2.15f, 5);
+        const int blurReach = 3;
+        var kOpen = MakeGaussianKernel(0.85f, blurReach);
+        const int horizonReach = 10;
+        const int horizonDirections = 12;
+        ReadOnlySpan<int> horizonSteps = [1, 2, 3, 4, 6, 8, 10];
+        var horizonOffsets = new (int X, int Y, float Distance, float Fade)[horizonDirections * horizonSteps.Length];
+        for (var d = 0; d < horizonDirections; d++)
+        {
+            var angle = (d + 0.5f) * MathF.Tau / horizonDirections;
+            for (var i = 0; i < horizonSteps.Length; i++)
+            {
+                var x = (int)MathF.Round(MathF.Cos(angle) * horizonSteps[i]);
+                var y = (int)MathF.Round(MathF.Sin(angle) * horizonSteps[i]);
+                var reach = MathF.Sqrt(x * x + y * y);
+                horizonOffsets[d * horizonSteps.Length + i] = (x, y, MathF.Max(0.5f, reach - 0.5f) / 8f,
+                    1f - SmoothStep(horizonReach * 0.5f, horizonReach + 1f, reach));
+            }
+        }
+        var horizonStepCount = horizonSteps.Length;
         float[]? rawContact = null;
         float[]? rawBody = null;
         float[]? blurTmp = null;
         float[]? outContact = null;
         float[]? outNear = null;
-        float[]? outBroad = null;
+        float[]? rawOpen = null;
+        float[]? outOpen = null;
         var activeTiles = new bool[lotSize * lotSize];
         var aoBaseOffset = sliceLen * 2 * 4;
 
@@ -436,7 +455,8 @@ internal static partial class SceneExporter
             blurTmp ??= new float[aoLen];
             outContact ??= new float[aoLen];
             outNear ??= new float[aoLen];
-            outBroad ??= new float[aoLen];
+            rawOpen ??= new float[aoLen];
+            outOpen ??= new float[aoLen];
             if (lvl > 1)
             {
                 Array.Clear(rawContact);
@@ -444,10 +464,54 @@ internal static partial class SceneExporter
                 Array.Clear(blurTmp);
                 Array.Clear(outContact);
                 Array.Clear(outNear);
-                Array.Clear(outBroad);
+                Array.Clear(rawOpen);
+                Array.Clear(outOpen);
             }
 
             var storyLift = (lvl - 1) * EntityTransform.StoryHeight;
+            var tops = lvl == 1 ? rawS1MaxZ : rawMaxZ;
+            var bottoms = lvl == 1 ? rawMinZ : rawUpMinZ;
+
+            float HorizonOcc(int gx, int gy, float z0)
+            {
+                var total = 0f;
+                for (var d = 0; d < horizonDirections; d++)
+                {
+                    var standing = 0f;
+                    var hangingLow = 1f;
+                    var hangingHigh = 0f;
+                    for (var i = 0; i < horizonStepCount; i++)
+                    {
+                        var (ox, oy, distance, fade) = horizonOffsets[d * horizonStepCount + i];
+                        var x = gx + ox;
+                        var y = gy + oy;
+                        if ((uint)x >= (uint)aoSize || (uint)y >= (uint)aoSize) break;
+                        var idx = y * aoSize + x;
+                        if (tops[idx] == 0) continue;
+                        var top = (tops[idx] - 1) * 0.125f - 4f - z0 - 0.06f;
+                        if (top < 0.15f) continue;
+                        top = MathF.Min(top, EntityTransform.StoryHeight);
+                        var bottom = (bottoms[idx] - 1) * 0.125f - 4f - z0;
+                        var weight = fade;
+                        if (scaleMap is not null && scaleMap[idx] > 0) weight *= scaleMap[idx] * (1f / 255f);
+                        var d2 = distance * distance;
+                        var high = top * top / (top * top + d2) * weight;
+                        if (bottom < 0.30f)
+                        {
+                            if (high > standing) standing = high;
+                        }
+                        else if (bottom < 2f)
+                        {
+                            var low = bottom * bottom / (bottom * bottom + d2);
+                            hangingHigh = MathF.Max(hangingHigh, high);
+                            hangingLow = MathF.Min(hangingLow, low);
+                        }
+                    }
+                    total += standing + MathF.Max(0f, hangingHigh - MathF.Max(hangingLow, standing));
+                }
+                return MathF.Min(total / horizonDirections, 0.75f);
+            }
+
             float CornerZ(int tx, int ty)
             {
                 if (elevation is null) return storyLift;
@@ -516,10 +580,32 @@ internal static partial class SceneExporter
                             }
                             rawContact[rowIdx + sx] = cSum * 0.25f * aoScale;
                             rawBody[rowIdx + sx] = bSum * 0.25f * aoScale;
+                            var centreU = (sx + 0.5f) * 0.125f;
+                            var centreV = (sy + 0.5f) * 0.125f;
+                            var floorZ = (z00 + (z10 - z00) * centreU) * (1f - centreV) + (z01 + (z11 - z01) * centreU) * centreV;
+                            if (foundationLift is not null)
+                            {
+                                var source = cam0.SourcePoint(tx + centreU, ty + centreV);
+                                floorZ += foundationLift(source.X, source.Y) * (1f / 40f);
+                            }
+                            rawOpen[rowIdx + sx] = floorZ;
                         }
                     }
                 }
             }
+
+            var openRows = rawOpen;
+            var firstTx = minTx;
+            var lastTx = maxTx;
+            Parallel.For(minTy * 8, (maxTy + 1) * 8, gy =>
+            {
+                for (var tx = firstTx; tx <= lastTx; tx++)
+                {
+                    if (!activeTiles[(gy >> 3) * lotSize + tx]) continue;
+                    for (var gx = tx * 8; gx < tx * 8 + 8; gx++)
+                        openRows[gy * aoSize + gx] = HorizonOcc(gx, gy, openRows[gy * aoSize + gx]);
+                }
+            });
 
             if (treeTrunks is not null)
             {
@@ -552,18 +638,18 @@ internal static partial class SceneExporter
             var pxMaxX = maxTx * 8 + 7;
             var pxMinY = minTy * 8;
             var pxMaxY = maxTy * 8 + 7;
-            var clearY0 = Math.Max(0, pxMinY - 5);
-            var clearRows = Math.Min(aoSize - 1, pxMaxY + 5) - clearY0 + 1;
+            var clearY0 = Math.Max(0, pxMinY - blurReach);
+            var clearRows = Math.Min(aoSize - 1, pxMaxY + blurReach) - clearY0 + 1;
             BlurRegion(rawContact, blurTmp, outContact, aoSize, pxMinX, pxMaxX, pxMinY, pxMaxY, kContact, 2);
             Array.Clear(blurTmp, clearY0 * aoSize, clearRows * aoSize);
             BlurRegion(rawBody, blurTmp, outNear, aoSize, pxMinX, pxMaxX, pxMinY, pxMaxY, kNear, 3);
             Array.Clear(blurTmp, clearY0 * aoSize, clearRows * aoSize);
-            BlurRegion(rawBody, blurTmp, outBroad, aoSize, pxMinX, pxMaxX, pxMinY, pxMaxY, kBroad, 5);
+            BlurRegion(rawOpen, blurTmp, outOpen, aoSize, pxMinX, pxMaxX, pxMinY, pxMaxY, kOpen, blurReach);
 
-            var wx0 = Math.Max(0, pxMinX - 5);
-            var wx1 = Math.Min(aoSize - 1, pxMaxX + 5);
-            var wy0 = Math.Max(0, pxMinY - 5);
-            var wy1 = Math.Min(aoSize - 1, pxMaxY + 5);
+            var wx0 = Math.Max(0, pxMinX - blurReach);
+            var wx1 = Math.Min(aoSize - 1, pxMaxX + blurReach);
+            var wy0 = Math.Max(0, pxMinY - blurReach);
+            var wy1 = Math.Min(aoSize - 1, pxMaxY + blurReach);
             var sliceIdx = lvl - 1;
             var xSliceOffset = (sliceIdx & 3) * aoSize;
             var ySliceOffset = (sliceIdx >> 2) * aoSize;
@@ -575,7 +661,7 @@ internal static partial class SceneExporter
                 {
                     var cVal = 1f - MathF.Exp(-outContact[srcRow + gx] * 1.95f);
                     var nVal = 1f - MathF.Exp(-outNear[srcRow + gx] * 1.35f);
-                    var bVal = Math.Clamp(outBroad[srcRow + gx] * 0.82f, 0f, 1f);
+                    var bVal = Math.Clamp(outOpen[srcRow + gx], 0f, 1f);
                     if (cVal < 0.003f && nVal < 0.003f && bVal < 0.003f) continue;
                     var p = dstRow + gx * 4;
                     pixels[p] = (byte)Math.Clamp((int)MathF.Round(cVal * 255f), 0, 255);

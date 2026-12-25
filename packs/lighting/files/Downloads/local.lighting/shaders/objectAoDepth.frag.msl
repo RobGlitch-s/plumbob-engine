@@ -1,0 +1,269 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Ambient
+{
+    float4 view;
+    float4 params;
+    float4 light;
+    float4 extent;
+    float4 lamp;
+    float4 contact;
+    float4 frame;
+    float4 sunLot;
+    float4 clouds;
+    float4 drift;
+    float4 weather;
+    float4 tone;
+    float4 lamps[64];
+    float4 skyExtra;
+    float4 shadowView;
+    float4 dynShadowBounds;
+    float4 voxShadowBounds;
+    float4 roofShadowBounds;
+    float4 casterZBounds;
+    float4 sceneryShadowView;
+    float4 previousView;
+};
+
+struct main0_out
+{
+    float4 color [[color(0)]];
+};
+
+static inline __attribute__((always_inline))
+float min3Tap(thread const int2& fullPx, thread const int2& axis, thread const int& s1, thread const int& s2, thread const int& s3, thread const int2& limitPx, texture2d<float> depthMap, sampler depthMapSmplr)
+{
+    float a = depthMap.read(uint2(clamp(fullPx + (axis * int2(s1)), int2(0), limitPx)), 0).x;
+    float b = depthMap.read(uint2(clamp(fullPx + (axis * int2(s2)), int2(0), limitPx)), 0).x;
+    float c = depthMap.read(uint2(clamp(fullPx + (axis * int2(s3)), int2(0), limitPx)), 0).x;
+    return fast::min(a, fast::min(b, c));
+}
+
+static inline __attribute__((always_inline))
+float closePinholesDepth(thread const int2& fullPx, thread const float& rawDepth, thread const float& scale, thread const int2& limitPx, texture2d<float> depthMap, sampler depthMapSmplr)
+{
+    int s1 = max(1, int(round(scale * 0.449999988079071044921875)));
+    int s2 = max((s1 + 1), int(round(scale * 0.85000002384185791015625)));
+    int s3 = max((s2 + 1), int(round(scale * 1.25)));
+    int2 param = fullPx;
+    int2 param_1 = int2(-1, 0);
+    int param_2 = s1;
+    int param_3 = s2;
+    int param_4 = s3;
+    int2 param_5 = limitPx;
+    float dL = min3Tap(param, param_1, param_2, param_3, param_4, param_5, depthMap, depthMapSmplr);
+    int2 param_6 = fullPx;
+    int2 param_7 = int2(1, 0);
+    int param_8 = s1;
+    int param_9 = s2;
+    int param_10 = s3;
+    int2 param_11 = limitPx;
+    float dR = min3Tap(param_6, param_7, param_8, param_9, param_10, param_11, depthMap, depthMapSmplr);
+    int2 param_12 = fullPx;
+    int2 param_13 = int2(0, -1);
+    int param_14 = s1;
+    int param_15 = s2;
+    int param_16 = s3;
+    int2 param_17 = limitPx;
+    float dU = min3Tap(param_12, param_13, param_14, param_15, param_16, param_17, depthMap, depthMapSmplr);
+    int2 param_18 = fullPx;
+    int2 param_19 = int2(0, 1);
+    int param_20 = s1;
+    int param_21 = s2;
+    int param_22 = s3;
+    int2 param_23 = limitPx;
+    float dD = min3Tap(param_18, param_19, param_20, param_21, param_22, param_23, depthMap, depthMapSmplr);
+    if (rawDepth >= 1.0)
+    {
+        float hMax = fast::max(dL, dR);
+        float vMax = fast::max(dU, dD);
+        bool _263 = (hMax < 1.0) && (vMax < 1.0);
+        bool _272;
+        if (_263)
+        {
+            _272 = abs(dL - dR) < 0.00200000009499490261077880859375;
+        }
+        else
+        {
+            _272 = _263;
+        }
+        bool _280;
+        if (_272)
+        {
+            _280 = abs(dU - dD) < 0.00200000009499490261077880859375;
+        }
+        else
+        {
+            _280 = _272;
+        }
+        if (_280)
+        {
+            return 0.25 * (((dL + dR) + dU) + dD);
+        }
+        return rawDepth;
+    }
+    float dNW = fast::min(depthMap.read(uint2(clamp(fullPx + int2(-s1, -s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(-s2, -s2), int2(0), limitPx)), 0).x);
+    float dSE = fast::min(depthMap.read(uint2(clamp(fullPx + int2(s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(s2), int2(0), limitPx)), 0).x);
+    float dNE = fast::min(depthMap.read(uint2(clamp(fullPx + int2(s1, -s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(s2, -s2), int2(0), limitPx)), 0).x);
+    float dSW = fast::min(depthMap.read(uint2(clamp(fullPx + int2(-s1, s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(-s2, s2), int2(0), limitPx)), 0).x);
+    float bridge = fast::min(fast::min(fast::max(dL, dR), fast::max(dU, dD)), fast::min(fast::max(dNW, dSE), fast::max(dNE, dSW)));
+    bool _414 = bridge < 1.0;
+    bool _422;
+    if (_414)
+    {
+        _422 = (rawDepth - bridge) > 0.0005000000237487256526947021484375;
+    }
+    else
+    {
+        _422 = _414;
+    }
+    return _422 ? bridge : rawDepth;
+}
+
+static inline __attribute__((always_inline))
+float2 splitKey(thread const float& depth)
+{
+    if (depth >= 1.0)
+    {
+        return float2(-10000.0, 0.0);
+    }
+    float key = (0.62000000476837158203125 - depth) / 0.0030000000260770320892333984375;
+    float whole = floor(key);
+    return float2(whole, key - whole);
+}
+
+static inline __attribute__((always_inline))
+float closeWidePinholesDepth(thread const int2& fullPx, thread const float& rawDepth, thread const float& scale, thread const int2& limitPx, texture2d<float> depthMap, sampler depthMapSmplr)
+{
+    int s1 = max(1, int(round(scale * 0.550000011920928955078125)));
+    int s2 = max((s1 + 1), int(round(scale * 1.14999997615814208984375)));
+    float dL = fast::min(depthMap.read(uint2(clamp(fullPx - int2(s1, 0), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx - int2(s2, 0), int2(0), limitPx)), 0).x);
+    float dR = fast::min(depthMap.read(uint2(clamp(fullPx + int2(s1, 0), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(s2, 0), int2(0), limitPx)), 0).x);
+    float dU = fast::min(depthMap.read(uint2(clamp(fullPx - int2(0, s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx - int2(0, s2), int2(0), limitPx)), 0).x);
+    float dD = fast::min(depthMap.read(uint2(clamp(fullPx + int2(0, s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(0, s2), int2(0), limitPx)), 0).x);
+    float closed = rawDepth;
+    if (rawDepth >= 1.0)
+    {
+        bool _541 = fast::max(dL, dR) < 1.0;
+        bool _548;
+        if (_541)
+        {
+            _548 = fast::max(dU, dD) < 1.0;
+        }
+        else
+        {
+            _548 = _541;
+        }
+        bool _556;
+        if (_548)
+        {
+            _556 = abs(dL - dR) < 0.00200000009499490261077880859375;
+        }
+        else
+        {
+            _556 = _548;
+        }
+        bool _564;
+        if (_556)
+        {
+            _564 = abs(dU - dD) < 0.00200000009499490261077880859375;
+        }
+        else
+        {
+            _564 = _556;
+        }
+        if (_564)
+        {
+            closed = 0.25 * (((dL + dR) + dU) + dD);
+        }
+    }
+    else
+    {
+        float bridge = fast::min(fast::max(dL, dR), fast::max(dU, dD));
+        bool _585 = bridge < 1.0;
+        bool _592;
+        if (_585)
+        {
+            _592 = (rawDepth - bridge) > 0.0005000000237487256526947021484375;
+        }
+        else
+        {
+            _592 = _585;
+        }
+        if (_592)
+        {
+            closed = bridge;
+        }
+    }
+    return closed;
+}
+
+static inline __attribute__((always_inline))
+float3 lotPoint(thread const float2& scene, thread const float& key, thread const bool& terrain, thread const float2& frame)
+{
+    float2 local = scene - frame;
+    float _56;
+    if (terrain)
+    {
+        _56 = ((16.0 * key) - local.y) / 40.0;
+    }
+    else
+    {
+        _56 = ((16.0 * key) - local.y) / 52.799999237060546875;
+    }
+    float h = _56;
+    float _80;
+    if (terrain)
+    {
+        _80 = key;
+    }
+    else
+    {
+        _80 = key - (0.800000011920928955078125 * h);
+    }
+    float s = _80;
+    float u = local.x / 32.0;
+    return float3(0.5 * (s + u), 0.5 * (s - u), h);
+}
+
+fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> depthMap [[texture(0)]], texture2d<float> groundMap [[texture(1)]], sampler depthMapSmplr [[sampler(0)]], sampler groundMapSmplr [[sampler(1)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    int2 limitPx = max((int2(ambient.extent.xy) - int2(1)), int2(0));
+    int2 fullPx = min(int2(gl_FragCoord.xy), limitPx);
+    float scale = fast::max(ambient.view.z, 0.25);
+    float rawDepth = depthMap.read(uint2(fullPx), 0).x;
+    int2 param = fullPx;
+    float param_1 = rawDepth;
+    float param_2 = scale;
+    int2 param_3 = limitPx;
+    float param_4 = closePinholesDepth(param, param_1, param_2, param_3, depthMap, depthMapSmplr);
+    int2 param_5 = fullPx;
+    float param_6 = rawDepth;
+    float param_7 = scale;
+    int2 param_8 = limitPx;
+    float param_9 = closeWidePinholesDepth(param_5, param_6, param_7, param_8, depthMap, depthMapSmplr);
+    out.color = float4(splitKey(param_4), splitKey(param_9));
+    if (out.color.z < (-9000.0))
+    {
+        float ground = groundMap.read(uint2(fullPx), 0).x;
+        if (ground < 1.0)
+        {
+            float2 param_10 = ((float2(fullPx) + float2(0.5)) - ambient.view.xy) / float2(scale);
+            float param_11 = ((0.62000000476837158203125 - ground) / 0.0030000000260770320892333984375) + ambient.view.w;
+            bool param_12 = true;
+            float2 param_13 = ambient.frame.xy;
+            float3 lot = lotPoint(param_10, param_11, param_12, param_13);
+            float key = (lot.x + lot.y) + (0.800000011920928955078125 * lot.z);
+            float2 _749 = float2(floor(key), fract(key));
+            out.color.z = _749.x;
+            out.color.w = _749.y;
+        }
+    }
+    return out;
+}

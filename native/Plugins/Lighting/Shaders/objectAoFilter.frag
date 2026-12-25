@@ -3,35 +3,12 @@
 #include "lot.glsl"
 
 layout(set = 2, binding = 0) uniform sampler2D aoRawMap;
-layout(set = 2, binding = 1) uniform sampler2D depthMap;
+layout(set = 2, binding = 1) uniform sampler2D closedKeyMap;
 layout(set = 2, binding = 2) uniform sampler2D sceneColorMap;
 #include "ambientUniforms.glsl"
 layout(location = 0) out vec4 color;
 
-float closeFilterDepth(ivec2 fullPx, float rawDepth, float scale, ivec2 limitPx) {
-    int s1 = max(1, int(round(scale * 0.55)));
-    int s2 = max(2, int(round(scale * 1.15)));
-    float dL = min(
-        texelFetch(depthMap, clamp(fullPx - ivec2(s1, 0), ivec2(0), limitPx), 0).r,
-        texelFetch(depthMap, clamp(fullPx - ivec2(s2, 0), ivec2(0), limitPx), 0).r);
-    float dR = min(
-        texelFetch(depthMap, clamp(fullPx + ivec2(s1, 0), ivec2(0), limitPx), 0).r,
-        texelFetch(depthMap, clamp(fullPx + ivec2(s2, 0), ivec2(0), limitPx), 0).r);
-    float dU = min(
-        texelFetch(depthMap, clamp(fullPx - ivec2(0, s1), ivec2(0), limitPx), 0).r,
-        texelFetch(depthMap, clamp(fullPx - ivec2(0, s2), ivec2(0), limitPx), 0).r);
-    float dD = min(
-        texelFetch(depthMap, clamp(fullPx + ivec2(0, s1), ivec2(0), limitPx), 0).r,
-        texelFetch(depthMap, clamp(fullPx + ivec2(0, s2), ivec2(0), limitPx), 0).r);
-    if (rawDepth >= 1.0) {
-        if (max(dL, dR) < 1.0 && max(dU, dD) < 1.0 && abs(dL - dR) < 0.0018 && abs(dU - dD) < 0.0018) {
-            return 0.25 * (dL + dR + dU + dD);
-        }
-        return rawDepth;
-    }
-    float bridge = min(max(dL, dR), max(dU, dD));
-    return (bridge < 1.0 && rawDepth - bridge > 0.00050) ? bridge : rawDepth;
-}
+const float NO_KEY = -9000.0;
 
 vec3 fetchPerceptualRgb(ivec2 fullPx, bool hasColor) {
     if (!hasColor) return vec3(0.5);
@@ -66,13 +43,13 @@ void main() {
     ivec2 limitPx = max(ivec2(ambient.extent.xy) - 1, ivec2(0));
     ivec2 fullPx = clamp(ivec2(floor(rawPx)), ivec2(0), limitPx);
 
-    float hereD = closeFilterDepth(fullPx, texelFetch(depthMap, fullPx, 0).r, scale, limitPx);
-    if (hereD >= 1.0) {
+    vec2 hereSplit = texelFetch(closedKeyMap, fullPx, 0).rg;
+    if (hereSplit.x <= NO_KEY) {
         color = vec4(1.0);
         return;
     }
     vec2 hereScene = (vec2(fullPx) + 0.5 - ambient.view.xy) / scale;
-    float hereKey = (0.62 - hereD) / 0.003;
+    float hereKey = hereSplit.x + hereSplit.y;
     vec3 hereLot = lotPoint(hereScene, hereKey, false, ambient.frame.xy);
     bool hasColor = textureSize(sceneColorMap, 0).x > 1;
     vec3 hereRgb = fetchPerceptualRgb(fullPx, hasColor);
@@ -93,10 +70,10 @@ void main() {
             }
             vec2 tapAoCoord = clamp(gl_FragCoord.xy + sceneOff * strideAo, vec2(0.5), vec2(aoSize) - 0.5);
             ivec2 tapFull = clamp(ivec2(floor(termPixel(tapAoCoord - 0.5, ambScale) + 0.5)), ivec2(0), limitPx);
-            float tapD = closeFilterDepth(tapFull, texelFetch(depthMap, tapFull, 0).r, scale, limitPx);
-            if (tapD >= 1.0) continue;
+            vec2 tapSplit = texelFetch(closedKeyMap, tapFull, 0).rg;
+            if (tapSplit.x <= NO_KEY) continue;
             vec2 tapScene = (vec2(tapFull) + 0.5 - ambient.view.xy) / scale;
-            vec3 tapLot = lotPoint(tapScene, (0.62 - tapD) / 0.003, false, ambient.frame.xy);
+            vec3 tapLot = lotPoint(tapScene, tapSplit.x + tapSplit.y, false, ambient.frame.xy);
             float lotDist = length(tapLot - hereLot);
             float tapVal = texture(aoRawMap, tapAoCoord * invAoSize).r;
             float edgeW = 1.0;

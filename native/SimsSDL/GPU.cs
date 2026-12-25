@@ -1513,9 +1513,9 @@ public sealed class GPUContext : IDisposable
         return new GPUTexture(texture, width, height, format, _owner, numLevels: clampedLevels, sampleCount: sampleCount);
     }
 
-    public GPUTexture UploadDataTexture(int width, int height, ReadOnlySpan<byte> pixels)
+    public GPUTexture UploadDataTexture(int width, int height, ReadOnlySpan<byte> pixels, uint format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
     {
-        GPUTexture texture = MakeTexture(width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        GPUTexture texture = MakeTexture(width, height, format, SDL_GPU_TEXTUREUSAGE_SAMPLER);
         try
         {
             byte[] copyBytes = pixels.ToArray();
@@ -2116,7 +2116,7 @@ public sealed class GPUContext : IDisposable
         }
     }
 
-    public unsafe byte[] ReadPixels(GPUTexture texture)
+    public unsafe byte[] ReadPixels(GPUTexture texture, byte[]? reuse = null)
     {
         ArgumentNullException.ThrowIfNull(texture);
         int size = checked(texture.Width * texture.Height * 4);
@@ -2173,7 +2173,7 @@ public sealed class GPUContext : IDisposable
                 throw new SDLError("SDL_MapGPUTransferBuffer");
             try
             {
-                byte[] result = new byte[size];
+                byte[] result = reuse?.Length == size ? reuse : new byte[size];
                 Marshal.Copy(mapped, result, 0, size);
                 return result;
             }

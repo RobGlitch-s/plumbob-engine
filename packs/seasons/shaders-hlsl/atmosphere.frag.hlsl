@@ -2292,8 +2292,9 @@ void frag_main()
         float flash = _5235;
         thunderFlash = clamp(flash * strikes, 0.0f, 1.0f) * 0.2800000011920928955078125f;
     }
+    float3 flashVeil = (float3(0.920000016689300537109375f, 0.939999997615814208984375f, 1.0f) * thunderFlash) * ((ambient_params.y < 0.00999999977648258209228515625f) ? 1.0f : 0.02999999932944774627685546875f);
     float dripDrive = ((!snowing) && (rain > 0.0199999995529651641845703125f)) ? rain : 0.0f;
-    float4 _5274;
+    float4 _5283;
     if (dripDrive > 0.00999999977648258209228515625f)
     {
         float2 param_7 = pixel;
@@ -2303,18 +2304,18 @@ void frag_main()
         float param_11 = dripDrive;
         float3 param_12 = localLight;
         float param_13 = thunderFlash;
-        _5274 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13);
+        _5283 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13);
     }
     else
     {
-        _5274 = 0.0f.xxxx;
+        _5283 = 0.0f.xxxx;
     }
-    float4 eaveDrip = _5274;
+    float4 eaveDrip = _5283;
     float2 param_14 = pixel;
     float exposed = exposedAt(param_14);
     if (exposed <= 0.00999999977648258209228515625f)
     {
-        color = (eaveDrip + (reflection * (1.0f - eaveDrip.w))) + float4(float3(0.920000016689300537109375f, 0.939999997615814208984375f, 1.0f) * thunderFlash, 0.0f);
+        color = (eaveDrip + (reflection * (1.0f - eaveDrip.w))) + float4(flashVeil, 0.0f);
         return;
     }
     float4 rainCol = 0.0f.xxxx;
@@ -2372,18 +2373,18 @@ void frag_main()
         }
         if (hasThunder || (hailCover > 0.001000000047497451305389404296875f))
         {
-            float3 _5514;
+            float3 _5521;
             if (ambient_params.y < 0.00999999977648258209228515625f)
             {
-                _5514 = clamp(ambient_outdoorTint.xyz, 0.0f.xxx, 1.0f.xxx);
+                _5521 = clamp(ambient_outdoorTint.xyz, 0.0f.xxx, 1.0f.xxx);
             }
             else
             {
-                _5514 = lerp(0.4799999892711639404296875f.xxx, clamp(localLight, 0.319999992847442626953125f.xxx, 1.7000000476837158203125f.xxx), 0.7599999904632568359375f.xxx) + (float3(0.5f, 0.560000002384185791015625f, 0.660000026226043701171875f) * thunderFlash);
+                _5521 = lerp(0.4799999892711639404296875f.xxx, clamp(localLight, 0.319999992847442626953125f.xxx, 1.7000000476837158203125f.xxx), 0.7599999904632568359375f.xxx) + (float3(0.5f, 0.560000002384185791015625f, 0.660000026226043701171875f) * thunderFlash);
             }
-            float3 hailShade = _5514;
+            float3 hailShade = _5521;
             float3 hailTint = float3(0.949999988079071044921875f, 0.980000019073486328125f, 1.0f) * hailShade;
-            float4 baseCol = float4((rainCol.xyz + (hailTint * hailCover)) + (float3(0.920000016689300537109375f, 0.939999997615814208984375f, 1.0f) * thunderFlash), clamp(rainCol.w + hailCover, 0.0f, 0.75f)) + (reflection * (1.0f - rainCol.w));
+            float4 baseCol = float4((rainCol.xyz + (hailTint * hailCover)) + flashVeil, clamp(rainCol.w + hailCover, 0.0f, 0.75f)) + (reflection * (1.0f - rainCol.w));
             color = eaveDrip + (baseCol * (1.0f - eaveDrip.w));
             return;
         }

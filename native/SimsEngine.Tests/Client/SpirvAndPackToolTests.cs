@@ -73,6 +73,7 @@ public sealed class SpirvAndPackToolTests
                 "ambientDebug.frag.spv",
                 "aoDebugAa.frag.spv",
                 "objectAo.frag.spv",
+                "objectAoDepth.frag.spv",
                 "objectAoFilter.frag.spv",
                 "radiance.frag.spv",
                 "sunFilter.frag.spv",

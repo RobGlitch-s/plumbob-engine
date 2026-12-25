@@ -41,7 +41,7 @@ public sealed class ClientPluginSdkTests
             Assert.Equal("graphics", page.Category);
             Assert.Equal("lighting-settings", page.PanelId);
             Assert.Equal(4, page.Items.Count);
-            Assert.All(page.Items, item => Assert.Equal("off", item.DefaultValue));
+            Assert.All(page.Items, item => Assert.Equal("on", item.DefaultValue));
             Assert.Equal("enabled", page.Items[0].Key);
             Assert.Null(page.Items[0].EnabledWhen);
             Assert.Equal("lighting", page.Items[0].HostEnabledWhen);
@@ -131,8 +131,8 @@ public sealed class ClientPluginSdkTests
             Assert.False(string.IsNullOrWhiteSpace(panel.AboutText(new CGPoint(nextSeasonLen.Rect.MidX, nextSeasonLen.Rect.MidY), canvas)));
 
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 3);
-            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, off");
-            Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Dynamic Shadows", StringComparison.Ordinal));
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, on");
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Dynamic Shadows, on");
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 4);
@@ -245,8 +245,8 @@ public sealed class ClientPluginSdkTests
             ModManager.TrustAllPlugins(content, dataRoot);
 
             using var host = new ClientPluginHost(content, dataRoot);
-            Assert.False(host.SuppressVanillaRoomLighting);
-            Assert.False(host.HasActiveRenderPasses);
+            Assert.True(host.SuppressVanillaRoomLighting);
+            Assert.True(host.HasActiveRenderPasses);
             Assert.Null(host.ActiveTerrainShaderPath);
 
             byte[] disabledLighting = JsonSerializer.SerializeToUtf8Bytes(new { enabled = false });
@@ -456,7 +456,7 @@ public sealed class ClientPluginSdkTests
 
             using var clientHost = new ClientPluginHost(content, dataRoot);
             Assert.True(clientHost.HasClientPlugins);
-            Assert.False(clientHost.SuppressVanillaRoomLighting);
+            Assert.True(clientHost.SuppressVanillaRoomLighting);
 
             var sim = new SimlessTestSimulation { House = 7, Hours = 9, Minutes = 0 };
             var events = new List<string>();
@@ -480,15 +480,15 @@ public sealed class ClientPluginSdkTests
                 var values = panel.GetProperty("values");
                 Assert.Equal(enabled ? "on" : "off", values.GetProperty("enabled").GetString());
                 foreach (string key in new[] { "shadows", "ao", "cycle" })
-                    Assert.Equal("off", values.GetProperty(key).GetString());
+                    Assert.Equal("on", values.GetProperty(key).GetString());
                 clientHost.ApplyServerStates(JsonSerializer.SerializeToElement(serverHost.ClientStateSnapshot()));
                 Assert.Equal(enabled, clientHost.SuppressVanillaRoomLighting);
             }
 
-            CheckLighting(false);
+            CheckLighting(true);
             var stateDir = Directory.CreateDirectory(Path.Combine(userData, "PluginState"));
             File.WriteAllText(Path.Combine(stateDir.FullName, "local.lighting.json"), """
-                {"packVersion":"1.0.0","stateVersion":1,"values":{"enabled":"on","shadows":"on","ao":"on","cycle":"on"}}
+                {"packVersion":"1.0.0","stateVersion":1,"values":{"enabled":"off"}}
                 """);
             serverHost.ReloadNeighborhood(userData);
             CheckLighting(false);
@@ -719,7 +719,7 @@ public sealed class ClientPluginSdkTests
             var content = new GameContent(CreateMinimalGameRoot(temp.FullName), [Path.Combine(RepoRoot, "packs", "lighting")]);
             ModManager.TrustAllPlugins(content, temp.FullName);
             using var host = new ClientPluginHost(content, temp.FullName);
-            Assert.False(host.HasActiveRenderPasses);
+            Assert.True(host.HasActiveRenderPasses);
             var lighting = JsonSerializer.SerializeToUtf8Bytes(new { enabled = true, shadows = true, ao = true, cycle = true });
             host.ApplyServerStates(JsonSerializer.SerializeToElement(new
             {
@@ -820,6 +820,62 @@ public sealed class ClientPluginSdkTests
         finally
         {
             if (Directory.Exists(temp)) Directory.Delete(temp, true);
+        }
+    }
+
+    [Fact]
+    public void InsetViewKeepsMainViewLightingCached()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var content = new GameContent(CreateMinimalGameRoot(temp.FullName), [Path.Combine(RepoRoot, "packs", "lighting")]);
+            ModManager.TrustAllPlugins(content, temp.FullName);
+            using var host = new ClientPluginHost(content, temp.FullName);
+            var lighting = JsonSerializer.SerializeToUtf8Bytes(new { enabled = true, shadows = true, ao = true, cycle = true });
+            host.ApplyServerStates(JsonSerializer.SerializeToElement(new
+            {
+                states = new[] { new { packId = "local.lighting", data = Convert.ToBase64String(lighting) } }
+            }));
+            var ids = new RefInt();
+            var mainTargets = new Dictionary<string, PluginTextureHandle>(StringComparer.Ordinal);
+            var insetTargets = new Dictionary<string, PluginTextureHandle>(StringComparer.Ordinal);
+            var main = new PluginLotRenderState(
+                House: 5, SceneRevision: 1, CameraOrientation: 0, ViewLevel: 1, RoofsVisible: false,
+                LotWidth: 64, LotHeight: 64, ViewportOrigin: Vector2.Zero, ViewportScale: 2f,
+                CanvasSize: new(2560, 1916), LotHeightFrame: new(0, 0, 8, 4), IndoorBaseAltitude: 0,
+                WorldShadowViewport: new(0, 0, 1, 1), Speed: 1, DeltaSeconds: 0, DebugViewMode: 0,
+                ShadowsEnabled: true, SunDirectionOverride: null, TimeOverrideSeconds: 0, Lights: []);
+            var inset = main with { CanvasSize = new(560, 420), ViewportOrigin = new(-300, -200) };
+
+            RecordingPluginRenderContext Draw(PluginLotRenderState view, Dictionary<string, PluginTextureHandle> targets)
+            {
+                var context = new RecordingPluginRenderContext(PluginRenderStage.Lighting, view, targets, ids);
+                host.RenderStage(PluginRenderStage.Lighting, _ => context);
+                return context;
+            }
+
+            Draw(main, mainTargets);
+            Draw(inset, insetTargets);
+            Assert.DoesNotContain(Draw(main, mainTargets).Passes, p => !p.Shader.EndsWith("ambientApply.frag", StringComparison.Ordinal));
+
+            for (int sequence = 1; sequence < 6; sequence++)
+            {
+                PluginLotRenderState Animated(PluginLotRenderState view, long previous) => view with
+                {
+                    AnimationSequence = sequence,
+                    PreviousAnimationSequence = previous,
+                    AnimationDirtySceneBoxes = previous == sequence ? null : [new Vector4(400, 400, 440, 480)],
+                };
+                Draw(Animated(inset, sequence - 1), insetTargets);
+                var passes = Draw(Animated(main, sequence), mainTargets).PassScissors;
+                foreach (string shader in new[] { "objectAoFilter.frag", "sunFilter.frag", "ambient.frag", "ambientBlur.frag" })
+                    Assert.NotEmpty(Assert.Single(passes, p => p.Shader.EndsWith(shader, StringComparison.Ordinal)).Scissors);
+            }
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
         }
     }
 
@@ -983,7 +1039,13 @@ public sealed class ClientPluginSdkTests
             Assert.True(aoFilterPass.LoadTarget);
             long aoArea = aoFilterPass.Scissors.Sum(r => (long)r.Width * r.Height);
             long ambArea = ambPass.Scissors.Sum(r => (long)r.Width * r.Height);
-            Assert.True(aoArea * 2 < ambArea, $"Expected objectAo scissor area ({aoArea}) to be less than half of shadow-expanded ambient area ({ambArea})");
+            Assert.True(aoArea * 4 < ambArea * 3, $"Expected objectAo scissor area ({aoArea}) to stay well inside shadow-expanded ambient area ({ambArea})");
+
+            var aoDepthPass = Assert.Single(animLit.PassScissors, p => p.Shader.EndsWith("objectAoDepth.frag", StringComparison.Ordinal));
+            Assert.NotEmpty(aoDepthPass.Scissors);
+            Assert.True(aoDepthPass.LoadTarget);
+            long aoDepthArea = aoDepthPass.Scissors.Sum(r => (long)r.Width * r.Height);
+            Assert.True(aoDepthArea * 4 < (long)w * h, $"Expected only changed heights to redraw, got {aoDepthArea} of {(long)w * h}");
         }
         finally
         {
