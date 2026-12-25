@@ -921,9 +921,7 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public AvatarAnimationPlayback? AnimationPlayback { get; set; }
     public List<short> PendingAnimationEvents { get; } = [];
     public float AnimatorWalkingScale { get; set; } = 1f;
-    public float WalkingPace { get; set; } = 1f;
     public SimManner? Manner { get; set; }
-    public float WalkingLean { get; set; }
     public float AnimatorWalkingLean { get; set; }
     public bool? AnimatorHeadSeekRegistrationsAvailable { get; set; }
     public float AnimatorHeadAdjustment { get; set; }

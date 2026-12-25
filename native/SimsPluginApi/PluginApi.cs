@@ -20,24 +20,6 @@ public static class PluginApi
     public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6, 7, 8];
 }
 
-[Obsolete("Use PluginCreationAge")]
-public sealed record PluginElderAppearance(string[] Heads, string[] Bodies);
-[Obsolete("Use PluginCreatedSim")]
-public sealed record PluginCreatedElder(uint Guid, string Name, bool Female);
-
-[Obsolete("Use ISimsClientPlugin.GetCreationAgeButton")]
-public interface IPluginElderCreationClient
-{
-    string ElderLabel(int languageCode);
-}
-
-[Obsolete("Use ISimsPlugin.CreationAge")]
-public interface IPluginElderCreation
-{
-    PluginElderAppearance ElderAppearance { get; }
-    void OnEldersCreated(IReadOnlyList<PluginCreatedElder> elders);
-}
-
 /// <summary>
 /// Entry point of a code-bearing gameplay pack. The host constructs the type named by the manifest's
 /// <c>plugin.entryType</c> with a public parameterless constructor, only after the player trusted that exact assembly.
@@ -248,33 +230,10 @@ public partial interface IPluginContext
         throw new NotSupportedException("Growing up needs API 7");
 
     /// <summary>
-    /// API version 7: gives a household adult at home an older look in place, with the clothes-change spin. The new head
-    /// is drawn from the installed heads for the Sim's gender and skin tone whose name contains one of
-    /// <paramref name="headLooks"/> (3 to 32 letters or digits each), and the everyday outfit likewise from
-    /// <paramref name="bodyLooks"/>; with no matching outfit the Sim keeps its clothes. Starts at the Sim's next idle
-    /// moment, or as <see cref="TryGrowUp"/> describes with <paramref name="afterAnimation"/>. False while the change
-    /// is still to come or under way, so ask again later; true once the Sim wears such a head, or when no matching head
-    /// is installed.
-    /// </summary>
-    bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false) =>
-        throw new NotSupportedException("Growing old needs API 7");
-
-    /// <summary>
     /// API version 7: ends a household adult's career while the Sim is at home, so no carpool comes for them. The Sim
     /// may take a new job later. False when the Sim has no job or is at work.
     /// </summary>
     bool TryRetire(short simId) => throw new NotSupportedException("Retiring needs API 7");
-
-    /// <summary>
-    /// API version 7: slows a household Sim's walking and running to <paramref name="pace"/> (0.5 to 1) of normal; the
-    /// stride animation slows with it. Lasts until the lot is left, so set it again after each load.
-    /// </summary>
-    void SetWalkingPace(short simId, double pace) => throw new NotSupportedException("Walking pace needs API 7");
-
-    [Obsolete("Use SetManner")]
-    void SetElderMotion(short simId, bool enabled) { }
-
-    void SetWalkingLean(short simId, double degrees) { }
 
     bool TryRegisterBalloonIcon(int spriteId, byte[] coverage48x32) => false;
 

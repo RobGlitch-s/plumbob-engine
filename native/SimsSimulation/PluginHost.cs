@@ -32,9 +32,7 @@ internal sealed class PluginHost : IDisposable
         bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation) => false;
         bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation) => false;
         bool TryRetire(short simId) => false;
-        void SetWalkingPace(short simId, float pace) { }
         void SetManner(short simId, IPluginManner? manner, string packId, Action<string, Action> guard) { }
-        void SetWalkingLean(short simId, float degrees) { }
         bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null) => false;
         void ShowNotice(short simId, string title, string message) { }
         (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => null;
@@ -1271,9 +1269,6 @@ internal sealed class PluginHost : IDisposable
         public bool TryGrowUp(short simId, bool keepSkills = true, IReadOnlyList<string>? withoutLooks = null, bool afterAnimation = false) =>
             WorldForApi7("Growing up").TryGrowUp(simId, keepSkills, Looks(withoutLooks ?? []), afterAnimation);
 
-        public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false) =>
-            ChangeLook(WorldForApi7("Growing old"), simId, new(headLooks, bodyLooks), afterAnimation);
-
         public bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation = false) =>
             ChangeLook(SceneWorld(), simId, look, afterAnimation);
 
@@ -1298,18 +1293,6 @@ internal sealed class PluginHost : IDisposable
 
         private void Guard(string operation, Action action) =>
             host.Guard(host.loaded.First(plugin => plugin.Context == this), operation, action);
-
-        public void SetWalkingLean(short simId, double degrees)
-        {
-            if (!double.IsFinite(degrees) || degrees is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(degrees));
-            WorldForApi7("Walking posture").SetWalkingLean(simId, (float)degrees);
-        }
-
-        public void SetWalkingPace(short simId, double pace)
-        {
-            if (!double.IsFinite(pace) || pace is < 0.5 or > 1) throw new ArgumentOutOfRangeException(nameof(pace));
-            WorldForApi7("Walking pace").SetWalkingPace(simId, (float)pace);
-        }
 
         public bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null)
         {

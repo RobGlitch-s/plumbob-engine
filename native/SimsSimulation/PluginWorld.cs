@@ -42,8 +42,6 @@ internal sealed partial class PluginWorld(
         return !AwayLot && changeLook is not null && changeLook(person, look, afterAnimation);
     }
 
-    public void SetWalkingPace(short simId, float pace) => HouseholdSim(simId).WalkingPace = pace;
-
     public void SetManner(short simId, IPluginManner? manner, string packId, Action<string, Action> guard)
     {
         var sim = HouseholdSim(simId);
@@ -53,8 +51,6 @@ internal sealed partial class PluginWorld(
 
     private AvatarAnimationClip? FindAnimation(string name) => registry() is { GameRoot: { } root } catalog
         ? AvatarAnimations.GetCatalog(root, catalog).GetValueOrDefault(name) : null;
-
-    public void SetWalkingLean(short simId, float degrees) => HouseholdSim(simId).WalkingLean = degrees * (MathF.PI / 180f);
 
     internal ObjectRegistry? ObjectRegistry => registry();
 

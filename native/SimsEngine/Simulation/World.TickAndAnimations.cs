@@ -141,10 +141,10 @@ public sealed partial class SimulationWorld
         UpdateCarryPractice(person);
         UpdateBackgroundPractice(person);
         UpdateAnimatorWalkingScale(person);
-        if (person.Manner != null || person.WalkingLean != 0 || person.AnimatorWalkingLean != 0)
+        if (person.Manner != null || person.AnimatorWalkingLean != 0)
         {
             const float step = 0.025f;
-            var lean = RegularWalk(person) ? person.Manner?.Lean ?? person.WalkingLean : 0f;
+            var lean = RegularWalk(person) ? person.Manner?.Lean ?? 0f : 0f;
             person.AnimatorWalkingLean += Math.Clamp(lean - person.AnimatorWalkingLean, -step, step);
         }
         if (!AnimatorOutOfBounds(person) && !person.NativeOutfitTransitionActive)
@@ -937,7 +937,7 @@ public sealed partial class SimulationWorld
             else if (person.AnimatorControlState is >= 4 and <= 9)
                 scaleSelector = person.AnimatorBodyStringMode <= 1 ? 8f : 0f;
         }
-        var pace = person.Manner is not { } manner ? person.WalkingPace : RegularWalk(person) ? manner.Pace : 1f;
+        var pace = person.Manner is { } manner && RegularWalk(person) ? manner.Pace : 1f;
         var target = (1.2f + scaleSelector * (scaleSelector < 0.5f ? 0.2f : 0.4f)) * pace;
         const float step = 0.2f;
         var current = person.AnimatorWalkingScale;
