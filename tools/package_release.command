@@ -38,6 +38,7 @@ if [[ ! -d "$publish_dir/Shaders" ]]; then
   exit 1
 fi
 cp -R "$publish_dir/Shaders" "$app/Contents/Resources/Shaders"
+cp "$root/LICENSE" "$root/NOTICE.md" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/Packs"
 for pack_name in lighting seasons cc-browser smart-free-will; do
   pack_src="$root/packs/$pack_name"

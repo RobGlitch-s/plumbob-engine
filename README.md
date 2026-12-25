@@ -194,3 +194,13 @@ dotnet test native/SimsEngine.Tests/SimsEngine.Tests.csproj -c Release -p:Enable
 | `native/Plugins` | Bundled plugin packs |
 | `native/SimsEngine.Tests` | xUnit tests |
 | `tools/` | Build, shader, and packaging scripts |
+
+## License and credit
+
+Plumbob Engine is created by [testinglol](https://github.com/testinglol) with [contributors](https://github.com/testinglol/plumbob-engine/graphs/contributors). It is free software under the [GNU General Public License v3](LICENSE) with the [additional terms in NOTICE.md](NOTICE.md).
+
+- If you share a modified version, publish its source under the same license, keep the credit and say that it is based on Plumbob Engine.
+- Packs built only on the [plugin SDK](native/SimsPluginApi) can use any license. The SDK and [examples](native/Examples) are under the MIT License.
+- Version 0.9.23 and earlier were released under the MIT License.
+
+Making a video or writing about it? Please name Plumbob Engine and link to https://github.com/testinglol/plumbob-engine.

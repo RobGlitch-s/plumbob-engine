@@ -66,6 +66,11 @@ def require_file(path: Path, label: str) -> None:
         raise SystemExit(f"Missing {label}: {path}")
 
 
+def require_license_files(path: Path) -> None:
+    for name in ("LICENSE", "NOTICE.md"):
+        require_file(path / name, name)
+
+
 def require_non_empty_shaders(path: Path, label: str) -> None:
     if not path.is_dir():
         raise SystemExit(f"Missing {label}: {path}")
@@ -172,6 +177,7 @@ def check_macos(bundle: Path) -> None:
     shaders_dir = contents / "Resources" / "Shaders"
 
     require_file(contents / "Info.plist", "Info.plist")
+    require_license_files(contents / "Resources")
     require_file(exe, "macOS executable (SimsSDL)")
     require_file(contents / "Resources" / "AppIcon.icns", "AppIcon.icns")
     require_non_empty_shaders(shaders_dir, "bundled Shaders directory")
@@ -205,6 +211,7 @@ def check_macos(bundle: Path) -> None:
 def check_windows(bundle: Path) -> None:
     require_file(bundle / "SimsSDL.exe", "Windows executable")
     require_file(bundle / "SDL3.dll", "bundled SDL3.dll")
+    require_license_files(bundle)
     shaders = bundle / "Shaders"
     require_non_empty_shaders(shaders, "Windows Shaders directory")
     require_file(bundle / "PlumbobD3D11.dll", "Direct3D 11 renderer")
@@ -227,6 +234,7 @@ def check_windows(bundle: Path) -> None:
 def check_linux(bundle: Path) -> None:
     require_file(bundle / "SimsSDL", "Linux executable")
     require_file(bundle / "libSDL3.so.0", "bundled libSDL3.so.0")
+    require_license_files(bundle)
     require_non_empty_shaders(bundle / "Shaders", "Linux Shaders directory")
     require_bundled_packs(bundle / "Packs", require_direct3d=False)
 

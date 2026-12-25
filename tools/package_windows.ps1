@@ -92,6 +92,7 @@ if ($LASTEXITCODE -ne 0) {
 Get-ChildItem -Path $Stage -Recurse -File -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force
 
 Copy-Item $SdlDll (Join-Path $Stage "SDL3.dll") -Force
+Copy-Item -Path @((Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE.md")) -Destination $Stage -Force
 
 Copy-Item (Join-Path $NativeBuild "Release\PlumbobD3D11.dll") $Stage -Force
 Build-Direct3DShaders (Join-Path $Root "native\SimsSDL\Shaders\hlsl") (Join-Path $Stage "Shaders")
