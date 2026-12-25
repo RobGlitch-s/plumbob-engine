@@ -2,6 +2,14 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## [Unreleased]
+
+### License
+
+- Plumbob Engine is now under the GNU General Public License v3 with credit terms. Modified versions must share their source, keep the credit and say what they are based on.
+- The plugin SDK and example packs stay under the MIT License, and packs built only on the SDK can use any license.
+- Downloads now include the license and notices.
+
 ## [0.9.23] - 2026-12-24
 
 Thank you to [RobGlitch-s](https://github.com/RobGlitch-s) for adding the features in this release: neighbor visits, the bus to Old Town, view lighting, neighboring houses, Brazilian Portuguese and the Legacy Collection fixes.

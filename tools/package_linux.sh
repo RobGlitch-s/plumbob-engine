@@ -63,6 +63,7 @@ dotnet publish "$root/native/SimsSDL/SimsSDL.csproj" -c Release -r linux-x64 --s
 find "$stage" -type f -name '*.pdb' -delete
 
 cp -f "$sdl_real" "$stage/libSDL3.so.0"
+cp "$root/LICENSE" "$root/NOTICE.md" "$stage/"
 chmod 755 "$stage/SimsSDL" "$stage/libSDL3.so.0"
 if [[ -f "$root/dist/sims1-icon.png" ]]; then
   cp "$root/dist/sims1-icon.png" "$stage/sims1-icon.png"
