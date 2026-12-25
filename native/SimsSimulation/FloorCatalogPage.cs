@@ -91,6 +91,8 @@ internal static class FloorCatalogPage
         var items = entries.Select(item => new CatalogMaterial(item.Id, item.File, item.Name, item.Price)
         {
             Source = item.File == "global" ? null : item.Art.Source,
+            Description = item.Description,
+            Preview = session => Icon(item.Art, item.PreviewSpriteId, session) ?? Icon(item.Art, item.SpriteId, session),
             Thumbnail = session => Thumbnail(item, globals, session),
         }).ToList();
         if (FloorCatalog.TryOpenCoreIff(game, "Build.iff") is { } build && build.Find(ResourceType.Str, 0x85) is { } waterChunk)
@@ -100,9 +102,9 @@ internal static class FloorCatalogPage
             if (waterStrings.Length >= 6)
             {
                 if (int.TryParse(waterTable.GetString(3, language).Trim(), out var pondPrice))
-                    items.Add(new(65534, "global", waterTable.GetString(4, language), pondPrice));
+                    items.Add(new(65534, "global", waterTable.GetString(4, language), pondPrice) { Description = waterTable.GetString(5, language) });
                 if (int.TryParse(waterTable.GetString(0, language).Trim(), out var poolPrice))
-                    items.Add(new(65535, "global", waterTable.GetString(1, language), poolPrice));
+                    items.Add(new(65535, "global", waterTable.GetString(1, language), poolPrice) { Description = waterTable.GetString(2, language) });
             }
         }
         return items.OrderBy(item => item.Id).ToArray();

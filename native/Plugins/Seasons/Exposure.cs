@@ -18,6 +18,7 @@ public sealed partial class SeasonsPlugin
     private readonly Dictionary<short, (float Wetness, float Soaked, float Chilled, float Owed)> wet = [];
     private readonly Dictionary<short, float> bodyTemp = [];
     private readonly Dictionary<short, bool> simWearingWinterCoat = [];
+    private readonly Dictionary<short, bool> coatFittedAsChild = [];
 
     private void ResetExposure()
     {
@@ -28,6 +29,7 @@ public sealed partial class SeasonsPlugin
         lastDone.Clear();
         manualWinterCoat.Clear();
         simWearingWinterCoat.Clear();
+        coatFittedAsChild.Clear();
         outdoors = [];
         sheltered = [];
         objectNames = [];
@@ -334,6 +336,9 @@ public sealed partial class SeasonsPlugin
             presentIds.Add(sim.ObjectId);
             bool manual = manualWinterCoat.Contains(sim.ObjectId);
             bool wantsCoat = manual || (winterWeather && sim.Outside);
+            if (coatFittedAsChild.TryGetValue(sim.ObjectId, out var fittedAsChild) && fittedAsChild != sim.Child)
+                simWearingWinterCoat.Remove(sim.ObjectId);
+            coatFittedAsChild[sim.ObjectId] = sim.Child;
             bool currentlyApplied = simWearingWinterCoat.GetValueOrDefault(sim.ObjectId);
             if (wantsCoat == currentlyApplied)
                 continue;
@@ -355,6 +360,8 @@ public sealed partial class SeasonsPlugin
 
         foreach (var gone in simWearingWinterCoat.Keys.Where(id => !presentIds.Contains(id)).ToArray())
             simWearingWinterCoat.Remove(gone);
+        foreach (var gone in coatFittedAsChild.Keys.Where(id => !presentIds.Contains(id)).ToArray())
+            coatFittedAsChild.Remove(gone);
     }
 
     private float Regain(short sim, float owed)

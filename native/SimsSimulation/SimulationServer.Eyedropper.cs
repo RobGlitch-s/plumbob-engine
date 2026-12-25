@@ -70,7 +70,8 @@ internal sealed class CatalogOrigins
 }
 
 internal sealed record CatalogSample(string Name, int Price, uint? Guid = null, int Category = 0, int Direction = 1,
-    ushort? Pattern = null, string? Kind = null, string? Pack = null, short[]? Ratings = null, string? FileName = null)
+    ushort? Pattern = null, string? Kind = null, string? Pack = null, short[]? Ratings = null, string? FileName = null,
+    string Description = "", string[]? RatingLines = null)
 {
     internal const string CustomContent = "Custom Content";
     internal const string MaxisDownloads = "Maxis Downloads";
@@ -127,6 +128,8 @@ internal sealed record CatalogMaterial(int Id, string File, string Name, int Pri
 {
     [JsonIgnore] public string? Source { get; init; }
     [JsonIgnore] public Func<string, object?>? Thumbnail { get; init; }
+    [JsonIgnore] public Func<string, object?>? Preview { get; init; }
+    [JsonIgnore] public string Description { get; init; } = "";
 }
 
 internal readonly record struct CatalogFocus(uint? Guid, int? Pattern)
@@ -180,28 +183,31 @@ internal sealed partial class SimulationServer
         if (registry is null) return items;
         var lotType = CurrentCatalogLotType();
         var library = WorldBootstrap.GetOrLoadGlobalLibrary(game);
+        var ratingStrings = ObjectCatalog.LoadCatalogRatingStrings(game, language);
         foreach (var entry in registry.ByGuid.Values)
         {
             if (!ObjectCatalog.TryGetEntry(entry, language, lotType, out var item) || item is null) continue;
             string pack = Origins.ObjectPack(entry);
             items.Add(new(item.Name, item.Price, item.Guid, BitOperations.TrailingZeroCount((uint)item.Categories),
-                Pack: pack, Ratings: SearchRatings(entry, library), FileName: CatalogSample.CustomFileName(pack, entry.Source)));
+                Pack: pack, Ratings: SearchRatings(entry, library), FileName: CatalogSample.CustomFileName(pack, entry.Source),
+                Description: item.Description, RatingLines: ObjectCatalog.CatalogRatings(entry, ratingStrings, language,
+                    library.ScopeOf(entry), registry.FindAlternativeType(entry))));
         }
         foreach (var floor in sampleFloors ??= FloorCatalogPage.All(game, language))
         {
             string pack = Origins.MaterialPack(floor.Source);
             items.Add(new(floor.Name, floor.Price, Pattern: (ushort)floor.Id, Kind: floor.Id >= 65534 ? "water" : "floor",
-                Pack: pack, FileName: CatalogSample.CustomFileName(pack, floor.File)));
+                Pack: pack, FileName: CatalogSample.CustomFileName(pack, floor.File), Description: floor.Description));
         }
         foreach (var wall in sampleWalls ??= WallCatalogPage.All(game, language))
         {
             string pack = Origins.MaterialPack(wall.Source);
             items.Add(new(wall.Name, wall.Price, Pattern: (ushort)wall.Id, Kind: "wall",
-                Pack: pack, FileName: CatalogSample.CustomFileName(pack, wall.File)));
+                Pack: pack, FileName: CatalogSample.CustomFileName(pack, wall.File), Description: wall.Description));
         }
         foreach (var id in SpecialBuildCatalogPage.WallStyleIds)
             if (SpecialBuildCatalogPage.WallStyleInfo(game, language, id) is { } style)
-                items.Add(new(style.Name, style.Price, Pattern: (ushort)id, Kind: "wallStyle", Pack: "Base Game"));
+                items.Add(new(style.Name, style.Price, Pattern: (ushort)id, Kind: "wallStyle", Pack: "Base Game", Description: style.Description));
         return items;
     }
 
@@ -210,26 +216,34 @@ internal sealed partial class SimulationServer
         if (keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() is < 1 or > 64)
             throw new ArgumentException("Invalid catalog thumbnail count");
         var lotType = CurrentCatalogLotType();
-        object? Thumbnail(JsonElement key)
+        object? Images(JsonElement key)
         {
             if (key.TryGetProperty("guid", out var guid) && guid.ValueKind == JsonValueKind.Number)
             {
                 if (registry?.Find(guid.GetUInt32()) is not { } entry ||
                     !ObjectCatalog.TryGetEntry(entry, language, lotType, out _)) return null;
-                return sharp ? ObjectCatalog.CatalogPreview(entry, SceneDirectory) : ObjectCatalog.CatalogIcon(entry, SceneDirectory);
+                var preview = ObjectCatalog.SafeCatalogImage(() => ObjectCatalog.CatalogPreview(entry, SceneDirectory));
+                var icon = sharp && preview != null ? preview : ObjectCatalog.SafeCatalogImage(() => ObjectCatalog.CatalogIcon(entry, SceneDirectory));
+                return new { icon, preview };
             }
             var id = key.GetProperty("pattern").GetUInt16();
-            return key.GetProperty("kind").GetString() switch
+            switch (key.GetProperty("kind").GetString())
             {
-                "floor" => sampleFloors?.FirstOrDefault(m => m.Id == id)?.Thumbnail?.Invoke(SceneDirectory),
-                "wall" => sampleWalls?.FirstOrDefault(m => m.Id == id)?.Thumbnail?.Invoke(SceneDirectory),
-                "wallStyle" when SpecialBuildCatalogPage.WallStyleIds.Contains(id) =>
-                    WallCatalogPage.StoreBmp(FloorCatalog.TryOpenCoreIff(game, "walls.iff")?
-                        .Find(ResourceType.Parse("BMP_"), id)?.Data.ToArray(), 2, SceneDirectory),
-                _ => null,
-            };
+                case "floor":
+                case "wall":
+                    var material = (key.GetProperty("kind").GetString() == "floor" ? sampleFloors : sampleWalls)?.FirstOrDefault(m => m.Id == id);
+                    return new
+                    {
+                        icon = ObjectCatalog.SafeCatalogImage(() => material?.Thumbnail?.Invoke(SceneDirectory)),
+                        preview = ObjectCatalog.SafeCatalogImage(() => material?.Preview?.Invoke(SceneDirectory)),
+                    };
+                case "wallStyle" when SpecialBuildCatalogPage.WallStyleIds.Contains(id):
+                    return SpecialBuildCatalogPage.WallStyleImages(game, id, SceneDirectory);
+                default:
+                    return null;
+            }
         }
-        return keys.EnumerateArray().Select(key => ObjectCatalog.SafeCatalogImage(() => Thumbnail(key))).ToArray();
+        return keys.EnumerateArray().Select(Images).ToArray();
     }
 
     private object? SampleCatalog(JsonElement request)

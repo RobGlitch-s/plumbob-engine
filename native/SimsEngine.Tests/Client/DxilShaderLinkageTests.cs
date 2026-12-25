@@ -21,6 +21,7 @@ public sealed class DxilShaderLinkageTests
         (GPUContext.Program.Surface, "avatar.vert", "surface.frag"),
         (GPUContext.Program.AvatarMask, "avatar.vert", "avatarMask.frag"),
         (GPUContext.Program.SurfaceInfoSprite, "sprite.vert", "surfaceInfoSprite.frag"),
+        (GPUContext.Program.HighlightSprite, "sprite.vert", "highlightSprite.frag"),
         (GPUContext.Program.SurfaceInfoMesh, "avatar.vert", "surfaceInfoMesh.frag"),
         (GPUContext.Program.FloorDepth, "avatar.vert", "floorDepth.frag"),
     ];

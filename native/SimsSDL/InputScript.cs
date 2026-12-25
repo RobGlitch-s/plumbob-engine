@@ -81,7 +81,7 @@ internal sealed class InputScript
     {
         "lot", "adjacent-lots", "wide-map", "album", "illustrated", "scene", "menu", "head", "panel", "dialog", "outfit", "nodialog", "quiet", "ambience", "no-ambience",
         "neighborhood", "saves", "picker", "creation", "preview", "popup", "catalog", "placement", "cursor", "noheld",
-        "built", "canundo", "canredo", "idle", "pip", "freewill", "appearance-override", "default-appearance"
+        "built", "lit", "unlit", "canundo", "canredo", "idle", "pip", "freewill", "appearance-override", "default-appearance"
     };
 
     private static readonly HashSet<string> AllowedHoldKeys = new(StringComparer.Ordinal)
@@ -264,7 +264,8 @@ internal sealed class InputScript
                     ? FormattableString.Invariant(
                         $"; Sim at {pos.X},{pos.Y}, idle {(live.ScriptSimIdle ? "true" : "false")} [{string.Join(", ", live.ScriptSimActions)}], speed {live.Renderer.Speed}")
                     : "";
-                Fail($"waitfor {pending.Name} timed out{placed}{anims}{position}", live);
+                string pointer = pending.Name.StartsWith("pointer", StringComparison.Ordinal) ? live.ScriptPointerSummary : "";
+                Fail($"waitfor {pending.Name} timed out{pointer}{placed}{anims}{position}", live);
                 return new Action.None();
             }
             else
@@ -711,6 +712,7 @@ internal sealed class InputScript
                     return new Action.None();
 
                 case "clickobject":
+                case "hoverobject":
                 {
                     IReadOnlyList<int> matches = TryParseInt(argument, out int exactId)
                         ? [exactId]
@@ -731,7 +733,8 @@ internal sealed class InputScript
                     }
                     Log(FormattableString.Invariant(
                         $"script: object {(matches.Count > 0 ? matches[0] : 0)} at {(int)point.X},{(int)point.Y}"));
-                    Click(point, live);
+                    if (words[0] == "hoverobject") live.Hover(point, live.ScriptCanvas);
+                    else Click(point, live);
                     return new Action.None();
                 }
 
@@ -1360,6 +1363,8 @@ internal sealed class InputScript
             }
             case "scene": return live.Ui.ShowsLot && live.ScriptSceneReady;
             case "menu": return live.Ui.PieMenu is not null;
+            case "lit": return live.Renderer.HighlightedObjects.Count > 0;
+            case "unlit": return live.ScriptHoverSettled && live.Renderer.HighlightedObjects.Count == 0;
             case "head": return live.ScriptPieHeadSettled;
             case "panel": return live.Ui.PluginPanel is not null;
             case "outfit": return live.Ui.OutfitPicker is not null;
@@ -1405,7 +1410,7 @@ internal sealed class InputScript
             name.StartsWith("greener ", StringComparison.Ordinal))
         {
             string[] words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (live.Renderer.SceneRevisionNumber == _revisionBefore ||
+            if (live.Renderer.SceneRevisionNumber <= _revisionBefore ||
                 words.Length < 2 ||
                 !_constructionSnapshots.TryGetValue(words[1], out ConstructionSnapshot? saved) ||
                 ConstructionSnapshot.TryCreate(live) is not { } current)

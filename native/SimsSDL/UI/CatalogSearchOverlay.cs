@@ -15,7 +15,8 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
     private readonly SingleLineEditor _editor = new(font, device, 80);
     private readonly Image _bar = Toolbar();
     internal static Image Toolbar() => SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderToolbar(Width, Height));
-    private readonly LruCache<CatalogSample, (Image? Image, GameplayPanelState.Image? Spec)> _icons = new(192);
+    internal sealed record SearchImages(GameplayPanelState.Image? Icon, GameplayPanelState.Image? Preview);
+    private readonly LruCache<CatalogSample, (Image? Icon, Image? Preview, SearchImages? Specs)> _icons = new(192);
     private CatalogSample[] _requested = [];
     public string? PendingIcons { get; private set; }
     private CatalogSample[]? _items;
@@ -234,19 +235,29 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
         return null;
     }
 
-    public (string Text, CGRect Rect)? Tip(CGPoint point, CatalogGrid grid)
+    public (OriginalCatalogPopup.Item Item, Part Icon, double AnchorMidX)? PopupAt(CGPoint point, CatalogGrid grid,
+        OriginalBuyOverlay buy, OriginalBuildOverlay build)
     {
+        if (!ShowingResults || Dragging) return null;
         int index = IndexAt(point, grid);
         if (index < 0) return null;
         var item = _matches[index];
-        string text = item.Name;
-        foreach (int need in _needs)
+        var ratings = new List<string>(item.RatingLines ?? []);
+        if (_needs.Contains(7)) ratings.Add(CatalogSample.Needs[7]);
+        Part icon;
+        if (item.Kind == "water")
         {
-            string label = CatalogSample.Needs[need];
-            text += label == "Social" ? " — Social" : $" — {label} {item.Ratings![need]}";
+            var preview = build.WaterPreview(item.Pattern);
+            icon = new(preview, new(CGPoint.Zero, preview.Size));
         }
-        if (item.Pack != null) text += " — " + item.Pack;
-        return (text, grid.Thumbnail(index - First(grid)));
+        else
+        {
+            _icons.TryGetValue(item, out var images);
+            icon = buy.ThumbnailIcon(images.Preview ?? images.Icon,
+                images.Preview is null ? images.Specs?.Icon : images.Specs?.Preview, false);
+        }
+        return (new(item.Name, item.Price, item.Description, ratings, item.Kind == "floor", item.Pack), icon,
+            grid.Thumbnail(index - First(grid)).MidX);
     }
 
     public IEnumerable<(string Label, CGRect Rect)> Controls(CatalogGrid grid)
@@ -272,20 +283,22 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
         PendingIcons = request(_requested);
     }
 
-    public void LoadIcons(GameplayPanelState.Image?[]? specs, OriginalBuyOverlay buy, string? root)
+    public void LoadIcons(SearchImages?[]? specs, OriginalBuyOverlay buy, string? root)
     {
         PendingIcons = null;
         string? resolved = root == null ? null : PackContentPaths.ResolveSymlinksInPath(Path.GetFullPath(root));
         for (int i = 0; i < _requested.Length; i++)
         {
             var spec = specs?.ElementAtOrDefault(i);
-            Image? image = null;
-            if (resolved != null && spec != null)
+            Image? Load(GameplayPanelState.Image? image)
             {
-                try { image = buy.LoadThumbnail(spec, resolved); }
-                catch (Exception ex) when (ex is IOException or ContentError or InvalidDataException) { }
+                if (resolved == null || image == null) return null;
+                try { return buy.LoadThumbnail(image, resolved); }
+                catch (Exception ex) when (ex is IOException or ContentError or InvalidDataException) { return null; }
             }
-            _icons[_requested[i]] = (image, spec);
+            var icon = Load(spec?.Icon);
+            var preview = spec?.Preview == spec?.Icon ? icon : Load(spec?.Preview);
+            _icons[_requested[i]] = (icon, preview, spec);
         }
         _requested = [];
     }
@@ -317,7 +330,7 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
             {
                 parts.Add(ClassicUi.Icon(buy.ActiveFrame, rect, hover, selected));
                 if (_icons.TryGetValue(item, out var icon))
-                    parts.Add(OriginalBuildOverlay.Fit(buy.ThumbnailIcon(icon.Image, icon.Spec, hover || selected), rect));
+                    parts.Add(OriginalBuildOverlay.Fit(buy.ThumbnailIcon(icon.Icon, icon.Specs?.Icon, hover || selected), rect));
             }
             if (hover && buy.PriceTooltip(item.Price, item.Price > budget) is { } price)
                 parts.Add(new(price, new(rect.X, rect.MaxY - price.Size.Height, price.Size.Width, price.Size.Height)));

@@ -26,6 +26,7 @@ public sealed class SpirvAndPackToolTests
             ["ghost.frag.spv"] = (1, 1, 0, 0),
             ["groundDepth.vert.spv"] = (0, 0, 1, 1),
             ["heightScatter.vert.spv"] = (0, 1, 0, 1),
+            ["highlightSprite.frag.spv"] = (1, 2, 0, 0),
             ["placement.frag.spv"] = (1, 0, 0, 0),
             ["sprite.frag.spv"] = (1, 1, 0, 0),
             ["sprite.vert.spv"] = (0, 0, 0, 1),

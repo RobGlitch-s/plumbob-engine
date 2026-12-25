@@ -452,4 +452,103 @@ public sealed class PlacementGhostTests
             DeleteTempTree(tempRoot);
         }
     }
+    [InstalledFact]
+    public void BlockedMultiTileObject_KeepsOneHeight_AndLiftsItsTiles()
+    {
+        var gameDir = LocateGameDirectory();
+        Assert.NotNull(gameDir);
+        TestGameLocator.RequireFile(Path.Combine(gameDir, "UserData", "Houses", "House05.iff"));
+
+        var previousNeighborhood = Neighborhoods.Current;
+        var (tempRoot, profile, session) = CreateIsolatedProfile(gameDir, 5);
+        try
+        {
+            Neighborhoods.Current = 1;
+            using var outputStream = new MemoryStream();
+            using var writer = new StreamWriter(outputStream, new UTF8Encoding(false)) { AutoFlush = true };
+            var server = SimulationServer.Load(gameDir, session, profile, 5, writer);
+            Assert.True(server.Handle("""{"id":"edit","op":"view","editing":true}"""));
+            Assert.True(server.Handle("""{"id":"scene","op":"scene"}"""));
+            DrainEvents(outputStream, writer);
+
+            JsonElement Preview(int x, int y, int direction)
+            {
+                Assert.True(server.Handle(JsonSerializer.Serialize(new
+                {
+                    id = "move", op = "previewObject", objectID = 200, x = x * 16 + 8, y = y * 16 + 8, level = 1, direction,
+                })));
+                var response = ResponseFor(DrainEvents(outputStream, writer), "move");
+                Assert.True(response.GetProperty("ok").GetBoolean(), response.GetRawText());
+                return response.GetProperty("result");
+            }
+
+            static float[] Lifts(JsonElement preview) =>
+                JsonSerializer.Deserialize<PlacementPreview.Tile[]>(preview.GetProperty("tiles").GetRawText())!
+                    .Select(tile => tile.Lift ?? 0f).ToArray();
+
+            static (float X, float Y)[] Shape(JsonElement preview)
+            {
+                var sprites = JsonSerializer.Deserialize<PlacementPreview.GhostData>(
+                    preview.GetProperty("ghost").GetRawText(), PackContentPaths.JsonReadOptions)!.Scene.Sprites;
+                Assert.True(sprites.Count > 1);
+                return sprites.Select(sprite => (sprite.X - sprites[0].X, sprite.Y - sprites[0].Y)).ToArray();
+            }
+
+            var checkedSpots = 0;
+            foreach (var direction in new[] { 1, 4 })
+            {
+                var flat = Preview(18, 35, direction);
+                Assert.True(flat.GetProperty("valid").GetBoolean());
+                Assert.All(Lifts(flat), lift => Assert.Equal(0f, lift));
+
+                for (var y = 20; y <= 34; y++)
+                {
+                    var blocked = Preview(10, y, direction);
+                    var lifts = Lifts(blocked);
+                    if (blocked.GetProperty("valid").GetBoolean() || !lifts.Any(lift => MathF.Abs(lift) > 1f)) continue;
+                    Assert.Contains(lifts, lift => MathF.Abs(lift) < 0.01f);
+                    var expected = Shape(flat);
+                    var actual = Shape(blocked);
+                    Assert.Equal(expected.Length, actual.Length);
+                    for (var i = 0; i < expected.Length; i++)
+                    {
+                        Assert.Equal(expected[i].X, actual[i].X, 1);
+                        Assert.Equal(expected[i].Y, actual[i].Y, 1);
+                    }
+                    checkedSpots++;
+                }
+            }
+            Assert.True(checkedSpots > 0);
+        }
+        finally
+        {
+            Neighborhoods.Current = previousNeighborhood;
+            DeleteTempTree(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void LiftedPlacementTile_IsDrawnFlatAtTheLiftedHeight()
+    {
+        LotScene.TerrainVertex Corner(float x, float y) => new() { X = x, Y = y, R = 0, G = 0, B = 0 };
+        LotScene.TerrainVertex[] slope =
+            [Corner(100, 100), Corner(132, 126), Corner(100, 142), Corner(100, 100), Corner(68, 116), Corner(100, 142)];
+        var scene = new LotScene
+        {
+            SchemaVersion = 1, House = 1, Width = 640, Height = 480, LotWidth = 1, LotHeight = 1,
+            ViewLevel = 1, Textures = [], Sprites = [], Limitations = [], TerrainVertices = slope,
+        };
+        var preview = new PlacementPreview
+        {
+            SchemaVersion = 1, Valid = false, Status = "CannotPlace",
+            Tiles = [new PlacementPreview.Tile(0, 0, 1) { Lift = 40f }],
+        };
+
+        var diamond = Assert.Single(preview.TileDiamonds(scene));
+
+        Assert.Equal(new System.Numerics.Vector2(100, 65), diamond.Top);
+        Assert.Equal(new System.Numerics.Vector2(132, 81), diamond.Right);
+        Assert.Equal(new System.Numerics.Vector2(100, 97), diamond.Bottom);
+        Assert.Equal(new System.Numerics.Vector2(68, 81), diamond.Left);
+    }
 }

@@ -153,7 +153,9 @@ internal static partial class SceneExporter
             var parts = new Dictionary<(IffFile File, ushort MasterId, ushort SubIndex), ObjectEntry>();
             foreach (var part in reg.Entries)
             {
-                if (part.Definition[ObjdField.MasterId] is not 0 && (short)part.Definition[ObjdField.LevelOffset] == 0)
+                if (part.Definition[ObjdField.MasterId] is not 0 &&
+                    part.Definition[ObjdField.SubIndex] != ushort.MaxValue &&
+                    (short)part.Definition[ObjdField.LevelOffset] == 0)
                     parts.TryAdd((part.File, part.Definition[ObjdField.MasterId], part.Definition[ObjdField.SubIndex]), part);
             }
             return parts;

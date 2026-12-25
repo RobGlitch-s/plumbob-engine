@@ -76,7 +76,7 @@ public sealed partial class SeasonsPlugin
             if (!obj.Outside || obj.Level != 1)
                 continue;
 
-            var kind = ClassifyFlora(obj.Guid, obj.Name, out var param, out var hue, out var lumRef);
+            var kind = ClassifyFlora(obj.IsPlant, obj.Guid, obj.Name, out var param, out var hue, out var lumRef);
             if (kind == FloraKind.None)
                 continue;
 
@@ -326,7 +326,7 @@ public sealed partial class SeasonsPlugin
         for (int i = 0; i < scenery.Count; i++)
         {
             var item = scenery[i];
-            var kind = ClassifyFlora(item.Guid, item.Name ?? string.Empty, out var param, out var hue, out var lumRef);
+            var kind = ClassifyFlora(true, item.Guid, item.Name ?? string.Empty, out var param, out var hue, out var lumRef);
             if (kind == FloraKind.None)
                 continue;
 
@@ -436,7 +436,7 @@ public sealed partial class SeasonsPlugin
         return lumBin * 10.0f + Math.Clamp(radius, 0.30f, 5.00f);
     }
 
-    private static FloraKind ClassifyFlora(uint guid, string name, out float param, out float hue, out float lumRef)
+    private static FloraKind ClassifyFlora(bool isPlant, uint guid, string name, out float param, out float hue, out float lumRef)
     {
         lumRef = 0f;
 
@@ -763,7 +763,7 @@ public sealed partial class SeasonsPlugin
                 return FloraKind.EvergreenShrub;
         }
 
-        if (string.IsNullOrWhiteSpace(name) || MatchesNonFlora(name))
+        if (!isPlant || string.IsNullOrWhiteSpace(name) || MatchesNonFlora(name))
         {
             param = 0f;
             hue = 0f;

@@ -138,8 +138,9 @@ internal sealed partial class LiveController
             if (type == "response" && id is not null && id == Ui.CatalogSearch.PendingIcons)
             {
                 Ui.CatalogSearch.LoadIcons(ok && evt.TryGetValue("result", out var icons) && icons.ValueKind == JsonValueKind.Array
-                    ? icons.Deserialize<GameplayPanelState.Image?[]>(PackContentPaths.CamelCaseJsonReadOptions) : null,
+                    ? icons.Deserialize<CatalogSearchOverlay.SearchImages?[]>(PackContentPaths.CamelCaseJsonReadOptions) : null,
                     Ui.Buy, Renderer.SceneRoot ?? Bridge?.Session);
+                RefreshSearchHover();
                 return;
             }
 
@@ -147,6 +148,7 @@ internal sealed partial class LiveController
             {
                 Ui.CatalogSearch.Load(ok && evt.TryGetValue("result", out var index) && index.ValueKind == JsonValueKind.Array
                     ? index.Deserialize<CatalogSample[]>(PackContentPaths.CamelCaseJsonReadOptions) : null);
+                RefreshSearchHover();
                 return;
             }
 
@@ -542,6 +544,8 @@ internal sealed partial class LiveController
                 _pendingBuildCursor = null;
                 _lastWallpaperCursorDirection = null;
                 _editableObjects = [];
+                _pendingHover = null;
+                ResetHoverHighlight();
                 _placedObjectMeta.Clear();
                 _pendingSaleRequests.Clear();
                 _pendingDisposePreviewRequest = null;
@@ -749,6 +753,11 @@ internal sealed partial class LiveController
                         Hover(pointer, _canvas);
                     }
                 }
+            }
+
+            if (type == "response" && _pendingHover is { } pendingHover && id == pendingHover.Id)
+            {
+                ReceiveHoverHighlight(pendingHover.Key, ok ? evt : null);
             }
 
             if (type == "response" && _pendingMenu is { } pendingMenu && id == pendingMenu.Id)

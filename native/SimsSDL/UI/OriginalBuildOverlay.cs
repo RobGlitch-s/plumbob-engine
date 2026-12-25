@@ -1070,6 +1070,7 @@ public sealed class OriginalBuildOverlay
 
     internal OriginalGameplayOverlay.Image PageArrow(bool forward) => forward ? _next : _previous;
     internal OriginalGameplayOverlay.Image WaterIcon(ushort? id) => id == 65535 ? _poolToolIcon : _waterToolIcon;
+    internal OriginalGameplayOverlay.Image WaterPreview(ushort? id) => id == 65535 ? _poolPopupPreview : _waterPopupPreview;
 
     public List<OriginalGameplayOverlay.Part> Parts(
         CGSize canvas,

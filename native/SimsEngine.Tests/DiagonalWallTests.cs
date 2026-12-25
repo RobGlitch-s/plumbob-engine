@@ -1047,6 +1047,38 @@ public sealed class DiagonalWallTests
         Walk(24, 29);
     }
 
+    [InstalledTheory]
+    [InlineData(0x15717e80u, 6110)]
+    [InlineData(0x41a50757u, 260)]
+    public void WideWindowKeepsBothPanelJoinsOpenFromEveryCameraAngle(uint guid, int leftMask)
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
+        using var session = new ServerSession(profile, 5);
+        var commands = new Commands(session);
+        commands.Run("mode", new { mode = "build" });
+        commands.Run("view", new { editing = true });
+        commands.Run("walls", new { mode = "up" });
+        session.World!.FamilyBudget!.AlterFamilyBudget(0, -50000);
+        commands.Run("architecture", new { command = "WALL_LINE", x = 18, y = 36, x2 = 26, y2 = 36, level = 1, style = 1 });
+
+        commands.Run("buyObject", new { guid, x = 22 * 16 + 8, y = 35 * 16 + 8, level = 1, direction = 1 });
+        foreach (var orientation in new[] { 2, 3, 0, 1 })
+        {
+            commands.Run("cameraOrientation", new { value = orientation });
+            using var scene = session.ReadLatestScene();
+            var textures = scene.RootElement.GetProperty("textures");
+            var masks = scene.RootElement.GetProperty("sprites").EnumerateArray()
+                .Where(sprite => sprite.TryGetProperty("wall", out var wall) && wall.ValueKind == JsonValueKind.Object &&
+                    wall.GetProperty("x").GetInt32() is >= 22 and <= 24 && wall.GetProperty("y").GetInt32() is 35 or 36)
+                .OrderBy(sprite => sprite.GetProperty("x").GetSingle())
+                .Select(sprite => textures[sprite.GetProperty("texture").GetInt32()].GetProperty("file").GetString()!)
+                .Where(file => file.Contains("-obj")).ToArray();
+            Assert.Equal(3, masks.Length);
+            for (var panel = 0; panel < masks.Length; panel++)
+                Assert.Contains($"-obj{leftMask + 10 * panel}-", masks[panel]);
+        }
+    }
+
     [InstalledFact]
     public void WideMountsRequireContinuousDiagonalWallsAndShareFrontAndBackTiles()
     {
