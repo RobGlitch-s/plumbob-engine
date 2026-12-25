@@ -20,7 +20,7 @@ public sealed class AutumnLeavesTests
         using var server = E2EHarness.StartServer(profile, house: 5,
             packOverlay: GenerationsE2ETests.TrustedPack(profile, "seasons"));
         var world = server.World!;
-        var host = GenerationsE2ETests.Host(server);
+        var host = GenerationsE2ETests.Host(server, aging: false);
 
         var trash = world.WalkOrder.Single(item => item.TypeRecord?.Key == OutdoorTrash);
         var raccoon = Assert.IsType<XPerson>(world.ObjectFactory!(Raccoon));
