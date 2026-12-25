@@ -9,7 +9,7 @@ internal sealed class HouseholdCreationLayout
 {
     internal static readonly string[] Traits = ["Neat", "Outgoing", "Active", "Playful", "Nice"];
     internal static readonly HouseholdCreationLayout Sim = new(CreateSim());
-    internal static readonly HouseholdCreationLayout SimWithElder = new(CreateSim(true));
+    internal static HouseholdCreationLayout With(PluginCreationAgeButton age) => new(CreateSim(age));
     internal static readonly HouseholdCreationLayout Family = new(CreateFamily());
 
     internal readonly record struct Icon(string Key, string Sheet, string Caption, CGRect Rect);
@@ -59,7 +59,7 @@ internal sealed class HouseholdCreationLayout
         Label("error", "", 10, vertical: "top", binding: "error").At(family ? 92 : 30, family ? 462 : 398, 680, 18)
     ];
 
-    private static PluginWindow CreateSim(bool elder = false)
+    private static PluginWindow CreateSim(PluginCreationAgeButton? extra = null)
     {
         List<PluginControl> items =
         [
@@ -68,9 +68,9 @@ internal sealed class HouseholdCreationLayout
             At(Well("remaining"), Wells.Remaining),
             At(Well("bio"), Wells.Biography),
             At(PreviewWell("preview"), Wells.Preview),
-            elder
+            extra != null
                 ? SelectorGroup(Selector("child", "Child", "ageChild", "age"),
-                    Selector("adult", "Adult", "ageAdult", "age"), Selector("elder", "Elder", "elder", "age")).At(396, 101, 160)
+                    Selector("adult", "Adult", "ageAdult", "age"), Selector(extra.Key, extra.Label, "ageExtra", "age")).At(396, 101, 160)
                 : SelectorGroup(Selector("adult", "Adult", "adult", "age"),
                     Selector("child", "Child", "child", "age")).At(406, 101, 148),
             SelectorGroup(
@@ -93,7 +93,7 @@ internal sealed class HouseholdCreationLayout
             items.Add(Label($"trait{i}", Traits[i], 14, "right").At(90, y, Meters.TraitX - 102, PointHeight));
             items.Add(PersonalityMeter($"meter{i}", $"meter{i}").At(Meters.TraitX, y));
         }
-        return Screen(elder ? "createsim-elder" : "createsim", "Create a Sim", items.ToArray());
+        return Screen(extra != null ? "createsim-ages" : "createsim", "Create a Sim", items.ToArray());
     }
 
     private static PluginWindow CreateFamily()

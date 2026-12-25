@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using SimsNative.Plugins;
 using Image = SimsSDL.UI.OriginalGameplayOverlay.Image;
 
@@ -7,13 +9,14 @@ public static partial class SimsVectorUiKit
 {
     private static readonly ConditionalWeakTable<GameContent, Dictionary<(string, string, int), Image>> SelectorCache = new();
 
-    internal static Image SelectorStrip(GameContent content, UIDevice device, string shape, string? glyph, bool sharp, bool deboss = true)
+    internal static Image SelectorStrip(GameContent content, UIDevice device, string shape, string? glyph, bool sharp, bool deboss = true,
+        PluginGlyph? drawing = null)
     {
         if (sharp && PluginSelectorFrame.RelationshipIndex(shape) is >= 0 and var filter)
             return ToOverlayImage(RenderRelationshipFilterStrip(filter));
         if (sharp && PluginSelectorFrame.InventoryIndex(shape) is >= 0 and var sort)
             return ToOverlayImage(RenderInventorySortStrip(sort));
-        glyph ??= shape;
+        glyph ??= drawing?.ToString() ?? shape;
         glyph = glyph switch { "ageChild" => "child", "ageAdult" => "adult", _ => glyph };
         if (PluginSelectorFrame.IsPicker(shape) && (sharp || glyph != shape || !deboss))
             return ToOverlayImage(RenderPickerButton(shape, glyph, deboss));
@@ -22,7 +25,7 @@ public static partial class SimsVectorUiKit
         if (cache.TryGetValue((shape, glyph, scale), out var cached)) return cached;
         var slot = PluginSelectorFrame.For(shape);
         Image result;
-        if (!sharp && glyph == shape && shape != "elder")
+        if (!sharp && glyph == shape)
         {
             var bitmap = new SimsBitmap(content.Read(slot.Resource));
             result = bitmap.Width == slot.Width * 4 && bitmap.Height == slot.Height
@@ -30,7 +33,7 @@ public static partial class SimsVectorUiKit
                 : SelectorStrip(content, device, shape, glyph, sharp: true, deboss: deboss);
         }
         else
-            result = ToOverlayImage(RenderSelector(shape, slot, glyph, scale));
+            result = ToOverlayImage(RenderSelector(shape, slot, glyph, scale, drawing));
         cache[(shape, glyph, scale)] = result;
         return result;
     }
@@ -75,7 +78,7 @@ public static partial class SimsVectorUiKit
                 14, 43, new(4, 4, 3, 3), new(3, 1)),
             "ageAdult" => new(slot.Width, slot.Height, new(58, 106, 104), new(23, 53),
                 21.25f, 65.25f, new(3, 4, 3, 3), new(3, 1)),
-            "elder" => new(slot.Width, slot.Height, new(25, 111, 109), new(29, 54),
+            "ageExtra" => new(slot.Width, slot.Height, new(25, 111, 109), new(29, 54),
                 27, 65.25f, new(3, 8, 3, 3), new(3, 1)),
             "male" => new(slot.Width, slot.Height, new(145.681f, -29.025f, 148.471f), new(61, 43),
                 48, 48, new(2.4f, 3.213f, 3.2f, 4.248f), new(.602f, .941f)),
@@ -109,6 +112,45 @@ public static partial class SimsVectorUiKit
         return arc.Z == 0 ? null : FormattableString.Invariant($"circle({arc.Z * scale}px at {arc.X * scale}px {arc.Y * scale}px)");
     }
 
+    private static void AddCurve(List<float> path, float ax, float ay, float bx, float by, float x, float y)
+    {
+        var start = new Vector2(path[^2], path[^1]);
+        var a = new Vector2(ax, ay);
+        var b = new Vector2(bx, by);
+        var end = new Vector2(x, y);
+        for (int i = 1; i <= 16; i++)
+        {
+            float t = i / 16f, s = 1 - t;
+            var point = start * (s * s * s) + a * (3 * s * s * t) + b * (3 * s * t * t) + end * (t * t * t);
+            path.Add(point.X);
+            path.Add(point.Y);
+        }
+    }
+
+    internal static void CheckGlyph(PluginGlyph glyph)
+    {
+        if (glyph is not { Width: > 0 and <= 512, Height: > 0 and <= 512 }) throw new InvalidDataException("Invalid glyph size");
+        _ = GlyphOutline(glyph.Figure);
+        if (glyph.Behind != null) _ = GlyphOutline(glyph.Behind);
+    }
+
+    private static float[] GlyphOutline(string data)
+    {
+        var path = new List<float>();
+        foreach (Match part in Regex.Matches(data, "([A-Za-z])([^A-Za-z]*)"))
+        {
+            var n = part.Groups[2].Value.Split([' ', ',', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(value => float.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+            var command = part.Groups[1].Value[0];
+            if (n.Any(value => !float.IsFinite(value) || Math.Abs(value) > 1024) || path.Count > 8192 ||
+                command == 'M' != (path.Count == 0) || (command, n.Length) is not (('M' or 'L', 2) or ('C', 6)))
+                throw new InvalidDataException("A glyph is one outline of absolute M, L and C");
+            if (command == 'C') AddCurve(path, n[0], n[1], n[2], n[3], n[4], n[5]);
+            else path.AddRange(n);
+        }
+        return path.Count >= 6 ? [.. path] : throw new InvalidDataException("A glyph needs an outline");
+    }
+
     private static float[] SelectorOutline(string glyph)
     {
         var path = new List<float>();
@@ -117,19 +159,7 @@ public static partial class SimsVectorUiKit
             path.Add(x);
             path.Add(y);
         }
-        void Curve(float ax, float ay, float bx, float by, float x, float y)
-        {
-            var start = new Vector2(path[^2], path[^1]);
-            var a = new Vector2(ax, ay);
-            var b = new Vector2(bx, by);
-            var end = new Vector2(x, y);
-            for (int i = 1; i <= 16; i++)
-            {
-                float t = i / 16f, s = 1 - t;
-                var point = start * (s * s * s) + a * (3 * s * s * t) + b * (3 * s * t * t) + end * (t * t * t);
-                Line(point.X, point.Y);
-            }
-        }
+        void Curve(float ax, float ay, float bx, float by, float x, float y) => AddCurve(path, ax, ay, bx, by, x, y);
 
         switch (glyph)
         {
@@ -221,45 +251,6 @@ public static partial class SimsVectorUiKit
                 Line(18, 40);
                 Curve(18, 35.8f, 21, 33.65f, 26.25f, 33.65f);
                 break;
-            case "elder":
-                Line(10.3f, 8.6f);
-                Curve(9, 3.9f, 12, 0, 14.7f, 0);
-                Curve(20, 0, 19.5f, 11.4f, 13.4f, 11.4f);
-                Curve(14, 13.4f, 13.6f, 15.4f, 13.4f, 17);
-                Curve(14, 19.2f, 14.8f, 21.6f, 15.6f, 22.1f);
-                Line(21.3f, 24.9f);
-                Curve(23.5f, 26, 22.1f, 29.3f, 19.8f, 28.2f);
-                Line(13.5f, 25.1f);
-                Curve(12.2f, 24.5f, 11.9f, 23, 11.3f, 21);
-                Curve(9.7f, 29, 13.1f, 36, 13.1f, 43);
-                Line(12.9f, 57.8f);
-                Curve(12.9f, 60.7f, 8.5f, 60.7f, 8.5f, 57.8f);
-                Line(8.8f, 43);
-                Curve(8.8f, 40, 8.2f, 37, 7.7f, 35.6f);
-                Curve(7.5f, 35, 7, 35.1f, 7, 35.7f);
-                Line(7.4f, 43);
-                Line(6.9f, 57.8f);
-                Curve(6.9f, 60.7f, 2.5f, 60.7f, 2.5f, 57.8f);
-                Line(3, 43);
-                Line(2.5f, 34.6f);
-                Curve(4.5f, 34, 4.7f, 32.8f, 4.6f, 31);
-                Curve(4.4f, 26, 4.7f, 22, 5.9f, 18.8f);
-                Curve(6.1f, 18, 5.2f, 17.7f, 5, 18.5f);
-                Curve(3.4f, 23, 3.6f, 27, 3.6f, 31.7f);
-                Curve(3.6f, 34, 0, 34, 0, 31.7f);
-                Curve(0, 23, 0, 10, 10.3f, 8.6f);
-                break;
-            case "cane":
-                Line(18, 27.8f);
-                Line(23.3f, 27.8f);
-                Curve(24.6f, 27.8f, 24.6f, 29.8f, 23.3f, 29.8f);
-                Line(21.5f, 29.8f);
-                Line(21.5f, 59);
-                Curve(21.5f, 60.2f, 19.8f, 60.2f, 19.8f, 59);
-                Line(19.8f, 29.8f);
-                Line(18, 29.8f);
-                Curve(16.7f, 29.8f, 16.7f, 27.8f, 18, 27.8f);
-                break;
             case "light" or "medium" or "dark":
                 Line(12, 49.5f);
                 Curve(12, 44.6f, 15, 40.1f, 15, 33.7f);
@@ -298,16 +289,16 @@ public static partial class SimsVectorUiKit
         private readonly Vector2 _origin;
         private readonly float[]? _distance;
         private readonly float[]? _binArrow;
-        private readonly float[]? _cane;
+        private readonly float[]? _behind;
         private readonly int _stride;
         private readonly int _resolution;
 
-        internal SelectorSymbol(string glyph, SelectorFace face, bool original, int resolution)
+        internal SelectorSymbol(string glyph, SelectorFace face, bool original, int resolution, PluginGlyph? drawing = null)
         {
             _glyph = glyph;
             _resolution = resolution;
             _stride = face.Width * resolution;
-            (Vector2 center, float width, float height) = glyph switch
+            (Vector2 center, float width, float height) = drawing != null ? (new(drawing.Width / 2, drawing.Height / 2), drawing.Width, drawing.Height) : glyph switch
             {
                 "addFamily" => (new Vector2(53, 31.5f), 55, 35),
                 "deleteFamily" => (new Vector2(44.5f, 28.5f), 73, 41),
@@ -317,13 +308,12 @@ public static partial class SimsVectorUiKit
                 "editPerson" => (new Vector2(57, 46), 70, 72),
                 "child" => (new Vector2(62, 53.5f), 14, 43),
                 "adult" => (new Vector2(28.625f, 53), 21.25f, 65.25f),
-                "elder" => (new Vector2(12, 30), 24, 60),
                 "male" => (new Vector2(61, 43.5f), 48, 48),
                 "female" => (new Vector2(30, 58), 39, 59),
                 "light" or "medium" or "dark" => (new Vector2(28.5f, 37.75f), 33, 41),
                 _ => throw new ArgumentOutOfRangeException(nameof(glyph))
             };
-            if (original && glyph != "elder")
+            if (original)
             {
                 _scale = glyph is "medium" or "dark" ? 1.04f : 1;
                 _origin = glyph switch { "medium" => new(-5.65f, -1.86f), "dark" => new(1.46f, -1.76f), _ => default };
@@ -339,15 +329,21 @@ public static partial class SimsVectorUiKit
                 return;
             }
             if (glyph is "male" or "female") return;
-            float[] Field(string symbol, float dx = 0, float dy = 0)
+            float[] Field(string symbol, float dx = 0, float dy = 0) => Drawn(SelectorOutline(symbol), dx, dy);
+            float[] Drawn(float[] outline, float dx = 0, float dy = 0)
             {
-                var outline = SelectorOutline(symbol);
                 for (int i = 0; i < outline.Length; i += 2)
                 {
                     outline[i] = (outline[i] + dx) * _scale + _origin.X;
                     outline[i + 1] = (outline[i + 1] + dy) * _scale + _origin.Y;
                 }
                 return PanelDistanceField([outline], _stride, face.Height * resolution, resolution, 3f);
+            }
+            if (drawing != null)
+            {
+                _distance = Drawn(GlyphOutline(drawing.Figure));
+                if (drawing.Behind != null) _behind = Drawn(GlyphOutline(drawing.Behind));
+                return;
             }
             _distance = glyph switch
             {
@@ -356,7 +352,6 @@ public static partial class SimsVectorUiKit
                 "deletePerson" => Field("familyBody"),
                 _ => Field(glyph)
             };
-            if (glyph == "elder") _cane = Field("cane");
             if (glyph == "deletePerson") _binArrow = Field("binArrow");
         }
 
@@ -388,11 +383,11 @@ public static partial class SimsVectorUiKit
                     return new(SmoothStep(-softness, softness, depth + .38f * _scale),
                         1 - SmoothStep(-softness, softness, depth - .83f * _scale));
                 float ink = SmoothStep(-softness, softness, depth);
-                if (_cane != null)
+                if (_behind != null)
                 {
-                    float cane = SmoothStep(-softness, softness, _cane[py * _stride + px]);
+                    float behind = SmoothStep(-softness, softness, _behind[py * _stride + px]);
                     float shade = shadow ? 0 : .5f * SmoothStep(-1.1f, 0, depth / _scale);
-                    ink = Math.Max(ink, cane * (1 - shade));
+                    ink = Math.Max(ink, behind * (1 - shade));
                 }
                 if (!shadow && _glyph is "child" or "adult")
                 {
@@ -445,11 +440,11 @@ public static partial class SimsVectorUiKit
         float shine;
         if (PluginSelectorFrame.IsFamily(shape))
             shine = FamilyReflection(shape, face, x, y);
-        else if (shape is "child" or "ageChild" or "ageAdult" or "elder")
+        else if (shape is "child" or "ageChild" or "ageAdult" or "ageExtra")
         {
             float radius = Vector2.Distance(new(x, y), new(face.Arc.X, face.Arc.Y));
             float peak = 42 + 155 * Bell((y - 19) / 30);
-            if (shape is "ageAdult" or "elder") peak = 42 + 75 * Bell((x - 8) / 15);
+            if (shape is "ageAdult" or "ageExtra") peak = 42 + 75 * Bell((x - 8) / 15);
             shine = peak * Bell((radius - face.Arc.Z + 3.92f) / .55f) * end * SmoothStep(5, 14, face.Height - y);
         }
         else if (shape == "adult")
@@ -471,10 +466,10 @@ public static partial class SimsVectorUiKit
         return baseColor + new Vector3(shine);
     }
 
-    private static VectorBannerRenderer.RasterImage RenderSelector(string shape, PluginSelectorFrame slot, string glyph, int scale)
+    private static VectorBannerRenderer.RasterImage RenderSelector(string shape, PluginSelectorFrame slot, string glyph, int scale, PluginGlyph? drawing = null)
     {
         var face = SelectorGeometry(shape, slot);
-        var symbol = new SelectorSymbol(glyph, face, shape == glyph, scale);
+        var symbol = new SelectorSymbol(glyph, face, shape == glyph, scale, drawing);
         int width = slot.Width * scale, height = slot.Height * scale;
         var rgba = new byte[width * height * 16];
         Vector3[] ink = [new(204, 211, 216), new(0, 255, 255), new(255), new(93, 154, 198)];

@@ -15,7 +15,7 @@ public sealed class SmartFreeWillPluginTests
     [Fact]
     public void PluginApiVersion6_IsSupportedAndPackIsOptInByDefault()
     {
-        Assert.Equal(7, PluginApi.Version);
+        Assert.Equal(8, PluginApi.Version);
         Assert.Contains(6, PluginApi.SupportedVersions);
         Assert.True(PluginDeclaration.IsSupportedAPIVersion(6));
 

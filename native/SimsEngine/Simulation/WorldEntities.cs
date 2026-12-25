@@ -176,6 +176,7 @@ public class XObject(short id, short[] definition, int attributes = 0)
 
     public short Id { get; } = id;
     public Formats.ObjectClass? RuntimeClass { get; set; }
+    public StagedScene.Member? SceneMember { get; internal set; }
     public short ClockManagerIndex { get; internal set; }
     public short[] Definition { get; } = definition.Length == DefinitionCount ? definition : throw new ArgumentException($"A definition has {DefinitionCount} fields.", nameof(definition));
     public short[] Attributes { get; set; } = new short[attributes];
@@ -920,11 +921,7 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public AvatarAnimationPlayback? AnimationPlayback { get; set; }
     public List<short> PendingAnimationEvents { get; } = [];
     public float AnimatorWalkingScale { get; set; } = 1f;
-    public float WalkingPace { get; set; } = 1f;
-    public OldAgeFarewell? Farewell { get; internal set; }
-    public bool ElderMotion { get; set; }
-    public Func<XPerson, AvatarAnimationClip, AvatarAnimationClip>? ElderPerformance { get; set; }
-    public float WalkingLean { get; set; }
+    public SimManner? Manner { get; set; }
     public float AnimatorWalkingLean { get; set; }
     public bool? AnimatorHeadSeekRegistrationsAvailable { get; set; }
     public float AnimatorHeadAdjustment { get; set; }

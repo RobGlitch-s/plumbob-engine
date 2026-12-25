@@ -56,8 +56,8 @@ public sealed partial class GenerationsE2ETests
         Assert.DoesNotContain("f-height", Menu(child));
         server.HandleJson("cheat", new { code = "age -10000" });
         server.HandleJson("cheat", new { code = "age 60" });
-        for (var tick = 0; tick < 3000 && elder.WalkingLean == 0; tick++) Step();
-        Assert.NotEqual(0f, elder.WalkingLean);
+        for (var tick = 0; tick < 3000 && elder.Manner is null; tick++) Step();
+        Assert.NotNull(elder.Manner);
         if (entry == "f-collar")
         {
             server.HandleJson("cheat", new { code = "set_hour 7" });

@@ -244,8 +244,8 @@ internal sealed partial class SimulationServer
             () => this.language,
             (person, keepSkills, withoutLooks, afterAnimation) => this.world is { } lotWorld &&
                 (EnsureAppearanceTransitions()?.BeginGrowUp(lotWorld, person, keepSkills, withoutLooks, afterAnimation) ?? false),
-            (person, headLooks, bodyLooks, afterAnimation) => this.world is { } lotWorld &&
-                (EnsureAppearanceTransitions()?.BeginGrowOld(lotWorld, person, headLooks, bodyLooks, afterAnimation) ?? false),
+            (person, look, afterAnimation) => this.world is { } lotWorld &&
+                (EnsureAppearanceTransitions()?.BeginChangeLook(lotWorld, person, look, afterAnimation) ?? false),
             guid => this.images?.PortraitFile(guid));
         plugins = PluginHost.Create(game, dataRoot, Write, () => this.house,
             host => this.pluginWorld, userData: Neighborhoods.UserData(profile), world: this.pluginWorld,
@@ -382,6 +382,10 @@ internal sealed partial class SimulationServer
 
     private void AttachNoticeListener(SimulationWorld target)
     {
+        target.NaturalDeathCollapsed = person =>
+        {
+            if (ReferenceEquals(world, target)) plugins?.NotifyNaturalDeath(person.Id);
+        };
         target.AreRelatives = (first, second) => plugins?.AreRelatives(first, second) == true;
         target.NamedTreeCalled = (name, callee, parameters) =>
         {

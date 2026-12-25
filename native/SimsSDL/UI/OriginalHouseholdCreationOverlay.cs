@@ -30,22 +30,10 @@ public sealed class OriginalHouseholdCreationOverlay
         public string Code => (Female ? "f" : "m") + (Child ? "c" : "a") + BodyType;
 
         public HouseholdCreationRequest.Member ToMember() =>
-            new(Name, Bio, Code, Skin, Personality, HeadChoice, BodyChoice, Zodiac, Age == "elder" ? Age : null);
+            new(Name, Bio, Code, Skin, Personality, HeadChoice, BodyChoice, Zodiac, Age is "adult" or "child" ? null : Age);
 
         public Draft Clone()
         {
-            var selections = new HouseholdAppearanceSelectionCache();
-            foreach (string gender in new[] { "m", "f" })
-            {
-                foreach (string age in new[] { "adult", "child", "elder" })
-                {
-                    if (AppearanceSelections.Selection(gender, age) is { } indices)
-                    {
-                        selections.Remember(indices, gender, age);
-                    }
-                }
-            }
-
             return new Draft
             {
                 Name = Name,
@@ -58,7 +46,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 BodyIndex = BodyIndex,
                 HeadChoice = HeadChoice,
                 BodyChoice = BodyChoice,
-                AppearanceSelections = selections,
+                AppearanceSelections = AppearanceSelections.Clone(),
                 Personality = [.. Personality],
                 Zodiac = Zodiac,
             };
@@ -75,9 +63,8 @@ public sealed class OriginalHouseholdCreationOverlay
 
     private static readonly PluginLabelStyle BioLine = new(10, Vertical: "top");
 
-    private readonly string? _elderLabel;
-    private bool AllowElder => _elderLabel != null;
-    private HouseholdCreationLayout SimLayout => AllowElder ? SimWithElder : Sim;
+    private readonly PluginCreationAgeButton? _extraAge;
+    private readonly HouseholdCreationLayout SimLayout;
     private HouseholdCreationLayout Layout => _page == Page.Family ? Family : SimLayout;
     private static string[] TraitKeys => Traits;
 
@@ -171,11 +158,12 @@ public sealed class OriginalHouseholdCreationOverlay
 
     public System.Action? ClearPreview { get; set; }
 
-    public OriginalHouseholdCreationOverlay(GameContent content, UIDevice device, string? elderLabel = null)
+    public OriginalHouseholdCreationOverlay(GameContent content, UIDevice device, PluginCreationAgeButton? extraAge = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        _elderLabel = elderLabel;
+        _extraAge = extraAge;
+        SimLayout = extraAge != null ? With(extraAge) : Sim;
         _device = device;
         _strings = new OriginalUIStrings(content);
         SimsBitmapFont loaded10 = new(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
@@ -200,7 +188,7 @@ public sealed class OriginalHouseholdCreationOverlay
 
         _meters = PersonalityMeters.For(content, sim);
         _familyBackground = Upload(device, family);
-        if (AllowElder)
+        if (_extraAge != null)
         {
             for (int y = 97; y < 201; y++)
             for (int x = 394; x < 557; x++)
@@ -223,7 +211,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 if (_buttonSheets.ContainsKey(key)) continue;
                 bool selector = button.Key == key || PluginSelectorFrame.IsAgeRow(key);
                 OriginalGameplayOverlay.Image Strip(bool sharp) => selector
-                    ? SimsVectorUiKit.SelectorStrip(content, device, key, null, sharp)
+                    ? SimsVectorUiKit.SelectorStrip(content, device, key, null, sharp, drawing: key == "ageExtra" ? _extraAge!.Glyph : null)
                     : SimsVectorUiKit.AppearanceArrow(content, device, key, sharp);
                 _buttonSheets[key] = Strip(false);
                 _sharpButtons[key] = Strip(true);
@@ -663,7 +651,7 @@ public sealed class OriginalHouseholdCreationOverlay
             for (int index = 0; index < _members.Count; index++)
             {
                 Draft member = _members[index];
-                string age = member.Age == "elder" ? _elderLabel! : member.Child ? _strings.Sim(1, "Child") : _strings.Sim(0, "Adult");
+                string age = member.Age == _extraAge?.Key ? _extraAge.Label : member.Child ? _strings.Sim(1, "Child") : _strings.Sim(0, "Adult");
                 string selected = index == _selectedMember ? "✓ " : "";
                 items.Add(($"{selected}{member.Name} · {age}", Scaled(MemberSlot(index))));
             }
@@ -692,7 +680,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 : _strings.Sim(25, "Bio for %s").Replace("%s", _draft.Name, StringComparison.Ordinal);
         }
 
-        return key == "elder" && _elderLabel != null ? _elderLabel : _strings.Control(key);
+        return key == _extraAge?.Key ? _extraAge.Label : _strings.Control(key);
     }
 
     public static CGRect MemberSlot(int index)
@@ -786,15 +774,17 @@ public sealed class OriginalHouseholdCreationOverlay
         return accept;
     }
 
+    private bool IsAge(string key) => key is "adult" or "child" || key == _extraAge?.Key;
+
     private int SimButtonFrame(string key)
     {
-        if (SaveExisting != null && key is "adult" or "child" or "elder" or "male" or "female")
+        if (SaveExisting != null && (IsAge(key) || key is "male" or "female"))
             return key == _draft.Age || key == (_draft.Female ? "female" : "male") ? 1 : 3;
         int baseFrame = key switch
         {
             "addPerson" => CanAddMember ? 0 : 3,
             "deletePerson" or "editPerson" => CanModifyMember ? 0 : 3,
-            "adult" or "child" or "elder" => _draft.Age == key ? 1 : 0,
+            _ when IsAge(key) => _draft.Age == key ? 1 : 0,
             "female" => _draft.Female ? 1 : 0,
             "male" => _draft.Female ? 0 : 1,
             "light" => _draft.Skin == "lgt" ? 1 : 0,
@@ -1035,7 +1025,7 @@ public sealed class OriginalHouseholdCreationOverlay
                     continue;
                 }
 
-                if (SaveExisting != null && control.Key is "adult" or "child" or "elder" or "male" or "female") return;
+                if (SaveExisting != null && (IsAge(control.Key) || control.Key is "male" or "female")) return;
                 switch (control.Key)
                 {
                     case "light":
@@ -1051,9 +1041,7 @@ public sealed class OriginalHouseholdCreationOverlay
                         }
 
                         break;
-                    case "adult":
-                    case "child":
-                    case "elder":
+                    case var age when IsAge(age):
                         PlaySound?.Invoke("ui_click");
                         if (_draft.Age != control.Key)
                         {

@@ -2,6 +2,7 @@ using SimsEngine.Character;
 using SimsEngine.Content;
 using SimsEngine.Formats;
 using SimsEngine.Simulation;
+using SimsNative.Plugins;
 
 namespace SimsSimulation;
 
@@ -28,14 +29,14 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
         internal int StartedAtMils { get; } = startedAtMils;
         internal Func<SimulationWorld, XPerson, bool> Change { get; } = change;
         internal bool Grown { get; set; }
-        internal HashSet<short>? Guests { get; init; }
+        internal bool Performing { get; init; }
+        internal (string Adult, string Child)? Onlookers { get; init; }
+        internal HashSet<short> Guests { get; } = [];
         internal XPerson? Watching { get; init; }
     }
 
     private const string ChildSpin = "c2o-clotheschange";
     private const string AdultSpin = "a2o-clotheschange";
-    private const string ElderBirthday = "elder-birthday";
-    private const string ElderParty = "elder-party";
     private const int PartyReach = 7 * 16;
     private const short OutfitSwapEvent = 101;
     private readonly Dictionary<short, GrowingUp> growingUp = [];
@@ -80,16 +81,15 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
         return true;
     }
 
-    internal bool BeginGrowOld(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks,
-        bool afterAnimation = false)
+    internal bool BeginChangeLook(SimulationWorld world, XPerson person, PluginNewLook look, bool afterAnimation = false)
     {
         if (!PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) || PersonAgeCategory.IsPet(person) ||
             person[PersonData.IsGhost] != 0 || growingUp.ContainsKey(person.Id) || pendingStages.ContainsKey(person.Id))
             return false;
-        if (!WardrobeSuitService.CanGrowOld(world, person, headLooks)) return true;
+        if (!WardrobeSuitService.CanChangeLook(world, person, look.Heads)) return true;
         QueueLifeStage(world, person, new PendingStage(AdultSpin, false,
-            (lot, sim) => WardrobeSuitService.GrowOld(lot, sim, headLooks, bodyLooks, ChooseHead(sim, byHair: false)),
-            CurrentAnimation(person, afterAnimation)));
+            (lot, sim) => WardrobeSuitService.ChangeLook(lot, sim, look.Heads, look.Bodies, ChooseHead(sim, byHair: false)),
+            CurrentAnimation(person, afterAnimation), look));
         return false;
     }
 
@@ -101,7 +101,7 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
             unchecked((uint)(person.TypeRecord?.Key ?? 0)), byHair);
 
     private sealed record PendingStage(string Spin, bool Child, Func<SimulationWorld, XPerson, bool> Change,
-        AvatarAnimationPlayback? After = null);
+        AvatarAnimationPlayback? After = null, PluginNewLook? Look = null);
 
     private const string GrownUpSting = "sting_baby";
 
@@ -137,7 +137,7 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
 
     private bool BeginLifeStage(SimulationWorld world, XPerson person, PendingStage stage)
     {
-        var (spinName, child, change, after) = stage;
+        var (spinName, child, change, after, look) = stage;
         var animationOver = after is { EndReached: true } && ReferenceEquals(person.AnimationPlayback, after) &&
                             person[PersonData.Sitting] == 0 && person.CarryAnimationPlayback is null &&
                             person.NativeRoute is null && person.NativeRouteParents.Count == 0;
@@ -150,45 +150,48 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
         appliedSuits.Remove(person.Id);
         person.PresentationCharacter = null;
 
-        var party = !child ? Scene(spinName, ElderBirthday) : null;
-        if ((party ?? SpinClip(world, spinName)) is not { } clip)
+        var performance = look?.Animation is { } name ? Find(name) : null;
+        if ((performance ?? SpinClip(world, spinName)) is not { } clip)
             return change(world, person);
         var spin = new AvatarAnimationPlayback(clip, backwards: false, loop: false, startedAtMils: person.AnimatorMilliseconds)
         {
             Interruptible = false,
         };
-        growingUp[person.Id] = new GrowingUp(spin, person.AnimatorMilliseconds, change) { Guests = party is not null ? [] : null };
+        growingUp[person.Id] = new GrowingUp(spin, person.AnimatorMilliseconds, change)
+        {
+            Performing = performance is not null, Onlookers = performance is not null ? look!.Onlookers : null
+        };
         person.AnimationPlayback = spin;
         person.NativeOutfitTransitionActive = true;
         if (child) world.PlaySoundEvent?.Invoke(GrownUpSting, person.Id, false, false);
         return true;
     }
 
-    private AvatarAnimationClip? Scene(string source, string scene) =>
-        PerformanceScenes.Clips(AvatarAnimations.GetCatalog(gameRoot, registry), scene).GetValueOrDefault(source);
+    private AvatarAnimationClip? Find(string animation) =>
+        AvatarAnimations.GetCatalog(gameRoot, registry).GetValueOrDefault(animation);
 
-    private void Celebrate(SimulationWorld world, XPerson elder, HashSet<short> guests)
+    private void Gather(SimulationWorld world, XPerson star, (string Adult, string Child) onlookers, HashSet<short> guests)
     {
         short Room(XPerson sim) => world.RoomAtTile(sim.Position.X >> 4, sim.Position.Y >> 4, sim.Position.Height);
         foreach (var guest in world.WalkOrder.OfType<XPerson>().ToArray())
         {
-            if (guest == elder || guests.Contains(guest.Id) || PersonAgeCategory.IsPet(guest) || guest.Position.Height != elder.Position.Height ||
-                guest[PersonData.FamilyNumber] != elder[PersonData.FamilyNumber] || guest[PersonData.PersonType] != 0 ||
+            if (guest == star || guests.Contains(guest.Id) || PersonAgeCategory.IsPet(guest) || guest.Position.Height != star.Position.Height ||
+                guest[PersonData.FamilyNumber] != star[PersonData.FamilyNumber] || guest[PersonData.PersonType] != 0 ||
                 guest[PersonData.IsGhost] != 0 || guest[ObjectData.Hidden] != 0 || guest[PersonData.IsPersonAtWorkSchool] != 0 ||
                 guest[PersonData.Sitting] != 0 || guest[PersonData.IsSwimming] != 0 || guest.Motives[(int)Motive.SleepState] < 0 ||
-                guest.NaturalDeathCaption is not null || guest.Farewell is not null ||
+                guest.NaturalDeathCaption is not null || guest.SceneMember is not null ||
                 guest.CarryAnimationPlayback is not null ||
-                Math.Abs(guest.Position.X - elder.Position.X) > PartyReach || Math.Abs(guest.Position.Y - elder.Position.Y) > PartyReach ||
-                Room(guest) != Room(elder) || growingUp.ContainsKey(guest.Id) || pendingStages.ContainsKey(guest.Id) ||
+                Math.Abs(guest.Position.X - star.Position.X) > PartyReach || Math.Abs(guest.Position.Y - star.Position.Y) > PartyReach ||
+                Room(guest) != Room(star) || growingUp.ContainsKey(guest.Id) || pendingStages.ContainsKey(guest.Id) ||
                 transitions.ContainsKey(guest.Id) || !world.IsFreeToCelebrate(guest) ||
-                Scene(PersonAgeCategory.IsChild(guest) ? "c2o-happy-clap" : "a2o-happy-clap", ElderParty) is not { } clip)
+                Find(PersonAgeCategory.IsChild(guest) ? onlookers.Child : onlookers.Adult) is not { } clip)
                 continue;
             guests.Add(guest.Id);
             var cheer = new AvatarAnimationPlayback(clip, backwards: false, loop: false, startedAtMils: guest.AnimatorMilliseconds)
             {
                 Interruptible = false,
             };
-            growingUp[guest.Id] = new GrowingUp(cheer, guest.AnimatorMilliseconds, (_, _) => false) { Watching = elder };
+            growingUp[guest.Id] = new GrowingUp(cheer, guest.AnimatorMilliseconds, (_, _) => false) { Watching = star };
             guest.AnimationPlayback = cheer;
             guest.NativeOutfitTransitionActive = true;
         }
@@ -223,7 +226,7 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
             growing.Grown = true;
             var changed = growing.Change(world, person);
             if (changed && !growing.Spin.EndReached &&
-                growing.Guests is null && !growing.Spin.Clip.Name.Equals(AdultSpin, StringComparison.OrdinalIgnoreCase) &&
+                !growing.Performing && !growing.Spin.Clip.Name.Equals(AdultSpin, StringComparison.OrdinalIgnoreCase) &&
                 SpinClip(world, AdultSpin) is { } adultClip)
             {
                 var adultSpin = new AvatarAnimationPlayback(adultClip, backwards: false, loop: false, startedAtMils: growing.StartedAtMils)
@@ -236,7 +239,7 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
                 person.AnimationPlayback = adultSpin;
             }
         }
-        if (growing is { Grown: true, Guests: { } guests } && !growing.Spin.EndReached) Celebrate(world, person, guests);
+        if (growing is { Grown: true, Onlookers: { } onlookers } && !growing.Spin.EndReached) Gather(world, person, onlookers, growing.Guests);
         if (growing.Spin.EndReached)
         {
             growing.Spin.EventQueue.Clear();

@@ -665,6 +665,7 @@ internal sealed partial class LiveController
                     }
                 });
                 audio.Spatial = (owner, panned, zoom) => SpatialMix(owner, panned, zoom);
+                audio.VoiceEffects = name => _clientPlugins?.CreateVoiceEffect(name);
                 audio.SetAmbientMasterVolume(LoadAmbientVolume());
                 _audio = audio;
                 if (LoadLoopURL(Content) is { } loop)
@@ -916,6 +917,7 @@ internal sealed partial class LiveController
                     }
                 });
                 audio.Spatial = (owner, panned, zoom) => SpatialMix(owner, panned, zoom);
+                audio.VoiceEffects = name => _clientPlugins?.CreateVoiceEffect(name);
                 audio.SetAmbientMasterVolume(LoadAmbientVolume());
                 _audio = audio;
             }

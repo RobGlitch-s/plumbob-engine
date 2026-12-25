@@ -63,7 +63,7 @@ public static class InteractionTestEvaluator
             person.TypeRecord?.Key is int first && first != 0 && other.TypeRecord?.Key is int second && second != 0 &&
             world.AreRelatives?.Invoke(unchecked((uint)first), unchecked((uint)second)) == true)
             eligible = false;
-        if (eligible && target is XPerson { Farewell: { RefusesPleas: true } farewell } && target == farewell.Reaper)
+        if (eligible && target.SceneMember is { Reserved: true })
             eligible = false;
         if (eligible && autonomy && world.RestrictStray(person) && world.IsInteriorRoom(target.RoomWord84))
             eligible = false;

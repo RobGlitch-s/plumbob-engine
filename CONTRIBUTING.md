@@ -39,6 +39,8 @@ dotnet test native/SimsEngine.Tests/SimsEngine.Tests.csproj -c Release -p:Enable
 
 Use the [Plumbob Engine UI guide](native/SimsPluginApi/PlumbobUI.md) to build classic windows in C# or JSON. The [Savings Goal example](native/Examples/SavingsGoal) shows both in one pack.
 
+The [guide to Sims in a pack](native/SimsPluginApi/Sims.md) shows how to change the way Sims move, speak and look, add an age to Create a Sim, and stage a scene. The [Generations pack](native/Plugins/Generations) is built with it.
+
 Packs built only on the [plugin SDK](native/SimsPluginApi) can use any license.
 
 ## Find your way around

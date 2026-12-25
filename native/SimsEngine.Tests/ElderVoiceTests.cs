@@ -19,7 +19,7 @@ public sealed class ElderVoiceTests
         for (int i = 0; i < rate * .8; i++)
             samples[2 * i + channel] = .25f * MathF.Sin(i * MathF.Tau * frequency / rate);
         var mixer = new AudioMixer();
-        mixer.Set(77, new AudioMixer.Voice(samples) { ElderVoice = new ElderVoiceFilter() });
+        mixer.Set(77, new AudioMixer.Voice(samples) { Effect = GenerationsPack.Voice() });
         var output = new float[samples.Length];
         mixer.MixAccumulate(output, rate);
         int cycles = 0;
@@ -53,7 +53,7 @@ public sealed class ElderVoiceTests
         for (int i = 0; i < rate; i++)
             samples[2 * i] = .25f * MathF.Sin(i * MathF.Tau * frequency / rate);
 
-        var filter = new ElderVoiceFilter();
+        var filter = GenerationsPack.Voice();
         float peak = 0, previous = 0;
         int cycles = 0;
         for (int i = 0; i < rate * .65; i++)
@@ -82,7 +82,7 @@ public sealed class ElderVoiceTests
         var samples = new float[frames * 2];
         samples[0] = samples[^2] = .5f;
         var mixer = new AudioMixer();
-        mixer.Set(12, new AudioMixer.Voice(samples) { ElderVoice = new ElderVoiceFilter() });
+        mixer.Set(12, new AudioMixer.Voice(samples) { Effect = GenerationsPack.Voice() });
         var output = new float[samples.Length];
         mixer.MixAccumulate(output, frames);
         Assert.True(output[0] > .4f);
@@ -95,7 +95,7 @@ public sealed class ElderVoiceTests
     {
         var samples = Enumerable.Range(0, 4096).Select(i => .22f * MathF.Sin(i * .07f)).ToArray();
         var mixer = new AudioMixer();
-        var elder = new AudioMixer.Voice(samples) { ElderVoice = new ElderVoiceFilter() };
+        var elder = new AudioMixer.Voice(samples) { Effect = GenerationsPack.Voice() };
         mixer.Set(1, elder);
         var actual = new float[samples.Length];
         mixer.MixAccumulate(actual, 512);
@@ -107,7 +107,7 @@ public sealed class ElderVoiceTests
         mixer.Update(1, (ref AudioMixer.Voice voice) => voice.Paused = false);
         mixer.MixAccumulate(actual.AsSpan(1024), 1536);
         var expected = new float[samples.Length];
-        mixer.Set(3, new AudioMixer.Voice(samples) { ElderVoice = new ElderVoiceFilter() });
+        mixer.Set(3, new AudioMixer.Voice(samples) { Effect = GenerationsPack.Voice() });
         mixer.MixAccumulate(expected, samples.Length / 2);
         Assert.Equal(expected, actual);
     }
@@ -122,7 +122,7 @@ public sealed class ElderVoiceTests
         for (int i = 0; i < frames; i++)
             samples[2 * i] = samples[2 * i + 1] = .25f * MathF.Sin(2 * MathF.PI * frequency * i / frames);
         var mixer = new AudioMixer();
-        mixer.Set(77, new AudioMixer.Voice(samples) { ElderVoice = new ElderVoiceFilter() });
+        mixer.Set(77, new AudioMixer.Voice(samples) { Effect = GenerationsPack.Voice() });
         var output = new float[samples.Length];
         mixer.MixAccumulate(output, frames);
         Assert.InRange(Math.Sqrt(output.Sum(x => x * x) / samples.Sum(x => x * x)), .90, 1.12);
@@ -134,7 +134,8 @@ public sealed class ElderVoiceTests
         var world = new SimulationWorld();
         foreach (short id in new short[] { 1, 2 })
         {
-            var sim = new XPerson(id, PrimitiveTestWorld.Definition()) { ElderMotion = id == 1 };
+            var sim = new XPerson(id, PrimitiveTestWorld.Definition()) ;
+            if (id == 1) GenerationsPack.MakeElder(sim);
             sim[PersonData.PersonAge] = 27;
             world.Objects[id] = sim;
         }
@@ -151,7 +152,7 @@ public sealed class ElderVoiceTests
             events.Clear();
             Assert.True(audio.PlayForSimulationObject("vox_joker", 1, true, true));
             Assert.Equal(sigh.Voice, Assert.Single(events, e => e.Command == AudioEvent.AudioCommand.Stop).Voice);
-            Assert.True(Assert.Single(events, e => e.Command == AudioEvent.AudioCommand.Play).ElderVoice);
+            Assert.Equal("local.generations/elder", Assert.Single(events, e => e.Command == AudioEvent.AudioCommand.Play).VoiceEffect);
             events.Clear();
             Assert.True(audio.PlayForSimulationObject("vox_joker", 2, true, true));
             Assert.True(audio.PlayForSimulationObject("vox_talk_neutral", 1, true, true));
@@ -167,7 +168,8 @@ public sealed class ElderVoiceTests
     public void OnlyTheElderSpeakingInThisWorldGetsVoiceColor()
     {
         var world = new SimulationWorld();
-        var elder = new XPerson(1, PrimitiveTestWorld.Definition()) { ElderMotion = true };
+        var elder = new XPerson(1, PrimitiveTestWorld.Definition());
+        GenerationsPack.MakeElder(elder);
         var friend = new XPerson(2, PrimitiveTestWorld.Definition());
         elder[PersonData.PersonAge] = friend[PersonData.PersonAge] = 27;
         world.Objects[1] = elder;
@@ -183,19 +185,16 @@ public sealed class ElderVoiceTests
             {
                 events.Clear();
                 Assert.True(audio.PlayForSimulationObject(name, id, true, true));
-                return Assert.Single(events, e => e.Command == AudioEvent.AudioCommand.Play).ElderVoice;
+                return Assert.Single(events, e => e.Command == AudioEvent.AudioCommand.Play).VoiceEffect == "local.generations/elder";
             }
             Assert.True(Elder(1));
             Assert.False(Elder(2));
             Assert.True(Elder(1, "vox_laugh_giggle"));
             Assert.False(Elder(2, "vox_laugh_giggle"));
             Assert.False(Elder(1, "ui_click"));
-            elder[PersonData.PersonAge] = 9;
+            elder.Manner = null;
             Assert.False(Elder(1));
-            elder[PersonData.PersonAge] = 27;
-            elder[PersonData.Gender] = 3;
-            Assert.False(Elder(1));
-            elder[PersonData.Gender] = 1;
+            GenerationsPack.MakeElder(elder);
             Assert.True(Elder(1));
             audio.Reset();
             Assert.False(Elder(1));
@@ -204,6 +203,25 @@ public sealed class ElderVoiceTests
         {
             folder.Delete(true);
         }
+    }
+
+    private sealed class Broken : SimsNative.Plugins.IPluginVoiceEffect
+    {
+        public void Read(float[] source, double position, int frames, out float left, out float right) =>
+            throw new InvalidOperationException("broken");
+    }
+
+    [Fact]
+    public void ABrokenVoiceEffectFallsBackToTheSimsOwnVoice()
+    {
+        var samples = Enumerable.Range(0, 800).Select(i => .2f * MathF.Sin(i * .07f)).ToArray();
+        var mixer = new AudioMixer();
+        mixer.Set(1, new AudioMixer.Voice(samples) { Effect = new Broken() });
+        var output = new float[samples.Length];
+        mixer.MixAccumulate(output, samples.Length / 2);
+        Assert.Equal(samples[2..^2], output[2..^2]);
+        Assert.Equal("broken", mixer.TakeEffectError()!.Message);
+        Assert.Null(mixer.TakeEffectError());
     }
 
     [Theory]
@@ -227,7 +245,7 @@ public sealed class ElderVoiceTests
             mixer.Set(77, new AudioMixer.Voice(samples)
             {
                 PitchScale = rate,
-                ElderVoice = processed ? new ElderVoiceFilter() : null,
+                Effect = processed ? GenerationsPack.Voice() : null,
                 Paused = true
             });
             mixer.MixAccumulate(output, 100);

@@ -45,7 +45,7 @@ public sealed partial class GenerationsE2ETests
             var elder = server.World!.WalkOrder.OfType<XPerson>().Single(person => person[PersonData.FamilyNumber] == family);
             Assert.False(PersonAgeCategory.IsChild(elder));
             Host(server, aging: false).Tick(15);
-            Assert.True(elder.ElderMotion);
+            Assert.NotNull(elder.Manner);
             var stored = People(server, profile)[unchecked((uint)elder.TypeRecord!.Key)];
             Assert.True(stored.Elder);
             Assert.Equal(56, stored.Days);
@@ -83,7 +83,7 @@ public sealed partial class GenerationsE2ETests
         Assert.Empty(Menu());
         server.HandleJson("cheat", new { code = "age -10000" });
         server.HandleJson("cheat", new { code = "age 60" });
-        for (var tick = 0; tick < 3000 && elder.WalkingLean == 0; tick++) Step();
+        for (var tick = 0; tick < 3000 && elder.Manner is null; tick++) Step();
         var entries = Menu();
         Assert.Equal(["tale", "hug", "juggle", "dance"], entries.Take(4));
         Assert.Contains("f-height", entries);
@@ -297,7 +297,7 @@ public sealed partial class GenerationsE2ETests
         }
 
         var dialogs = new List<string>();
-        for (var step = 0; step < 300 && (PersonAgeCategory.IsChild(child) || WardrobeSuitService.CanGrowOld(world, adult, ElderHeads)); step++)
+        for (var step = 0; step < 300 && (PersonAgeCategory.IsChild(child) || WardrobeSuitService.CanChangeLook(world, adult, ElderHeads)); step++)
         {
             server.BatchRun(30);
             Answer(server, world, dialogs);
@@ -305,7 +305,7 @@ public sealed partial class GenerationsE2ETests
         }
 
         Assert.False(PersonAgeCategory.IsChild(child), string.Join(" | ", dialogs.Distinct()));
-        Assert.False(WardrobeSuitService.CanGrowOld(world, adult, ElderHeads));
+        Assert.False(WardrobeSuitService.CanChangeLook(world, adult, ElderHeads));
         Assert.Equal([("sting_baby", child.Id)], stings.Where(sting => sting.Owner == child.Id || sting.Owner == adult.Id));
 
         using var audio = E2EHarness.CreateAudioSession(gameDir);
@@ -352,7 +352,7 @@ public sealed partial class GenerationsE2ETests
                     if (sim.NativeRoute is null && sim.Position != spot with { X = (short)(spot.X + x), Y = (short)(spot.Y + y) })
                         world.SetObjectPosition(sim, spot with { X = (short)(spot.X + x), Y = (short)(spot.Y + y) });
             }
-            grownDuring |= performing && !WardrobeSuitService.CanGrowOld(world, star, ElderHeads);
+            grownDuring |= performing && !WardrobeSuitService.CanChangeLook(world, star, ElderHeads);
             finished = grownDuring && family.All(sim => !sim.NativeOutfitTransitionActive);
         }
         Assert.True(finished, string.Join(" | ", clips) + string.Join(" | ", dialogs));
@@ -383,7 +383,7 @@ public sealed partial class GenerationsE2ETests
         adults[1][PersonData.JobType] = 0;
         foreach (var adult in adults)
         {
-            Assert.True(WardrobeSuitService.CanGrowOld(world, adult, looks));
+            Assert.True(WardrobeSuitService.CanChangeLook(world, adult, looks));
             Assert.True(server.HandleJson("selectSim", new { objectID = adult.Id }).GetProperty("ok").GetBoolean());
             Assert.True(server.HandleJson("cheat", new { code = "age -10000" }).GetProperty("ok").GetBoolean());
             Assert.True(server.HandleJson("cheat", new { code = adult == adults[0] ? "age 60" : "age 500" }).GetProperty("ok").GetBoolean());
@@ -396,13 +396,13 @@ public sealed partial class GenerationsE2ETests
             Answer(server, world, dialogs);
             host.Tick(update += 30);
         }
-        for (var step = 0; step < 200 && adults.Any(adult => adult.NativeOutfitTransitionActive || WardrobeSuitService.CanGrowOld(world, adult, looks)); step++) Step();
+        for (var step = 0; step < 200 && adults.Any(adult => adult.NativeOutfitTransitionActive || WardrobeSuitService.CanChangeLook(world, adult, looks)); step++) Step();
         Step();
 
         var people = People(server, profile);
         Assert.All(adults, adult =>
         {
-            Assert.False(WardrobeSuitService.CanGrowOld(world, adult, looks), string.Join(" | ", dialogs.Distinct()));
+            Assert.False(WardrobeSuitService.CanChangeLook(world, adult, looks), string.Join(" | ", dialogs.Distinct()));
             Assert.True(people[unchecked((uint)adult.TypeRecord!.Key)].Elder);
             Assert.Equal(27, adult[PersonData.PersonAge]);
         });
@@ -412,8 +412,8 @@ public sealed partial class GenerationsE2ETests
         Assert.Equal(0, adults[0][PersonData.JobType]);
         Assert.True(retired.Pension > 0);
         Assert.Equal(0, people[unchecked((uint)adults[1].TypeRecord!.Key)].Pension);
-        Assert.Equal(0.8f, adults[0].WalkingPace);
-        Assert.Equal(MathF.PI / 18, adults[0].WalkingLean, 5);
+        Assert.Equal(0.8f, adults[0].Manner!.Pace);
+        Assert.Equal(MathF.PI / 18, adults[0].Manner!.Lean, 5);
 
         var night = world[SimulationGlobal.DaysRunning];
         var funds = world.FamilyBudget!.ReadFamilyBudget();
@@ -580,7 +580,7 @@ public sealed partial class GenerationsE2ETests
         bool Changed() => age switch
         {
             13 => !PersonAgeCategory.IsChild(star),
-            _ => !WardrobeSuitService.CanGrowOld(world, star, looks)
+            _ => !WardrobeSuitService.CanChangeLook(world, star, looks)
         };
         bool Slice() => world.WalkOrder.Any(item => unchecked((uint)(item.TypeRecord?.Key ?? 0)) == sliceGuid);
         for (var attempt = 0; attempt < 4 && !clips.Any(clip => clip.Contains("blowout")); attempt++)
@@ -692,8 +692,8 @@ public sealed partial class GenerationsE2ETests
         host.Tick(update);
         server.HandleJson("cheat", new { code = "age -10000" });
         server.HandleJson("cheat", new { code = "age 60" });
-        for (var tick = 0; tick < 3000 && (actor.WalkingLean == 0 || family.Any(sim => sim.NativeOutfitTransitionActive)); tick++) Step();
-        Assert.True(actor.WalkingLean > 0);
+        for (var tick = 0; tick < 3000 && (actor.Manner is null || family.Any(sim => sim.NativeOutfitTransitionActive)); tick++) Step();
+        Assert.NotNull(actor.Manner);
         return (actor, Step);
     }
 

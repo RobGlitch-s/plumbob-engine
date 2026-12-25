@@ -1,14 +1,13 @@
 using System.Numerics;
-using MeshPart = SimsSimulation.AvatarSceneGeometry.Part;
-using Vertex = SimsSimulation.SceneExporter.Vertex;
+using SimsNative.Plugins;
 
-namespace SimsSimulation;
+namespace Local.Generations;
 
 internal static class SunHat
 {
     private const int Sides = 20, Straw = 128, Band = 24;
 
-    internal static MeshPart Build(Vector3[] crown, bool wide, Func<string, (int Width, int Height, byte[] Pixels)> read)
+    internal static PluginMesh Build(Vector3[] crown, bool wide, Func<string, PluginImage> read)
     {
         var top = crown.Max(v => v.X);
         float minY = crown.Min(v => v.Y), maxY = crown.Max(v => v.Y), minZ = crown.Min(v => v.Z), maxZ = crown.Max(v => v.Z);
@@ -26,34 +25,34 @@ internal static class SunHat
         rings.Add((Loop(1.03f, brim * .85f, -.166f), .43f));
         rings.Add((Loop(1.03f, brim, -.178f), .475f));
 
-        var vertices = new List<Vertex>();
+        var vertices = new List<PluginVertex>();
         const float strawShare = Straw / (float)(Straw + Band);
         for (var r = 1; r < rings.Count; r++)
             for (var i = 0; i < Sides; i++)
             {
-                Vertex Straws(int ring, int side, float flip)
+                PluginVertex Straws(int ring, int side, float flip)
                 {
                     var angle = side * MathF.Tau / Sides;
                     var p = rings[ring].Points[side % Sides];
                     var n = Normal(ring, side % Sides) * flip;
-                    return new(p.X - (flip < 0 ? .006f : 0), p.Y, p.Z, .5f + MathF.Sin(angle) * rings[ring].Ring,
-                        (.5f - MathF.Cos(angle) * rings[ring].Ring) * strawShare, n.X, n.Y, n.Z);
+                    return new(new(p.X - (flip < 0 ? .006f : 0), p.Y, p.Z), new(.5f + MathF.Sin(angle) * rings[ring].Ring,
+                        (.5f - MathF.Cos(angle) * rings[ring].Ring) * strawShare), n);
                 }
                 Quad(Straws(r - 1, i, 1), Straws(r - 1, i + 1, 1), Straws(r, i + 1, 1), Straws(r, i, 1));
                 if (r > under) Quad(Straws(r, i, -1), Straws(r, i + 1, -1), Straws(r - 1, i + 1, -1), Straws(r - 1, i, -1));
             }
         for (var i = 0; i < Sides; i++)
         {
-            Vertex Flower(Vector3[] loop, int side, float down)
+            PluginVertex Flower(Vector3[] loop, int side, float down)
             {
                 var angle = side * MathF.Tau / Sides;
                 var p = loop[side % Sides];
-                return new(p.X, p.Y, p.Z, side / (float)Sides, strawShare + (.03f + .94f * down) * (1 - strawShare),
-                    .15f, MathF.Sin(angle), MathF.Cos(angle));
+                return new(p, new(side / (float)Sides, strawShare + (.03f + .94f * down) * (1 - strawShare)),
+                    new(.15f, MathF.Sin(angle), MathF.Cos(angle)));
             }
             Quad(Flower(band.Upper, i, 0), Flower(band.Upper, i + 1, 0), Flower(band.Lower, i + 1, 1), Flower(band.Lower, i, 1));
         }
-        return new(Paint(read), "ParadiseSunHat", "rgba", Straw, Straw + Band, [.. vertices]);
+        return new(new(Straw, Straw + Band, Paint(read)), [.. vertices]);
 
         Vector3[] Loop(float reach, float extra, float up)
         {
@@ -80,10 +79,10 @@ internal static class SunHat
             return Vector3.Normalize(Vector3.UnitX * MathF.Max(flat, .001f) - outward * slope.X);
         }
 
-        void Quad(Vertex a, Vertex b, Vertex c, Vertex d) => vertices.AddRange([a, b, c, a, c, d]);
+        void Quad(PluginVertex a, PluginVertex b, PluginVertex c, PluginVertex d) => vertices.AddRange([a, b, c, a, c, d]);
     }
 
-    private static byte[] Paint(Func<string, (int Width, int Height, byte[] Pixels)> read)
+    private static byte[] Paint(Func<string, PluginImage> read)
     {
         var straw = read("CGardener_MA_Hat_Unleashed.bmp");
         var lei = read("lei.bmp");
@@ -95,7 +94,7 @@ internal static class SunHat
                 if (y < Straw)
                 {
                     var from = (Math.Min(y, 116) * straw.Width + x) * 4;
-                    for (var c = 0; c < 3; c++) pixels[target + c] = (byte)Math.Min(255, straw.Pixels[from + c] * (1.12f + .06f * c));
+                    for (var c = 0; c < 3; c++) pixels[target + c] = (byte)Math.Min(255, straw.Rgba[from + c] * (1.12f + .06f * c));
                 }
                 else
                 {
@@ -103,8 +102,8 @@ internal static class SunHat
                     var reach = 63f - (y - Straw) * 23f / Band;
                     int u = Math.Clamp((int)(64 + MathF.Sin(angle) * reach), 0, 127), v = Math.Clamp((int)(64 - MathF.Cos(angle) * reach), 0, 127);
                     var from = (v * lei.Width + u) * 4;
-                    var blank = lei.Pixels[from] > 248 && lei.Pixels[from + 1] > 248 && lei.Pixels[from + 2] > 248;
-                    for (var c = 0; c < 3; c++) pixels[target + c] = blank ? new byte[] { 38, 72, 34 }[c] : lei.Pixels[from + c];
+                    var blank = lei.Rgba[from] > 248 && lei.Rgba[from + 1] > 248 && lei.Rgba[from + 2] > 248;
+                    for (var c = 0; c < 3; c++) pixels[target + c] = blank ? new byte[] { 38, 72, 34 }[c] : lei.Rgba[from + c];
                 }
                 pixels[target + 3] = 255;
             }

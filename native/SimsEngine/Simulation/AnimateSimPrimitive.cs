@@ -146,7 +146,7 @@ public static class AnimateSimPrimitive
                 if (!backwards)
                 {
                     primaryClip = PairedAnimation.Resolve(person, primaryClip);
-                    if (person.ElderMotion && person.ElderPerformance is { } perform) primaryClip = perform(person, primaryClip);
+                    if (person.Manner is { } manner) primaryClip = manner.Perform(person, primaryClip);
                 }
                 var primaryPlayback = new AvatarAnimationPlayback(primaryClip, backwards, loop: false,
                     startedAtMils: person.AnimatorMilliseconds)

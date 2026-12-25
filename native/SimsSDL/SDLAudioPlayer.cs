@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using NLayer;
+using SimsNative.Plugins;
 
 namespace SimsSDL;
 
@@ -18,7 +19,7 @@ internal sealed class AudioMixer
         public bool Outdoors;
         public float LowLeft;
         public float LowRight;
-        public ElderVoiceFilter? ElderVoice;
+        public IPluginVoiceEffect? Effect;
 
         public readonly int Frame => (int)FramePosition;
 
@@ -57,6 +58,7 @@ internal sealed class AudioMixer
     private readonly Lock _lock = new();
     private readonly Dictionary<long, Voice> _voices = new();
     private readonly List<long> _ended = [];
+    private Exception? _effectError;
     private readonly List<long> _activeKeys = [];
     private float _muffleGain = 1f;
     private float _muffleCoefficient = 1f;
@@ -176,6 +178,8 @@ internal sealed class AudioMixer
         }
     }
 
+    public Exception? TakeEffectError() => Interlocked.Exchange(ref _effectError, null);
+
     public List<long> TakeEnded()
     {
         lock (_lock)
@@ -227,7 +231,7 @@ internal sealed class AudioMixer
                     ? Math.Clamp(voice.PitchScale, 0.0625, 4.0)
                     : 1.0;
 
-                if (voice.ElderVoice is null && Math.Abs(step - 1.0) < 1e-6 &&
+                if (voice.Effect is null && Math.Abs(step - 1.0) < 1e-6 &&
                     Math.Abs(voice.FramePosition - Math.Floor(voice.FramePosition)) < 1e-6)
                 {
                     int frame = (int)voice.FramePosition;
@@ -307,9 +311,13 @@ internal sealed class AudioMixer
                         }
 
                         float sL, sR;
-                        if (voice.ElderVoice is { } elder)
+                        if (voice.Effect is { } effect)
                         {
-                            elder.Read(source, pos, total, out sL, out sR);
+                            try { effect.Read(source, pos, total, out sL, out sR); }
+                            catch (Exception error)
+                            {
+                                (voice.Effect, _effectError, sL, sR) = (null, error, 0, 0);
+                            }
                         }
                         else
                         {
@@ -460,6 +468,7 @@ public sealed class SDLAudioPlayer : IDisposable
     private int _disposed;
 
     public Action<long>? Ended { get; set; }
+    public Func<string, IPluginVoiceEffect?>? VoiceEffects { get; set; }
     public Func<int, bool, bool, (float Pan, float Gain)>? Spatial { get; set; }
 
     public unsafe SDLAudioPlayer(string session)
@@ -644,8 +653,7 @@ public sealed class SDLAudioPlayer : IDisposable
 
                 _events[id] = evt;
                 var voice = new AudioMixer.Voice(clip);
-                if (evt.ElderVoice && evt.Group == "VOX" && evt.Loop != true && evt.OwnerID > 0)
-                    voice.ElderVoice = new ElderVoiceFilter();
+                if (evt.VoiceEffect is { } effect && evt.Loop != true) voice.Effect = VoiceEffects?.Invoke(effect);
                 voice.Apply(Settings(evt));
                 _mixer.Set(id, voice);
                 break;
@@ -853,6 +861,7 @@ public sealed class SDLAudioPlayer : IDisposable
 
     public void Poll()
     {
+        if (_mixer.TakeEffectError() is { } failed) AppLog.Warn($"A voice effect stopped: {failed.Message}");
         foreach (long id in _mixer.TakeEnded())
         {
             if (_events.Remove(id))
