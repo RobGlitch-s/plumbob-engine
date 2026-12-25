@@ -736,6 +736,22 @@ public sealed class SavedLotObjectLoaderTests
         Assert.True(world.SavedExecutionStacks.ContainsKey(10));
     }
 
+    [InstalledFact]
+    public void CountersResetByChangedCodeStillMeetAtTheCorner()
+    {
+        var game = TestGameLocator.Locate();
+        Assert.NotNull(game);
+        var lot = Path.Combine(game, "UserData", "Houses", "House05.iff");
+        TestGameLocator.RequireFile(lot);
+
+        var world = SimsSimulation.WorldBootstrap.Load(game, lot).World;
+
+        var counters = world.WalkOrder.Where(item => item.TypeRecord?.Key == unchecked((int)0x91767A36)).ToArray();
+        Assert.Equal(4, counters.Length);
+        var corner = Assert.Single(counters, item => item[ObjectData.Graphic] == 1);
+        Assert.Equal((16, 30), (corner.Position.X >> 4, corner.Position.Y >> 4));
+    }
+
     [Fact]
     public void RestoreRejectsAnUnresolvedLotDefinitionWithItsObjectAndGuid()
     {

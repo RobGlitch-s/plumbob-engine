@@ -325,7 +325,7 @@ internal static class ObjectCatalog
         catch (Exception error) when (error is ResourceFormatException or InvalidDataException or ArgumentException or OverflowException) { return null; }
     }
 
-    private static IReadOnlyList<string>? LoadCatalogRatingStrings(string? game, byte language)
+    internal static IReadOnlyList<string>? LoadCatalogRatingStrings(string? game, byte language)
     {
         if (string.IsNullOrEmpty(game)) return null;
         foreach (var folder in new[] { Path.Combine(game, "GameData"), game })

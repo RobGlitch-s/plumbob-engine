@@ -311,6 +311,430 @@ flows = {
         snapshot after-rink-buy
         quit
     """,
+    "lighting-plants": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        cheat motherlode
+        waitfor quiet
+        key f2
+        control Buy: Decorative
+        waitfor catalog 300
+        control Buy: Three
+        waitfor catalog 300
+        catalogitem Rug
+        centerground 17 29
+        moveground 17 29
+        waitfor placement valid 120
+        clickgroundcenter 17 29
+        waitfor placed 1 1200
+        waitfor built 180
+        key f1
+        key p
+        ui off
+        cursor off
+        timesweep 600 600 60
+        key end
+        key end
+        key =
+        key =
+        centre Plant - Floor
+        wait 60
+        shot {shots}/lighting-plants-plant.png
+        centre Rug
+        wait 60
+        shot {shots}/lighting-plants-rug.png
+        quit
+    """,
+    "hover-highlight": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        cursor off
+        timesweep 1380 1380 60
+        wait 60
+        centre Fridge
+        wait 20
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-1-none.png
+        hoverobject Fridge
+        waitfor lit 120
+        shot {shots}/hover-highlight-2-fridge.png
+        hoversim 0
+        waitfor lit 120
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-3-sim-none.png
+        hoversim 1
+        waitfor lit 120
+        shot {shots}/hover-highlight-3-sim.png
+        clickobject Fridge
+        waitfor menu 600
+        waitfor lit 60
+        move 40 40
+        wait 20
+        shot {shots}/hover-highlight-4-menu.png
+        key escape
+        centre Sofa
+        wait 20
+        shot {shots}/hover-highlight-5-sofa-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-6-sofa.png
+        key f2
+        wait 30
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-7-buy-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-7-buy.png
+        key f1
+        wait 30
+        zoom far
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-8-far-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-8-far.png
+        zoom near
+        key .
+        waitfor quiet
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-9-turned-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-9-turned.png
+        move 5 5
+        waitfor unlit 120
+        quit
+    """,
+    "hover-highlight-day": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        cursor off
+        timesweep 720 720 60
+        wait 60
+        centre Fridge
+        wait 20
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-day-1-none.png
+        hoverobject Fridge
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-2-fridge.png
+        hoversim 0
+        waitfor lit 120
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-day-3-sim-none.png
+        hoversim 1
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-3-sim.png
+        clickobject Fridge
+        waitfor menu 600
+        waitfor lit 60
+        move 40 40
+        wait 20
+        shot {shots}/hover-highlight-day-4-menu.png
+        key escape
+        centre Sofa
+        wait 20
+        shot {shots}/hover-highlight-day-5-sofa-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-6-sofa.png
+        key f2
+        wait 30
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-day-7-buy-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-7-buy.png
+        key f1
+        wait 30
+        zoom far
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-day-8-far-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-8-far.png
+        zoom near
+        key .
+        waitfor quiet
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-day-9-turned-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-day-9-turned.png
+        move 5 5
+        waitfor unlit 120
+        quit
+    """,
+    "hover-highlight-lighting": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        cursor off
+        timesweep 1380 1380 60
+        wait 60
+        centre Fridge
+        wait 20
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-1-none.png
+        hoverobject Fridge
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-2-fridge.png
+        hoversim 0
+        waitfor lit 120
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-3-sim-none.png
+        hoversim 1
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-3-sim.png
+        clickobject Fridge
+        waitfor menu 600
+        waitfor lit 60
+        move 40 40
+        wait 20
+        shot {shots}/hover-highlight-lighting-4-menu.png
+        key escape
+        centre Sofa
+        wait 20
+        shot {shots}/hover-highlight-lighting-5-sofa-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-6-sofa.png
+        key f2
+        wait 30
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-7-buy-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-7-buy.png
+        key f1
+        wait 30
+        zoom far
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-lighting-8-far-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-8-far.png
+        zoom near
+        key .
+        waitfor quiet
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-lighting-9-turned-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-9-turned.png
+        move 5 5
+        waitfor unlit 120
+        quit
+    """,
+    "hover-highlight-lighting-day": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        cursor off
+        timesweep 720 720 60
+        wait 60
+        centre Fridge
+        wait 20
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-day-1-none.png
+        hoverobject Fridge
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-2-fridge.png
+        hoversim 0
+        waitfor lit 120
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-day-3-sim-none.png
+        hoversim 1
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-3-sim.png
+        clickobject Fridge
+        waitfor menu 600
+        waitfor lit 60
+        move 40 40
+        wait 20
+        shot {shots}/hover-highlight-lighting-day-4-menu.png
+        key escape
+        centre Sofa
+        wait 20
+        shot {shots}/hover-highlight-lighting-day-5-sofa-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-6-sofa.png
+        key f2
+        wait 30
+        move 5 600
+        waitfor unlit 120
+        shot {shots}/hover-highlight-lighting-day-7-buy-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-7-buy.png
+        key f1
+        wait 30
+        zoom far
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-lighting-day-8-far-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-8-far.png
+        zoom near
+        key .
+        waitfor quiet
+        wait 60
+        centre Sofa
+        move 5 600
+        waitfor unlit 120
+        wait 20
+        shot {shots}/hover-highlight-lighting-day-9-turned-none.png
+        hoverobject Sofa
+        waitfor lit 120
+        shot {shots}/hover-highlight-lighting-day-9-turned.png
+        move 5 5
+        waitfor unlit 120
+        quit
+    """,
+    "wide-window": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f3
+        centerground 22 36
+        wait 30
+        control Walls and fences
+        waitfor catalog 120
+        control Wall Tool —
+        control Walls up
+        wait 40
+        move 470 305
+        waitfor cursor 120
+        press 470 305
+        dragmove 650 395
+        dragmove 950 545
+        wait 20
+        release 950 545
+        waitfor built 300
+        wait 40
+        control Windows
+        waitfor catalog 120
+        control Search catalog
+        type Corporate Plate Glass
+        wait 40
+        key enter
+        waitfor catalog 300
+        wait 20
+        move 660 330
+        waitfor placement valid 180
+        click 660 330
+        waitfor built 300
+        wait 30
+        key escape
+        move 200 400
+        zoom near
+        centerground 22 36
+        wait 40
+        shot {shots}/window-0.png
+        key ,
+        waitfor scene 200
+        wait 40
+        centerground 22 36
+        wait 30
+        shot {shots}/window-1.png
+        key ,
+        waitfor scene 200
+        wait 40
+        centerground 22 36
+        wait 30
+        shot {shots}/window-2.png
+        key ,
+        waitfor scene 200
+        wait 40
+        centerground 22 36
+        wait 30
+        shot {shots}/window-3.png
+        quit
+    """,
+    "cursor-availability": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        centre Fridge
+        wait 20
+        hoverobject Fridge
+        waitfor pointer LiveObjectAvail 120
+        shot {shots}/cursor-availability-1-fridge.png
+        hoverobject Table - End
+        waitfor pointer LiveObjectUnavail 120
+        waitfor unlit 60
+        shot {shots}/cursor-availability-2-table.png
+        hoverobject Fridge
+        waitfor pointer LiveObjectAvail 120
+        hoversim 1
+        waitfor pointer LivePerson 120
+        hoversim 0
+        waitfor pointer LivePerson 120
+        hoverobject Sofa
+        waitfor pointer LiveObjectAvail 120
+        move 500 350
+        waitfor pointer LiveNothing 120
+        centerground 2 2
+        wait 60
+        shot {shots}/cursor-availability-3-corner.png
+        move 580 60
+        waitfor pointer LiveObjectUnavail 120
+        key f2
+        centre Sofa
+        wait 30
+        hoverobject Sofa
+        waitfor pointer SimsMove 120
+        quit
+    """,
     "lighting-views": """
         autodismiss
         waitfor lot
@@ -1104,6 +1528,15 @@ flows = {
         move 310 870
         wait 60
         shot {shots}/search-energy-hover.png
+        key delete
+        type comfort
+        wait 45
+        hover Antique Four-Poster Bed
+        waitfor popup 120
+        shot {shots}/search-comfort-popup.png
+        hover Search catalog
+        wait 20
+        shot {shots}/search-comfort-dismissed.png
         move 515 402
         key delete
         type Hot Date energy
@@ -1123,6 +1556,8 @@ flows = {
         key delete
         type Windsor Door
         wait 10
+        hover Windsor Door
+        waitfor popup 120
         shot {shots}/search-windsor.png
         control Windsor Door
         waitfor catalog 300
@@ -1149,6 +1584,9 @@ flows = {
         type hardwood
         wait 10
         shot {shots}/search-hardwood.png
+        hover hardwood
+        waitfor popup 120
+        shot {shots}/search-hardwood-popup.png
         key enter
         waitfor catalog 300
         move 854 606
@@ -4527,7 +4965,7 @@ def run(name, work):
             return "Seasons trust timed out after 30s"
         if trust.returncode != 0:
             return f"Seasons trust failed: {trust.stderr[-400:]}"
-    if name in ("foundation-house", "perf-play", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-shadow", "lighting-views", "basement-house", "basement"):
+    if name in ("foundation-house", "perf-play", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-shadow", "lighting-views", "hover-highlight-lighting", "hover-highlight-lighting-day", "lighting-plants", "basement-house", "basement"):
         packs = work / "packs"
         shutil.copytree(root / "packs/lighting", packs / "lighting")
         arguments += ["--packs", str(packs)]
@@ -4628,7 +5066,7 @@ quit
         start += ["--zoom", "far", "--width", "1280", "--height", "958"]
     if name == "shadow-stability":
         start += ["--width", "1280", "--height", "958", "--zoom", "near"]
-    if name in ("ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-paint", "foundation-slope"):
+    if name in ("ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "wide-window", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-paint", "foundation-slope"):
         start += ["--width", "1280", "--height", "958"]
     if name in ("ui-small","ui-large"):
         start += ["--width","1280","--height","958","--scale", "1.65" if name == "ui-small" else "3.1"]

@@ -341,6 +341,8 @@ internal sealed partial class LiveController
         _pendingMoveClearRevision = null;
         _pendingBuildCursor = null;
         _editableObjects = [];
+        _pendingHover = null;
+        ResetHoverHighlight();
         _placedObjectMeta.Clear();
         _pendingSaleRequests.Clear();
         _pendingDisposePreviewRequest = null;

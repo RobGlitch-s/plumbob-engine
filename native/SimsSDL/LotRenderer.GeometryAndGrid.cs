@@ -839,48 +839,6 @@ public sealed partial class LotRenderer
         AppendQuad(vertices, left, top, iTop, iLeft, color);
     }
 
-    private static void AppendUnplaceableSymbol(
-        List<TerrainVertex> vertices,
-        Vector2 top,
-        Vector2 right,
-        Vector2 bottom,
-        Vector2 left,
-        Vector4 color)
-    {
-        Vector2 center = (top + right + bottom + left) * 0.25f;
-        const int segments = 16;
-        const float outerRadius = 12.5f;
-        const float innerRadius = 9.5f;
-
-        for (int i = 0; i < segments; i++)
-        {
-            float a0 = i * (MathF.PI * 2f / segments);
-            float a1 = (i + 1) * (MathF.PI * 2f / segments);
-            var d0 = new Vector2(MathF.Cos(a0), MathF.Sin(a0));
-            var d1 = new Vector2(MathF.Cos(a1), MathF.Sin(a1));
-
-            Vector2 o0 = center + d0 * outerRadius;
-            Vector2 o1 = center + d1 * outerRadius;
-            Vector2 i0 = center + d0 * innerRadius;
-            Vector2 i1 = center + d1 * innerRadius;
-
-            vertices.Add(new TerrainVertex { Position = o0, Color = color });
-            vertices.Add(new TerrainVertex { Position = o1, Color = color });
-            vertices.Add(new TerrainVertex { Position = i1, Color = color });
-            vertices.Add(new TerrainVertex { Position = i1, Color = color });
-            vertices.Add(new TerrainVertex { Position = i0, Color = color });
-            vertices.Add(new TerrainVertex { Position = o0, Color = color });
-        }
-
-        float slash = innerRadius * 0.78f;
-        AppendEdgeQuad(
-            vertices,
-            center + new Vector2(-slash, -slash),
-            center + new Vector2(slash, slash),
-            1.6f,
-            color);
-    }
-
     private void SetPlacement(
         TerrainVertex[] vertices,
         PlacementPreview.GhostData? ghost = null,
@@ -1185,17 +1143,12 @@ public sealed partial class LotRenderer
         var lower = new List<TerrainVertex>(diamonds.Count * 24);
         var upper = new List<TerrainVertex>();
         var yellow = new Vector4(1f, 1f, 0f, 1f);
-        var red = new Vector4(1f, 0f, 0f, 1f);
         int selectedLevel = Scene.SelectedLevel;
 
         foreach (PlacementPreview.TileDiamond diamond in diamonds)
         {
             List<TerrainVertex> target = LotScene.Elevation(diamond.Level) > LotScene.Elevation(selectedLevel) ? upper : lower;
             AppendDiamondOutline(target, diamond.Top, diamond.Right, diamond.Bottom, diamond.Left, 0.14f, yellow);
-            if (!preview.Valid)
-            {
-                AppendUnplaceableSymbol(target, diamond.Top, diamond.Right, diamond.Bottom, diamond.Left, red);
-            }
         }
 
         TerrainVertex[] lowerVertices = lower.ToArray();
@@ -1490,6 +1443,7 @@ public sealed partial class LotRenderer
         int split = previewing ? Math.Min(Overlay.Count, Math.Max(0, PreviewPlacement!.Value.Index + 1)) : Overlay.Count;
         GPUBuffer? overlayBatchBuffer = PrepareOverlayBatch(command, split);
         bool needsPluginPasses = HasActiveRenderPasses && Viewport(canvas) is not null;
+        bool lightsNeighbors = needsPluginPasses && LightsNeighborLots;
         bool needsCensor = DrawsLot && Scene?.CensorRects is { Count: > 0 } && Viewport(canvas) is not null;
         bool useMsaa = msaaColor is not null
             && msaaDepth is not null
@@ -1519,6 +1473,9 @@ public sealed partial class LotRenderer
             if (DrawsLot)
             {
                 EncodeLot(pass, command, canvas, passSamples, deferTranslucentAvatars: needsPluginPasses);
+                if (!needsPluginPasses) EncodeHighlight(pass, command, canvas, passSamples);
+                if (lightsNeighbors && Viewport(canvas) is { } neighborViewport)
+                    EncodeNeighborLots(pass, command, neighborViewport, canvas, passSamples);
             }
 
             if (needsPluginPasses && Viewport(canvas) is { } viewport)
@@ -1527,9 +1484,10 @@ public sealed partial class LotRenderer
                 pass = 0;
 
                 EncodePluginRenderStages(command, color, depth, viewport, canvas);
-                if (HasTranslucentAvatars())
+                if (HasTranslucentAvatars() || HighlightedObjects.Count > 0)
                 {
                     pass = BeginPass(command, color, depth, clearColor: false, clearDepth: false);
+                    EncodeHighlight(pass, command, canvas, SDL_GPU_SAMPLECOUNT_1);
                     EncodeTranslucentAvatars(pass, command, canvas, SDL_GPU_SAMPLECOUNT_1);
                     if (Scene?.CensorRects is { Count: > 0 })
                     {
@@ -1549,7 +1507,7 @@ public sealed partial class LotRenderer
 
                 if (pass == 0)
                 {
-                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes() || (Scene is { } overlayScene && DrawsNeighborLots(overlayScene));
+                    bool needOverlayDepth = previewing || HasOpaqueIndicatorMeshes() || (Scene is { } overlayScene && (lightsNeighbors ? DrawsNeighborWindows(overlayScene) : DrawsNeighborLots(overlayScene)));
                     pass = BeginPass(
                         command,
                         color,
@@ -1586,7 +1544,9 @@ public sealed partial class LotRenderer
 
             if (DrawsLot && Viewport(canvas) is { } overlayViewport)
             {
-                EncodeNeighborLots(pass, command, overlayViewport, canvas, activePassSamples);
+                if (!lightsNeighbors)
+                    EncodeNeighborLots(pass, command, overlayViewport, canvas, activePassSamples);
+                EncodeNeighborWindows(pass, command, overlayViewport, canvas, activePassSamples);
                 EncodePostAmbientOverlaySprites(pass, command, overlayViewport, canvas, activePassSamples, includeIndicators: needsPluginPasses);
             }
             EncodeOverlayRuns(0, overlayBatchBuffer, pass, command, canvas, activePassSamples);

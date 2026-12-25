@@ -102,6 +102,8 @@ internal static class WallCatalogPage
         var items = entries.Select(item => new CatalogMaterial(item.Id, item.File, item.Name, item.Price)
         {
             Source = item.File == "global" ? null : item.ArtFile.Source,
+            Description = item.Description,
+            Preview = session => walls is not null ? WallpaperFlatPreview(walls, item.ArtFile, item.PatternSpriteId, session) : null,
             Thumbnail = session => Thumbnail(item, walls, session),
         }).ToList();
         return items.OrderBy(item => item.Id).ToArray();

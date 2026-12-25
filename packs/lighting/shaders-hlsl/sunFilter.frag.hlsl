@@ -6,8 +6,8 @@ struct SurfaceSample
     int cls;
 };
 
-static const int2 _829[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
-static const int2 _899[4] = { int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1) };
+static const int2 _845[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+static const int2 _915[4] = { int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1) };
 
 cbuffer Ambient : register(b0, space3)
 {
@@ -101,17 +101,17 @@ void accumPenumbra(float4 s, float spatialW, inout float3 minVal, inout float3 m
     minVal = min(minVal, s.xyz);
     maxVal = max(maxVal, s.xyz);
     float occ = max(max(1.0f - s.x, 1.0f - s.z), s.y);
-    bool _637 = occ > 0.00200000009499490261077880859375f;
-    bool _644;
-    if (_637)
+    bool _653 = occ > 0.00200000009499490261077880859375f;
+    bool _660;
+    if (_653)
     {
-        _644 = s.w > 0.001000000047497451305389404296875f;
+        _660 = s.w > 0.001000000047497451305389404296875f;
     }
     else
     {
-        _644 = _637;
+        _660 = _653;
     }
-    if (_644)
+    if (_660)
     {
         float w = occ * spatialW;
         penSum += (w * s.w);
@@ -186,23 +186,23 @@ SurfaceSample surfaceSampleAt(int2 pixel, bool hasLift, bool hasSimMask)
         float4 lift = liftMap.Load(int3(pixel, 0));
         if (lift.z > 0.5f)
         {
-            surface += float3(0.5f * lift.x, 0.5f * lift.x, lift.y);
+            surface += (float3(1.25f, 1.25f, 1.0f) * lift.y);
             key = (surface.x + surface.y) + (0.800000011920928955078125f * surface.z);
             cls = 2;
         }
         else
         {
-            bool _304 = !terrain;
-            bool _311;
-            if (_304)
+            bool _300 = !terrain;
+            bool _307;
+            if (_300)
             {
-                _311 = lift.z < (-0.00200000009499490261077880859375f);
+                _307 = lift.z < (-0.00200000009499490261077880859375f);
             }
             else
             {
-                _311 = _304;
+                _307 = _300;
             }
-            if (_311)
+            if (_307)
             {
                 s.soft = clamp(-lift.z, 0.0f, 1.0f);
             }
@@ -229,50 +229,50 @@ bool reconstructPlane(SurfaceSample c, SurfaceSample l, SurfaceSample r, Surface
 {
     outN = float3(0.0f, 0.0f, 1.0f);
     float maxStep = ((0.2800000011920928955078125f * spanPx) / max(scale, 0.3499999940395355224609375f)) + 0.07999999821186065673828125f;
-    bool _377 = l.cls == c.cls;
-    bool _388;
-    if (_377)
+    bool _373 = l.cls == c.cls;
+    bool _384;
+    if (_373)
     {
-        _388 = length(c.lot - l.lot) < maxStep;
+        _384 = length(c.lot - l.lot) < maxStep;
     }
     else
     {
-        _388 = _377;
+        _384 = _373;
     }
-    bool lOk = _388;
-    bool _394 = r.cls == c.cls;
-    bool _405;
-    if (_394)
+    bool lOk = _384;
+    bool _390 = r.cls == c.cls;
+    bool _401;
+    if (_390)
     {
-        _405 = length(r.lot - c.lot) < maxStep;
+        _401 = length(r.lot - c.lot) < maxStep;
     }
     else
     {
-        _405 = _394;
+        _401 = _390;
     }
-    bool rOk = _405;
-    bool _411 = u.cls == c.cls;
-    bool _422;
-    if (_411)
+    bool rOk = _401;
+    bool _407 = u.cls == c.cls;
+    bool _418;
+    if (_407)
     {
-        _422 = length(c.lot - u.lot) < maxStep;
+        _418 = length(c.lot - u.lot) < maxStep;
     }
     else
     {
-        _422 = _411;
+        _418 = _407;
     }
-    bool uOk = _422;
-    bool _428 = d.cls == c.cls;
-    bool _439;
-    if (_428)
+    bool uOk = _418;
+    bool _424 = d.cls == c.cls;
+    bool _435;
+    if (_424)
     {
-        _439 = length(d.lot - c.lot) < maxStep;
+        _435 = length(d.lot - c.lot) < maxStep;
     }
     else
     {
-        _439 = _428;
+        _435 = _424;
     }
-    bool dOk = _439;
+    bool dOk = _435;
     if (!(((lOk && rOk) && uOk) && dOk))
     {
         return false;
@@ -297,43 +297,57 @@ float effectiveDepthDelta(SurfaceSample here, SurfaceSample tap, bool isPlanar, 
 {
     float rawDz = abs(tap.z - here.z);
     float minSoft = min(here.soft, tap.soft);
-    bool _537;
+    bool _533;
     if (isPlanar)
     {
-        _537 = tap.cls == here.cls;
+        _533 = tap.cls == here.cls;
     }
     else
     {
-        _537 = isPlanar;
+        _533 = isPlanar;
     }
-    if (_537)
+    if (_533)
     {
         float planeDist = abs(dot(nLot, tap.lot - here.lot));
         float maxInPlane = (length(deltaPx) / (13.5f * max(scale, 0.25f))) + 0.119999997317790985107421875f;
         float excess3D = max(0.0f, length(tap.lot - here.lot) - maxInPlane);
         return ((planeDist * 2.150000095367431640625f) + (excess3D * 1.85000002384185791015625f)) * 27.7128124237060546875f;
     }
-    bool _581 = here.cls >= 1;
-    bool _587;
-    if (_581)
+    bool _577 = here.cls >= 1;
+    bool _583;
+    if (_577)
     {
-        _587 = tap.cls >= 1;
+        _583 = tap.cls >= 1;
     }
     else
     {
-        _587 = _581;
+        _583 = _577;
     }
-    bool snowVsTerrain = _587;
-    float _597;
+    bool snowVsTerrain = _583;
+    float _593;
     if ((tap.cls != here.cls) && (!snowVsTerrain))
     {
-        _597 = (1.64999997615814208984375f * localTol) * (1.0f - smoothstep(0.100000001490116119384765625f, 0.550000011920928955078125f, minSoft));
+        _593 = (1.64999997615814208984375f * localTol) * (1.0f - smoothstep(0.100000001490116119384765625f, 0.550000011920928955078125f, minSoft));
     }
     else
     {
-        _597 = 0.0f;
+        _593 = 0.0f;
     }
-    float clsPenalty = _597;
+    float clsPenalty = _593;
+    bool _612 = min(here.cls, tap.cls) == 0;
+    bool _621;
+    if (_612)
+    {
+        _621 = max(here.cls, tap.cls) == 2;
+    }
+    else
+    {
+        _621 = _612;
+    }
+    if (_621)
+    {
+        clsPenalty = 8.0f * localTol;
+    }
     return rawDz + clsPenalty;
 }
 
@@ -345,55 +359,55 @@ float ignFilter(float2 pixel)
 void frag_main()
 {
     int2 ip = int2(gl_FragCoord.xy);
-    uint _670_dummy_parameter;
-    int2 sunSize = int2(spvTextureSize(sunRawMap, uint(0), _670_dummy_parameter));
-    int2 sunLimit = max((sunSize - int2(1, 1)), int2(0, 0));
-    uint _680_dummy_parameter;
-    bool hasLift = int2(spvTextureSize(liftMap, uint(0), _680_dummy_parameter)).x > 1;
     uint _686_dummy_parameter;
-    bool hasSimMask = int2(spvTextureSize(simMaskMap, uint(0), _686_dummy_parameter)).x > 1;
-    float _693;
+    int2 sunSize = int2(spvTextureSize(sunRawMap, uint(0), _686_dummy_parameter));
+    int2 sunLimit = max((sunSize - int2(1, 1)), int2(0, 0));
+    uint _696_dummy_parameter;
+    bool hasLift = int2(spvTextureSize(liftMap, uint(0), _696_dummy_parameter)).x > 1;
+    uint _702_dummy_parameter;
+    bool hasSimMask = int2(spvTextureSize(simMaskMap, uint(0), _702_dummy_parameter)).x > 1;
+    float _709;
     if (ambient_extent.w > 0.5f)
     {
-        _693 = ambient_extent.w;
+        _709 = ambient_extent.w;
     }
     else
     {
-        _693 = 1.0f;
+        _709 = 1.0f;
     }
-    float ambScale = _693;
+    float ambScale = _709;
     float2 param = float2(ip);
     float param_1 = ambScale;
     float2 rawCenter = termPixel(param, param_1);
-    bool _713 = rawCenter.x >= (ambient_extent.x + ambScale);
-    bool _724;
-    if (!_713)
+    bool _729 = rawCenter.x >= (ambient_extent.x + ambScale);
+    bool _740;
+    if (!_729)
     {
-        _724 = rawCenter.y >= (ambient_extent.y + ambScale);
+        _740 = rawCenter.y >= (ambient_extent.y + ambScale);
     }
     else
     {
-        _724 = _713;
+        _740 = _729;
     }
-    bool _732;
-    if (!_724)
+    bool _748;
+    if (!_740)
     {
-        _732 = ambient_sunLot.w <= 0.0f;
+        _748 = ambient_sunLot.w <= 0.0f;
     }
     else
     {
-        _732 = _724;
+        _748 = _740;
     }
-    bool _739;
-    if (!_732)
+    bool _755;
+    if (!_748)
     {
-        _739 = ambient_params.z <= 0.001000000047497451305389404296875f;
+        _755 = ambient_params.z <= 0.001000000047497451305389404296875f;
     }
     else
     {
-        _739 = _732;
+        _755 = _748;
     }
-    if (_739)
+    if (_755)
     {
         color = float4(1.0f, 0.0f, 1.0f, 1.0f);
         return;
@@ -421,7 +435,7 @@ void frag_main()
     penW = param_7;
     for (int i = 0; i < 4; i++)
     {
-        float4 sIn = sunRawMap.Load(int3(clamp(ip + (_829[i] * rInner.xx), int2(0, 0), sunLimit), 0));
+        float4 sIn = sunRawMap.Load(int3(clamp(ip + (_845[i] * rInner.xx), int2(0, 0), sunLimit), 0));
         float4 param_8 = sIn;
         float param_9 = 1.10000002384185791015625f;
         float3 param_10 = minVal;
@@ -433,7 +447,7 @@ void frag_main()
         maxVal = param_11;
         penSum = param_12;
         penW = param_13;
-        float4 sOutC = sunRawMap.Load(int3(clamp(ip + (_829[i] * rOuter.xx), int2(0, 0), sunLimit), 0));
+        float4 sOutC = sunRawMap.Load(int3(clamp(ip + (_845[i] * rOuter.xx), int2(0, 0), sunLimit), 0));
         float4 param_14 = sOutC;
         float param_15 = 0.449999988079071044921875f;
         float3 param_16 = minVal;
@@ -445,7 +459,7 @@ void frag_main()
         maxVal = param_17;
         penSum = param_18;
         penW = param_19;
-        float4 sOutD = sunRawMap.Load(int3(clamp(ip + (_899[i] * rDiag.xx), int2(0, 0), sunLimit), 0));
+        float4 sOutD = sunRawMap.Load(int3(clamp(ip + (_915[i] * rDiag.xx), int2(0, 0), sunLimit), 0));
         float4 param_20 = sOutD;
         float param_21 = 0.449999988079071044921875f;
         float3 param_22 = minVal;
@@ -500,79 +514,79 @@ void frag_main()
     float param_46 = float(stepFull);
     float param_47 = scale;
     float3 param_48;
-    bool _1064 = reconstructPlane(param_41, param_42, param_43, param_44, param_45, param_46, param_47, param_48);
+    bool _1080 = reconstructPlane(param_41, param_42, param_43, param_44, param_45, param_46, param_47, param_48);
     float3 nLot = param_48;
-    bool isPlanar = _1064;
-    float _1070;
+    bool isPlanar = _1080;
+    float _1086;
     if (penW > 9.9999997473787516355514526367188e-05f)
     {
-        _1070 = clamp(penSum / penW, 0.039999999105930328369140625f, 1.0f);
+        _1086 = clamp(penSum / penW, 0.039999999105930328369140625f, 1.0f);
     }
     else
     {
-        _1070 = 0.2199999988079071044921875f;
+        _1086 = 0.2199999988079071044921875f;
     }
-    float localPenumbra = _1070;
+    float localPenumbra = _1086;
     float radTexels = clamp((1.4500000476837158203125f + (6.19999980926513671875f * localPenumbra)) * scaleInSun, 1.39999997615814208984375f, 8.80000019073486328125f);
     float tolerance = lerp(3.2000000476837158203125f, 8.5f, clamp((1.5f - ambient_view.z) / 1.0f, 0.0f, 1.0f));
-    bool _1109;
+    bool _1125;
     if (isPlanar)
     {
-        _1109 = here.cls >= 1;
+        _1125 = here.cls >= 1;
     }
     else
     {
-        _1109 = isPlanar;
+        _1125 = isPlanar;
     }
-    bool _1116;
-    if (_1109)
+    bool _1132;
+    if (_1125)
     {
-        _1116 = here.soft < 0.0199999995529651641845703125f;
+        _1132 = here.soft < 0.0199999995529651641845703125f;
     }
     else
     {
-        _1116 = _1109;
+        _1132 = _1125;
     }
-    bool openTerrainPlane = _1116;
+    bool openTerrainPlane = _1132;
     if (openTerrainPlane)
     {
         int rFull = int(ceil((radTexels + 1.0f) * ambScale));
         int rHalf = max(1, (rFull / 2));
         for (int i_1 = 0; (i_1 < 4) && openTerrainPlane; i_1++)
         {
-            int2 pC1 = clamp(fullCenter + (_829[i_1] * rHalf.xx), int2(0, 0), fullLimit);
-            int2 pC2 = clamp(fullCenter + (_829[i_1] * rFull.xx), int2(0, 0), fullLimit);
-            int2 pD1 = clamp(fullCenter + (_899[i_1] * rHalf.xx), int2(0, 0), fullLimit);
-            int2 pD2 = clamp(fullCenter + (_899[i_1] * rFull.xx), int2(0, 0), fullLimit);
-            bool _1194 = depthMap.Load(int3(pC1, 0)).x < 1.0f;
-            bool _1204;
-            if (!_1194)
+            int2 pC1 = clamp(fullCenter + (_845[i_1] * rHalf.xx), int2(0, 0), fullLimit);
+            int2 pC2 = clamp(fullCenter + (_845[i_1] * rFull.xx), int2(0, 0), fullLimit);
+            int2 pD1 = clamp(fullCenter + (_915[i_1] * rHalf.xx), int2(0, 0), fullLimit);
+            int2 pD2 = clamp(fullCenter + (_915[i_1] * rFull.xx), int2(0, 0), fullLimit);
+            bool _1210 = depthMap.Load(int3(pC1, 0)).x < 1.0f;
+            bool _1220;
+            if (!_1210)
             {
-                _1204 = depthMap.Load(int3(pC2, 0)).x < 1.0f;
+                _1220 = depthMap.Load(int3(pC2, 0)).x < 1.0f;
             }
             else
             {
-                _1204 = _1194;
+                _1220 = _1210;
             }
-            bool _1214;
-            if (!_1204)
+            bool _1230;
+            if (!_1220)
             {
-                _1214 = depthMap.Load(int3(pD1, 0)).x < 1.0f;
+                _1230 = depthMap.Load(int3(pD1, 0)).x < 1.0f;
             }
             else
             {
-                _1214 = _1204;
+                _1230 = _1220;
             }
-            bool _1224;
-            if (!_1214)
+            bool _1240;
+            if (!_1230)
             {
-                _1224 = depthMap.Load(int3(pD2, 0)).x < 1.0f;
+                _1240 = depthMap.Load(int3(pD2, 0)).x < 1.0f;
             }
             else
             {
-                _1224 = _1214;
+                _1240 = _1230;
             }
-            if (_1224)
+            if (_1240)
             {
                 openTerrainPlane = false;
                 break;
@@ -581,9 +595,9 @@ void frag_main()
             bool param_50 = hasLift;
             bool param_51 = false;
             SurfaceSample corner = surfaceSampleAt(param_49, param_50, param_51);
-            bool _1237 = corner.cls < 1;
-            bool _1262;
-            if (!_1237)
+            bool _1253 = corner.cls < 1;
+            bool _1278;
+            if (!_1253)
             {
                 SurfaceSample param_52 = here;
                 SurfaceSample param_53 = corner;
@@ -592,13 +606,13 @@ void frag_main()
                 float2 param_56 = float2(pD2 - fullCenter);
                 float param_57 = scale;
                 float param_58 = tolerance;
-                _1262 = effectiveDepthDelta(param_52, param_53, param_54, param_55, param_56, param_57, param_58) > (0.319999992847442626953125f * tolerance);
+                _1278 = effectiveDepthDelta(param_52, param_53, param_54, param_55, param_56, param_57, param_58) > (0.319999992847442626953125f * tolerance);
             }
             else
             {
-                _1262 = _1237;
+                _1278 = _1253;
             }
-            if (_1262)
+            if (_1278)
             {
                 openTerrainPlane = false;
             }

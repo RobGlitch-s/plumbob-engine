@@ -2,6 +2,12 @@ namespace SimsSDL;
 
 internal sealed partial class LiveController
 {
+    private void RefreshSearchHover()
+    {
+        if (Pointer is { } point && CanSample && !Ui.CheatConsole.Visible) Hover(point, _canvas);
+        else ShowCatalogPopup(null);
+    }
+
     private bool PressCatalogSearch(CGPoint point)
     {
         if (!CanSample || Ui.CheatConsole.Visible) return false;
@@ -19,6 +25,7 @@ internal sealed partial class LiveController
             {
                 if (search.Query.Length == 0) search.Close();
                 else search.ClearQuery();
+                RefreshSearchHover();
                 return true;
             }
             search.Press(local, LogicalCanvas, IsShiftHeld(), Ui.BuildMode);
@@ -31,6 +38,7 @@ internal sealed partial class LiveController
         if (search.ShowingResults && CatalogSearchOverlay.InGrid(local, grid))
         {
             if (search.Click(local, grid) is { } item) ChooseCatalogSample(item);
+            RefreshSearchHover();
             return true;
         }
         if (!search.Focused) return false;
@@ -54,11 +62,13 @@ internal sealed partial class LiveController
             if (key is Key.Character { Value: "z" or "x" } page)
             {
                 search.Page(CatalogSearchOverlay.Grid(LogicalCanvas), page.Value == "x" ? 1 : -1);
+                RefreshSearchHover();
                 return true;
             }
             if (key is not (Key.Delete or Key.Escape) || Ui.Buy.Selection.Target != null || Ui.Build.Selected != null
                 || Ui.Build.SelectedObjectGUID != null || Ui.Eyedropper.Active || _samplePage != null) return false;
             search.Close();
+            RefreshSearchHover();
             return true;
         }
         switch (key)
@@ -80,6 +90,7 @@ internal sealed partial class LiveController
                 search.Edit(key, IsShiftHeld(), IsCtrlHeld() || (SDL_GetModState() & SDL_KMOD_GUI) != 0);
                 break;
         }
+        RefreshSearchHover();
         return true;
     }
 }

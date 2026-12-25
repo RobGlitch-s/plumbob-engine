@@ -237,6 +237,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
                 _runningClockSeconds = overrideSec;
             else
                 _runningClockSeconds = (_runningClockSeconds + scene.DeltaSeconds) % 3600.0;
+            _context.SetBlackboardValue("seasons.clock", (float)_runningClockSeconds);
         }
 
         float seconds = scene.TimeOverrideSeconds ?? (float)_runningClockSeconds;

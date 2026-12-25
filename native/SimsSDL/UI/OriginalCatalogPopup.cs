@@ -12,6 +12,7 @@ public sealed class OriginalCatalogPopup
         public int Price { get; }
         public string Description { get; }
         public IReadOnlyList<string> Ratings { get; }
+        public string? Pack { get; }
         public bool IsFloorPreview { get; set; }
 
         public Item(
@@ -19,12 +20,14 @@ public sealed class OriginalCatalogPopup
             int price,
             string description,
             IReadOnlyList<string> ratings,
-            bool isFloorPreview = false)
+            bool isFloorPreview = false,
+            string? pack = null)
         {
             Name = name ?? throw new ArgumentNullException(nameof(name));
             Price = price;
             Description = description ?? throw new ArgumentNullException(nameof(description));
             Ratings = ratings ?? throw new ArgumentNullException(nameof(ratings));
+            Pack = pack;
             IsFloorPreview = isFloorPreview;
         }
 
@@ -36,6 +39,7 @@ public sealed class OriginalCatalogPopup
                 && Price == other.Price
                 && string.Equals(Description, other.Description, StringComparison.Ordinal)
                 && IsFloorPreview == other.IsFloorPreview
+                && string.Equals(Pack, other.Pack, StringComparison.Ordinal)
                 && Ratings.SequenceEqual(other.Ratings, StringComparer.Ordinal);
         }
 
@@ -48,6 +52,7 @@ public sealed class OriginalCatalogPopup
             hc.Add(Price);
             hc.Add(Description, StringComparer.Ordinal);
             hc.Add(IsFloorPreview);
+            hc.Add(Pack, StringComparer.Ordinal);
             foreach (string rating in Ratings)
             {
                 hc.Add(rating, StringComparer.Ordinal);
@@ -233,7 +238,7 @@ public sealed class OriginalCatalogPopup
                 _descriptionImages = descLines.ToArray();
             }
 
-            (byte R, byte G, byte B) ratingColor = (255, 255, 255);
+            (byte R, byte G, byte B) ratingColor = (0, 202, 57);
             var ratingLines = new List<OriginalGameplayOverlay.Image>();
             foreach (string rating in item.Ratings)
             {
@@ -241,6 +246,11 @@ public sealed class OriginalCatalogPopup
                 {
                     ratingLines.Add(OriginalGameplayOverlay.Text(line, _bodyFont, _device, ratingColor));
                 }
+            }
+            if (item.Pack is { } pack)
+            {
+                foreach (string line in _bodyFont.WrappedLines(pack, wrapWidth))
+                    ratingLines.Add(OriginalGameplayOverlay.Text(line, _bodyFont, _device, (255, 255, 255)));
             }
             _ratingImages = ratingLines.ToArray();
             _cachedItem = item;

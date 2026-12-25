@@ -7,10 +7,11 @@ public sealed class LightingPlugin : ISimsPlugin
 {
     private const string PanelId = "lighting-settings";
 
-    private const string LightingKey = "optIn.enabled";
-    private const string ShadowsKey = "optIn.shadows";
-    private const string AoKey = "optIn.ao";
-    private const string CycleKey = "optIn.cycle";
+    private const string LightingKey = "enabled";
+    private const string ShadowsKey = "shadows";
+    private const string AoKey = "ao";
+    private const string CycleKey = "cycle";
+    private const string ChoicePrefix = "optIn.";
 
     private IPluginContext _context = null!;
     private string? _publishedPanelSignature;
@@ -35,11 +36,12 @@ public sealed class LightingPlugin : ISimsPlugin
     public void OnTick(long update) => SyncState();
 
     private bool Flag(string key) =>
-        _context.NeighborhoodValues.TryGetValue(key, out var val)
-            && string.Equals(val, "on", StringComparison.OrdinalIgnoreCase);
+        (!_context.NeighborhoodValues.TryGetValue(ChoicePrefix + key, out var choice)
+            && !_context.NeighborhoodValues.TryGetValue(key, out choice))
+        || !string.Equals(choice, "off", StringComparison.OrdinalIgnoreCase);
 
     private void Toggle(string key) =>
-        _context.NeighborhoodValues[key] = Flag(key) ? "off" : "on";
+        _context.NeighborhoodValues[ChoicePrefix + key] = Flag(key) ? "off" : "on";
 
     public void OnPanelAction(string panelId, string action)
     {

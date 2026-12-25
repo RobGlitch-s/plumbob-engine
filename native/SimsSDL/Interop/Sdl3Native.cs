@@ -154,6 +154,7 @@ public static unsafe partial class Sdl3Native
     public const uint SDL_GPU_TEXTUREFORMAT_R8_UNORM = 2u;
     public const uint SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM = 4u;
     public const uint SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT = 0x1Du;
+    public const uint SDL_GPU_TEXTUREFORMAT_R32_FLOAT = 0x1Eu;
     public const uint SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB = 0x34u;
     public const uint SDL_GPU_TEXTUREFORMAT_D32_FLOAT = 0x3Cu;
 

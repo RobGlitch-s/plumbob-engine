@@ -15,7 +15,7 @@ Play the game you already own on Mac, Windows and Linux, with taller houses, new
 
 <img src=".github/assets/hero.jpg" alt="A two-story house in Plumbob Engine with drawn roofs, sunlight and shadows">
 
-<sub>Shown with drawn roofs and the optional Enhanced Lighting.</sub>
+<sub>Shown with drawn roofs and Enhanced Lighting.</sub>
 
 </div>
 
@@ -46,7 +46,7 @@ Plumbob Engine is a free, new engine for *The Sims 1*. It keeps the original art
 <td width="50%" valign="top"><img src=".github/assets/search.jpg" alt="Searching the catalog for chairs"><br><b>Find it fast</b><br>Search the whole catalog, or copy anything with the eyedropper.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src=".github/assets/lighting.jpg" alt="A house with its roof hidden, lit by the sun with shadows across the lawn"><br><b>See it in a new light</b><br>Optional sunlight, shadows and soft shading.</td>
+<td width="50%" valign="top"><img src=".github/assets/lighting.jpg" alt="A house with its roof hidden, lit by the sun with shadows across the lawn"><br><b>See it in a new light</b><br>Sunlight, shadows and soft shading.</td>
 <td width="50%" valign="top"><img src=".github/assets/seasons.jpg" alt="The same house covered in snow"><br><b>Play through the year</b><br>Four seasons with rain, falling leaves and snow.</td>
 </tr>
 </table>
@@ -115,8 +115,8 @@ Plumbob Engine is a free, new engine for *The Sims 1*. It keeps the original art
 
 | Feature | What it does | Where to find it |
 | :-- | :-- | :-- |
-| **Enhanced Lighting** | Sunlight, moonlight and lamps light your lot. *Off by default.* | **Options → Graphics → Enhanced Graphics** |
-| **Shadows, soft shading and day / night** | Three more effects you can add one at a time. *Off by default.* | Turn on **Enhanced Lighting** first |
+| **Enhanced Lighting** | Sunlight, moonlight and lamps light your lot. *On by default.* | **Options → Graphics → Enhanced Graphics** |
+| **Shadows, soft shading and day / night** | Three more effects you can switch one at a time. *On by default.* | **Options → Graphics → Enhanced Graphics** |
 | **Smooth Edges** | Cleaner outlines on objects, walls and floors when you zoom in. | **Options → Graphics → Sprite Quality** |
 | **Any window size** | Resize freely or play in fullscreen, including on wide and 4K screens. | `Alt+Enter` for fullscreen |
 | **UI Scale** | Bigger or smaller menus, with sharp text, icons and portraits. | `Ctrl/Cmd +` and `Ctrl/Cmd −` |

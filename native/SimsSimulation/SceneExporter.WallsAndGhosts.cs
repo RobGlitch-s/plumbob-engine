@@ -450,6 +450,41 @@ internal static partial class SceneExporter
             ? 0f
             : MathF.Max(0f, foundation.WallObjectLift((int)MathF.Floor(x), (int)MathF.Floor(y), direction, placement) - foundation.PointLift(x, y));
 
+    internal static IReadOnlyDictionary<ObjectPosition, float>? SharedGhostLift(
+        SimulationWorld world,
+        AnimationState state,
+        IReadOnlyList<XObject> members,
+        int cameraOrientation,
+        int lotSize)
+    {
+        if (members.Count < 2 || state.Kept is not Kept kept || kept.Heights.Length < Size * Size) return null;
+        var placed = members
+            .Where(member => member.Position is { X: >= 0, Y: >= 0 } && world.DiagonalMount(member, member.Position) == 0)
+            .ToArray();
+        if (placed.Length < 2) return null;
+
+        var activeLotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= Size ? world.Globals[23] : lotSize;
+        var camera = new LotCamera(cameraOrientation, activeLotSize, activeLotSize);
+        float Altitude(XObject member)
+        {
+            var x = member.Position.X / 16f;
+            var y = member.Position.Y / 16f;
+            var foundation = kept.StoryFoundation(member.Position.Height);
+            return ElevationAt(kept.Heights, kept.BaseHeight, x + 0.5f, y + 0.5f) + (foundation?.PointLift(x, y) ?? 0f) +
+                WallMountExtra(foundation, member[ObjectData.FlagField2], member[ObjectData.WallPlacementFlags],
+                    member[ObjectData.Direction], x, y);
+        }
+
+        var rear = placed
+            .OrderBy(member => EntityTransform.StoryBase(member.Position.Height))
+            .ThenBy(member => camera.DepthOrder(member.Position.X / 16f, member.Position.Y / 16f))
+            .First();
+        var shared = Altitude(rear);
+        var lifts = new Dictionary<ObjectPosition, float>();
+        foreach (var member in placed) lifts.TryAdd(member.Position, shared - Altitude(member));
+        return lifts;
+    }
+
     internal static bool TryBuildPlacementGhost(
         ObjectRegistry registry,
         SimulationWorld world,
@@ -461,7 +496,8 @@ internal static partial class SceneExporter
         int viewLevel,
         int cameraOrientation,
         int lotSize,
-        out object? ghost)
+        out object? ghost,
+        IReadOnlyDictionary<ObjectPosition, float>? lifts = null)
     {
         ghost = null;
         if (state.Revision != revision ||
@@ -492,7 +528,8 @@ internal static partial class SceneExporter
             new(tile.X / 16f, tile.Y / 16f,
                 EntityTransform.StoryBase(tile.Height) +
                 (ElevationAt(kept.Heights, kept.BaseHeight, tile.X / 16f + 0.5f, tile.Y / 16f + 0.5f) +
-                 (kept.StoryFoundation(tile.Height)?.PointLift(tile.X / 16f, tile.Y / 16f) ?? 0f)) / 40);
+                 (kept.StoryFoundation(tile.Height)?.PointLift(tile.X / 16f, tile.Y / 16f) ?? 0f) +
+                 (lifts?.GetValueOrDefault(tile) ?? 0f)) / 40);
 
         bool TryResolveSlotPosition(XObject container, int index, out Vector3 position)
         {

@@ -2193,6 +2193,17 @@ internal sealed partial class SimulationServer
                         if (ghostIds.Add(member.Id))
                             ghostEntities.Add(member);
                     }
+                    var ghostLift = !valid && !cursor
+                        ? SceneExporter.SharedGhostLift(current, animationState, members, cameraOrientation, LotWidth)
+                        : null;
+                    if (ghostLift is not null && ghostLift.Values.Any(lift => lift != 0f))
+                        tiles = members.Select(member => (object)new
+                        {
+                            x = member.Position.X >> 4,
+                            y = member.Position.Y >> 4,
+                            level = member.Position.Height,
+                            lift = ghostLift.GetValueOrDefault(member.Position),
+                        }).Distinct().ToArray();
                     var savedSlotChildren = new List<(XObject Child, ObjectPosition Position, short Direction, short ContainerId, short ParentId)>();
                     string? scenePath = null;
                     try
@@ -2247,7 +2258,7 @@ internal sealed partial class SimulationServer
                         }
                         else if (!cursor && (changedWalls is null || changedWalls.Count == 0) &&
                             SceneExporter.TryBuildPlacementGhost(registry, current, house, animationState, revision, sceneDir,
-                                ghostEntities, level, cameraOrientation, LotWidth, out ghost))
+                                ghostEntities, level, cameraOrientation, LotWidth, out ghost, ghostLift))
                         {
                             usedFastPath = true;
                         }
@@ -2263,7 +2274,9 @@ internal sealed partial class SimulationServer
                                 showLoweredPortals: true, raiseHoveredWalls: wallpaperBuildToolActive,
                                 externalSeasonsPresented: plugins?.PresentsExternalSeasons ?? false);
                             var referenceScenePath = Path.Combine(sceneDir, $"scene-{revision}.json");
-                            ghost = SceneExporter.PlacementGhost(scenePath, ghostIds, referenceScenePath);
+                            ghost = SceneExporter.PlacementGhost(scenePath, ghostIds, referenceScenePath,
+                                ghostLift is null ? null : ghostEntities.ToDictionary(entity => entity.Id,
+                                    entity => ghostLift.GetValueOrDefault(entity.Position)));
                             if (changedWalls is { Count: > 0 })
                                 wallPreview = SceneExporter.WallPaintGhost(scenePath, changedWalls, referenceScenePath);
                         }

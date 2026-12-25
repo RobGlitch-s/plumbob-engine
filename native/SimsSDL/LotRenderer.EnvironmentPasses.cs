@@ -938,11 +938,11 @@ public sealed partial class LotRenderer
         SimsSDL.Core.SceneViewport screenViewport,
         Vector2 screenCanvas)
     {
-        if (_surroundingsDecorations.Count == 0)
+        if (_surroundingsDecorations.Count == 0 && !DrawsNeighborLots(scene))
             return null;
 
         int orient = scene.CameraOrientation ?? 0;
-        if (!ReferenceEquals(_sceneryProjDecorations, _surroundingsDecorations) || _sceneryProjOrientation != orient)
+        if (!ReferenceEquals(_sceneryProjDecorations, _surroundingsDecorations) || _sceneryProjOrientation != orient || _sceneryProjNeighbors != _neighborLotsGeneration)
         {
             float minX = float.MaxValue;
             float minY = float.MaxValue;
@@ -971,6 +971,8 @@ public sealed partial class LotRenderer
                 if (ry + rh > maxY) maxY = ry + rh;
             }
 
+            AddNeighborLotBounds(scene, ref minX, ref minY, ref maxX, ref maxY);
+            _sceneryProjNeighbors = _neighborLotsGeneration;
             _sceneryProjDecorations = _surroundingsDecorations;
             _sceneryProjOrientation = orient;
             _cachedSceneryFullBounds = minX <= maxX
@@ -1046,11 +1048,11 @@ public sealed partial class LotRenderer
 
         int scW = (int)scCanvas.X;
         int scH = (int)scCanvas.Y;
-        var sceneryInputs = (scene.House, _surroundingsGeneration, scene.CameraOrientation, _surroundingsMargin, _surroundingsDecorations.Count, scViewport.Origin, scViewport.Scale, scW, scH);
+        var sceneryInputs = (scene.House, _surroundingsGeneration + ((long)_neighborLotsGeneration << 32), scene.CameraOrientation, _surroundingsMargin, _surroundingsDecorations.Count, scViewport.Origin, scViewport.Scale, scW, scH);
         if (_sceneryShadowKeyText is null || sceneryInputs != _sceneryShadowKeyInputs)
         {
             _sceneryShadowKeyInputs = sceneryInputs;
-            _sceneryShadowKeyText = $"{scene.House}:{_surroundingsGeneration}:{scene.CameraOrientation}:{_surroundingsMargin}:{_surroundingsDecorations.Count}:{scViewport.Origin.X:0.#},{scViewport.Origin.Y:0.#}:{scViewport.Scale:0.####}:{scW}x{scH}";
+            _sceneryShadowKeyText = $"{scene.House}:{_surroundingsGeneration}:{_neighborLotsGeneration}:{scene.CameraOrientation}:{_surroundingsMargin}:{_surroundingsDecorations.Count}:{scViewport.Origin.X:0.#},{scViewport.Origin.Y:0.#}:{scViewport.Scale:0.####}:{scW}x{scH}";
         }
         string key = _sceneryShadowKeyText;
         if (_sceneryShadowDepth is not null
@@ -1121,6 +1123,7 @@ public sealed partial class LotRenderer
                 1f);
             entries.Add((t0, t1, vert));
         }
+        AddNeighborLotShadowCasters(scene, scViewport, scCanvas, entries);
 
         var colorTarget = new SDL_GPUColorTargetInfo
         {
@@ -2850,6 +2853,7 @@ public sealed partial class LotRenderer
         hostSig = (hostSig ^ (uint)CharacterDetail) * 1099511628211UL;
         hostSig = (hostSig ^ (uint)EffectiveVisualZoom) * 1099511628211UL;
         hostSig = (hostSig ^ _uploadedIndoorHash) * 1099511628211UL;
+        hostSig = (hostSig ^ (uint)_neighborLotsGeneration) * 1099511628211UL;
         bool hasBuildOverlay = ShowsPlacement || ShowsGhost || ShowsBuildCursor || WallPaintPreview is not null;
 
         LotZoom curAssetZoom = AssetZoomForScale(viewport.Scale, EffectiveVisualZoom);

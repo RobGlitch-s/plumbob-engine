@@ -22,7 +22,7 @@ const int SHADOW_STEPS = 168;
 const float MAX_CASTER_HEIGHT = 10.5;
 const float WINDOW_SILL = 0.75;
 const float WINDOW_TOP = 2.35;
-const float MARCH_K = 0.020;
+const float MARCH_K = 0.036;
 
 float riseAt(vec2 pixel, float z) {
     float ground = groundAt(pixel);
@@ -1045,6 +1045,31 @@ float closeSpritePinholesDepth(ivec2 fullPx, float rawDepth, float scale, ivec2 
     return (bridge < 1.0 && rawDepth - bridge > 0.00035) ? bridge : rawDepth;
 }
 
+float spriteFlatness(vec2 pixel, float hereZ, float scale) {
+    float sxz = 0.0, sxx = 0.0;
+    float hxz = 0.0, hxx = 0.0;
+    for (int i = -3; i <= 3; i++) {
+        if (i == 0) continue;
+        float off = 2.0 * float(i);
+        vec4 v = positionAt(pixel + vec2(0.0, off * scale));
+        if (v.w < 0.25) {
+            float dz = lotPoint(v.xy, v.z / DEPTH_UNIT, false, ambient.frame.xy).z - hereZ;
+            float w = 1.0 - smoothstep(0.10, 0.18, abs(dz));
+            sxz += w * off * dz;
+            sxx += w * off * off;
+        }
+        vec4 h = positionAt(pixel + vec2(off * scale, 0.0));
+        if (h.w < 0.25) {
+            float dz = lotPoint(h.xy, h.z / DEPTH_UNIT, false, ambient.frame.xy).z - hereZ;
+            float w = 1.0 - smoothstep(0.10, 0.18, abs(dz));
+            hxz += w * off * dz;
+            hxx += w * off * off;
+        }
+    }
+    float slope = 40.0 * max(abs(sxz) / max(sxx, 8.0), abs(hxz) / max(hxx, 8.0));
+    return 1.0 - smoothstep(0.35, 0.70, slope);
+}
+
 void main() {
     float ambScale = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
     vec2 rawPx = termPixel(floor(gl_FragCoord.xy), ambScale);
@@ -1065,8 +1090,11 @@ void main() {
     const vec3 WORLD_UP = vec3(0.0, -0.8660254, 0.5);
     const vec3 WORLD_TOWARD = vec3(0.0, 0.5, 0.8660254);
     float scale = ambient.view.z;
+    vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
+    bool onSnow = lift.z > 0.5;
     float closedCentreDepth = builtMeshFace
         ? texelFetch(groundMap, fullPx, 0).r - 0.003 * ambient.view.w
+        : onSnow ? texelFetch(depthMap, fullPx, 0).r
         : closeSpritePinholesDepth(fullPx, texelFetch(depthMap, fullPx, 0).r, scale, limitPx);
     if (closedCentreDepth < 1.0) {
         centre.z = (0.62 - closedCentreDepth) / 0.003 * DEPTH_UNIT;
@@ -1076,8 +1104,6 @@ void main() {
     ivec2 vSize = textureSize(voxelMap, 0);
     bool hasVoxels = vSize.x > 1;
     int storiesCount = indoorStories();
-    vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
-    bool onSnow = lift.z > 0.5;
 
     vec3 hereSurf;
     vec2 horizN = vec2(0.0);
@@ -1092,7 +1118,7 @@ void main() {
     if (centre.w > 0.25 && lift.w <= 0.001) {
         float gKey = (0.62 - texelFetch(groundMap, fullPx, 0).r) / 0.003 + ambient.view.w;
         hereSurf = lotPoint(p.xy, gKey, true, ambient.frame.xy);
-        if (onSnow) hereSurf += vec3(0.5 * lift.x, 0.5 * lift.x, lift.y);
+        if (onSnow) hereSurf += vec3(1.25, 1.25, 1.0) * lift.y;
     } else {
         vec3 normal;
         vec3 nSurf;
@@ -1192,9 +1218,9 @@ void main() {
                 : riseAt(pixel, p.z);
         }
         float onGround = (1.0 - smoothstep(2.0, 6.0, riseHere))
-            * (centre.w > 0.25 ? 1.0 : smoothstep(0.45, 0.75, dot(nSurf, WORLD_UP)));
+            * (centre.w > 0.25 || riseHere >= 6.0 ? 1.0 : spriteFlatness(pixel, here.z, scale));
         if (onSnow) {
-            here += vec3(0.5 * lift.x, 0.5 * lift.x, lift.y);
+            here += vec3(1.25, 1.25, 1.0) * lift.y;
             onGround = 1.0;
         }
 

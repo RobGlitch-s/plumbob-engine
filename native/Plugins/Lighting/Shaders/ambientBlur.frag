@@ -31,7 +31,8 @@ SurfaceSample surfaceSampleAt(ivec2 pixel, bool hasLift, bool hasSimMask) {
     float depth = texelFetch(depthMap, pixel, 0).r;
     bool terrain = depth >= 1.0;
     float scale = max(ambient.view.z, 0.25);
-    if (terrain) {
+    vec4 lift = hasLift ? texelFetch(liftMap, pixel, 0) : vec4(0.0);
+    if (terrain && lift.z <= 0.5) {
         ivec2 lim = max(ivec2(ambient.extent.xy) - 1, ivec2(0));
         int s1 = max(1, int(round(scale * 0.55)));
         int s2 = max(2, int(round(scale * 1.15)));
@@ -63,9 +64,8 @@ SurfaceSample surfaceSampleAt(ivec2 pixel, bool hasLift, bool hasSimMask) {
     int cls = terrain ? 1 : 0;
 
     if (hasLift) {
-        vec4 lift = texelFetch(liftMap, pixel, 0);
         if (lift.z > 0.5) {
-            surface += vec3(0.5 * lift.x, 0.5 * lift.x, lift.y);
+            surface += vec3(1.25, 1.25, 1.0) * lift.y;
             key = surface.x + surface.y + 0.8 * surface.z;
             cls = 2;
         } else if (!terrain && lift.z < -0.002) {
@@ -118,6 +118,7 @@ float effectiveDepthDelta(SurfaceSample here, SurfaceSample tap, bool isPlanar, 
     float clsPenalty = (tap.cls != here.cls && !snowVsTerrain)
         ? 1.55 * localTol * (1.0 - smoothstep(0.10, 0.55, minSoft))
         : 0.0;
+    if (min(here.cls, tap.cls) == 0 && max(here.cls, tap.cls) == 2) clsPenalty = 8.0 * localTol;
     return rawDz + clsPenalty;
 }
 

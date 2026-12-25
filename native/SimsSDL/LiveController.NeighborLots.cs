@@ -5,7 +5,7 @@ namespace SimsSDL;
 // rendered one per frame, so the game does not stall. Set SIMS_NEIGHBOR_LOTS=0 to turn them off.
 internal sealed partial class LiveController
 {
-    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality);
+    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality, bool LiveShadows);
 
     private sealed class NeighborLotsBuild(NeighborLotsKey key, IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> jobs)
     {
@@ -13,6 +13,7 @@ internal sealed partial class LiveController
         public IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> Jobs { get; } = jobs;
         public List<LotThumbnailGenerator.NeighborLotImage> Images { get; } = [];
         public int Next { get; set; }
+        public IEnumerator<bool>? Windows { get; set; }
     }
 
     private NeighborLotsKey? _neighborLotsShown;
@@ -31,6 +32,7 @@ internal sealed partial class LiveController
     {
         if (NeighborLotsDisabled || !Ui.ShowsLot)
             return;
+        Renderer.NeighborMinutes = TimePreviewMinutes[_timePreviewIndex] ?? Ui.ClockMinutes;
         if (Renderer.Scene is not { LotWidth: int lotWidth, LotHeight: int lotHeight } scene || scene.House <= 0 || scene.House == 99)
             return;
 
@@ -52,7 +54,7 @@ internal sealed partial class LiveController
         }
 
         int quality = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.LotImpostors);
-        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality);
+        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows);
 
         // One picture per frame while a build is rendering.
         if (_neighborLotsRendering is { } rendering)
@@ -78,13 +80,13 @@ internal sealed partial class LiveController
             return;
         }
 
-        if (_neighborLotsCache.Keys.Any(k => k.House != key.House || k.Neighborhood != key.Neighborhood || k.Quality != key.Quality))
+        if (_neighborLotsCache.Keys.Any(k => k.House != key.House || k.Neighborhood != key.Neighborhood || k.Quality != key.Quality || k.LiveShadows != key.LiveShadows))
             _neighborLotsCache.Clear();
 
         if (EnsureLotThumbnailGenerator() is not { } generator)
             return;
 
-        if (_neighborLotsJobs is { } exported && exported.Key with { Quality = key.Quality } == key)
+        if (_neighborLotsJobs is { } exported && exported.Key with { Quality = key.Quality, LiveShadows = key.LiveShadows } == key)
         {
             _neighborLotsRendering = new NeighborLotsBuild(key, exported.Jobs);
             RenderNextNeighborLot(_neighborLotsRendering);
@@ -142,13 +144,30 @@ internal sealed partial class LiveController
             return;
         }
 
+        if (build.Windows is { } windows)
+        {
+            try
+            {
+                if (windows.MoveNext())
+                    return;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Neighbor lots: lighting windows failed: {ex.Message}");
+            }
+            build.Windows = null;
+        }
+
         if (build.Next < build.Jobs.Count)
         {
             var job = build.Jobs[build.Next++];
             try
             {
-                if (generator.RenderNeighborLot(job, build.Key.Quality) is { } image)
+                if (generator.RenderNeighborLot(job, build.Key.Quality, !build.Key.LiveShadows) is { } image)
+                {
                     build.Images.Add(image);
+                    build.Windows = generator.RenderNeighborWindows(job, image);
+                }
             }
             catch (Exception ex)
             {

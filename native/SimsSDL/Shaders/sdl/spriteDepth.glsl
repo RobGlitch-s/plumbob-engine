@@ -1,6 +1,9 @@
 #ifdef SURFACE_INFO
 #define SPRITE_OUT(c) inTint
 #define SPRITE_DEPTH(z) max(0.0, (z) - 0.00001)
+#elif defined(HIGHLIGHT)
+#define SPRITE_OUT(c) highlighted(c)
+#define SPRITE_DEPTH(z) max(0.0, (z) - 0.00001)
 #else
 #define SPRITE_OUT(c) (c)
 #define SPRITE_DEPTH(z) (z)
@@ -18,6 +21,18 @@ layout(location = 2) flat in vec4 inDepthInterval;
 layout(location = 3) flat in vec4 inAtlas;
 #endif
 layout(location = 0) out vec4 color;
+
+#ifdef HIGHLIGHT
+// kHiliteOffset in Sims.exe, added to the palette's display values.
+const float highlightOffset = 0.09;
+
+vec4 highlighted(vec4 c) {
+    vec3 lit = c.rgb / max(c.a, 1e-4);
+    vec3 srgb = mix(lit * 12.92, 1.055 * pow(max(lit, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lit));
+    srgb = clamp(srgb + highlightOffset, 0.0, 1.0);
+    return vec4(pow((srgb + 0.055) / 1.055, vec3(2.4)) * c.a, c.a);
+}
+#endif
 
 float colorDist(vec4 a, vec4 b) {
     vec3 pa = sqrt(max(a.rgb, vec3(0.0)));

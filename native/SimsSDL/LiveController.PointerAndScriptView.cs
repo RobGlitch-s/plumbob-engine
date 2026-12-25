@@ -2215,8 +2215,7 @@ internal sealed partial class LiveController
                 };
             }
             else if (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } tile
-                && (Renderer.Scene is not { LotWidth: int lw, LotHeight: int lh }
-                    || (tile.X >= 1 && tile.Y >= 1 && tile.X <= lw - 2 && tile.Y <= lh - 2))
+                && InsideLotEdge(tile)
                 && Send("groundMenu", new Dictionary<string, object?>
                 {
                     ["x"] = tile.PlacementX,
@@ -2525,11 +2524,7 @@ internal sealed partial class LiveController
                 {
                     Ui.Gameplay.HoveredPeopleTip = ("Eyedropper (E) — Hold to preview, release to copy", CatalogSearchOverlay.Dropper(LogicalCanvas));
                 }
-                else if (Ui.CatalogSearch.ShowingResults)
-                {
-                    Ui.Gameplay.HoveredPeopleTip = Ui.CatalogSearch.Tip(local, CatalogSearchOverlay.Grid(LogicalCanvas));
-                }
-                else if (Ui.BuildMode && Ui.Build.ToolTipAt(
+                else if (!Ui.CatalogSearch.ShowingResults && Ui.BuildMode && Ui.Build.ToolTipAt(
                         local,
                         LogicalCanvas,
                         canUndo: Ui.Gameplay.State?.CanUndo == true,
@@ -2537,7 +2532,7 @@ internal sealed partial class LiveController
                 {
                     Ui.Gameplay.HoveredPeopleTip = (buildTip.Text, buildTip.Rect);
                 }
-                else if (Ui.BuyMode && Ui.Buy.ToolTipAt(local, LogicalCanvas) is { } buyTip)
+                else if (!Ui.CatalogSearch.ShowingResults && Ui.BuyMode && Ui.Buy.ToolTipAt(local, LogicalCanvas) is { } buyTip)
                 {
                     Ui.Gameplay.HoveredPeopleTip = (buyTip.Text, buyTip.Rect);
                 }
@@ -2575,13 +2570,19 @@ internal sealed partial class LiveController
                 Ui.Gameplay.HoverInventory(local, LogicalCanvas);
             }
 
-            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose || Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults
+            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose
                 ? null
-                : Ui.BuyMode
-                    ? Ui.Buy.PopupAt(local, LogicalCanvas)
-                    : Ui.BuildMode
-                        ? Ui.Build.PopupAt(local, LogicalCanvas)
-                        : null;
+                : Ui.CatalogSearch.ShowingResults
+                    ? CanSample && !Ui.CheatConsole.Visible
+                        ? Ui.CatalogSearch.PopupAt(local, CatalogSearchOverlay.Grid(LogicalCanvas), Ui.Buy, Ui.Build)
+                        : null
+                    : Ui.CatalogSearch.Focused
+                        ? null
+                        : Ui.BuyMode
+                            ? Ui.Buy.PopupAt(local, LogicalCanvas)
+                            : Ui.BuildMode
+                                ? Ui.Build.PopupAt(local, LogicalCanvas)
+                                : null;
             ShowCatalogPopup(popup);
             if (strip is not null)
             {
@@ -2996,12 +2997,15 @@ internal sealed partial class LiveController
         _simulatorViewScrolling = scrolling;
     }
 
+    private bool PointsAtLot(CGPoint point) =>
+        Ui.ShowsLot && !Ui.OptionsMode && !Ui.HelpVisible && !Ui.Album.Visible && !Ui.Camera.Visible
+        && Ui.PieMenu is null && Ui.GameDialog is null && Ui.OutfitPicker is null && Ui.PluginPanel is null
+        && (IsLivePanelMinimized || Local(point).Y < LogicalCanvas.Height - 150)
+        && !OverPanelControls(point);
+
     private string CursorStem(CGPoint point)
     {
-        if (!Ui.ShowsLot || Ui.OptionsMode || Ui.HelpVisible || Ui.Album.Visible || Ui.Camera.Visible
-            || Ui.PieMenu is not null || Ui.GameDialog is not null || Ui.OutfitPicker is not null || Ui.PluginPanel is not null
-            || (!IsLivePanelMinimized && Local(point).Y >= LogicalCanvas.Height - 150)
-            || OverPanelControls(point))
+        if (!PointsAtLot(point))
         {
             return "Arrow";
         }
@@ -3037,6 +3041,11 @@ internal sealed partial class LiveController
 
         if (Renderer.ObjectAt(Simd(point), SimdCanvas) is not { } target)
         {
+            if (Renderer.GroundTileAt(Simd(point), SimdCanvas) is not { } tile || !InsideLotEdge(tile))
+            {
+                return "LiveObjectUnavail";
+            }
+
             int selectedGender = _lotSims.TryGetValue(_selectedSim, out LotSimInfo? selectedSimInfo)
                 ? selectedSimInfo.Gender
                 : (Ui.Gameplay.State?.Selected?.Gender ?? 0);
@@ -3053,8 +3062,12 @@ internal sealed partial class LiveController
             return (sim.Gender < 2 || sim.Guid == 0xFC697613u) ? "LivePerson" : "LivePet";
         }
 
-        return _simIDs.Contains(target) ? "LivePerson" : "LiveObjectAvail";
+        return _simIDs.Contains(target) ? "LivePerson" : ObjectCursor(target);
     }
+
+    private bool InsideLotEdge(GroundTile tile) =>
+        Renderer.Scene is not { LotWidth: int width, LotHeight: int height }
+        || (tile.X >= 1 && tile.Y >= 1 && tile.X <= width - 2 && tile.Y <= height - 2);
 
     public void Leave()
     {

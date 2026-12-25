@@ -52,7 +52,8 @@ internal static partial class SceneExporter
     internal static object? PlacementGhost(string scenePath, short objectId, string? referenceScenePath = null)
         => PlacementGhost(scenePath, new HashSet<short> { objectId }, referenceScenePath);
 
-    internal static object? PlacementGhost(string scenePath, IReadOnlySet<short> objectIds, string? referenceScenePath = null)
+    internal static object? PlacementGhost(string scenePath, IReadOnlySet<short> objectIds, string? referenceScenePath = null,
+        IReadOnlyDictionary<short, float>? lifts = null)
     {
         using var document = JsonDocument.Parse(SimsSimulation.InMemorySessionAssets.ReadAllBytes(scenePath));
         var source = document.RootElement;
@@ -75,9 +76,11 @@ internal static partial class SceneExporter
         var sourceTextures = source.GetProperty("textures").EnumerateArray().ToArray();
         var textures = new JsonArray(requiredTextures.Select(index => JsonNode.Parse(sourceTextures[index].GetRawText())!).ToArray());
         var minX = sourceSprites.Min(sprite => sprite.GetProperty("x").GetSingle());
-        var minY = sourceSprites.Min(sprite => sprite.GetProperty("y").GetSingle());
+        float Top(JsonElement sprite) => sprite.GetProperty("y").GetSingle() -
+            (lifts?.GetValueOrDefault(checked((short)sprite.GetProperty("objectID").GetInt32())) ?? 0f);
+        var minY = sourceSprites.Min(Top);
         var maxX = sourceSprites.Max(sprite => sprite.GetProperty("x").GetSingle() + sprite.GetProperty("width").GetSingle());
-        var maxY = sourceSprites.Max(sprite => sprite.GetProperty("y").GetSingle() + sprite.GetProperty("height").GetSingle());
+        var maxY = sourceSprites.Max(sprite => Top(sprite) + sprite.GetProperty("height").GetSingle());
         var alignX = 0f;
         var alignY = 0f;
         if (referenceScenePath is not null && SimsSimulation.InMemorySessionAssets.FileExists(referenceScenePath))
@@ -101,7 +104,7 @@ internal static partial class SceneExporter
             RemapZoom(sprite, "near");
             RemapZoom(sprite, "far");
             sprite["x"] = sourceSprite.GetProperty("x").GetSingle() - minX;
-            sprite["y"] = sourceSprite.GetProperty("y").GetSingle() - minY;
+            sprite["y"] = Top(sourceSprite) - minY;
             sprites.Add(sprite);
         }
         var ghostScene = new JsonObject

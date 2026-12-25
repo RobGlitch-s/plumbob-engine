@@ -79,6 +79,14 @@ public sealed class Objd
 
     public ushort this[ObjdField field] => (int)field < _fields.Length ? _fields[(int)field] : (ushort)0;
 
+    private const int DecorativeFunction = 0x20;
+    private const int PlantSubsort = 0x08;
+
+    public static bool IsDecorativePlant(int functionFlags, int functionSubsort) =>
+        (functionFlags & DecorativeFunction) != 0 && (functionSubsort & PlantSubsort) != 0;
+
+    public bool DecorativePlant => IsDecorativePlant(this[ObjdField.FunctionFlags], this[ObjdField.FunctionSubsort]);
+
     public uint Version => (uint)(this[ObjdField.Version1] | this[ObjdField.Version2] << 16);
     public uint Guid => (uint)(this[ObjdField.Guid1] | this[ObjdField.Guid2] << 16);
     public uint TypeAttributesGuid

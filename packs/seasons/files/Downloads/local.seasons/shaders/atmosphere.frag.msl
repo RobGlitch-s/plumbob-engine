@@ -2322,8 +2322,9 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         float flash = _5235;
         thunderFlash = fast::clamp(flash * strikes, 0.0, 1.0) * 0.2800000011920928955078125;
     }
+    float3 flashVeil = (float3(0.920000016689300537109375, 0.939999997615814208984375, 1.0) * thunderFlash) * ((ambient.params.y < 0.00999999977648258209228515625) ? 1.0 : 0.02999999932944774627685546875);
     float dripDrive = ((!snowing) && (rain > 0.0199999995529651641845703125)) ? rain : 0.0;
-    float4 _5274;
+    float4 _5283;
     if (dripDrive > 0.00999999977648258209228515625)
     {
         float2 param_7 = pixel;
@@ -2333,18 +2334,18 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         float param_11 = dripDrive;
         float3 param_12 = localLight;
         float param_13 = thunderFlash;
-        _5274 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13, ambient, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
+        _5283 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13, ambient, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
     }
     else
     {
-        _5274 = float4(0.0);
+        _5283 = float4(0.0);
     }
-    float4 eaveDrip = _5274;
+    float4 eaveDrip = _5283;
     float2 param_14 = pixel;
     float exposed = exposedAt(param_14, ambient, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
     if (exposed <= 0.00999999977648258209228515625)
     {
-        out.color = (eaveDrip + (reflection * (1.0 - eaveDrip.w))) + float4(float3(0.920000016689300537109375, 0.939999997615814208984375, 1.0) * thunderFlash, 0.0);
+        out.color = (eaveDrip + (reflection * (1.0 - eaveDrip.w))) + float4(flashVeil, 0.0);
         return out;
     }
     float4 rainCol = float4(0.0);
@@ -2402,18 +2403,18 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         }
         if (hasThunder || (hailCover > 0.001000000047497451305389404296875))
         {
-            float3 _5514;
+            float3 _5521;
             if (ambient.params.y < 0.00999999977648258209228515625)
             {
-                _5514 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
+                _5521 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
             }
             else
             {
-                _5514 = mix(float3(0.4799999892711639404296875), fast::clamp(localLight, float3(0.319999992847442626953125), float3(1.7000000476837158203125)), float3(0.7599999904632568359375)) + (float3(0.5, 0.560000002384185791015625, 0.660000026226043701171875) * thunderFlash);
+                _5521 = mix(float3(0.4799999892711639404296875), fast::clamp(localLight, float3(0.319999992847442626953125), float3(1.7000000476837158203125)), float3(0.7599999904632568359375)) + (float3(0.5, 0.560000002384185791015625, 0.660000026226043701171875) * thunderFlash);
             }
-            float3 hailShade = _5514;
+            float3 hailShade = _5521;
             float3 hailTint = float3(0.949999988079071044921875, 0.980000019073486328125, 1.0) * hailShade;
-            float4 baseCol = float4((rainCol.xyz + (hailTint * hailCover)) + (float3(0.920000016689300537109375, 0.939999997615814208984375, 1.0) * thunderFlash), fast::clamp(rainCol.w + hailCover, 0.0, 0.75)) + (reflection * (1.0 - rainCol.w));
+            float4 baseCol = float4((rainCol.xyz + (hailTint * hailCover)) + flashVeil, fast::clamp(rainCol.w + hailCover, 0.0, 0.75)) + (reflection * (1.0 - rainCol.w));
             out.color = eaveDrip + (baseCol * (1.0 - eaveDrip.w));
             return out;
         }

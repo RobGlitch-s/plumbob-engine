@@ -293,7 +293,7 @@ public sealed class FloorShadowTests
             ("PALT", 1, palt),
             ("SPR2", 100, spr2),
             ("DGRP", 200, dgrp.ToArray()),
-            ("OBJD", 16800, BuildObjd(0x70000100u, masterId: 10, subIndex: 0xFFFF, shadow: -1, brightness: 0, baseGraphic: 0)),
+            ("OBJD", 16800, BuildObjd(0x70000100u, masterId: 10, subIndex: 0xFFFF, shadow: 0, brightness: 0, baseGraphic: 0)),
         };
         ushort nextChunkId = 16801;
         for (var ox = 0; ox < 2; ox++)
@@ -765,6 +765,83 @@ public sealed class FloorShadowTests
                 house: 5, revision: 3, viewLevel: 1, wallMode: "down", cameraOrientation: 0);
             Assert.True(InMemorySessionAssets.TryGetPayload<SceneExporter.ExportedLotScene>(freshAfterDeletePath, out var freshAfterDeleteScene));
             Assert.True(afterDeleteFrame.VoxelMap!.Pixels.AsSpan().SequenceEqual(freshAfterDeleteScene!.VoxelMap!.Pixels));
+        }
+        finally
+        {
+            InMemorySessionAssets.DisableAndClearRoot(sessionDir);
+        }
+    }
+
+    [InstalledFact]
+    public void House05_DiningTableKeepsItsConnectedShadowOnEveryTile()
+    {
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);
+        var sessionDir = Path.Combine(Path.GetTempPath(), $"sims-table-shadow-{Guid.NewGuid():N}");
+        InMemorySessionAssets.EnableRoot(sessionDir);
+
+        try
+        {
+            using var profile = SimsEngine.Tests.E2E.E2EHarness.CreateIsolatedProfile(gameDir, 5);
+            using var server = SimsEngine.Tests.E2E.E2EHarness.StartServer(profile, house: 5);
+            var world = server.World!;
+            var registry = world.ObjectRegistry!;
+            var lot = new IffFile(File.ReadAllBytes(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")), "House05.iff");
+            var path = SceneExporter.Export(
+                lot, world, registry, gameDir, sessionDir,
+                house: 5, revision: 1, viewLevel: 1, wallMode: "down", cameraOrientation: 0);
+            Assert.True(InMemorySessionAssets.TryGetPayload<SceneExporter.ExportedLotScene>(path, out var scene));
+
+            ObjectEntry? Entry(XObject item) => registry.Find((uint)(item.TypeRecord?.Key ?? 0));
+            var table = world.WalkOrder.Where(item => Entry(item) is { } entry &&
+                entry.Definition[ObjdField.MasterId] != 0 &&
+                entry.File.Source.Contains("DiningTables.iff", StringComparison.OrdinalIgnoreCase)).ToArray();
+            Assert.Equal(6, table.Length);
+
+            var masks = scene!.Sprites
+                .Where(sprite => sprite.Shadow is not null && table.Any(part => part.Id == sprite.ObjectID))
+                .Select(sprite => sprite.Shadow!.Value)
+                .Order();
+            Assert.Equal([19, 38, 55, 76, 137, 205], masks);
+        }
+        finally
+        {
+            InMemorySessionAssets.DisableAndClearRoot(sessionDir);
+        }
+    }
+
+    [InstalledFact]
+    public void House05_RefrigeratorShadesTheFloorBeyondItsFootprint()
+    {
+        var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir(5);
+        var sessionDir = Path.Combine(Path.GetTempPath(), $"sims-floor-occlusion-{Guid.NewGuid():N}");
+        InMemorySessionAssets.EnableRoot(sessionDir);
+
+        try
+        {
+            using var profile = SimsEngine.Tests.E2E.E2EHarness.CreateIsolatedProfile(gameDir, 5);
+            using var server = SimsEngine.Tests.E2E.E2EHarness.StartServer(profile, house: 5);
+            var world = server.World!;
+            var registry = world.ObjectRegistry!;
+            var lot = new IffFile(File.ReadAllBytes(Path.Combine(gameDir, "UserData", "Houses", "House05.iff")), "House05.iff");
+            var path = SceneExporter.Export(
+                lot, world, registry, gameDir, sessionDir,
+                house: 5, revision: 1, viewLevel: 1, wallMode: "down", cameraOrientation: 0);
+            Assert.True(InMemorySessionAssets.TryGetPayload<SceneExporter.ExportedLotScene>(path, out var scene));
+
+            var fridge = world.WalkOrder.First(item =>
+                registry.Find((uint)(item.TypeRecord?.Key ?? 0)) is { } entry &&
+                entry.File.Source.Contains("fridge", StringComparison.OrdinalIgnoreCase));
+            var map = scene!.VoxelMap!;
+            var size = map.Width / 4;
+            var top = map.Height - (map.Height - map.Width - 256) / (512 + size) * size;
+            var reached = 0;
+            for (var y = (fridge.Position.Y / 16 - 1) * 8; y < (fridge.Position.Y / 16 + 2) * 8; y++)
+            for (var x = (fridge.Position.X / 16 - 1) * 8; x < (fridge.Position.X / 16 + 2) * 8; x++)
+            {
+                var pixel = ((top + y) * map.Width + x) * 4;
+                if (map.Pixels[pixel] <= 8 && map.Pixels[pixel + 2] >= 40) reached++;
+            }
+            Assert.True(reached >= 16, $"Only {reached} floor cells beyond the refrigerator's footprint are shaded");
         }
         finally
         {

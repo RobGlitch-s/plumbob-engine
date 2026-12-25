@@ -19,6 +19,8 @@ public sealed partial class LotRenderer
     private readonly List<NeighborLotSprite> _neighborLots = [];
     private int _neighborLotsOrientation = -1;
     private int _neighborLotsHouse = -1;
+    private int _neighborLotsGeneration;
+    private int _sceneryProjNeighbors = -1;
 
     internal int NeighborLotCount => _neighborLots.Count;
 
@@ -31,8 +33,10 @@ public sealed partial class LotRenderer
         }
 
         _neighborLots.Clear();
+        ClearNeighborWindows();
         _neighborLotsOrientation = -1;
         _neighborLotsHouse = -1;
+        _neighborLotsGeneration++;
     }
 
     internal void SetNeighborLots(int house, int cameraOrientation, IReadOnlyList<SimsSDL.UI.LotThumbnailGenerator.NeighborLotImage> images)
@@ -41,12 +45,11 @@ public sealed partial class LotRenderer
         if (images.Count == 0)
             return;
 
-        var uploads = new List<(int Width, int Height, bool Depth8, byte[] Pixels)>(images.Count * 2);
-        var mips = new bool[images.Count * 2];
+        var uploads = new List<(int Width, int Height, bool Depth8, byte[] Pixels)>(images.Count);
+        var mips = new bool[images.Count];
         for (int i = 0; i < images.Count; i++)
         {
             uploads.Add((images[i].Width, images[i].Height, false, images[i].Rgba));
-            uploads.Add((images[i].Width, images[i].Height, true, images[i].Depth));
         }
 
         List<GPUTexture> textures = GPU.BatchingUploads(() => GPU.UploadTextures(uploads, mips));
@@ -55,8 +58,8 @@ public sealed partial class LotRenderer
             var image = images[i];
             _neighborLots.Add(new NeighborLotSprite(
                 image.House,
-                textures[i * 2],
-                textures[i * 2 + 1],
+                textures[i],
+                GPU.UploadDataTexture(image.Width, image.Height, image.Depth, SDL_GPU_TEXTUREFORMAT_R32_FLOAT),
                 image.Width,
                 image.Height,
                 image.Scale,
@@ -66,6 +69,7 @@ public sealed partial class LotRenderer
                 image.DepthFar));
         }
 
+        SetNeighborWindows(images);
         _neighborLotsOrientation = cameraOrientation;
         _neighborLotsHouse = house;
     }
@@ -91,9 +95,6 @@ public sealed partial class LotRenderer
     private bool DrawsNeighborLots(LotScene scene) =>
         _neighborLots.Count > 0 && _neighborLotsOrientation == (int)scene.Camera && _neighborLotsHouse == scene.House && !scene.ViewingBasement;
 
-    // Draws the neighboring lots after the lighting and effects passes: those rebuild positions from the depth
-    // buffer, and the pictures carry one ground depth per column, which they would turn into stripes. The
-    // pictures are drawn unlit at noon and tinted with the live outdoor light instead.
     private unsafe void EncodeNeighborLots(nint pass, nint command, SimsSDL.Core.SceneViewport viewport, Vector2 canvas, int sampleCount)
     {
         if (pass == 0 || Scene is not { } scene || !DrawsNeighborLots(scene))
@@ -140,10 +141,46 @@ public sealed partial class LotRenderer
         }
     }
 
+    private bool LightsNeighborLots => HasActiveRenderPasses && SuppressVanillaLightingActive;
+
+    internal bool NeighborLotsCastLiveShadows =>
+        LightsNeighborLots && ShadowsEnabled && ClientPlugins?.Blackboard is { } values &&
+        values.TryGetValue("lighting.shadows", out float strength) && strength > 0.01f;
+
+    private void AddNeighborLotBounds(LotScene scene, ref float minX, ref float minY, ref float maxX, ref float maxY)
+    {
+        if (!DrawsNeighborLots(scene))
+            return;
+        foreach (var neighbor in _neighborLots)
+        {
+            float x = neighbor.ProjectedX - (scene.OriginX ?? 0f);
+            float y = neighbor.ProjectedY - (scene.OriginY ?? 0f);
+            minX = MathF.Min(minX, x);
+            minY = MathF.Min(minY, y);
+            maxX = MathF.Max(maxX, x + neighbor.Width / neighbor.Scale);
+            maxY = MathF.Max(maxY, y + neighbor.Height / neighbor.Scale);
+        }
+    }
+
+    private void AddNeighborLotShadowCasters(LotScene scene, SimsSDL.Core.SceneViewport viewport, Vector2 canvas,
+        List<(nint T0, nint T1, SpriteBatchVertex Vertex)> entries)
+    {
+        if (!DrawsNeighborLots(scene))
+            return;
+        foreach (var neighbor in _neighborLots)
+        {
+            if (!NeighborLotScreenRect(neighbor, scene, viewport.Origin, viewport.Scale, 0f, 0f, canvas.X, canvas.Y, out Vector4 rect))
+                continue;
+            entries.Add((neighbor.Color.Handle, neighbor.Depth.Handle, new SpriteBatchVertex(
+                rect, new Vector4(neighbor.DepthNear, neighbor.DepthFar, 0f, 0f), Vector4.One, 0f, -1f, 0.15f, 1f)));
+        }
+    }
+
     // Renders the installed scene into a reused target at least minWidth x minHeight (grown in 256-pixel steps, so
     // the picture of every neighbor does not allocate a new target) and returns the target's pixels.
     internal unsafe byte[] RenderLotImpostor(int minWidth, int minHeight, Vector2 origin, float renderScale, LotZoom zoom,
-        ref GPUTexture? color, ref GPUTexture? depth, out int width, out int height)
+        ref GPUTexture? color, ref GPUTexture? depth, out int width, out int height, out byte[] depthPixels,
+        byte[]? reusePixels = null, bool readDepth = true)
     {
         width = Math.Max(color?.Width ?? 0, (minWidth + 255) & ~255);
         height = Math.Max(color?.Height ?? 0, (minHeight + 255) & ~255);
@@ -178,7 +215,7 @@ public sealed partial class LotRenderer
             texture = depth.Handle,
             clear_depth = 1f,
             load_op = SDL_GPU_LOADOP_CLEAR,
-            store_op = SDL_GPU_STOREOP_DONT_CARE,
+            store_op = SDL_GPU_STOREOP_STORE,
             stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
             stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
         };
@@ -210,6 +247,7 @@ public sealed partial class LotRenderer
             throw new SDLError("SDL_SubmitGPUCommandBuffer");
         }
 
-        return GPU.ReadPixels(color);
+        depthPixels = readDepth ? GPU.ReadPixels(depth) : [];
+        return GPU.ReadPixels(color, reusePixels);
     }
 }

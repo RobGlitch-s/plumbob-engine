@@ -84,8 +84,8 @@ struct Ambient
     float4 previousView;
 };
 
-constant spvUnsafeArray<int2, 4> _829 = spvUnsafeArray<int2, 4>({ int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) });
-constant spvUnsafeArray<int2, 4> _899 = spvUnsafeArray<int2, 4>({ int2(1), int2(-1, 1), int2(1, -1), int2(-1) });
+constant spvUnsafeArray<int2, 4> _845 = spvUnsafeArray<int2, 4>({ int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) });
+constant spvUnsafeArray<int2, 4> _915 = spvUnsafeArray<int2, 4>({ int2(1), int2(-1, 1), int2(1, -1), int2(-1) });
 
 struct main0_out
 {
@@ -111,17 +111,17 @@ void accumPenumbra(thread const float4& s, thread const float& spatialW, thread 
     minVal = fast::min(minVal, s.xyz);
     maxVal = fast::max(maxVal, s.xyz);
     float occ = fast::max(fast::max(1.0 - s.x, 1.0 - s.z), s.y);
-    bool _637 = occ > 0.00200000009499490261077880859375;
-    bool _644;
-    if (_637)
+    bool _653 = occ > 0.00200000009499490261077880859375;
+    bool _660;
+    if (_653)
     {
-        _644 = s.w > 0.001000000047497451305389404296875;
+        _660 = s.w > 0.001000000047497451305389404296875;
     }
     else
     {
-        _644 = _637;
+        _660 = _653;
     }
-    if (_644)
+    if (_660)
     {
         float w = occ * spatialW;
         penSum += (w * s.w);
@@ -198,23 +198,23 @@ SurfaceSample surfaceSampleAt(thread const int2& pixel, thread const bool& hasLi
         float4 lift = liftMap.read(uint2(pixel), 0);
         if (lift.z > 0.5)
         {
-            surface += float3(0.5 * lift.x, 0.5 * lift.x, lift.y);
+            surface += (float3(1.25, 1.25, 1.0) * lift.y);
             key = (surface.x + surface.y) + (0.800000011920928955078125 * surface.z);
             cls = 2;
         }
         else
         {
-            bool _304 = !terrain;
-            bool _311;
-            if (_304)
+            bool _300 = !terrain;
+            bool _307;
+            if (_300)
             {
-                _311 = lift.z < (-0.00200000009499490261077880859375);
+                _307 = lift.z < (-0.00200000009499490261077880859375);
             }
             else
             {
-                _311 = _304;
+                _307 = _300;
             }
-            if (_311)
+            if (_307)
             {
                 s.soft = fast::clamp(-lift.z, 0.0, 1.0);
             }
@@ -242,50 +242,50 @@ bool reconstructPlane(thread const SurfaceSample& c, thread const SurfaceSample&
 {
     outN = float3(0.0, 0.0, 1.0);
     float maxStep = ((0.2800000011920928955078125 * spanPx) / fast::max(scale, 0.3499999940395355224609375)) + 0.07999999821186065673828125;
-    bool _377 = l.cls == c.cls;
-    bool _388;
-    if (_377)
+    bool _373 = l.cls == c.cls;
+    bool _384;
+    if (_373)
     {
-        _388 = length(c.lot - l.lot) < maxStep;
+        _384 = length(c.lot - l.lot) < maxStep;
     }
     else
     {
-        _388 = _377;
+        _384 = _373;
     }
-    bool lOk = _388;
-    bool _394 = r.cls == c.cls;
-    bool _405;
-    if (_394)
+    bool lOk = _384;
+    bool _390 = r.cls == c.cls;
+    bool _401;
+    if (_390)
     {
-        _405 = length(r.lot - c.lot) < maxStep;
+        _401 = length(r.lot - c.lot) < maxStep;
     }
     else
     {
-        _405 = _394;
+        _401 = _390;
     }
-    bool rOk = _405;
-    bool _411 = u.cls == c.cls;
-    bool _422;
-    if (_411)
+    bool rOk = _401;
+    bool _407 = u.cls == c.cls;
+    bool _418;
+    if (_407)
     {
-        _422 = length(c.lot - u.lot) < maxStep;
+        _418 = length(c.lot - u.lot) < maxStep;
     }
     else
     {
-        _422 = _411;
+        _418 = _407;
     }
-    bool uOk = _422;
-    bool _428 = d.cls == c.cls;
-    bool _439;
-    if (_428)
+    bool uOk = _418;
+    bool _424 = d.cls == c.cls;
+    bool _435;
+    if (_424)
     {
-        _439 = length(d.lot - c.lot) < maxStep;
+        _435 = length(d.lot - c.lot) < maxStep;
     }
     else
     {
-        _439 = _428;
+        _435 = _424;
     }
-    bool dOk = _439;
+    bool dOk = _435;
     if (!(((lOk && rOk) && uOk) && dOk))
     {
         return false;
@@ -311,43 +311,57 @@ float effectiveDepthDelta(thread const SurfaceSample& here, thread const Surface
 {
     float rawDz = abs(tap.z - here.z);
     float minSoft = fast::min(here.soft, tap.soft);
-    bool _537;
+    bool _533;
     if (isPlanar)
     {
-        _537 = tap.cls == here.cls;
+        _533 = tap.cls == here.cls;
     }
     else
     {
-        _537 = isPlanar;
+        _533 = isPlanar;
     }
-    if (_537)
+    if (_533)
     {
         float planeDist = abs(dot(nLot, tap.lot - here.lot));
         float maxInPlane = (length(deltaPx) / (13.5 * fast::max(scale, 0.25))) + 0.119999997317790985107421875;
         float excess3D = fast::max(0.0, length(tap.lot - here.lot) - maxInPlane);
         return ((planeDist * 2.150000095367431640625) + (excess3D * 1.85000002384185791015625)) * 27.7128124237060546875;
     }
-    bool _581 = here.cls >= 1;
-    bool _587;
-    if (_581)
+    bool _577 = here.cls >= 1;
+    bool _583;
+    if (_577)
     {
-        _587 = tap.cls >= 1;
+        _583 = tap.cls >= 1;
     }
     else
     {
-        _587 = _581;
+        _583 = _577;
     }
-    bool snowVsTerrain = _587;
-    float _597;
+    bool snowVsTerrain = _583;
+    float _593;
     if ((tap.cls != here.cls) && (!snowVsTerrain))
     {
-        _597 = (1.64999997615814208984375 * localTol) * (1.0 - smoothstep(0.100000001490116119384765625, 0.550000011920928955078125, minSoft));
+        _593 = (1.64999997615814208984375 * localTol) * (1.0 - smoothstep(0.100000001490116119384765625, 0.550000011920928955078125, minSoft));
     }
     else
     {
-        _597 = 0.0;
+        _593 = 0.0;
     }
-    float clsPenalty = _597;
+    float clsPenalty = _593;
+    bool _612 = min(here.cls, tap.cls) == 0;
+    bool _621;
+    if (_612)
+    {
+        _621 = max(here.cls, tap.cls) == 2;
+    }
+    else
+    {
+        _621 = _612;
+    }
+    if (_621)
+    {
+        clsPenalty = 8.0 * localTol;
+    }
     return rawDz + clsPenalty;
 }
 
@@ -365,48 +379,48 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     int2 sunLimit = max((sunSize - int2(1)), int2(0));
     bool hasLift = int2(liftMap.get_width(), liftMap.get_height()).x > 1;
     bool hasSimMask = int2(simMaskMap.get_width(), simMaskMap.get_height()).x > 1;
-    float _693;
+    float _709;
     if (ambient.extent.w > 0.5)
     {
-        _693 = ambient.extent.w;
+        _709 = ambient.extent.w;
     }
     else
     {
-        _693 = 1.0;
+        _709 = 1.0;
     }
-    float ambScale = _693;
+    float ambScale = _709;
     float2 param = float2(ip);
     float param_1 = ambScale;
     float2 rawCenter = termPixel(param, param_1, ambient);
-    bool _713 = rawCenter.x >= (ambient.extent.x + ambScale);
-    bool _724;
-    if (!_713)
+    bool _729 = rawCenter.x >= (ambient.extent.x + ambScale);
+    bool _740;
+    if (!_729)
     {
-        _724 = rawCenter.y >= (ambient.extent.y + ambScale);
+        _740 = rawCenter.y >= (ambient.extent.y + ambScale);
     }
     else
     {
-        _724 = _713;
+        _740 = _729;
     }
-    bool _732;
-    if (!_724)
+    bool _748;
+    if (!_740)
     {
-        _732 = ambient.sunLot.w <= 0.0;
+        _748 = ambient.sunLot.w <= 0.0;
     }
     else
     {
-        _732 = _724;
+        _748 = _740;
     }
-    bool _739;
-    if (!_732)
+    bool _755;
+    if (!_748)
     {
-        _739 = ambient.params.z <= 0.001000000047497451305389404296875;
+        _755 = ambient.params.z <= 0.001000000047497451305389404296875;
     }
     else
     {
-        _739 = _732;
+        _755 = _748;
     }
-    if (_739)
+    if (_755)
     {
         out.color = float4(1.0, 0.0, 1.0, 1.0);
         return out;
@@ -434,7 +448,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     penW = param_7;
     for (int i = 0; i < 4; i++)
     {
-        float4 sIn = sunRawMap.read(uint2(clamp(ip + (_829[i] * int2(rInner)), int2(0), sunLimit)), 0);
+        float4 sIn = sunRawMap.read(uint2(clamp(ip + (_845[i] * int2(rInner)), int2(0), sunLimit)), 0);
         float4 param_8 = sIn;
         float param_9 = 1.10000002384185791015625;
         float3 param_10 = minVal;
@@ -446,7 +460,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         maxVal = param_11;
         penSum = param_12;
         penW = param_13;
-        float4 sOutC = sunRawMap.read(uint2(clamp(ip + (_829[i] * int2(rOuter)), int2(0), sunLimit)), 0);
+        float4 sOutC = sunRawMap.read(uint2(clamp(ip + (_845[i] * int2(rOuter)), int2(0), sunLimit)), 0);
         float4 param_14 = sOutC;
         float param_15 = 0.449999988079071044921875;
         float3 param_16 = minVal;
@@ -458,7 +472,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         maxVal = param_17;
         penSum = param_18;
         penW = param_19;
-        float4 sOutD = sunRawMap.read(uint2(clamp(ip + (_899[i] * int2(rDiag)), int2(0), sunLimit)), 0);
+        float4 sOutD = sunRawMap.read(uint2(clamp(ip + (_915[i] * int2(rDiag)), int2(0), sunLimit)), 0);
         float4 param_20 = sOutD;
         float param_21 = 0.449999988079071044921875;
         float3 param_22 = minVal;
@@ -513,79 +527,79 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float param_46 = float(stepFull);
     float param_47 = scale;
     float3 param_48;
-    bool _1064 = reconstructPlane(param_41, param_42, param_43, param_44, param_45, param_46, param_47, param_48);
+    bool _1080 = reconstructPlane(param_41, param_42, param_43, param_44, param_45, param_46, param_47, param_48);
     float3 nLot = param_48;
-    bool isPlanar = _1064;
-    float _1070;
+    bool isPlanar = _1080;
+    float _1086;
     if (penW > 9.9999997473787516355514526367188e-05)
     {
-        _1070 = fast::clamp(penSum / penW, 0.039999999105930328369140625, 1.0);
+        _1086 = fast::clamp(penSum / penW, 0.039999999105930328369140625, 1.0);
     }
     else
     {
-        _1070 = 0.2199999988079071044921875;
+        _1086 = 0.2199999988079071044921875;
     }
-    float localPenumbra = _1070;
+    float localPenumbra = _1086;
     float radTexels = fast::clamp((1.4500000476837158203125 + (6.19999980926513671875 * localPenumbra)) * scaleInSun, 1.39999997615814208984375, 8.80000019073486328125);
     float tolerance = mix(3.2000000476837158203125, 8.5, fast::clamp((1.5 - ambient.view.z) / 1.0, 0.0, 1.0));
-    bool _1109;
+    bool _1125;
     if (isPlanar)
     {
-        _1109 = here.cls >= 1;
+        _1125 = here.cls >= 1;
     }
     else
     {
-        _1109 = isPlanar;
+        _1125 = isPlanar;
     }
-    bool _1116;
-    if (_1109)
+    bool _1132;
+    if (_1125)
     {
-        _1116 = here.soft < 0.0199999995529651641845703125;
+        _1132 = here.soft < 0.0199999995529651641845703125;
     }
     else
     {
-        _1116 = _1109;
+        _1132 = _1125;
     }
-    bool openTerrainPlane = _1116;
+    bool openTerrainPlane = _1132;
     if (openTerrainPlane)
     {
         int rFull = int(ceil((radTexels + 1.0) * ambScale));
         int rHalf = max(1, (rFull / 2));
         for (int i_1 = 0; (i_1 < 4) && openTerrainPlane; i_1++)
         {
-            int2 pC1 = clamp(fullCenter + (_829[i_1] * int2(rHalf)), int2(0), fullLimit);
-            int2 pC2 = clamp(fullCenter + (_829[i_1] * int2(rFull)), int2(0), fullLimit);
-            int2 pD1 = clamp(fullCenter + (_899[i_1] * int2(rHalf)), int2(0), fullLimit);
-            int2 pD2 = clamp(fullCenter + (_899[i_1] * int2(rFull)), int2(0), fullLimit);
-            bool _1194 = depthMap.read(uint2(pC1), 0).x < 1.0;
-            bool _1204;
-            if (!_1194)
+            int2 pC1 = clamp(fullCenter + (_845[i_1] * int2(rHalf)), int2(0), fullLimit);
+            int2 pC2 = clamp(fullCenter + (_845[i_1] * int2(rFull)), int2(0), fullLimit);
+            int2 pD1 = clamp(fullCenter + (_915[i_1] * int2(rHalf)), int2(0), fullLimit);
+            int2 pD2 = clamp(fullCenter + (_915[i_1] * int2(rFull)), int2(0), fullLimit);
+            bool _1210 = depthMap.read(uint2(pC1), 0).x < 1.0;
+            bool _1220;
+            if (!_1210)
             {
-                _1204 = depthMap.read(uint2(pC2), 0).x < 1.0;
+                _1220 = depthMap.read(uint2(pC2), 0).x < 1.0;
             }
             else
             {
-                _1204 = _1194;
+                _1220 = _1210;
             }
-            bool _1214;
-            if (!_1204)
+            bool _1230;
+            if (!_1220)
             {
-                _1214 = depthMap.read(uint2(pD1), 0).x < 1.0;
+                _1230 = depthMap.read(uint2(pD1), 0).x < 1.0;
             }
             else
             {
-                _1214 = _1204;
+                _1230 = _1220;
             }
-            bool _1224;
-            if (!_1214)
+            bool _1240;
+            if (!_1230)
             {
-                _1224 = depthMap.read(uint2(pD2), 0).x < 1.0;
+                _1240 = depthMap.read(uint2(pD2), 0).x < 1.0;
             }
             else
             {
-                _1224 = _1214;
+                _1240 = _1230;
             }
-            if (_1224)
+            if (_1240)
             {
                 openTerrainPlane = false;
                 break;
@@ -594,9 +608,9 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
             bool param_50 = hasLift;
             bool param_51 = false;
             SurfaceSample corner = surfaceSampleAt(param_49, param_50, param_51, ambient, depthMap, depthMapSmplr, groundMap, groundMapSmplr, liftMap, liftMapSmplr, simMaskMap, simMaskMapSmplr);
-            bool _1237 = corner.cls < 1;
-            bool _1262;
-            if (!_1237)
+            bool _1253 = corner.cls < 1;
+            bool _1278;
+            if (!_1253)
             {
                 SurfaceSample param_52 = here;
                 SurfaceSample param_53 = corner;
@@ -605,13 +619,13 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
                 float2 param_56 = float2(pD2 - fullCenter);
                 float param_57 = scale;
                 float param_58 = tolerance;
-                _1262 = effectiveDepthDelta(param_52, param_53, param_54, param_55, param_56, param_57, param_58) > (0.319999992847442626953125 * tolerance);
+                _1278 = effectiveDepthDelta(param_52, param_53, param_54, param_55, param_56, param_57, param_58) > (0.319999992847442626953125 * tolerance);
             }
             else
             {
-                _1262 = _1237;
+                _1278 = _1253;
             }
-            if (_1262)
+            if (_1278)
             {
                 openTerrainPlane = false;
             }

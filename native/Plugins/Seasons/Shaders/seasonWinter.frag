@@ -433,7 +433,7 @@ vec3 marchSnowDrift(
         faceBlend = nextS >= 0.0
             ? smoothstep(1.8 * 0.4 * dt + 0.018, 1.8 * 0.4 * dt + 0.052, hitS - nextS)
             : 0.0;
-        float s0 = h0 + 0.4 * hitT;
+        float s0 = isGround ? snowHeight(q, baseZ, full, amount, groundWear, isVacSnowLot, sfSize, hasTrail) : h0 + 0.4 * hitT;
         gx = (snowHeight(q + vec2(e, 0.0), baseZ, full, amount, groundWear, isVacSnowLot, sfSize, hasTrail) - s0) / e;
         gy = (snowHeight(q + vec2(0.0, e), baseZ, full, amount, groundWear, isVacSnowLot, sfSize, hasTrail) - s0) / e;
     }
@@ -448,6 +448,13 @@ vec3 marchSnowDrift(
     vec3 sunDir = normalize(ambient.sunLot.xyz);
     float lit = clamp(1.0 + 1.05 * (dot(n2, sunDir) - sunDir.z), 0.72, 1.18);
     lit = mix(lit, max(lit, 0.98), paveEdgeSoft);
+    if (isGround && !analyticDone) {
+        vec4 nearX, nearY, unusedField;
+        sampleSnowFields(q + vec2(e, 0.0), sfSize, false, nearX, unusedField);
+        sampleSnowFields(q + vec2(0.0, e), sfSize, false, nearY, unusedField);
+        float roadside = smoothstep(0.0, 0.05, max(qPaved, max(nearX.a, nearY.a)));
+        lit = mix(lit, clamp(lit, 0.98, 1.04), roadside);
+    }
     vec2 lq = lotSource(q);
     float qCrust = snowCrust(lq);
     float qSwell = valueNoise(lq * 0.26 + 9.0);
@@ -490,10 +497,12 @@ vec3 marchSnowDrift(
         float normSnow = hitS / 0.055;
         float tuft = valueNoise(lq * 22.0 + 4.1) * 0.65 + valueNoise(lq * 39.0 + 13.7) * 0.35;
         float grassBlade = greenOf(srcCol) * (1.0 - pondWater) * clamp(0.45 * smoothstep(0.04, 0.16, lumVal) + 0.55 * tuft, 0.0, 1.0);
+        float roughness = mix(grassBlade, max(grassBlade, 0.30 + 0.40 * tuft), greySlab);
         float stoneGrain = qPaved > 0.01 ? (0.55 + 0.45 * tuft) : 1.0;
         float dust = smoothstep(0.03, 0.32, normSnow * stoneGrain)
-                   * (1.0 - 0.48 * grassBlade * (1.0 - smoothstep(0.22, 0.62, normSnow)));
-        float blanket = smoothstep(0.22, 0.66, normSnow - 0.12 * grassBlade);
+                   * (1.0 - 0.48 * roughness * (1.0 - smoothstep(0.22, 0.62, normSnow)));
+        float blanket = smoothstep(0.22 + 0.10 * roughness, 0.62, normSnow);
+        baseCol *= mix(1.0, 0.30, greySlab * smoothstep(0.12, 0.45, normSnow));
         edge = clamp(mix(0.45 * dust, 1.0, blanket), 0.0, 1.0);
     } else {
         edge = smoothstep(0.006, 0.024, hitS);
@@ -804,6 +813,9 @@ void main() {
             vec2 capLot = lot;
             float capCrust = hereCrust;
             float capLying = lying;
+            float rimGuard = 1.0;
+            float ledgeShade = 0.0;
+            float snowGrow = clamp(amount / 1.15, 0.0, 1.0);
             if (!ground) {
                 if (onRoof) {
                     float roofSlope = max(facing, bestRoofFacing);
@@ -961,8 +973,9 @@ void main() {
                         float solidSupport = smoothstep(2.2, 4.6, wSum) * smoothstep(28.0, 96.0, det);
                         float nearFolFrac = rawFolNbr / max(rawFolW, 1e-4);
                         float notBushRim = mix(1.0, 1.0 - smoothstep(0.14, 0.36, nearFolFrac) * (1.0 - isFoliage), smoothstep(0.05, 0.18, relZ));
+                        rimGuard = mix(1.0, notBushRim, smoothstep(0.95, 1.85, planeErr));
                         float solidFacing = max(mix(facing, facMacro, 0.65 * planarFactor), facMacro * planarFactor);
-                        bool needUpTaps = organic > 1e-4 || (solidFacing > 0.54 && solidSupport > 1e-4 && notBushRim > 1e-4);
+                        bool needUpTaps = organic > 1e-4 || (solidFacing > 0.54 - 0.12 * snowGrow && solidSupport > 1e-4 && notBushRim > 1e-4);
                         float topClear = 0.0, overhang = 0.0;
                         if (needUpTaps) {
                             for (int i = 0; i < 9; i++) {
@@ -977,7 +990,7 @@ void main() {
                                 overhang += overT * wt;
                             }
                         }
-                        float settleSolid = smoothstep(0.54, 0.84, solidFacing) * solidSupport * notBushRim * (1.0 - smoothstep(0.28, 0.55, overhang));
+                        float settleSolid = smoothstep(0.54 - 0.12 * snowGrow, 0.84 - 0.14 * snowGrow, solidFacing) * solidSupport * notBushRim * (1.0 - smoothstep(0.28, 0.55, overhang));
                         float settleFoliage = 0.0;
                         if (organic > 1e-4) {
                             vec3 hereSm = lotPoint(centre.xy, zSmooth / DEPTH_UNIT, false, ambient.frame.xy);
@@ -988,8 +1001,8 @@ void main() {
                             float dome = facMacro * 0.46 + topClear * 0.54;
                             pillowField = dome * (1.0 - smoothstep(0.20, 0.58, overhang)) + (pillowNoise - 0.5) * 0.08 + (leafSoft - 0.45) * 0.05;
                             float folAmt = max(0.0, amount * (1.0 - 0.30 * covered));
-                            float snowGrow = clamp(folAmt / 1.15, 0.0, 1.0);
-                            settleFoliage = smoothstep(0.54 - 0.18 * snowGrow, 0.86 - 0.10 * snowGrow, pillowField) * edgeSupport;
+                            float folGrow = clamp(folAmt / 1.15, 0.0, 1.0);
+                            settleFoliage = smoothstep(0.54 - 0.24 * folGrow, 0.86 - 0.22 * folGrow, pillowField) * edgeSupport;
                             if (organic > 0.01) {
                                 capLot = mix(lot, lotSm, organic);
                                 capCrust = snowCrust(capLot);
@@ -1000,6 +1013,19 @@ void main() {
                             }
                         }
                         settle = mix(settleSolid, settleFoliage, organic) * (1.0 - poolWater);
+                    }
+                }
+            }
+            if (!ground && mapped && !onRoof && amount > 0.001 && relZ > 0.08 && organic < 0.5) {
+                float ledge = (2.0 * min(amount, 1.0) + 2.6 * deep) * (0.75 + 0.5 * valueNoise(lot * 5.0));
+                for (int i = 1; i <= 4; i++) {
+                    float rise = 0.25 * float(i) * ledge * max(ambient.view.z, 0.25);
+                    vec4 q = positionAt(floor(clamp(pixel - vec2(0.0, rise), vec2(0.0), ambient.extent.xy - 1.0)) + 0.5);
+                    if (q.w >= 0.25 || centre.z - q.z > 14.0) {
+                        float ledgeSnow = (1.0 - 0.10 * float(i - 1)) * rimGuard * (1.0 - 2.0 * organic) * (1.0 - poolWater);
+                        ledgeShade = (0.16 + 0.16 * float(i)) * smoothstep(0.0, 0.5, ledgeSnow - settle);
+                        settle = max(settle, ledgeSnow);
+                        break;
                     }
                 }
             }
@@ -1025,7 +1051,7 @@ void main() {
             if (cover > 1e-4) {
                 float swell = valueNoise(capLot * 0.26 + 9.0);
                 float capShade = (1.0 - capCrust) * mix(0.09, 0.04, deep) + (1.0 - smoothstep(0.2, 0.8, swell)) * 0.09;
-                vec3 snow = mix(SNOW, SNOW_SHADE, clamp(capShade, 0.0, 0.30));
+                vec3 snow = mix(SNOW, SNOW_SHADE, min(clamp(capShade, 0.0, 0.30) + ledgeShade, 1.0));
                 float objUnder = ground ? workLum : max(workLum, 0.16);
                 snow *= 1.0 + 0.28 * (1.0 - 0.7 * deep) * (objUnder - 0.22);
                 if (!ground && !onRoof && organic > 0.01) {

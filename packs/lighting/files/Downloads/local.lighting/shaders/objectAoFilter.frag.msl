@@ -56,88 +56,29 @@ float2 termPixel(thread const float2& texel, thread const float& s, constant Amb
 }
 
 static inline __attribute__((always_inline))
-float closeFilterDepth(thread const int2& fullPx, thread const float& rawDepth, thread const float& scale, thread const int2& limitPx, texture2d<float> depthMap, sampler depthMapSmplr)
-{
-    int s1 = max(1, int(round(scale * 0.550000011920928955078125)));
-    int s2 = max(2, int(round(scale * 1.14999997615814208984375)));
-    float dL = fast::min(depthMap.read(uint2(clamp(fullPx - int2(s1, 0), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx - int2(s2, 0), int2(0), limitPx)), 0).x);
-    float dR = fast::min(depthMap.read(uint2(clamp(fullPx + int2(s1, 0), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(s2, 0), int2(0), limitPx)), 0).x);
-    float dU = fast::min(depthMap.read(uint2(clamp(fullPx - int2(0, s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx - int2(0, s2), int2(0), limitPx)), 0).x);
-    float dD = fast::min(depthMap.read(uint2(clamp(fullPx + int2(0, s1), int2(0), limitPx)), 0).x, depthMap.read(uint2(clamp(fullPx + int2(0, s2), int2(0), limitPx)), 0).x);
-    if (rawDepth >= 1.0)
-    {
-        bool _250 = fast::max(dL, dR) < 1.0;
-        bool _257;
-        if (_250)
-        {
-            _257 = fast::max(dU, dD) < 1.0;
-        }
-        else
-        {
-            _257 = _250;
-        }
-        bool _266;
-        if (_257)
-        {
-            _266 = abs(dL - dR) < 0.00179999996908009052276611328125;
-        }
-        else
-        {
-            _266 = _257;
-        }
-        bool _274;
-        if (_266)
-        {
-            _274 = abs(dU - dD) < 0.00179999996908009052276611328125;
-        }
-        else
-        {
-            _274 = _266;
-        }
-        if (_274)
-        {
-            return 0.25 * (((dL + dR) + dU) + dD);
-        }
-        return rawDepth;
-    }
-    float bridge = fast::min(fast::max(dL, dR), fast::max(dU, dD));
-    bool _298 = bridge < 1.0;
-    bool _306;
-    if (_298)
-    {
-        _306 = (rawDepth - bridge) > 0.0005000000237487256526947021484375;
-    }
-    else
-    {
-        _306 = _298;
-    }
-    return _306 ? bridge : rawDepth;
-}
-
-static inline __attribute__((always_inline))
 float3 lotPoint(thread const float2& scene, thread const float& key, thread const bool& terrain, thread const float2& frame)
 {
     float2 local = scene - frame;
-    float _50;
+    float _43;
     if (terrain)
     {
-        _50 = ((16.0 * key) - local.y) / 40.0;
+        _43 = ((16.0 * key) - local.y) / 40.0;
     }
     else
     {
-        _50 = ((16.0 * key) - local.y) / 52.799999237060546875;
+        _43 = ((16.0 * key) - local.y) / 52.799999237060546875;
     }
-    float h = _50;
-    float _74;
+    float h = _43;
+    float _67;
     if (terrain)
     {
-        _74 = key;
+        _67 = key;
     }
     else
     {
-        _74 = key - (0.800000011920928955078125 * h);
+        _67 = key - (0.800000011920928955078125 * h);
     }
-    float s = _74;
+    float s = _67;
     float u = local.x / 32.0;
     return float3(0.5 * (s + u), 0.5 * (s - u), h);
 }
@@ -153,22 +94,22 @@ float3 fetchPerceptualRgb(thread const int2& fullPx, thread const bool& hasColor
     return sqrt(fast::clamp(c, float3(0.0), float3(1.0)));
 }
 
-fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> aoRawMap [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> sceneColorMap [[texture(2)]], sampler aoRawMapSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler sceneColorMapSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> aoRawMap [[texture(0)]], texture2d<float> closedKeyMap [[texture(1)]], texture2d<float> sceneColorMap [[texture(2)]], sampler aoRawMapSmplr [[sampler(0)]], sampler closedKeyMapSmplr [[sampler(1)]], sampler sceneColorMapSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
     int2 aoSize = int2(aoRawMap.get_width(), aoRawMap.get_height());
     float2 invAoSize = float2(1.0) / float2(max(aoSize, int2(1)));
     float2 uv = gl_FragCoord.xy * invAoSize;
-    float _360;
+    float _178;
     if (ambient.extent.w > 0.5)
     {
-        _360 = ambient.extent.w;
+        _178 = ambient.extent.w;
     }
     else
     {
-        _360 = 1.0;
+        _178 = 1.0;
     }
-    float ambScale = _360;
+    float ambScale = _178;
     float scale = fast::max(ambient.view.z, 0.25);
     float strideAo = fast::max(1.0, scale / ambScale);
     float2 checkSpan = float2(2.5 * strideAo) * invAoSize;
@@ -185,44 +126,40 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float2 param = floor(gl_FragCoord.xy);
     float param_1 = ambScale;
     float2 rawPx = termPixel(param, param_1, ambient);
-    bool _468 = rawPx.x >= (ambient.extent.x + ambScale);
-    bool _479;
-    if (!_468)
+    bool _287 = rawPx.x >= (ambient.extent.x + ambScale);
+    bool _298;
+    if (!_287)
     {
-        _479 = rawPx.y >= (ambient.extent.y + ambScale);
+        _298 = rawPx.y >= (ambient.extent.y + ambScale);
     }
     else
     {
-        _479 = _468;
+        _298 = _287;
     }
-    if (_479)
+    if (_298)
     {
         out.color = float4(1.0);
         return out;
     }
     int2 limitPx = max((int2(ambient.extent.xy) - int2(1)), int2(0));
     int2 fullPx = clamp(int2(floor(rawPx)), int2(0), limitPx);
-    int2 param_2 = fullPx;
-    float param_3 = depthMap.read(uint2(fullPx), 0).x;
-    float param_4 = scale;
-    int2 param_5 = limitPx;
-    float hereD = closeFilterDepth(param_2, param_3, param_4, param_5, depthMap, depthMapSmplr);
-    if (hereD >= 1.0)
+    float2 hereSplit = closedKeyMap.read(uint2(fullPx), 0).xy;
+    if (hereSplit.x <= (-9000.0))
     {
         out.color = float4(1.0);
         return out;
     }
     float2 hereScene = ((float2(fullPx) + float2(0.5)) - ambient.view.xy) / float2(scale);
-    float hereKey = (0.62000000476837158203125 - hereD) / 0.0030000000260770320892333984375;
-    float2 param_6 = hereScene;
-    float param_7 = hereKey;
-    bool param_8 = false;
-    float2 param_9 = ambient.frame.xy;
-    float3 hereLot = lotPoint(param_6, param_7, param_8, param_9);
+    float hereKey = hereSplit.x + hereSplit.y;
+    float2 param_2 = hereScene;
+    float param_3 = hereKey;
+    bool param_4 = false;
+    float2 param_5 = ambient.frame.xy;
+    float3 hereLot = lotPoint(param_2, param_3, param_4, param_5);
     bool hasColor = int2(sceneColorMap.get_width(), sceneColorMap.get_height()).x > 1;
-    int2 param_10 = fullPx;
-    bool param_11 = hasColor;
-    float3 hereRgb = fetchPerceptualRgb(param_10, param_11, sceneColorMap, sceneColorMapSmplr);
+    int2 param_6 = fullPx;
+    bool param_7 = hasColor;
+    float3 hereRgb = fetchPerceptualRgb(param_6, param_7, sceneColorMap, sceneColorMapSmplr);
     float sum = 0.0;
     float wSum = 0.0;
     for (int oy = -3; oy <= 3; oy++)
@@ -243,32 +180,28 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
                 continue;
             }
             float2 tapAoCoord = fast::clamp(gl_FragCoord.xy + (sceneOff * strideAo), float2(0.5), float2(aoSize) - float2(0.5));
-            float2 param_12 = tapAoCoord - float2(0.5);
-            float param_13 = ambScale;
-            int2 tapFull = clamp(int2(floor(termPixel(param_12, param_13, ambient) + float2(0.5))), int2(0), limitPx);
-            int2 param_14 = tapFull;
-            float param_15 = depthMap.read(uint2(tapFull), 0).x;
-            float param_16 = scale;
-            int2 param_17 = limitPx;
-            float tapD = closeFilterDepth(param_14, param_15, param_16, param_17, depthMap, depthMapSmplr);
-            if (tapD >= 1.0)
+            float2 param_8 = tapAoCoord - float2(0.5);
+            float param_9 = ambScale;
+            int2 tapFull = clamp(int2(floor(termPixel(param_8, param_9, ambient) + float2(0.5))), int2(0), limitPx);
+            float2 tapSplit = closedKeyMap.read(uint2(tapFull), 0).xy;
+            if (tapSplit.x <= (-9000.0))
             {
                 continue;
             }
             float2 tapScene = ((float2(tapFull) + float2(0.5)) - ambient.view.xy) / float2(scale);
-            float2 param_18 = tapScene;
-            float param_19 = (0.62000000476837158203125 - tapD) / 0.0030000000260770320892333984375;
-            bool param_20 = false;
-            float2 param_21 = ambient.frame.xy;
-            float3 tapLot = lotPoint(param_18, param_19, param_20, param_21);
+            float2 param_10 = tapScene;
+            float param_11 = tapSplit.x + tapSplit.y;
+            bool param_12 = false;
+            float2 param_13 = ambient.frame.xy;
+            float3 tapLot = lotPoint(param_10, param_11, param_12, param_13);
             float lotDist = length(tapLot - hereLot);
             float tapVal = aoRawMap.sample(aoRawMapSmplr, (tapAoCoord * invAoSize)).x;
             float edgeW = 1.0;
             if (lotDist > 0.1599999964237213134765625)
             {
-                int2 param_22 = tapFull;
-                bool param_23 = hasColor;
-                float3 tapRgb = fetchPerceptualRgb(param_22, param_23, sceneColorMap, sceneColorMapSmplr);
+                int2 param_14 = tapFull;
+                bool param_15 = hasColor;
+                float3 tapRgb = fetchPerceptualRgb(param_14, param_15, sceneColorMap, sceneColorMapSmplr);
                 float rgbDist = length(tapRgb - hereRgb);
                 float colorW = exp((-rgbDist) / 0.1599999964237213134765625);
                 float aaCore = exp((-r2) / 2.2000000476837158203125) * (1.0 - smoothstep(0.2800000011920928955078125, 0.62000000476837158203125, lotDist));
@@ -280,16 +213,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
             wSum += w;
         }
     }
-    float _769;
+    float _581;
     if (wSum > 9.9999997473787516355514526367188e-05)
     {
-        _769 = sum / wSum;
+        _581 = sum / wSum;
     }
     else
     {
-        _769 = c0;
+        _581 = c0;
     }
-    float filtered = _769;
+    float filtered = _581;
     out.color = float4(fast::clamp(filtered, 0.0, 1.0), 0.0, 0.0, 1.0);
     return out;
 }

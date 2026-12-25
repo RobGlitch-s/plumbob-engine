@@ -360,6 +360,8 @@ public sealed record PluginObject(short ObjectId, uint Guid, string Name, int X,
     public int AttributeCount { get; init; }
     /// <summary>True when this object is a Sim or pet actor rather than a furnishing/architectural object.</summary>
     public bool IsPerson { get; init; }
+    /// <summary>True for Build Mode plants and Buy Mode decorative plants, including each part of a multi-tile plant. Older hosts report false.</summary>
+    public bool IsPlant { get; init; }
 }
 
 /// <summary>A pie menu entry a Sim is offered on an object (API version 2), as the player would see it.</summary>
