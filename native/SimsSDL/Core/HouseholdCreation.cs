@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SimsNative.Plugins;
 
 namespace SimsSDL.Core;
 
@@ -144,7 +145,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
                 Encoding.UTF8.GetByteCount(Bio) > 2048 ||
                 ContainsControlRune(Bio, allowNewline: true) ||
                 !IsValidCode(Code) ||
-                (Age is not null && (Age != "elder" || Code[1] != 'a')) ||
+                (Age is not null && (!PluginCreationAge.IsKey(Age) || Code[1] != 'a')) ||
                 Skin is not ("lgt" or "med" or "drk") ||
                 !IsValidChoice(HeadChoice) ||
                 !IsValidChoice(BodyChoice) ||
@@ -416,6 +417,13 @@ public sealed class HouseholdAppearanceSelectionCache : IEquatable<HouseholdAppe
 
     public void Remember(Indices indices, string gender, string age) =>
         _values[Key(gender, age)] = indices;
+
+    public HouseholdAppearanceSelectionCache Clone()
+    {
+        var copy = new HouseholdAppearanceSelectionCache();
+        foreach (var (key, indices) in _values) copy._values[key] = indices;
+        return copy;
+    }
 
     public static int Sanitized(int index, int count) =>
         count > 0 ? Math.Min(Math.Max(0, index), count - 1) : -1;

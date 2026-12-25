@@ -1195,6 +1195,7 @@ public sealed record PanelDescription
                 {
                     var slot = SimsNative.Plugins.PluginSelectorFrame.For(element.Shape);
                     if (element.Glyph != null) _ = SimsNative.Plugins.PluginSelectorFrame.For(element.Glyph);
+                    else if (element.Shape == "ageExtra") throw new ContentError($"{name} needs a glyph");
                     if (SimsNative.Plugins.PluginSelectorFrame.IsFilter(element.Shape) && (element.Glyph != null || element.Deboss == true)
                         || SimsNative.Plugins.PluginSelectorFrame.IsFilter(element.Glyph))
                         throw new ContentError($"{name} must use the filter symbol and border");

@@ -22,7 +22,7 @@ internal sealed partial class PluginWorld(
     Func<short>? selectedSim = null,
     Func<byte>? language = null,
     Func<XPerson, bool, IReadOnlyList<string>?, bool, bool>? growUp = null,
-    Func<XPerson, IReadOnlyList<string>, IReadOnlyList<string>, bool, bool>? growOld = null,
+    Func<XPerson, PluginNewLook, bool, bool>? changeLook = null,
     Func<uint, (string File, int Columns, int Rows)?>? portraitFile = null) : IPluginSimulation, PluginHost.IPluginWorld
 {
     public (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => portraitFile?.Invoke(simGuid);
@@ -36,22 +36,23 @@ internal sealed partial class PluginWorld(
         return !AwayLot && growUp is not null && growUp(person, keepSkills, withoutLooks, afterAnimation);
     }
 
-    public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation)
+    public bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation)
     {
         var person = HouseholdSim(simId);
-        return !AwayLot && growOld is not null && growOld(person, headLooks, bodyLooks, afterAnimation);
+        return !AwayLot && changeLook is not null && changeLook(person, look, afterAnimation);
     }
 
     public void SetWalkingPace(short simId, float pace) => HouseholdSim(simId).WalkingPace = pace;
 
-    public void SetElderMotion(short simId, bool enabled)
+    public void SetManner(short simId, IPluginManner? manner, string packId, Action<string, Action> guard)
     {
         var sim = HouseholdSim(simId);
-        sim.ElderMotion = enabled;
-        if (!enabled) sim.ElderPerformance = null;
-        else if (sim.ElderPerformance is null && registry() is { GameRoot: { } root } catalog)
-            sim.ElderPerformance = ElderMovement.Performances(AvatarAnimations.GetCatalog(root, catalog));
+        if ((sim.Manner as PluginManner)?.Source == manner) return;
+        sim.Manner = manner is null ? null : new PluginManner(manner, packId, FindAnimation, guard);
     }
+
+    private AvatarAnimationClip? FindAnimation(string name) => registry() is { GameRoot: { } root } catalog
+        ? AvatarAnimations.GetCatalog(root, catalog).GetValueOrDefault(name) : null;
 
     public void SetWalkingLean(short simId, float degrees) => HouseholdSim(simId).WalkingLean = degrees * (MathF.PI / 180f);
 

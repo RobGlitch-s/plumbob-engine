@@ -6,7 +6,7 @@ namespace SimsNative.Plugins;
 public static class PluginApi
 {
     /// <summary>The contract version implemented by this assembly.</summary>
-    public const int Version = 7;
+    public const int Version = 8;
 
     /// <summary>
     /// Contract versions the host can load. A plugin declares exactly one in its pack manifest. Version 2 added lot
@@ -14,20 +14,24 @@ public static class PluginApi
     /// response and per-role lifecycle status; version 5 adds Buy Mode catalog browser and filtering hooks; version 6
     /// adds rich Sim/object profiles, relationship queries, safe autonomous queuing/cancellation, and full-lot autonomy directors.
     /// Version 7 adds life stages (growing a child up, death of old age, baby parentage), the selected Sim, the game
-    /// language and panel portraits.
+    /// language and panel portraits. Version 8 adds scenes: Sims a plugin directs and things it draws on the lot.
     /// Older plugins keep the version-specific throwing defaults.
     /// </summary>
-    public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6, 7];
+    public static readonly IReadOnlyList<int> SupportedVersions = [1, 2, 3, 4, 5, 6, 7, 8];
 }
 
+[Obsolete("Use PluginCreationAge")]
 public sealed record PluginElderAppearance(string[] Heads, string[] Bodies);
+[Obsolete("Use PluginCreatedSim")]
 public sealed record PluginCreatedElder(uint Guid, string Name, bool Female);
 
+[Obsolete("Use ISimsClientPlugin.GetCreationAgeButton")]
 public interface IPluginElderCreationClient
 {
     string ElderLabel(int languageCode);
 }
 
+[Obsolete("Use ISimsPlugin.CreationAge")]
 public interface IPluginElderCreation
 {
     PluginElderAppearance ElderAppearance { get; }
@@ -94,6 +98,15 @@ public interface ISimsPlugin
 
     bool AreRelatives(uint firstGuid, uint secondGuid) => false;
 
+    /// <summary>API version 8: an age this pack adds to Create a Sim, or null. Only the first pack that has one is asked.</summary>
+    PluginCreationAge? CreationAge => null;
+
+    /// <summary>
+    /// API version 8: a new family has Sims of this pack's <see cref="CreationAge"/>. They are not on a lot yet; note
+    /// them in <see cref="IPluginContext.NeighborhoodValues"/>, which is saved together with the family.
+    /// </summary>
+    void OnSimsCreated(IReadOnlyList<PluginCreatedSim> sims) { }
+
     /// <summary>
     /// API version 4: extra pie menu entries when clicking terrain/ground while a household Sim is selected.
     /// Return at most 8 entries. A "/" in a name opens a submenu.
@@ -123,6 +136,12 @@ public interface ISimsPlugin
     /// </summary>
     void OnBabyParents(short babyObjectId, short firstParentSimId, short secondParentSimId) { }
 
+    /// <summary>
+    /// API version 8: a Sim whose natural death was begun with <see cref="IPluginContext.TryBeginNaturalDeath"/> has
+    /// collapsed. Called on every tick until a scene has the Sim or the Sim gets up or is gone, so a plugin can stage it.
+    /// </summary>
+    void OnNaturalDeath(short simId) { }
+
     /// <summary>Called when this pack's client plugin sends a command to the simulation thread.</summary>
     void OnClientCommand(string command, string? payload) { }
 
@@ -137,7 +156,7 @@ public interface ISimsPlugin
 }
 
 /// <summary>Services the host gives one plugin. Every call is validated by the host; plugins cannot reach the VM directly.</summary>
-public interface IPluginContext
+public partial interface IPluginContext
 {
 
     /// <summary>Reads a saved attribute (0..255) on a lot object.</summary>
@@ -252,6 +271,7 @@ public interface IPluginContext
     /// </summary>
     void SetWalkingPace(short simId, double pace) => throw new NotSupportedException("Walking pace needs API 7");
 
+    [Obsolete("Use SetManner")]
     void SetElderMotion(short simId, bool enabled) { }
 
     void SetWalkingLean(short simId, double degrees) { }
@@ -1109,6 +1129,18 @@ public interface ISimsClientPlugin : IDisposable
 
     /// <summary>Updates lot-wide environmental audio muffle and looping ambient beds.</summary>
     void UpdateAudio(IPluginAudioContext audio) { }
+
+    /// <summary>
+    /// API version 8: makes the voice effect <paramref name="name"/> for one spoken line of a Sim whose
+    /// <see cref="IPluginManner.Voice"/> asks for it, or null when there is no such effect.
+    /// </summary>
+    IPluginVoiceEffect? CreateVoiceEffect(string name) => null;
+
+    /// <summary>
+    /// API version 8: the Create a Sim button for the pack's <see cref="ISimsPlugin.CreationAge"/>, or null. The
+    /// language code is one of <see cref="IPluginContext.LanguageCode"/>.
+    /// </summary>
+    PluginCreationAgeButton? GetCreationAgeButton(int languageCode) => null;
 
     void IDisposable.Dispose() { }
 }

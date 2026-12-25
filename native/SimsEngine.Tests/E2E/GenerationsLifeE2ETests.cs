@@ -49,7 +49,7 @@ public sealed partial class GenerationsE2ETests
         public void Settle()
         {
             for (var tick = 0; tick < 6000 && World.WalkOrder.OfType<XPerson>().Any(sim =>
-                     sim.NativeOutfitTransitionActive || sim.Farewell is { Over: false } || sim.NaturalDeathCaption is not null); tick += 50) Step(50);
+                     sim.NativeOutfitTransitionActive || sim.SceneMember is not null || sim.NaturalDeathCaption is not null); tick += 50) Step(50);
         }
 
         public void NextDay()
@@ -119,7 +119,7 @@ public sealed partial class GenerationsE2ETests
             foreach (var sim in life.Family)
             {
                 Assert.Equal(last[Key(sim)].Child, PersonAgeCategory.IsChild(sim));
-                Assert.Equal(last[Key(sim)].Elder, sim.ElderMotion);
+                Assert.Equal(last[Key(sim)].Elder, sim.Manner is not null);
             }
         }
 
@@ -154,20 +154,20 @@ public sealed partial class GenerationsE2ETests
             life.Server.HandleJson("cheat", new { code = "age 60" });
             life.Step(400);
             life.Settle();
-            Assert.True(sim.ElderMotion);
+            Assert.NotNull(sim.Manner);
             before = life.Ages();
         }
         using (var plain = E2EHarness.StartServer(profile, house: 5))
         {
             plain.BatchRun(2000);
             Assert.Empty(plain.World!.ThreadErrors);
-            Assert.DoesNotContain(plain.World.WalkOrder.OfType<XPerson>(), sim => sim.ElderMotion);
+            Assert.DoesNotContain(plain.World.WalkOrder.OfType<XPerson>(), sim => sim.Manner is not null);
             Assert.True(plain.HandleJson("save", new { canonical = true }).GetProperty("ok").GetBoolean());
         }
         using (var life = new Life(profile, 5, null))
         {
             Assert.Equal(before.OrderBy(entry => entry.Key), life.Ages().OrderBy(entry => entry.Key));
-            foreach (var sim in life.Family) Assert.Equal(before[Key(sim)].Elder, sim.ElderMotion);
+            foreach (var sim in life.Family) Assert.Equal(before[Key(sim)].Elder, sim.Manner is not null);
             life.NextDay();
             Assert.All(life.Ages(), entry => Assert.Equal(before[entry.Key].Days + 1, entry.Value.Days));
         }
@@ -201,7 +201,7 @@ public sealed partial class GenerationsE2ETests
         life.FamilyNumber = family;
         life.Step(200);
         Assert.Equal(8, life.Family.Length);
-        Assert.Equal(3, life.Family.Count(sim => sim.ElderMotion));
+        Assert.Equal(3, life.Family.Count(sim => sim.Manner is not null));
         var before = life.Ages();
         for (var day = 0; day < 3; day++) life.NextDay();
         Assert.Equal(before.OrderBy(entry => entry.Key), life.Ages().OrderBy(entry => entry.Key));
@@ -251,7 +251,7 @@ public sealed partial class GenerationsE2ETests
         Assert.True(sim.NativeOutfitTransitionActive);
         life.Settle();
         life.Step(20);
-        Assert.True(sim.ElderMotion);
+        Assert.NotNull(sim.Manner);
         Assert.False(sim.LifeStageWaiting);
         var notice = Assert.Single(life.Said, dialog => dialog.Title == "Golden Years");
         Assert.StartsWith("Happy birthday! Mortimer is now an elder.", notice.Message);

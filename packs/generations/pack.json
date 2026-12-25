@@ -12,7 +12,7 @@
     "assembly": "plugin/LocalGenerations.dll",
     "entryType": "Local.Generations.GenerationsPlugin",
     "clientEntryType": "Local.Generations.GenerationsClientPlugin",
-    "apiVersion": 7,
+    "apiVersion": 8,
     "stateVersion": 1
   },
   "panels": [

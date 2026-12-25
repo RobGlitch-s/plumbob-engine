@@ -103,7 +103,7 @@ public sealed partial class GenerationsE2ETests
         Assert.True(server.HandleJson("selectSim", new { objectID = lead.Id }).GetProperty("ok").GetBoolean());
         server.HandleJson("cheat", new { code = "age -10000" });
         server.HandleJson("cheat", new { code = "age 60" });
-        for (var tick = 0; tick < 3000 && lead.WalkingLean == 0; tick++) Step();
+        for (var tick = 0; tick < 3000 && lead.Manner is null; tick++) Step();
         server.HandleJson("cheat", new { code = "set_hour 17" });
         string[] Menu() => server.HandleJson("menu", new { objectID = other.Id }).GetProperty("result").EnumerateArray()
             .Where(item => item.TryGetProperty("plugin", out _)).Select(item => item.GetProperty("entry").GetString()!).ToArray();

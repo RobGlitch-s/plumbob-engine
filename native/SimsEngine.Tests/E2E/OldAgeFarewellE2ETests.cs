@@ -10,6 +10,42 @@ namespace SimsEngine.Tests.E2E;
 [Trait("Category", "E2E")]
 public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
 {
+    private sealed class Stage(object script)
+    {
+        private static readonly System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+
+        private static object? Read(object from, string name) =>
+            from.GetType().GetProperty(name, Any) is { } property ? property.GetValue(from) : from.GetType().GetField(name, Any)!.GetValue(from);
+
+        internal static Stage? On(SimulationWorld world) =>
+            world.Scenes.OfType<PluginScene>().Select(scene => new Stage(scene.Script)).FirstOrDefault();
+
+        public bool Started => (bool)Read(script, "Started")!;
+        public bool Over => (bool)Read(script, "Over")! || !(bool)Read(script, "Open")!;
+        public bool Paused => (bool)Read(script, "Paused")!;
+        public bool Reprieved => (bool)Read(script, "Reprieved")!;
+        public bool Alone => (bool)Read(script, "Alone")!;
+        public float Time => (float)Read(script, "Time")!;
+        public short Reaper => (short)Read(script, "ReaperId")!;
+        public (short Id, bool Settled)[] Mourners => ((System.Collections.IEnumerable)Read(script, "mourners")!).Cast<object>()
+            .Select(mourner => ((short)Read(mourner, "Id")!, (bool)Read(mourner, "Settled")!)).ToArray();
+
+        public System.Numerics.Vector2 ToLot(float x, float z)
+        {
+            var plan = Read(script, "plan")!;
+            return (System.Numerics.Vector2)plan.GetType().GetMethod("ToLot", Any)!.Invoke(plan, [x, z])!;
+        }
+
+        public void Break() => script.GetType().GetField("stage", Any)!.SetValue(script, null);
+    }
+
+    private const float DoorZ = -1.05f, HalfGap = .56f, StartZ = .74f;
+    private const uint ReaperGuid = 0xa23f4aea;
+
+    private static ServerSession Start(IsolatedProfileScope profile) =>
+        E2EHarness.StartServer(profile, house: 5, packOverlay: GenerationsE2ETests.TrustedPack(profile));
+
     private const string Caption = "$Me has died of old age!";
 
     private static XPerson Dying(ServerSession server, Func<SimulationWorld, XPerson, ObjectPosition>? from = null)
@@ -41,36 +77,36 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
     public void TheElderLeavesThroughTheDoorBeforeTheUrnIsSeen()
     {
         using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
-        using var server = E2EHarness.StartServer(profile, house: 5);
+        using var server = Start(profile);
         var world = server.World!;
         var old = world.WalkOrder.Where(Grave).ToHashSet();
         var elder = Dying(server);
-        Assert.True(Run(server, 2000, () => elder.Farewell?.Started == true));
-        var scene = elder.Farewell!;
+        Assert.True(Run(server, 2000, () => Stage.On(world)?.Started == true));
+        var scene = Stage.On(world)!;
         Assert.NotEmpty(scene.Mourners);
         Assert.False(scene.Alone);
-        var mourners = scene.Mourners.Select(mourner => mourner.Sim).ToArray();
+        var mourners = scene.Mourners.Select(mourner => (XPerson)world.ObjectById(mourner.Id)!).ToArray();
         var concealed = false;
         Assert.True(Run(server, 1500, () =>
         {
-            foreach (var grave in world.WalkOrder.Where(Grave)) concealed |= scene.Conceals(grave);
+            foreach (var grave in world.WalkOrder.Where(Grave)) concealed |= grave.SceneMember?.Hidden == true;
             return scene.Over;
         }), $"stopped at {scene.Time}, paused {scene.Paused}");
         Assert.True(concealed);
         Assert.Null(world.ObjectById(elder.Id));
         var urn = Assert.Single(world.WalkOrder, item => Grave(item) && !old.Contains(item));
-        Assert.False(scene.Conceals(urn));
-        var door = scene.ToLot(0, OldAgeFarewell.DoorZ);
+        Assert.True(Run(server, 60, () => urn.SceneMember?.Hidden != true));
+        var door = scene.ToLot(0, DoorZ);
         Assert.Equal(((int)door.X, (int)door.Y), (urn.Position.X >> 4, urn.Position.Y >> 4));
         Assert.InRange(urn[ObjectData.Graphic], 1, 3);
-        var reaper = scene.Reaper!;
-        Assert.True(scene.Draws(reaper));
+        var reaper = world.ObjectById(scene.Reaper)!;
+        Assert.True(reaper.SceneMember!.Hidden);
         Assert.True(Run(server, 1500, () => world.ObjectById(reaper.Id) != reaper));
         Assert.Equal(((int)door.X, (int)door.Y), (urn.Position.X >> 4, urn.Position.Y >> 4));
         Assert.False(world.CanPlaceObject(mourners[0], urn.Position));
-        var mark = scene.ToLot(OldAgeFarewell.HalfGap, OldAgeFarewell.StartZ);
+        var mark = scene.ToLot(HalfGap, StartZ);
         Assert.True(world.CanPlaceObject(mourners[0], new((int)mark.X * 16 + 8, (int)mark.Y * 16 + 8, 1)));
-        Assert.All(mourners, sim => Assert.Null(sim.Farewell));
+        Assert.All(mourners, sim => Assert.Null(sim.SceneMember));
         Assert.All(mourners, sim => Assert.Same(sim, world.ObjectById(sim.Id)));
     }
 
@@ -87,14 +123,14 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
     public void PleadingHoldsTheFarewellUntilGrimAnswers(int delay, float moment)
     {
         using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
-        using var server = E2EHarness.StartServer(profile, house: 5);
+        using var server = Start(profile);
         var world = server.World!;
         for (var i = 0; i < delay; i++) server.BatchRun(1);
         var elder = Dying(server);
-        Assert.True(Run(server, 2000, () => elder.Farewell is { Started: true } begun && begun.Time > moment));
-        var scene = elder.Farewell!;
-        var reaper = scene.Reaper!;
-        var family = scene.Mourners.Select(mourner => mourner.Sim).First(sim => !PersonAgeCategory.IsChild(sim));
+        Assert.True(Run(server, 2000, () => Stage.On(world) is { Started: true } begun && begun.Time > moment));
+        var scene = Stage.On(world)!;
+        var reaper = world.ObjectById(scene.Reaper)!;
+        var family = scene.Mourners.Select(mourner => (XPerson)world.ObjectById(mourner.Id)!).First(sim => !PersonAgeCategory.IsChild(sim));
         var choices = InteractionMenus.Read(world, family, InteractionMenus.Target(world, reaper)).ToArray();
         Assert.NotEmpty(choices);
         Assert.True(world.EnqueueInteractionAction(family, choices.First(choice => choice.ActionText == "Plea")));
@@ -103,16 +139,16 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
         Assert.True(Run(server, 4000, () =>
         {
             paused |= scene.Paused;
-            returned |= paused && scene.MournerFor(family) is { Settled: true };
+            returned |= paused && scene.Mourners.Contains((family.Id, true));
             if (scene.Reprieved && delay == 19) world.TryBeginNaturalDeath(elder, Caption);
-            return scene.Over || elder.Farewell == null;
+            return scene.Over;
         }), $"stopped at {scene.Time}, paused {scene.Paused}, reprieved {scene.Reprieved}");
         output.WriteLine($"reprieved {scene.Reprieved}, time {scene.Time}");
         Assert.True(paused);
         if (scene.Reprieved)
         {
             Assert.Same(elder, world.ObjectById(elder.Id));
-            Assert.Null(family.Farewell);
+            Assert.Null(family.SceneMember);
             if (moment < 7) Assert.InRange(scene.Time, 7f, 8f);
             else Assert.InRange(scene.Time, 19f, 20f);
             if (delay == 19) return;
@@ -135,7 +171,7 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
     public void TheUrnStaysInTheRoomWhereTheElderDied(int which)
     {
         using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
-        using var server = E2EHarness.StartServer(profile, house: 5);
+        using var server = Start(profile);
         var world = server.World!;
         var old = world.WalkOrder.Where(Grave).ToHashSet();
         short room = 0;
@@ -149,11 +185,11 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
             room = chosen.Key;
             return chosen.ElementAt(chosen.Count() / 2);
         });
-        OldAgeFarewell? scene = null;
+        Stage? scene = null;
         XObject? grave = null;
         Assert.True(Run(server, 4000, () =>
         {
-            scene ??= elder.Farewell;
+            scene ??= Stage.On(world);
             grave ??= world.WalkOrder.FirstOrDefault(item => Grave(item) && !old.Contains(item));
             return scene is { Over: true } && grave != null;
         }), $"stopped at {scene?.Time}");
@@ -169,23 +205,41 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
         using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
         short id;
         int graves;
-        using (var server = E2EHarness.StartServer(profile, house: 5))
+        using (var server = Start(profile))
         {
             var elder = Dying(server);
             id = elder.Id;
             graves = server.World!.WalkOrder.Count(Grave);
-            Assert.True(Run(server, 2500, () => elder.Farewell is { Started: true } scene && scene.Time > moment));
+            Assert.True(Run(server, 2500, () => Stage.On(server.World!) is { Started: true } scene && scene.Time > moment));
             Assert.True(server.HandleJson("save", new { slot = "farewell", lot = true }).GetProperty("ok").GetBoolean());
         }
-        using var reloaded = E2EHarness.StartServer(profile, house: 5);
+        using var reloaded = Start(profile);
         Assert.True(reloaded.HandleJson("load", new { slot = "farewell" }).GetProperty("ok").GetBoolean());
         Assert.True(reloaded.HandleJson("speed", new { value = 1 }).GetProperty("ok").GetBoolean());
         reloaded.HandleJson("freeWill", new { enabled = false });
         var world = reloaded.World!;
         if (world.ObjectById(id) is XPerson dying) Assert.True(world.TryBeginNaturalDeath(dying, Caption, 40));
         Assert.True(Run(reloaded, 4000, () => world.ObjectById(id) is null && world.WalkOrder.Count(Grave) == graves + 1 &&
-            !world.WalkOrder.OfType<XPerson>().Any(sim => unchecked((uint)(sim.TypeRecord?.Key ?? 0)) == OldAgeFarewell.ReaperGuid)));
-        Assert.All(world.WalkOrder.OfType<XPerson>(), sim => Assert.Null(sim.Farewell));
+            !world.WalkOrder.OfType<XPerson>().Any(sim => unchecked((uint)(sim.TypeRecord?.Key ?? 0)) == ReaperGuid)));
+        Assert.All(world.WalkOrder.OfType<XPerson>(), sim => Assert.Null(sim.SceneMember));
+    }
+
+    [Fact]
+    public void ABrokenPluginLetsTheDeathGoOn()
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
+        using var server = Start(profile);
+        var world = server.World!;
+        var host = GenerationsE2ETests.Host(server, aging: false);
+        var graves = world.WalkOrder.Count(Grave);
+        var elder = Dying(server);
+        Assert.True(Run(server, 2500, () => Stage.On(world) is { Started: true } scene && scene.Time > 3));
+        Stage.On(world)!.Break();
+        server.HandleJson("scene");
+        Assert.Equal("failed", host.Statuses.Single(status => status.PackId == "local.generations").State);
+        Assert.Empty(world.Scenes);
+        Assert.All(world.WalkOrder, item => Assert.Null(item.SceneMember));
+        Assert.True(Run(server, 4000, () => world.ObjectById(elder.Id) is null && world.WalkOrder.Count(Grave) == graves + 1));
     }
 
     [Theory]
@@ -205,7 +259,7 @@ public sealed class OldAgeFarewellE2ETests(ITestOutputHelper output)
         var old = world.WalkOrder.Where(Grave).ToHashSet();
         var elder = Dying(server);
         var family = elder[PersonData.FamilyNumber];
-        Assert.True(Run(server, 4000, () => world.ObjectById(elder.Id) is null && elder.Farewell is not { Over: false }));
+        Assert.True(Run(server, 4000, () => world.ObjectById(elder.Id) is null && Stage.On(world) is not { Over: false }));
         var urn = Assert.Single(world.WalkOrder, item => Grave(item) && !old.Contains(item));
         Assert.Equal(elder[PersonData.NeighborId], urn.Attributes[1]);
         server.HandleJson("freeWill", new { enabled = true });

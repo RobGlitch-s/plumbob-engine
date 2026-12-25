@@ -196,8 +196,32 @@ public sealed class ClientPluginHost : IDisposable
     private readonly Dictionary<(string PackId, string Resource), (LoadedClientPlugin? Plugin, string? Path)> _shaderBasePaths = new();
 
     public bool HasClientPlugins => _plugins.Any(static p => !p.Failed);
-    public string? ElderCreationLabel(int languageCode) => _plugins.Where(p => !p.Failed)
-        .Select(p => p.Instance).OfType<IPluginElderCreationClient>().FirstOrDefault()?.ElderLabel(languageCode);
+    public IPluginVoiceEffect? CreateVoiceEffect(string id)
+    {
+        IPluginVoiceEffect? effect = null;
+        if (id.Split('/', 2) is [var pack, var name] && _plugins.Find(plugin => plugin.PackId == pack) is { } plugin)
+            Guard(plugin, nameof(ISimsClientPlugin.CreateVoiceEffect), () => effect = plugin.Instance.CreateVoiceEffect(name));
+        return effect;
+    }
+
+    public PluginCreationAgeButton? CreationAgeButton(int languageCode)
+    {
+        PluginCreationAgeButton? button = null;
+        foreach (var plugin in _plugins)
+        {
+            Guard(plugin, nameof(ISimsClientPlugin.GetCreationAgeButton), () =>
+            {
+                button = plugin.Instance.GetCreationAgeButton(languageCode);
+                if (button == null) return;
+                if (!PluginCreationAge.IsKey(button.Key) || string.IsNullOrWhiteSpace(button.Label))
+                    throw new InvalidDataException("Invalid creation age button");
+                SimsVectorUiKit.CheckGlyph(button.Glyph);
+            });
+            if (plugin.Failed) button = null;
+            if (button != null) break;
+        }
+        return button;
+    }
     public IReadOnlyDictionary<string, float> Blackboard => _mergedBlackboard;
 
     public bool SuppressVanillaRoomLighting

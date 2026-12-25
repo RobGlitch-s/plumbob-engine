@@ -26,10 +26,10 @@ public sealed class ElderMovementTests
         var curves = AnimationCurveFile.Read(file.Read(), file.Name, clip.TranslationCount, clip.RotationCount);
         var person = new XPerson(1, PrimitiveTestWorld.Definition())
         {
-            ElderMotion = true,
             AnimatorWalkingLean = reading ? 0f : MathF.PI / 18f,
             AnimationPlayback = new(new AvatarAnimationClip(clip.Name, clip.PlaybackFrameCount, []), false, true)
         };
+        GenerationsPack.MakeElder(person);
         if (!reading)
         {
             person.NativeRoute = new RouteState(0, default, new RoutingSlotRequest(), MotionAnimationIndex: 19);
@@ -42,7 +42,7 @@ public sealed class ElderMovementTests
             person.AnimationPlayback.SetFrame(frame);
             var baseline = Pose.Sample(rig, clip, curves, frame);
             var pose = Pose.ApplyHeadAdjustment(rig, baseline, 0f, walkingLean: person.AnimatorWalkingLean,
-                movement: ElderMovement.Sample(person, 0f));
+                movement: person.Manner!.Move(person, 0f));
             foreach (var nameToCheck in new[] { "ROOT", "PELVIS", "R_FOOT", "L_FOOT", "L_TOE01", "R_TOE01" })
                 Assert.Equal(baseline[bones[nameToCheck]], pose[bones[nameToCheck]]);
             if (reading)

@@ -1712,7 +1712,7 @@ internal sealed partial class AvatarSceneGeometry
     private IReadOnlyList<BonePose> MovingPose(XPerson person, Skeleton skeleton, float alpha, Func<float, float, float> elevation)
     {
         var pose = Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, alpha), person.AnimatorHeadAdjustment,
-            PoseScratch(skeleton.Bones.Count), person.AnimatorWalkingLean, ElderMovement.Sample(person, alpha));
+            PoseScratch(skeleton.Bones.Count), person.AnimatorWalkingLean, person.Manner?.Move(person, alpha) ?? default);
         if (person.ReachAnimationActive && person.AnimationPlayback?.FloorPickup is { } item && pose is BonePose[] reaching)
             ReachFloorObject(person, skeleton, reaching, item, alpha, elevation);
         return pose;
@@ -1733,9 +1733,7 @@ internal sealed partial class AvatarSceneGeometry
     {
         var pose = BasePose(person, skeleton);
         foreach (var practice in person.GetAnimationPracticeApplicationOrder()) pose = Sample(practice, pose);
-        if (person.Farewell is { Started: true, Over: false, Reprieved: false } farewell && farewell.MournerFor(person) is { Settled: true } mourner)
-            return FarewellStage.For(farewell, gameRoot, registry).Mourn(farewell, mourner, skeleton, pose, subTickAlpha * OldAgeFarewell.TickSeconds);
-        return pose;
+        return person.SceneMember?.Pose is { } staged ? staged(skeleton, pose, subTickAlpha * PluginScene.TickSeconds) : pose;
 
         IReadOnlyList<BonePose> Sample(AvatarAnimationPlayback playback, IReadOnlyList<BonePose> basis)
         {

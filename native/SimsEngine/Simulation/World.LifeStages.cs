@@ -48,6 +48,8 @@ public sealed partial class SimulationWorld
     }
 
     public int ViewOrientation { get; set; }
+    public List<StagedScene> Scenes { get; } = [];
+    public Action<XPerson>? NaturalDeathCollapsed { get; set; }
 
     public bool NaturalDeathPending(XPerson person) => person.NaturalDeathCaption is not null;
 
@@ -56,7 +58,7 @@ public sealed partial class SimulationWorld
 
     private void StepNaturalDeath(XPerson person)
     {
-        OldAgeFarewell.Begin(this, person);
+        if (person.SceneMember is null && HasCollapsed(person)) NaturalDeathCollapsed?.Invoke(person);
         if (!person.NaturalDeathUnderway)
         {
             if (!person.NaturalDeathPinned)
@@ -91,7 +93,7 @@ public sealed partial class SimulationWorld
     private readonly Dictionary<short, string> naturalDeathNotices = [];
 
     internal string? TakeNaturalDeathNotice(XObject grave, short neighborId) =>
-        OldAgeFarewell.Grave(grave) && naturalDeathNotices.Remove(neighborId, out var notice) ? notice : null;
+        IsGrave(grave) && naturalDeathNotices.Remove(neighborId, out var notice) ? notice : null;
 
     private void ShowNotice(XPerson person)
     {
@@ -121,9 +123,30 @@ public sealed partial class SimulationWorld
         stack.Frames[^2].TreeId == scope.FindNamedTree(QueueTree) && stack.Frames[^3].TreeId == scope.FindNamedTree(MainLoopTree);
 
     public bool IsFreeToCelebrate(XPerson person) => IsIdleInMainLoop(person) ||
-        OldAgeFarewell.Free(person) && (IsBetweenActions(person) || IsIdling(person));
+        IsFree(person) && (IsBetweenActions(person) || IsIdling(person));
 
-    internal bool IsIdling(XPerson person)
+    public static bool IsFree(XPerson person) =>
+        person.CurrentActionRecord?.Owner == null && person.ActionQueueCurrent == person.ActionQueueEnd;
+
+    private static bool IsGrave(XObject item) => item.TypeRecord?.Key is 0x5a6fa529 or 0x4b15d4b0;
+
+    private static bool HasCollapsed(XPerson person) => person.AnimationPlayback?.Clip.Name is { } clip &&
+        (clip.StartsWith("a2o-die", StringComparison.Ordinal) || clip.StartsWith("a2o-dead", StringComparison.Ordinal));
+
+    public bool IsInvolvedWith(XPerson person, XObject other) =>
+        person.CurrentActionRecord is { Owner: { } owner } action && (owner == other || action.Secondary == other) ||
+        SavedExecutionStacks.GetValueOrDefault(person.Id)?.Frames.Any(frame => frame.StackObject == other.Id) == true;
+
+    private const short ReaperCeremonyTree = 4099;
+
+    public void DismissReaper(XPerson reaper)
+    {
+        if (SavedExecutionStacks.GetValueOrDefault(reaper.Id)?.Frames.FirstOrDefault(frame => frame.TreeId == ReaperCeremonyTree) is
+            { Locals.Length: > 1 } ceremony)
+            ceremony.Locals[1] = 0;
+    }
+
+    public bool IsIdling(XPerson person)
     {
         if (person.NativeOutfitTransitionActive || person.NativeRoute is not null || person.NativeRouteParents.Count != 0 ||
             !SavedExecutionStacks.TryGetValue(person.Id, out var stack) ||

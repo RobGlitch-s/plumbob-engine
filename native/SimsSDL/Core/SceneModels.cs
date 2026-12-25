@@ -614,8 +614,8 @@ public sealed record AudioEvent
     [JsonPropertyName("zoom")]
     public bool? Zoom { get; init; }
 
-    [JsonPropertyName("elderVoice")]
-    public bool ElderVoice { get; init; }
+    [JsonPropertyName("voiceEffect")]
+    public string? VoiceEffect { get; init; }
 
     [JsonPropertyName("pitchScale")]
     public float? PitchScale { get; init; }

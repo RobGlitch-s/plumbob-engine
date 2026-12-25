@@ -865,7 +865,7 @@ internal sealed partial class LiveController
             return;
         }
 
-        var creation = new OriginalHouseholdCreationOverlay(Content, Ui.Device, _clientPlugins?.ElderCreationLabel(Content.Language.Code));
+        var creation = new OriginalHouseholdCreationOverlay(Content, Ui.Device, _clientPlugins?.CreationAgeButton(Content.Language.Code));
         var weakSelf = new WeakReference<LiveController>(this);
         creation.PlaySound = name =>
         {

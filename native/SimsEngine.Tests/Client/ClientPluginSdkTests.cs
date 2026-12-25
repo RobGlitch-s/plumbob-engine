@@ -793,6 +793,37 @@ public sealed class ClientPluginSdkTests
     }
 
     [Fact]
+    public void ThePackSuppliesItsVoiceAndCreationAgeThroughTheHost()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "plumbob-client-voice-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var gameRoot = CreateMinimalGameRoot(temp);
+            var dataRoot = Path.Combine(temp, "data");
+            Directory.CreateDirectory(dataRoot);
+            var content = new GameContent(gameRoot, [Path.Combine(RepoRoot, "packs", "generations")]);
+            using (var untrusted = new ClientPluginHost(content, dataRoot))
+            {
+                Assert.Null(untrusted.CreateVoiceEffect("local.generations/elder"));
+                Assert.Null(untrusted.CreationAgeButton(1));
+            }
+            ModManager.TrustAllPlugins(content, dataRoot);
+            using var host = new ClientPluginHost(content, dataRoot);
+            var voice = host.CreateVoiceEffect("local.generations/elder");
+            Assert.NotNull(voice);
+            Assert.NotSame(voice, host.CreateVoiceEffect("local.generations/elder"));
+            Assert.Null(host.CreateVoiceEffect("local.generations/unknown"));
+            Assert.Null(host.CreateVoiceEffect("local.other/elder"));
+            Assert.Null(host.CreateVoiceEffect("elder"));
+            Assert.Equal(("elder", "Elder"), host.CreationAgeButton(1) is { } button ? (button.Key, button.Label) : default);
+        }
+        finally
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+        }
+    }
+
+    [Fact]
     public void WinterNearZoomScissoredUpdatesScissorSpriteLayerAndTightenAoAndSunRegions()
     {
         string temp = Path.Combine(Path.GetTempPath(), "plumbob-winter-near-scissors-" + Guid.NewGuid().ToString("N"));

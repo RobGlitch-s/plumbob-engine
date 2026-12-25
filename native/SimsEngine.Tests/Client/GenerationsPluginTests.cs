@@ -22,7 +22,7 @@ public sealed class GenerationsPluginTests
         var pack = new ContentPack(PackDirectory);
         Assert.Equal("local.generations", pack.Manifest.Id);
         Assert.False(pack.Manifest.DefaultEnabled);
-        Assert.Equal(7, pack.Manifest.Plugin!.ApiVersion);
+        Assert.Equal(8, pack.Manifest.Plugin!.ApiVersion);
 
         var tree = PanelDescription.FromJson(File.ReadAllText(Path.Combine(PackDirectory, "panels", "family-tree.json")));
         tree.Validate();
@@ -79,8 +79,8 @@ public sealed class GenerationsPluginTests
         Assert.Equal(((short)1, "Golden Years"), (golden.Sim, golden.Title));
         Assert.EndsWith("Mortimer has retired and will receive a pension of §200 every day.", golden.Message);
         game.Tick();
-        Assert.Equal(0.8, game.Context.Paces[1]);
-        Assert.False(game.Context.Paces.ContainsKey(2));
+        Assert.Equal(.8f, game.Context.Manners[1].Pace, 5);
+        Assert.False(game.Context.Manners.ContainsKey(2));
         Assert.Empty(game.Context.Deaths);
         using (var state = System.Text.Json.JsonDocument.Parse(game.Context.ClientState!))
         {
@@ -279,7 +279,7 @@ public sealed class GenerationsPluginTests
             using var state = System.Text.Json.JsonDocument.Parse(game.Context.ClientState!);
             return state.RootElement.GetProperty("Tooltip").GetString()!;
         }
-        ((IPluginElderCreation)game.Plugin).OnEldersCreated([new(Guid(1), "Agnes", true)]);
+        game.Plugin.OnSimsCreated([new(Guid(1), "Agnes", true)]);
         game.Add(1, "Agnes");
         game.Add(2, "Bella");
         game.Add(3, "Cassandra", child: true);
@@ -287,7 +287,7 @@ public sealed class GenerationsPluginTests
         game.Tick();
         Assert.Equal("off", game.Context.PanelValues["generations-settings/aging"]);
         Assert.Equal("Agnes\nElder", Popup());
-        Assert.Equal(0.8, game.Context.Paces[1]);
+        Assert.Equal(.8f, game.Context.Manners[1].Pace, 5);
         Assert.Contains("Turn on Aging", game.Plugin.OnCheat("age", ["200"]));
         int[] Ages() => new[] { 1, 2, 3 }.Select(id => Get<int>(game.People()[Guid(id)]!, "Days")).ToArray();
         var before = Ages();
@@ -748,7 +748,7 @@ public sealed class GenerationsPluginTests
 
         public List<short> GrownUp { get; } = [];
         public List<(short SimId, string Caption, short? HungerBefore)> Deaths { get; } = [];
-        public int ApiVersion => 7;
+        public int ApiVersion => 8;
         public string PackId => "local.generations";
         public string PackVersion => "1.0.0";
         public int StateVersion => 1;
@@ -771,8 +771,12 @@ public sealed class GenerationsPluginTests
 
         public List<short> GrownOld { get; } = [];
         public List<short> Retired { get; } = [];
-        public Dictionary<short, double> Paces { get; } = [];
-        public void SetWalkingPace(short simId, double pace) => Paces[simId] = pace;
+        public Dictionary<short, IPluginManner> Manners { get; } = [];
+        public void SetManner(short simId, IPluginManner? manner)
+        {
+            if (manner is null) Manners.Remove(simId);
+            else Manners[simId] = manner;
+        }
         public bool TryRetire(short simId)
         {
             Retired.Add(simId);
@@ -791,12 +795,12 @@ public sealed class GenerationsPluginTests
             return true;
         }
 
-        public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false)
+        public bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation = false)
         {
             if (!CanGrowOld) return false;
             if (afterAnimation) Celebrated.Add(simId);
-            Assert.Equal(ElderHeads, headLooks);
-            Assert.Equal(["gma", "gpa"], bodyLooks);
+            Assert.Equal(ElderHeads, look.Heads);
+            Assert.Equal(["gma", "gpa"], look.Bodies);
             GrownOld.Add(simId);
             return true;
         }

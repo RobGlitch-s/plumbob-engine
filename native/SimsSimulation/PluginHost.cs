@@ -30,14 +30,19 @@ internal sealed class PluginHost : IDisposable
         void SetSimAppearanceOverride(short simId, string? bodySuitSpec, bool animateSpin = true) { }
         int LanguageCode => 1;
         bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation) => false;
-        bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation) => false;
+        bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation) => false;
         bool TryRetire(short simId) => false;
         void SetWalkingPace(short simId, float pace) { }
-        void SetElderMotion(short simId, bool enabled) { }
+        void SetManner(short simId, IPluginManner? manner, string packId, Action<string, Action> guard) { }
         void SetWalkingLean(short simId, float degrees) { }
         bool TryBeginNaturalDeath(short simId, string caption, short? hungerBefore = null, string? notice = null) => false;
         void ShowNotice(short simId, string title, string message) { }
         (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => null;
+        PluginScene OpenScene(IPluginSceneScript script, PluginPlace origin, int heading, Action<string, Action> guard) => throw new NotSupportedException();
+        PluginSimModel ReadSimModel(short simId) => throw new NotSupportedException();
+        PluginSimModel CreateSimModel(params (string Mesh, string Texture)[] parts) => throw new NotSupportedException();
+        PluginImage ReadGameTexture(string name) => throw new NotSupportedException();
+        PluginImage ReadGameFloor(ushort id) => throw new NotSupportedException();
     }
 
     private sealed class LoadedPlugin(PluginDescriptor descriptor, ISimsPlugin instance, PluginContext context, PluginLoadContext loadContext)
@@ -453,6 +458,7 @@ internal sealed class PluginHost : IDisposable
                 state = "failed",
                 reason
             });
+            foreach (var scene in plugin.Context.Scenes.ToArray()) scene.Close();
             RefreshHooks();
         }
     }
@@ -686,6 +692,15 @@ internal sealed class PluginHost : IDisposable
         return new { accepted = !plugin.Failed };
     }
 
+    public void NotifyNaturalDeath(short simId)
+    {
+        foreach (var plugin in loaded)
+        {
+            if (plugin.Failed || plugin.Descriptor.ApiVersion < 8) continue;
+            Guard(plugin, nameof(ISimsPlugin.OnNaturalDeath), () => plugin.Instance.OnNaturalDeath(simId));
+        }
+    }
+
     public void NotifyBabyParents(short babyObjectId, short firstParentSimId, short secondParentSimId)
     {
         foreach (var plugin in loaded)
@@ -803,24 +818,38 @@ internal sealed class PluginHost : IDisposable
         return views;
     }
 
-    private LoadedPlugin? ElderCreationPlugin => loaded.FirstOrDefault(p => !p.Failed && p.Instance is IPluginElderCreation);
+    private (LoadedPlugin Plugin, PluginCreationAge Age)? AgeOffer()
+    {
+        foreach (var plugin in loaded.Where(plugin => !plugin.Failed && plugin.Descriptor.ApiVersion >= 8))
+        {
+            PluginCreationAge? age = null;
+            Guard(plugin, nameof(ISimsPlugin.CreationAge), () =>
+            {
+                age = plugin.Instance.CreationAge;
+                if (age != null && (!PluginCreationAge.IsKey(age.Key) || age.Heads is not { Count: > 0 } || age.Bodies is null))
+                    throw new InvalidDataException("Invalid creation age");
+            });
+            if (!plugin.Failed && age != null) return (plugin, age);
+        }
+        return null;
+    }
 
-    internal PluginElderAppearance? ElderAppearance => (ElderCreationPlugin?.Instance as IPluginElderCreation)?.ElderAppearance;
+    internal PluginCreationAge? CreationAge => AgeOffer()?.Age;
 
     internal void CommitCreatedHousehold(string profile, List<AtomicSaveCommitter.StagedWrite> writes,
-        IReadOnlyList<PluginCreatedElder> elders)
+        IReadOnlyList<PluginCreatedSim> sims)
     {
-        if (elders.Count == 0)
+        if (sims.Count == 0)
         {
             AtomicSaveCommitter.Commit(profile, writes);
             return;
         }
-        var plugin = ElderCreationPlugin ?? throw new InvalidOperationException("Elder creation requires Generations");
+        var plugin = AgeOffer()?.Plugin ?? throw new InvalidOperationException("No pack offers this age");
         var store = plugin.Context.NeighborhoodStore;
         var previous = new Dictionary<string, string>(store);
         try
         {
-            ((IPluginElderCreation)plugin.Instance).OnEldersCreated(elders);
+            plugin.Instance.OnSimsCreated(sims);
             writes.AddRange(StageNeighborhoodWrites(plugin.Descriptor.PackId));
             AtomicSaveCommitter.Commit(profile, writes);
         }
@@ -1092,7 +1121,8 @@ internal sealed class PluginHost : IDisposable
         public PluginImage ReadImageResource(string resource)
         {
             var bytes = File.ReadAllBytes(host.ResourcePath(descriptor, resource));
-            var (width, height, rgba) = BitmapCodec.Read(bytes);
+            var (width, height, rgba) = resource.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                ? SpriteArt.ReadPng(bytes, resource) : BitmapCodec.Read(bytes);
             return new PluginImage(width, height, rgba);
         }
 
@@ -1171,6 +1201,34 @@ internal sealed class PluginHost : IDisposable
             world.SetSimAppearanceOverride(simId, bodySuitSpec, animateSpin);
         }
 
+        internal List<PluginScene> Scenes { get; } = [];
+
+        private IPluginWorld SceneWorld()
+        {
+            if (descriptor.ApiVersion < 8) throw new NotSupportedException("Scenes need plugin API version 8");
+            return host.world ?? throw new InvalidOperationException("No plugin world is available");
+        }
+
+        public IPluginScene OpenScene(IPluginSceneScript script, PluginPlace origin, int heading)
+        {
+            ArgumentNullException.ThrowIfNull(script);
+            if (heading is < 0 or > 3) throw new ArgumentOutOfRangeException(nameof(heading));
+            Scenes.RemoveAll(scene => !scene.Open);
+            var scene = SceneWorld().OpenScene(script, origin, heading, Guard);
+            Scenes.Add(scene);
+            return scene;
+        }
+
+        public PluginSimModel ReadSimModel(short simId) => SceneWorld().ReadSimModel(simId);
+
+        public PluginSimModel CreateSimModel((string Mesh, string Texture) body, (string Mesh, string Texture) leftHand,
+            (string Mesh, string Texture) rightHand, (string Mesh, string Texture) head) =>
+            SceneWorld().CreateSimModel(body, ("", ""), leftHand, rightHand, head);
+
+        public PluginImage ReadGameTexture(string name) => SceneWorld().ReadGameTexture(name);
+
+        public PluginImage ReadGameFloor(ushort id) => SceneWorld().ReadGameFloor(id);
+
         private IPluginWorld WorldForApi7(string feature)
         {
             if (descriptor.ApiVersion < 7) throw new NotSupportedException($"{feature} needs API 7");
@@ -1213,10 +1271,17 @@ internal sealed class PluginHost : IDisposable
         public bool TryGrowUp(short simId, bool keepSkills = true, IReadOnlyList<string>? withoutLooks = null, bool afterAnimation = false) =>
             WorldForApi7("Growing up").TryGrowUp(simId, keepSkills, Looks(withoutLooks ?? []), afterAnimation);
 
-        public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false)
+        public bool TryGrowOld(short simId, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks, bool afterAnimation = false) =>
+            ChangeLook(WorldForApi7("Growing old"), simId, new(headLooks, bodyLooks), afterAnimation);
+
+        public bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation = false) =>
+            ChangeLook(SceneWorld(), simId, look, afterAnimation);
+
+        private static bool ChangeLook(IPluginWorld world, short simId, PluginNewLook look, bool afterAnimation)
         {
-            if (Looks(headLooks).Count == 0) throw new ArgumentException("Growing old needs a head look");
-            return WorldForApi7("Growing old").TryGrowOld(simId, headLooks, Looks(bodyLooks), afterAnimation);
+            if (Looks(look.Heads).Count == 0) throw new ArgumentException("A new look needs a head");
+            Looks(look.Bodies);
+            return world.TryChangeLook(simId, look, afterAnimation);
         }
 
         private static IReadOnlyList<string> Looks(IReadOnlyList<string> looks)
@@ -1229,7 +1294,10 @@ internal sealed class PluginHost : IDisposable
 
         public bool TryRetire(short simId) => WorldForApi7("Retiring").TryRetire(simId);
 
-        public void SetElderMotion(short simId, bool enabled) => WorldForApi7("Elder motion").SetElderMotion(simId, enabled);
+        public void SetManner(short simId, IPluginManner? manner) => SceneWorld().SetManner(simId, manner, descriptor.PackId, Guard);
+
+        private void Guard(string operation, Action action) =>
+            host.Guard(host.loaded.First(plugin => plugin.Context == this), operation, action);
 
         public void SetWalkingLean(short simId, double degrees)
         {

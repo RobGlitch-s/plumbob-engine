@@ -230,7 +230,7 @@ public static class WardrobeSuitService
         context.SetString(0x1c, $"f{genderChar}{build}_01,BODY=f{genderChar}{build}{skin}_01");
     }
 
-    public static bool CanGrowOld(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks)
+    public static bool CanChangeLook(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks)
     {
         var registry = world.ObjectRegistry;
         if (registry is null || ResolvePersonEntry(registry, person) is not { } entry || GetCatalog(registry) is null) return false;
@@ -240,7 +240,7 @@ public static class WardrobeSuitService
                WithLook(GetActionList(world, null, context, 0, headsList: true), headLooks).Count > 0;
     }
 
-    public static bool GrowOld(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks,
+    public static bool ChangeLook(SimulationWorld world, XPerson person, IReadOnlyList<string> headLooks, IReadOnlyList<string> bodyLooks,
         Func<string?, IReadOnlyList<string>, string>? chooseHead = null)
     {
         if (!PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) || PersonAgeCategory.IsPet(person) || person[PersonData.IsGhost] != 0)

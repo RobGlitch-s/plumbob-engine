@@ -706,6 +706,54 @@ public sealed class Milestone4CasTravelNeighborhoodTests
     }
 
     [InstalledFact]
+    public void AnAgeFromAPackCanBeChosenEditedAndSubmitted()
+    {
+        var button = GenerationsPack.Button(5);
+        Assert.Equal(("elder", "Terza età"), (button.Key, button.Label));
+        var content = new GameContent(SimsEngine.Tests.E2E.E2EHarness.RequireGameDir());
+        var canvas = new CGSize(800, 600);
+        var overlay = new OriginalHouseholdCreationOverlay(content, new UIDevice(), button);
+        HouseholdCreationRequest? sent = null;
+        (string Gender, string Age)? asked = null;
+        void Click(CGPoint point) => overlay.Click(point, canvas, request => sent = request, appearanceCatalog: (gender, age, _) => asked = (gender, age));
+        void Press(string label)
+        {
+            var rect = overlay.Controls(canvas).First(c => c.Label.Contains(label, StringComparison.OrdinalIgnoreCase)).Rect;
+            Click(new(rect.MidX, rect.MidY));
+        }
+        void Type(CGPoint field, string text)
+        {
+            Click(field);
+            foreach (var letter in text) overlay.Key(letter.ToString());
+        }
+
+        Type(new(300, 60), "Rossi");
+        Press("Add");
+        Type(new(300, 64), "Ada");
+        Press("Female");
+        Press(button.Label);
+        Assert.Equal(("f", "elder"), asked);
+        overlay.SetAppearanceCatalog(new("f", "elder", "med",
+            [new("c001fa_gmom", "c001famed_gmom", "fit")], [new("b001fafit_01", "b001fafitmed_01", "fit")]));
+        Click(new(260, 140));
+        Press("Done");
+        Assert.True(overlay.ShowsFamilyPage);
+
+        var slot = OriginalHouseholdCreationOverlay.MemberSlot(0);
+        Click(new(slot.MidX, slot.MidY));
+        asked = null;
+        Press("Edit");
+        Assert.Equal(("f", "elder"), asked);
+        overlay.SetAppearanceCatalog(new("f", "elder", "med",
+            [new("c001fa_gmom", "c001famed_gmom", "fit")], [new("b001fafit_01", "b001fafitmed_01", "fit")]));
+        Press("Done");
+        Press("Done");
+        var member = Assert.Single(sent!.Members);
+        Assert.Equal(("Ada", "fafit", "elder"), (member.Name, member.Code, member.Age));
+        sent.Validate();
+    }
+
+    [InstalledFact]
     public void HouseholdCreationOverlay_EditSimClearsStaleCatalog_And_GatesDoneOnAdult()
     {
         var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();

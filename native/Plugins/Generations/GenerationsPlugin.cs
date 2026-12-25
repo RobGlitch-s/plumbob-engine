@@ -4,7 +4,7 @@ using SimsNative.Plugins;
 
 namespace Local.Generations;
 
-public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreation
+public sealed partial class GenerationsPlugin : ISimsPlugin
 {
     private sealed record Lifespan(int ChildDays, int AdultDays, int ElderDays)
     {
@@ -32,6 +32,7 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
 
     private IPluginContext context = null!;
     private Configuration configuration = null!;
+    private PluginNewLook birthdayLook = null!;
     private readonly List<PendingBaby> babies = [];
     private readonly Dictionary<uint, long> dying = [];
     private readonly Dictionary<uint, short> hungerBefore = [];
@@ -58,12 +59,18 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
             string.IsNullOrWhiteSpace(configuration.Candles) ||
             configuration.Lifespans.Values.Any(span => span.ChildDays < 1 || span.ElderDays < 1 || span.AdultDays <= span.ElderDays))
             throw new InvalidDataException("Invalid Generations configuration");
+        birthdayLook = new(configuration.ElderLooks.Heads, configuration.ElderLooks.Bodies)
+        {
+            Animation = "a2o-clotheschange+elder-birthday", Onlookers = ("a2o-happy-clap+elder-party", "c2o-happy-clap+elder-party")
+        };
         PublishSettings();
     }
 
-    public PluginElderAppearance ElderAppearance => new(configuration.ElderLooks.Heads, configuration.ElderLooks.Bodies);
+    internal const string ElderAge = "elder";
 
-    public void OnEldersCreated(IReadOnlyList<PluginCreatedElder> elders)
+    public PluginCreationAge CreationAge => new(ElderAge, configuration.ElderLooks.Heads, configuration.ElderLooks.Bodies);
+
+    public void OnSimsCreated(IReadOnlyList<PluginCreatedSim> elders)
     {
         var people = PeopleStore.Read(context.NeighborhoodValues);
         foreach (var elder in elders)
@@ -125,6 +132,7 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
             FamilyReset();
         }
         household.Clear();
+        manners.Clear();
         familyTree = null;
         related.Clear();
         householdKnown = false;
@@ -166,6 +174,15 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
         if (first == 0 && second == 0) return;
         babies.RemoveAll(baby => baby.ObjectId == babyObjectId);
         babies.Add(new PendingBaby(babyObjectId, first, second));
+    }
+
+    private readonly List<Farewell> farewells = [];
+    private readonly Dictionary<short, ElderManner> manners = [];
+
+    public void OnNaturalDeath(short simId)
+    {
+        farewells.RemoveAll(farewell => !farewell.Open);
+        if (Farewell.Begin(context, simId) is { } farewell) farewells.Add(farewell);
     }
 
     public void OnTick(long update)
@@ -224,9 +241,10 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
             }
             if (person.Elder)
             {
-                context.SetWalkingPace(sim.ObjectId, configuration.ElderPace);
-                context.SetWalkingLean(sim.ObjectId, 10);
-                context.SetElderMotion(sim.ObjectId, true);
+                if (!manners.TryGetValue(sim.ObjectId, out var manner))
+                    manners[sim.ObjectId] = manner = new(lot, (float)configuration.ElderPace);
+                manner.Active = sim.Active;
+                context.SetManner(sim.ObjectId, manner);
             }
             if (elapsed > 0 && person.Elder && person.Pension > 0 && sim.Career is not { JobType: not 0 })
                 lot.TryPay(person.Pension * elapsed);
@@ -242,6 +260,7 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
                 person.Child = true;
                 person.Elder = false;
                 person.Pension = 0;
+                if (manners.Remove(sim.ObjectId)) context.SetManner(sim.ObjectId, null);
             }
             if (Birthday(person) && blowingCandles.Contains(sim.ObjectId))
             {
@@ -352,8 +371,7 @@ public sealed partial class GenerationsPlugin : ISimsPlugin, IPluginElderCreatio
         {
             var person = people[sim.Guid];
             if (sim.Child || person.Elder || sim.AtWorkOrSchool || dying.ContainsKey(sim.Guid) || person.Days < span.ElderStart ||
-                !context.TryGrowOld(sim.ObjectId, configuration.ElderLooks.Heads, configuration.ElderLooks.Bodies,
-                    blowingCandles.Contains(sim.ObjectId)))
+                !context.TryChangeLook(sim.ObjectId, birthdayLook, blowingCandles.Contains(sim.ObjectId)))
                 continue;
             person.Elder = true;
             if (sim.Career is { IsSchool: false, Salary: > 0 } career && context.TryRetire(sim.ObjectId))

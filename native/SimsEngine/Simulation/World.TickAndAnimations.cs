@@ -39,10 +39,7 @@ public sealed partial class SimulationWorld
         {
             OffLotTransit.StepAfterTick(this);
             if (Clock.Ticks % 30 == 0) DismissIndoorStrays();
-            foreach (var item in WalkOrder)
-                if (item is XPerson { Farewell: { } farewell } &&
-                    (item == farewell.Reaper || item == farewell.Elder && !farewell.Started))
-                    farewell.Tick(this);
+            foreach (var scene in Scenes.ToArray()) scene.Update();
         }
         return callbacks;
 
@@ -61,8 +58,8 @@ public sealed partial class SimulationWorld
                 if (item is XPerson { NaturalDeathCaption: not null } dying) StepNaturalDeath(dying);
                 if (item is XPerson { Notices.Count: > 0 } announced) ShowNotice(announced);
                 var outfitTransition = item is XPerson { NativeOutfitTransitionActive: true };
-                var attendingFarewell = item is XPerson { Farewell: { } farewell } attending && farewell.Suspends(attending);
-                var completed = outfitTransition || attendingFarewell || !SavedExecutionStacks.ContainsKey(item.Id) ||
+                var held = item.SceneMember?.Holds == true;
+                var completed = outfitTransition || held || !SavedExecutionStacks.ContainsKey(item.Id) ||
                     TreeRunner.RunRestoredObjectStack(this, item);
                 if (item is XPerson scalingPerson) UpdateAnimatorBodyScale(scalingPerson, tickCounter);
                 if (completed) FinishObjectSimulation(item);
@@ -144,11 +141,10 @@ public sealed partial class SimulationWorld
         UpdateCarryPractice(person);
         UpdateBackgroundPractice(person);
         UpdateAnimatorWalkingScale(person);
-        if (person.WalkingLean != 0 || person.AnimatorWalkingLean != 0)
+        if (person.Manner != null || person.WalkingLean != 0 || person.AnimatorWalkingLean != 0)
         {
-            var lean = RegularWalk(person) ? person.WalkingLean : 0f;
-            if (person.ElderMotion) lean *= 1f - 0.4f * Briskness(person);
-            var step = person.ElderMotion ? 0.025f : 0.035f;
+            const float step = 0.025f;
+            var lean = RegularWalk(person) ? person.Manner?.Lean ?? person.WalkingLean : 0f;
             person.AnimatorWalkingLean += Math.Clamp(lean - person.AnimatorWalkingLean, -step, step);
         }
         if (!AnimatorOutOfBounds(person) && !person.NativeOutfitTransitionActive)
@@ -255,7 +251,7 @@ public sealed partial class SimulationWorld
                 if (string.IsNullOrEmpty(sound.PackId) &&
                     sound.Resource is "anchor" or "discontinuity")
                     continue;
-                if (person.Farewell?.Muffles(person) == true) continue;
+                if (person.SceneMember is { } member && person.AnimationPlayback is { } playing && member.Mutes(playing.Clip.Name)) continue;
                 AnimationSound?.Invoke(person.Id, sound);
             }
             playback.SoundEventQueue.Clear();
@@ -931,9 +927,6 @@ public sealed partial class SimulationWorld
         person[ObjectData.WalkStyle] == 0 && person[PersonData.Sitting] == 0 &&
         person[PersonData.WalkingUpStairs] == 0 && person[PersonData.IsSwimming] == 0;
 
-    private static float Briskness(XPerson person) =>
-        Math.Clamp((person[PersonData.ActivePlayfulPersonality] - 500) / 500f, 0f, 1f);
-
     private static void UpdateAnimatorWalkingScale(XPerson person)
     {
         var scaleSelector = 1f;
@@ -944,12 +937,7 @@ public sealed partial class SimulationWorld
             else if (person.AnimatorControlState is >= 4 and <= 9)
                 scaleSelector = person.AnimatorBodyStringMode <= 1 ? 8f : 0f;
         }
-        var pace = person.WalkingPace;
-        if (person.ElderMotion)
-        {
-            const float briskPace = 1.56f / 1.6f;
-            pace = RegularWalk(person) ? pace + (briskPace - pace) * Briskness(person) : 1f;
-        }
+        var pace = person.Manner is not { } manner ? person.WalkingPace : RegularWalk(person) ? manner.Pace : 1f;
         var target = (1.2f + scaleSelector * (scaleSelector < 0.5f ? 0.2f : 0.4f)) * pace;
         const float step = 0.2f;
         var current = person.AnimatorWalkingScale;

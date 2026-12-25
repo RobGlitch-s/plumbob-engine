@@ -2073,9 +2073,6 @@ internal static partial class SceneExporter
         }
 
         if (!lotThumbnail) world.ViewOrientation = cameraOrientation;
-        HashSet<OldAgeFarewell>? farewells = null;
-        foreach (var walkItem in world.WalkOrder)
-            if (walkItem is XPerson { Farewell: { } farewell }) (farewells ??= []).Add(farewell);
 
         void BuildAvatar(XPerson person, bool refreshPose = false, bool poseOnly = false)
         {
@@ -2931,7 +2928,7 @@ internal static partial class SceneExporter
             EmitObject(entry, guid, item.Id, item.Position.X / 16f, item.Position.Y / 16f, itemLevel,
                 item[ObjectData.Direction], item[ObjectData.Graphic], item.DynamicSpriteFlags, item,
                 isDynamicShadow: isDynamicShadow, suppressVoxelStamp: lotThumbnail || isDynamicShadow || isFireFlame,
-                visualHidden: lowered || farewells?.Any(scene => scene.Conceals(item)) == true);
+                visualHidden: lowered || item.SceneMember?.Hidden == true);
             if (!lowered && !lotThumbnail)
                 EmitRuntimeSlotSprites(item);
         }
@@ -3059,7 +3056,7 @@ internal static partial class SceneExporter
             var rootAlt = EntityTransform.StoryBase(personLevel) + (Elevation(rootTileX + 0.5f, rootTileY + 0.5f) + Lift(rootTileX, rootTileY, personLevel)) / 40f;
             var basePt = camera.Project(rootTileX, rootTileY, rootAlt * 40f);
             personBasePoints[person.Id] = (basePt.X, basePt.Y, EntityTransform.SliceLevel(personLevel, viewLevel));
-            if (person.Farewell?.Draws(person) == true) continue;
+            if (person.SceneMember?.Hidden == true) continue;
             if (person.RuntimeSlots.Count > 0 &&
                 person.RuntimeSlots[0].ReadWord(0x10) != 0 &&
                 person.RuntimeSlots[0].ReadWord(0x14) is >= 800 and <= 829 and var meterSpriteId)
@@ -3144,20 +3141,16 @@ internal static partial class SceneExporter
                 censorRects.Add(new CensorRect(censor.X, censor.Y, censor.Width, censor.Height, censor.Depth));
             EmitRuntimeSlotSprites(person, avatarGeometry.HeadAttachmentPosition(person) ?? avatarRoot);
         }
-        if (!lotThumbnail && farewells is not null)
-        foreach (var scene in farewells)
+        if (!lotThumbnail)
+        foreach (var scene in world.Scenes.OfType<PluginScene>().ToArray())
         {
-            if (Hidden(scene.Level) || scene.Over) continue;
-            var stage = FarewellStage.For(scene, gameRoot, registry);
+            if (Hidden(scene.Level)) continue;
             var sceneRooms = world.LotRoomMaps.GetValueOrDefault(scene.Level);
-            nonInteractiveIds.Add(DoorIdentity);
-            if (world.ObjectById(scene.Elder.Id) != scene.Elder) nonInteractiveIds.Add(scene.Elder.Id);
-            DrawFarewell(stage, stage.Frame(scene, animating ? subTickAlpha * OldAgeFarewell.TickSeconds : 0), scene.Origin, scene.Heading,
-                camera, gameRoot, id => id == 1 ? scene.Elder.Id : scene.Reaper!.Id, EntityTransform.SliceLevel(scene.Level, viewLevel),
-                textures, files, meshes, kept.AvatarTextures,
+            scene.Draw(new(camera, textures, files, meshes, kept.AvatarTextures, nonInteractiveIds, EntityTransform.SliceLevel(scene.Level, viewLevel),
+                animating ? subTickAlpha * PluginScene.TickSeconds : 0,
                 (x, y) => EntityTransform.StoryBase(scene.Level) + AvatarElevation(x, y, scene.Level) / 40f,
                 (zoom, x, y, height) => FloorShadowAt(0, 75, TileSpriteLightByte(ResolveSubtileRoom(sceneRooms, x, y)), zoom, x, y, height),
-                (x, y) => ResolveSubtileRoom(sceneRooms, x, y));
+                (x, y) => ResolveSubtileRoom(sceneRooms, x, y)));
         }
         if (!lotThumbnail)
         foreach (var depPerson in world.OffLotTransit.DepartingPeople)

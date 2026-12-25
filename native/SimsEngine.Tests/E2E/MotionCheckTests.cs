@@ -34,8 +34,8 @@ public sealed class MotionCheckTests
             host.Tick(update);
             Server.HandleJson("selectSim", new { objectID = Elder.Id });
             foreach (var code in new[] { "autonomy 0", "age -10000", "age 60" }) Server.HandleJson("cheat", new { code });
-            Step(3000, () => Elder.ElderMotion && !Elder.NativeOutfitTransitionActive);
-            Assert.True(Elder.ElderMotion);
+            Step(3000, () => Elder.Manner is not null && !Elder.NativeOutfitTransitionActive);
+            Assert.NotNull(Elder.Manner);
             Step(400);
             Server.HandleJson("cheat", new { code = "set_hour 13" });
             foreach (var sim in new[] { Elder, Child })

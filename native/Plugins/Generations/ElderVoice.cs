@@ -1,8 +1,11 @@
-namespace SimsSDL;
+using SimsNative.Plugins;
 
-internal sealed class ElderVoiceFilter
+namespace Local.Generations;
+
+internal sealed class ElderVoice : IPluginVoiceEffect
 {
-    private const int Rate = SDLAudioPlayer.SampleRate;
+    internal const string Name = "elder";
+    private const int Rate = 44100;
     private const int Blend = Rate * 8 / 1000;
     private const int Search = Rate * 7 / 1000;
     private const int Advance = Rate / 80;

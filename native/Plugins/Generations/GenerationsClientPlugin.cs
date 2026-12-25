@@ -3,7 +3,7 @@ using SimsNative.Plugins;
 
 namespace Local.Generations;
 
-public sealed class GenerationsClientPlugin : ISimsClientPlugin, IPluginElderCreationClient
+public sealed class GenerationsClientPlugin : ISimsClientPlugin
 {
     private const string WidgetId = "age-indicator";
     private const int Levels = 5;
@@ -24,13 +24,16 @@ public sealed class GenerationsClientPlugin : ISimsClientPlugin, IPluginElderCre
 
     public void Initialize(IClientPluginContext context) => this.context = context;
 
-    public string ElderLabel(int languageCode)
+    public PluginCreationAgeButton GetCreationAgeButton(int languageCode)
     {
         using var configuration = JsonDocument.Parse(context.ReadPluginData("generations.json"));
         var text = configuration.RootElement.GetProperty("text");
-        return (text.TryGetProperty(languageCode.ToString(System.Globalization.CultureInfo.InvariantCulture), out var words)
+        var label = (text.TryGetProperty(languageCode.ToString(System.Globalization.CultureInfo.InvariantCulture), out var words)
             ? words : text.GetProperty("1")).GetProperty("elder").GetString()!;
+        return new(GenerationsPlugin.ElderAge, label, ElderButton.Glyph);
     }
+
+    public IPluginVoiceEffect? CreateVoiceEffect(string name) => name == ElderVoice.Name ? new ElderVoice() : null;
 
     public bool OnHudClick(string widgetId)
     {

@@ -7,7 +7,7 @@ namespace SimsSDL.Core;
 public sealed record PluginDeclaration
 {
     public const int MinSupportedAPIVersion = 1;
-    public const int MaxSupportedAPIVersion = 7;
+    public const int MaxSupportedAPIVersion = 8;
 
     [JsonRequired]
     [JsonPropertyName("assembly")]
