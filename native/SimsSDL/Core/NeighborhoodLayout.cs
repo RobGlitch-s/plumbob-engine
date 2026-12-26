@@ -316,7 +316,9 @@ public sealed class NeighborhoodLayout
             bool overlapsAlong = r.To >= 1 && r.From <= size - 2;
             if (!overlapsAlong)
                 continue;
-            bool straddles = (r.Lo < 1 && r.Lo + RoadTiles - 1 >= 1) || (r.Lo <= across - 2 && r.Lo + RoadTiles - 1 > across - 2);
+            // Its sidewalk (and the grass strip before it) counts: they must stay off the lot too.
+            int ring = 1 + _gap;
+            bool straddles = (r.Lo < 1 && r.Lo + RoadTiles - 1 + ring >= 1) || (r.Lo + RoadTiles - 1 > across - 2 && r.Lo - ring <= across - 2);
             if (straddles)
             {
                 // Straddles the edge: push it outside.
