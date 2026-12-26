@@ -273,7 +273,7 @@ public sealed class NeighborhoodLayout
                         continue;
                     int centre = c.Lo + RoadTiles / 2;
                     int ahead = start ? end - centre : centre - end; // how far the street must run on
-                    if (ahead < -RoadTiles || ahead > 18)
+                    if (ahead < -12 || ahead > 18)
                         continue;
                     int gap = r.Lo > c.To ? r.Lo - c.To : c.From > r.Lo + RoadTiles - 1 ? c.From - (r.Lo + RoadTiles - 1) : 0;
                     if (gap > 26)
@@ -382,6 +382,10 @@ public sealed class NeighborhoodLayout
             int edge = high ? size - 2 : 1;
             if (!asphalt.Contains(alongX ? (edge, lo + RoadTiles / 2) : (lo + RoadTiles / 2, edge)))
                 return;
+            // A corner of the lot where its own two streets meet: the street turns there, it does not go on.
+            foreach (int cross in alongX ? _lotColumns : _lotRows)
+                if (high ? cross + RoadTiles - 1 >= edge - 2 : cross <= edge + 2)
+                    return;
             int outside = high ? size - 1 : 0;
             foreach (var r in _roads)
                 if (r.AlongX == alongX && r.Lo == lo && r.From <= outside && r.To >= outside)
