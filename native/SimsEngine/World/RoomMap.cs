@@ -300,7 +300,7 @@ public sealed class RoomLightCoordinateGrid
             : RoomLightCoordinateCell.Empty;
 
     public int RemoveSource(int centerFirstCoordinate, int centerSecondCoordinate, int level, float lightingScalar,
-        int mapDimension = GridSize)
+        int mapDimension = 0)
     {
         if (!IsInterior(centerFirstCoordinate, centerSecondCoordinate, level, mapDimension)) return 0;
         var radius = RadiusFromLightingScalar(lightingScalar);
@@ -323,7 +323,7 @@ public sealed class RoomLightCoordinateGrid
     public int AddSource(int centerFirstCoordinate, int centerSecondCoordinate, int level, float lightingScalar,
         Func<int, int, int, short> roomAt,
         Func<int, int, int, (short? First, short? Second)>? adjacentRooms = null,
-        bool bridgeUnassignedRoomCells = false, int mapDimension = GridSize)
+        bool bridgeUnassignedRoomCells = false, int mapDimension = 0)
     {
         ArgumentNullException.ThrowIfNull(roomAt);
         if (!IsInterior(centerFirstCoordinate, centerSecondCoordinate, level, mapDimension)) return 0;
@@ -353,7 +353,11 @@ public sealed class RoomLightCoordinateGrid
         return updated;
     }
 
+    // A map dimension of 0 means the whole world grid.
     private static bool IsInterior(int x, int y, int level, int mapDimension) =>
+        IsInteriorOf(x, y, level, mapDimension == 0 ? GridSize : mapDimension);
+
+    private static bool IsInteriorOf(int x, int y, int level, int mapDimension) =>
         level is >= 1 and <= SimsEngine.Simulation.LotGeometry.MaxSupportedStories &&
         (mapDimension > 2 && mapDimension <= GridSize) && x > 0 && y > 0 &&
         x < mapDimension - 1 && y < mapDimension - 1;
@@ -373,7 +377,7 @@ public sealed record RoomLightGridCallbackContext(
     Func<int, int, int, short> RoomAt,
     Func<int, int, int, (short? First, short? Second)>? AdjacentRooms = null,
     bool BridgeUnassignedRoomCells = false,
-    int MapDimension = RoomLightCoordinateGrid.GridSize)
+    int MapDimension = 0)
 {
     public void RefreshObject(SimsEngine.Simulation.XObject item, bool hasNonzeroContribution)
     {
