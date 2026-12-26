@@ -1212,7 +1212,9 @@ public sealed class LotSurroundings
             }
         }
 
-        if (oceanTiles.Count >= 8)
+        // A lot's water is carried on past its edges only where the town is not known (beach lots of the other
+        // maps). In a town from the neighborhood map the lakes stay inside the lot that holds them.
+        if (oceanTiles.Count >= 8 && layout is null)
         {
             LotScene.Mesh? openWaterSource = null;
             foreach (LotScene.Mesh m in oceanTiles)
