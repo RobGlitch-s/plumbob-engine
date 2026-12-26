@@ -19,6 +19,10 @@ namespace SimsSimulation;
 internal static partial class SceneExporter
 {
 
+    // Lots whose water is the sea (the beaches of Vacation Island) keep it running on past the lot; elsewhere a
+    // lot's lake or pond ends at the lot's edge with a shore.
+    private static bool LakeEndsAtLotEdge(short house) => house is not (28 or 29) and not (>= 40 and <= 48);
+
     private static object Build(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, bool roofsVisible, AnimationState? retain, bool animating, long sequence, long updates, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals = false, float subTickAlpha = 0f, bool directAnimation = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int cachedSpriteVariant = 0, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true, bool cutawayDeltaOnly = false)
     {
         if (roofsVisible) wallMode = "up";
@@ -755,8 +759,18 @@ internal static partial class SceneExporter
                         var ny = tileY + (int)MathF.Round(offset.Y);
                         if (pattern == 65534 && lotSize > 2)
                         {
-                            nx = Math.Clamp(nx, 1, lotSize - 2);
-                            ny = Math.Clamp(ny, 1, lotSize - 2);
+                            // Beach lots: the sea runs on past the lot's edge. A town lot's lake ends at the edge,
+                            // so it gets a shore there instead of a straight cut.
+                            bool inside = nx >= 1 && nx <= lotSize - 2 && ny >= 1 && ny <= lotSize - 2;
+                            if (!inside && !LakeEndsAtLotEdge(house))
+                            {
+                                nx = Math.Clamp(nx, 1, lotSize - 2);
+                                ny = Math.Clamp(ny, 1, lotSize - 2);
+                            }
+                            else if (!inside)
+                            {
+                                continue;
+                            }
                         }
                         if (nx >= 0 && nx < Size && ny >= 0 && ny < Size && floors[nx * Size + ny] == pattern)
                             adjacency |= 1 << i;
