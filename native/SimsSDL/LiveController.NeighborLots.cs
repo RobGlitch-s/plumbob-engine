@@ -14,6 +14,7 @@ internal sealed partial class LiveController
         public List<LotThumbnailGenerator.NeighborLotImage> Images { get; } = [];
         public int Next { get; set; }
         public IEnumerator<bool>? Windows { get; set; }
+        public List<(LotThumbnailGenerator.NeighborLotJob Job, LotThumbnailGenerator.NeighborLotImage Image)> Rendered { get; } = [];
     }
 
     private NeighborLotsKey? _neighborLotsShown;
@@ -30,6 +31,7 @@ internal sealed partial class LiveController
 
     private void UpdateNeighborLots()
     {
+        InstallTownProvider();
         if (NeighborLotsDisabled || !Ui.ShowsLot)
             return;
         Renderer.NeighborMinutes = TimePreviewMinutes[_timePreviewIndex] ?? Ui.ClockMinutes;
@@ -86,7 +88,8 @@ internal sealed partial class LiveController
         if (EnsureLotThumbnailGenerator() is not { } generator)
             return;
 
-        if (_neighborLotsJobs is { } exported && exported.Key with { Quality = key.Quality, LiveShadows = key.LiveShadows } == key)
+        if (_neighborLotsJobs is { } exported && exported.Key with { Quality = key.Quality, LiveShadows = key.LiveShadows } == key &&
+            exported.Jobs.All(j => j.Cached is null))
         {
             _neighborLotsRendering = new NeighborLotsBuild(key, exported.Jobs);
             RenderNextNeighborLot(_neighborLotsRendering);
@@ -115,6 +118,8 @@ internal sealed partial class LiveController
                     key.Orientation,
                     lotWidth,
                     lotHeight,
+                    key.Quality,
+                    !key.LiveShadows,
                     Cancelled).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -161,11 +166,18 @@ internal sealed partial class LiveController
         if (build.Next < build.Jobs.Count)
         {
             var job = build.Jobs[build.Next++];
+            if (job.Cached is { } cachedImage)
+            {
+                build.Images.Add(cachedImage);
+                return;
+            }
+
             try
             {
                 if (generator.RenderNeighborLot(job, build.Key.Quality, !build.Key.LiveShadows) is { } image)
                 {
                     build.Images.Add(image);
+                    build.Rendered.Add((job, image));
                     build.Windows = generator.RenderNeighborWindows(job, image);
                 }
             }
@@ -179,6 +191,14 @@ internal sealed partial class LiveController
 
         _neighborLotsRendering = null;
         generator.ReleaseNeighborRenderer();
+        // Keep the new pictures (window lights included) on disk for the next visit.
+        var keep = build.Rendered.Where(r => r.Job.CacheFile is not null).ToList();
+        if (keep.Count > 0)
+            _ = Task.Run(() =>
+            {
+                foreach (var (job, image) in keep)
+                    LotThumbnailGenerator.SaveCachedNeighbor(job.CacheFile!, image);
+            });
         _neighborLotsCache[build.Key] = build.Images;
         ShowNeighborLots(build.Key, build.Images);
     }
@@ -200,5 +220,28 @@ internal sealed partial class LiveController
             Renderer.ClearNeighborLots();
             _neighborLotsShown = null;
         }
+    }
+
+    private bool _townProviderInstalled;
+
+    // Lets the scenery read the town map of the lot being loaded (see NeighborhoodLayout): the streets are laid
+    // out from it, and the lot impostors are placed by it.
+    private void InstallTownProvider()
+    {
+        if (_townProviderInstalled)
+            return;
+        _townProviderInstalled = true;
+        var weakSelf = new WeakReference<LiveController>(this);
+        SimsSDL.Core.NeighborhoodLayout.TownProvider = house =>
+        {
+            if (!weakSelf.TryGetTarget(out var self))
+                return null;
+            int neighborhood = self._currentNeighborhood;
+            string userPath = LotThumbnailGenerator.ResolveUserPath(self.Options.DataRoot ?? self.Workspace, self.Options.Profile, neighborhood);
+            if (SimsSimulation.NearbyLots.Town(userPath, self.Content.Root, house) is not { } town || town.CustomArt)
+                return null;
+            return (town.Table, new System.Numerics.Vector2(town.SelfX, town.SelfY),
+                town.Lots.Select(l => new System.Numerics.Vector2(l.X, l.Y)).ToList(), neighborhood);
+        };
     }
 }

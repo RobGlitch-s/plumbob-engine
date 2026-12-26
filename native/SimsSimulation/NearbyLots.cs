@@ -100,4 +100,64 @@ internal static class NearbyLots
 
         return [];
     }
+
+    internal sealed record MapLot(int House, int X, int Y, string HousePath, bool Community);
+
+    // Every lot on the neighborhood map that holds a house, with its position on the map, plus the map's
+    // LotLocations table and the active house's own position. CustomArt is set when the neighborhood uses its
+    // own map picture (a custom town), whose streets are not known.
+    internal sealed record TownMap(ushort Table, int SelfX, int SelfY, bool CustomArt, IReadOnlyList<MapLot> Lots);
+
+    internal static TownMap? Town(string userPath, string gameRoot, int house)
+    {
+        if (house <= 0 || house == 99)
+            return null;
+
+        var tables = new List<ushort>(LocationTables.Length);
+        if (NeighborhoodExport.UnleashedInstalled && Neighborhoods.ImportedLayout(userPath) != "classic")
+            tables.Add(4);
+        foreach (var id in LocationTables)
+            if (!tables.Contains(id))
+                tables.Add(id);
+
+        foreach (var id in tables)
+        {
+            List<(int Index, int House, int X, int Y)> locations;
+            try
+            {
+                locations = NeighborhoodExport.ReadLotLocations(userPath, gameRoot, id).ToList();
+            }
+            catch
+            {
+                continue;
+            }
+
+            int selfIndex = locations.FindIndex(l => l.House == house);
+            if (selfIndex < 0)
+                continue;
+
+            var self = locations[selfIndex];
+            var zoning = NeighborhoodExport.ReadZoningDictionary(userPath, gameRoot);
+            var lots = new List<MapLot>();
+            foreach (var other in locations)
+            {
+                if (other.House == house || other.House == 99)
+                    continue;
+                if (NeighborhoodEdits.IsBulldozed(userPath, other.House, gameRoot))
+                    continue;
+                string? path = NeighborhoodExport.ResolveUserFile(userPath, gameRoot,
+                    Path.Combine("Houses", $"House{other.House:D2}.iff"));
+                if (path is null || !File.Exists(path))
+                    continue;
+                bool residential = zoning.TryGetValue((short)other.House, out var zone) && zone == 0;
+                bool community = zone == 1 || (!residential && NeighborhoodExport.IsCommunityMap(id));
+                lots.Add(new MapLot(other.House, other.X, other.Y, path, community));
+            }
+
+            bool customArt = id is 1 or 4 && Neighborhoods.CustomMap(userPath) is not null;
+            return new TownMap(id, self.X, self.Y, customArt, lots);
+        }
+
+        return null;
+    }
 }

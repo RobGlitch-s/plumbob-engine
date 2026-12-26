@@ -321,7 +321,7 @@ internal sealed partial class LotThumbnailGenerator : IDisposable
     {
     }
 
-    private static string ResolveUserPath(string storageRoot, string profileId, int neighborhood)
+    internal static string ResolveUserPath(string storageRoot, string profileId, int neighborhood)
     {
         string profileDir = Path.Combine(storageRoot, "runtime", "profiles", profileId);
         lock (SimulationHost.SimulationStateLock)

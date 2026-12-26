@@ -27,7 +27,14 @@ internal sealed partial class LotThumbnailGenerator
         Vector2 ProjectedOffset,
         float DepthShift,
         float Elevation,
-        bool Occupied);
+        bool Occupied)
+    {
+        // A picture read back from the disk cache: nothing to render.
+        public NeighborLotImage? Cached { get; init; }
+
+        // Where the rendered picture is kept for the next visit.
+        public string? CacheFile { get; init; }
+    }
 
     internal sealed record NeighborLotImage(
         int House,
@@ -68,6 +75,8 @@ internal sealed partial class LotThumbnailGenerator
         int cameraOrientation,
         int lotWidth,
         int lotHeight,
+        int quality,
+        bool bakedShadows,
         Func<bool>? isCancelled)
     {
         if (_disposed)
@@ -91,10 +100,37 @@ internal sealed partial class LotThumbnailGenerator
         byte language = (byte)content.Language.Code;
         return await Task.Run<IReadOnlyList<NeighborLotJob>>(() =>
         {
-            IReadOnlyList<SimsSimulation.NearbyLots.Lot> nearby;
+            // On a town whose streets are known (NeighborhoodLayout) every lot of the map is drawn where the map
+            // has it, facing its street; otherwise the eight lots around this one are placed beside it.
+            var layout = NeighborhoodLayout.For(house, lotWidth, lotHeight);
+            List<Candidate> nearby = [];
             try
             {
-                nearby = SimsSimulation.NearbyLots.Find(userPath, content.Root, house);
+                SimsSimulation.NearbyLots.TownMap? town = layout is null ? null : SimsSimulation.NearbyLots.Town(userPath, content.Root, house);
+                if (layout is not null && town is not null && town.Table == layout.Table)
+                {
+                    NeighborhoodLayout map = layout;
+                    Vector2 middle = new(lotWidth * 0.5f, lotHeight * 0.5f);
+                    nearby = town.Lots
+                        .Select(l => (Lot: l, Distance: Vector2.Distance(map.MapToWorld(new Vector2(l.X, l.Y)), middle)))
+                        .Where(l => l.Distance <= TownReach)
+                        .OrderBy(l => l.Distance)
+                        .Take(quality >= 2 ? 16 : quality == 1 ? 22 : TownLots)
+                        .Select(l =>
+                        {
+                            Vector2 at = map.MapToWorld(new Vector2(l.Lot.X, l.Lot.Y)) - middle;
+                            return new Candidate(l.Lot.House, Math.Sign((int)MathF.Round(at.X / 30f)), Math.Sign((int)MathF.Round(at.Y / 30f)),
+                                l.Lot.HousePath, l.Lot.Community, new Vector2(l.Lot.X, l.Lot.Y));
+                        })
+                        .ToList();
+                }
+                else
+                {
+                    layout = null;
+                    nearby = SimsSimulation.NearbyLots.Find(userPath, content.Root, house)
+                        .Select(l => new Candidate(l.House, l.CellX, l.CellY, l.HousePath, l.Community, null))
+                        .ToList();
+                }
             }
             catch (Exception ex)
             {
@@ -104,6 +140,9 @@ internal sealed partial class LotThumbnailGenerator
 
             if (nearby.Count == 0 || _disposed || isCancelled?.Invoke() == true)
                 return [];
+
+            string? activeStamp = FileStamp(SimsSimulation.NeighborhoodExport.ResolveUserFile(userPath, content.Root, Path.Combine("Houses", $"House{house:D2}.iff")));
+            string cacheDir = Path.Combine(storageRoot, "Cache", "NeighborLots");
 
             var streets = ActiveLotStreets(userPath, content.Root, house, lotWidth, lotHeight);
             StreetBand? activeStreet = streets.Bands.Count > 0 ? streets.Bands[0] : null;
@@ -117,6 +156,20 @@ internal sealed partial class LotThumbnailGenerator
                 if (_disposed || isCancelled?.Invoke() == true)
                     return;
                 var neighbor = nearby[i];
+                bool occupied = neighbor.Community || homes.Contains(neighbor.House);
+                string? cacheFile = null;
+                if (layout is not null && activeStamp is not null && FileStamp(neighbor.HousePath) is { } neighborStamp)
+                {
+                    string cacheKey = $"{NeighborCacheVersion}|{layout.Table}|{house}|{activeStamp}|{lotWidth}x{lotHeight}|{neighbor.House}|{neighborStamp}|{cameraOrientation}|{quality}|{bakedShadows}|{occupied}|{neighbor.MapPosition}";
+                    cacheFile = Path.Combine(cacheDir, $"h{house:D2}-n{neighbor.House:D2}-{HashKey(cacheKey)}.bin");
+                    if (LoadCachedNeighbor(cacheFile) is { } cachedImage)
+                    {
+                        jobs[i] = new NeighborLotJob(neighbor.House, neighbor.CellX, neighbor.CellY, 0, new object(), string.Empty,
+                            0f, 0f, Vector2.Zero, 0f, 0f, occupied) { Cached = cachedImage };
+                        return;
+                    }
+                }
+
                 string memDir = Path.Combine(Path.GetTempPath(), "plumbob-neighbor-lot", Guid.NewGuid().ToString("N"));
                 SimsSimulation.InMemorySessionAssets.EnableRoot(memDir);
                 try
@@ -140,8 +193,18 @@ internal sealed partial class LotThumbnailGenerator
                     {
                     }
 
-                    var placement = PlaceNeighbor(neighbor.CellX, neighbor.CellY, lotWidth, lotHeight, activeStreet,
-                        streets.Rows, streets.Columns, neighborSize, neighborSize, neighborStreet, neighborBounds);
+                    (int Turns, Vector2 Offset, float ElevationOffset) placement;
+                    if (layout is not null && neighbor.MapPosition is { } mapPosition)
+                    {
+                        if (PlaceOnMap(layout, mapPosition, lotWidth, lotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds) is not { } onMap)
+                            return;
+                        placement = onMap;
+                    }
+                    else
+                    {
+                        placement = PlaceNeighbor(neighbor.CellX, neighbor.CellY, lotWidth, lotHeight, activeStreet,
+                            streets.Rows, streets.Columns, neighborSize, neighborSize, neighborStreet, neighborBounds);
+                    }
                     int neighborOrientation = (cameraOrientation + placement.Turns) % 4;
 
                     int stories = Math.Clamp(SimsSimulation.SceneExporter.Stories(lot, world), 1, LotScene.MaxSupportedStories);
@@ -193,7 +256,7 @@ internal sealed partial class LotThumbnailGenerator
                         new Vector2(originX, originY) + projectedDelta,
                         depthShift,
                         placement.ElevationOffset,
-                        neighbor.Community || homes.Contains(neighbor.House));
+                        occupied) { CacheFile = cacheFile };
                 }
                 catch (Exception ex)
                 {
@@ -414,6 +477,58 @@ internal sealed partial class LotThumbnailGenerator
         if (own.PathDistance is float path)
             offset += facing * (path - street.SidewalkDistance);
         return (turns, offset, own.Elevation - street.Elevation);
+    }
+
+    private sealed record Candidate(int House, int CellX, int CellY, string HousePath, bool Community, Vector2? MapPosition);
+
+    // How far from the active lot (tiles, to the middle of the other lot) and how many of the town's lots are drawn.
+    private const float TownReach = 190f;
+    private const int TownLots = 28;
+
+    // Places a lot where the neighborhood map has it: turned so its street faces the nearest street of the map,
+    // and moved across that street so the two lie on one line. Null when it would cover the active lot.
+    internal static (int Turns, Vector2 Offset, float ElevationOffset)? PlaceOnMap(NeighborhoodLayout layout, Vector2 mapPosition,
+        int lotWidth, int lotHeight, StreetBand? activeStreet, int neighborWidth, int neighborHeight, StreetBand? neighborStreet,
+        (int MinX, int MinY, int MaxX, int MaxY)? bounds)
+    {
+        Vector2 center = layout.MapToWorld(mapPosition);
+        var near = layout.NearestStreet(center);
+        int turns = 0;
+        if (neighborStreet is { } own && near is { } street)
+        {
+            while (turns < 4 && Vector2.Distance(Turn(own.Outward, turns), street.Facing) > 0.01f)
+                turns++;
+            turns %= 4;
+        }
+
+        (Vector2 Min, Vector2 Max) TurnedRect(float x0, float y0, float x1, float y1)
+        {
+            var corners = new[] { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x0, y1), new Vector2(x1, y1) }
+                .Select(c => Turn(c, turns)).ToArray();
+            return (new Vector2(corners.Min(c => c.X), corners.Min(c => c.Y)), new Vector2(corners.Max(c => c.X), corners.Max(c => c.Y)));
+        }
+
+        var lotRect = TurnedRect(0, 0, neighborWidth, neighborHeight);
+        Vector2 offset = center - (lotRect.Min + lotRect.Max) * 0.5f;
+        float elevation = 0f;
+        if (neighborStreet is { } ownStreet && near is { } line)
+        {
+            bool normalIsX = line.Facing.X != 0f;
+            Vector2 ownStreetPoint = ownStreet.Outward.X != 0f ? new Vector2(ownStreet.Center, 0f) : new Vector2(0f, ownStreet.Center);
+            float snapped = line.Line - Along(Turn(ownStreetPoint, turns), normalIsX);
+            // Only a short move: a lot far from any street keeps the map's position.
+            if (MathF.Abs(snapped - Along(offset, normalIsX)) <= 20f)
+                offset = normalIsX ? new Vector2(snapped, offset.Y) : new Vector2(offset.X, snapped);
+            if (activeStreet is { } active)
+                elevation = ownStreet.Elevation - active.Elevation;
+        }
+
+        var buildRect = bounds is { } b ? TurnedRect(b.MinX, b.MinY, b.MaxX + 1, b.MaxY + 1) : lotRect;
+        Vector2 min = buildRect.Min + offset;
+        Vector2 max = buildRect.Max + offset;
+        if (min.X < lotWidth - 1 && max.X > 1 && min.Y < lotHeight - 1 && max.Y > 1)
+            return null;
+        return (turns, offset, elevation);
     }
 
     // The part of a neighbor's lot that is drawn: its buildable tiles, without its own street.
