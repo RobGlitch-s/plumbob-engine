@@ -31,10 +31,10 @@ public sealed class LotPool
     }
 
     public bool IsPool(int x, int y, int level) =>
-        level == 1 && x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size && tiles[x * LotWalls.Size + y] < PoolDeck;
+        level == 1 && (x >= 0 && x < LotWalls.Size) && (y >= 0 && y < LotWalls.Size) && tiles[x * LotWalls.Size + y] < PoolDeck;
 
     public bool Occupies(int x, int y, int level) =>
-        level == 1 && x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size && tiles[x * LotWalls.Size + y] != NoPool;
+        level == 1 && (x >= 0 && x < LotWalls.Size) && (y >= 0 && y < LotWalls.Size) && tiles[x * LotWalls.Size + y] != NoPool;
 
     public bool IsDeck(int x, int y, int level) =>
         level == 1 && InBounds(x, y) && tiles[x * LotWalls.Size + y] == PoolDeck;
@@ -142,7 +142,7 @@ public sealed class LotPool
         return (wall & segment) == 0;
     }
 
-    private static bool InBounds(int x, int y) => x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size;
+    private static bool InBounds(int x, int y) => (x >= 0 && x < LotWalls.Size) && (y >= 0 && y < LotWalls.Size);
 
     public IffFile WriteTo(IffFile lot)
     {

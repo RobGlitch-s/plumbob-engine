@@ -27,7 +27,7 @@ public sealed class LotTerrain
     public byte ReferenceHeight(int x, int y) => Corners(x, y)[1];
 
     public bool EditableTile(int x, int y) =>
-        x is >= 1 and <= LotWalls.Size - 2 && y is >= 1 and <= LotWalls.Size - 2;
+        (x >= 1 && x <= LotWalls.Size - 2) && (y >= 1 && y <= LotWalls.Size - 2);
 
     public bool IsFlatAt(int x, int y, byte reference)
     {

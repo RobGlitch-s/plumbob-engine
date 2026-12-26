@@ -82,7 +82,7 @@ public sealed class LotWater
         if (IsWater(x, y + 1)) this[x, y + 1] = (byte)(this[x, y + 1] & ~1);
     }
 
-    private static bool InBounds(int x, int y) => x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size;
+    private static bool InBounds(int x, int y) => (x >= 0 && x < LotWalls.Size) && (y >= 0 && y < LotWalls.Size);
 
     public IffFile WriteTo(IffFile lot)
     {

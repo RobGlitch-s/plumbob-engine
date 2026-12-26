@@ -5,7 +5,7 @@ namespace SimsEngine.World;
 
 public sealed class LotFloors
 {
-    public const int Size = 64;
+    public static int Size => LotGrid.Size;
     private readonly ushort[] patterns = new ushort[Size * Size];
     private readonly ushort chunkId;
     private readonly LotArray shape;

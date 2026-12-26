@@ -8,7 +8,7 @@ namespace SimsEngine.World;
 // Arry (L-1)*100+12 14-byte record: [0] segment mask, [1] flags, [2..3] style0 (uint16), [4..5] style1 (uint16), [6..13] patterns (4x uint16).
 public sealed class LotWalls
 {
-    public const int Size = 64;
+    public static int Size => LotGrid.Size;
     public const int RecordSize = 8;
     public const int AdvancedRecordSize = 14;
     private readonly byte[] records = new byte[Size * Size * RecordSize];

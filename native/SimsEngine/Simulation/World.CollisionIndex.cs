@@ -21,8 +21,8 @@ public sealed partial class SimulationWorld
 
     private sealed class PersonCollisionIndex
     {
-        private const int GridSize = LotGeometry.LotDimension;
-        private const int GridLimit = GridSize * 16;
+        private static int GridSize => LotGeometry.LotDimension;
+        private static int GridLimit => GridSize * 16;
 
         private int _stamp = -1;
         private int _level;

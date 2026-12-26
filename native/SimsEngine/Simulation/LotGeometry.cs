@@ -2,7 +2,8 @@ namespace SimsEngine.Simulation;
 
 public static class LotGeometry
 {
-    public const int LotDimension = 0x40;
+    // The tile grid the world runs on (see World.LotGrid): one lot today.
+    public static int LotDimension => global::SimsEngine.World.LotGrid.Size;
     public const int MaxSupportedStories = 16;
     public const int BasementLevel = MaxSupportedStories;
     public const int MaxAboveGroundStories = MaxSupportedStories - 1;
@@ -35,9 +36,9 @@ public static class LotGeometry
         return orientation switch
         {
             0 => position,
-            1 => position with { X = 0x3ff - position.Y, Y = position.X },
-            2 => position with { X = 0x3ff - position.X, Y = 0x3ff - position.Y },
-            _ => position with { X = position.Y, Y = 0x3ff - position.X },
+            1 => position with { X = global::SimsEngine.World.LotGrid.MaxFixedCoordinate - position.Y, Y = position.X },
+            2 => position with { X = global::SimsEngine.World.LotGrid.MaxFixedCoordinate - position.X, Y = global::SimsEngine.World.LotGrid.MaxFixedCoordinate - position.Y },
+            _ => position with { X = position.Y, Y = global::SimsEngine.World.LotGrid.MaxFixedCoordinate - position.X },
         };
     }
 
@@ -45,13 +46,14 @@ public static class LotGeometry
     {
         transformedX = x;
         transformedY = y;
-        if (orientation is < 1 or > 3 || x is < 0 or >= 64 || y is < 0 or >= 64) return false;
+        int last = global::SimsEngine.World.LotGrid.Last;
+        if (orientation is < 1 or > 3 || x < 0 || x > last || y < 0 || y > last) return false;
 
         (var tx, var ty) = orientation switch
         {
-            1 => (63 - y, (int)x),
-            2 => (63 - x, 63 - y),
-            3 => ((int)y, 63 - x),
+            1 => (last - y, (int)x),
+            2 => (last - x, last - y),
+            3 => ((int)y, last - x),
             _ => throw new InvalidOperationException("Validated lot orientation must be between 1 and 3."),
         };
         transformedX = (sbyte)tx;
@@ -61,7 +63,7 @@ public static class LotGeometry
 
     public static LotCoordinateBounds TransformLotBounds(int dimension, int orientation)
     {
-        if (dimension is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(dimension), "Lot dimension must fit the 64 × 64 transform table.");
+        if (dimension < 1 || dimension > global::SimsEngine.World.LotGrid.Size) throw new ArgumentOutOfRangeException(nameof(dimension), "Lot dimension must fit the world grid's transform table.");
         orientation = NormalizeOrientation(orientation);
         var edge = (sbyte)(dimension - 1);
         Span<(sbyte X, sbyte Y)> corners = [(0, 0), (edge, 0), (0, edge), (edge, edge)];

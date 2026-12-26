@@ -320,7 +320,7 @@ internal sealed partial class SimulationServer
         var ty = position.Y >> 4;
         var level = position.Height;
         ushort floorPattern = 0;
-        if (lot is { } currentLot && tx is >= 0 and < LotFloors.Size && ty is >= 0 and < LotFloors.Size)
+        if (lot is { } currentLot && (tx >= 0 && tx < LotFloors.Size) && (ty >= 0 && ty < LotFloors.Size))
         {
             try { floorPattern = LotFloors.Read(currentLot, level)[tx, ty]; }
             catch (InvalidDataException) { }

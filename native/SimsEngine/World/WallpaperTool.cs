@@ -70,7 +70,7 @@ public sealed class WallpaperTool(LotWalls walls, WallpaperCatalog catalog, IFam
         Error = 0;
         if (x < 0 || y < 0 || x >= LotWalls.Size || y >= LotWalls.Size) return 0;
         var room = rooms.RoomAt(x, y);
-        if (room == RoomMap.NoRoom && x is >= 1 and <= LotWalls.Size - 2 && y is >= 1 and <= LotWalls.Size - 2)
+        if (room == RoomMap.NoRoom && (x >= 1 && x <= LotWalls.Size - 2) && (y >= 1 && y <= LotWalls.Size - 2))
         {
             var diagonal = walls[x, y][0] & 0x30;
             if (diagonal == 0x10)

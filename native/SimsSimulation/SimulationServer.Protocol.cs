@@ -71,7 +71,7 @@ internal sealed partial class SimulationServer
             case "toggleBuildTile":
             {
                 int x = request.GetProperty("x").GetInt32(), y = request.GetProperty("y").GetInt32();
-                if (world?.MapEdit != true || speed != 0 || x is < 0 or >= 64 || y is < 0 or >= 64 ||
+                if (world?.MapEdit != true || speed != 0 || x < 0 || x >= global::SimsEngine.World.LotGrid.Size || y < 0 || y >= global::SimsEngine.World.LotGrid.Size ||
                     lot == null || !LotTiles.Read(lot).InsideLot(x, y)) throw new ArgumentException("Invalid map edit.");
                 ChangeBuildFlags((tx, ty, buildable) => tx == x && ty == y ? !buildable : buildable);
                 Export();

@@ -210,7 +210,7 @@ internal sealed partial class SimulationServer
             return objectCue;
 
         ushort floorPattern = 0;
-        if (lot is not null && tx is >= 0 and < LotFloors.Size && ty is >= 0 and < LotFloors.Size)
+        if (lot is not null && (tx >= 0 && tx < LotFloors.Size) && (ty >= 0 && ty < LotFloors.Size))
         {
             if (FootstepFloors(lot, level) is { } floors) floorPattern = floors[tx, ty];
         }

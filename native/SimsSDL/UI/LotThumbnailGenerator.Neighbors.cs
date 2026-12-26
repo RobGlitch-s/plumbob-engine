@@ -188,7 +188,7 @@ internal sealed partial class LotThumbnailGenerator
                     world.Clock.Restore(12, 0, 0);
 
                     // SIMI global 23 holds the lot size; saved arrays keep a 64-cell stride.
-                    int neighborSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= LotFloors.Size
+                    int neighborSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize
                         ? world.Globals[23]
                         : LotFloors.Size;
                     var neighborBounds = BuildableBounds(lot, neighborSize, neighborSize);

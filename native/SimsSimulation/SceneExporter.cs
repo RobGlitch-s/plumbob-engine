@@ -18,7 +18,7 @@ namespace SimsSimulation;
 
 internal static partial class SceneExporter
 {
-    internal const int Size = 64;
+    internal static int Size => global::SimsEngine.World.LotGrid.Size;
 
     private static readonly ConcurrentDictionary<string, bool> speechBuffersCache = new(StringComparer.Ordinal);
 

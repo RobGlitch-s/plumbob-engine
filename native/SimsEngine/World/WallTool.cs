@@ -360,7 +360,7 @@ public sealed class WallTool(SimulationWorld world, LotWalls walls, LotTerrain t
 
     private bool DiagonalConflict(int x, int y, int bit)
     {
-        bool Has(int tx, int ty, int mask) => tx is >= 1 and <= LotWalls.Size - 2 && ty is >= 1 and <= LotWalls.Size - 2 && (walls[tx, ty][0] & mask) != 0;
+        bool Has(int tx, int ty, int mask) => (tx >= 1 && tx <= LotWalls.Size - 2) && (ty >= 1 && ty <= LotWalls.Size - 2) && (walls[tx, ty][0] & mask) != 0;
         return bit switch
         {
             1 => Has(x - 1, y - 1, 0x10) || Has(x, y + 1, 0x10) || Has(x, y - 1, 0x20) || Has(x - 1, y + 1, 0x20),

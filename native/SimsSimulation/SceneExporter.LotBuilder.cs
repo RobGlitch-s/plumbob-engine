@@ -29,7 +29,7 @@ internal static partial class SceneExporter
         var shadowParts = GetShadowParts(registry);
         // SIMI global 23 defines the active lot size, while saved ARRY layers retain a fixed 64-cell
         // storage stride.
-        var lotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= Size ? world.Globals[23] : Size;
+        var lotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : Size;
         bool[]? thumbnailMask = null;
         bool[]? thumbnailUnmasked = null;
         if (lotThumbnail)

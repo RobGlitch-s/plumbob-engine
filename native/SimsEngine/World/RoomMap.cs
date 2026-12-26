@@ -285,7 +285,7 @@ public readonly record struct RoomScoreResult(float RoomScore, float Light, floa
 
 public sealed class RoomLightCoordinateGrid
 {
-    public const int GridSize = 64;
+    public static int GridSize => LotGrid.Size;
     public const float SimsExecutableInitialLightingScalar = 0f;
     private const short UnassignedDividerRoom = -5;
     private readonly RoomLightCoordinateCell[] _cells =
@@ -355,11 +355,11 @@ public sealed class RoomLightCoordinateGrid
 
     private static bool IsInterior(int x, int y, int level, int mapDimension) =>
         level is >= 1 and <= SimsEngine.Simulation.LotGeometry.MaxSupportedStories &&
-        mapDimension is > 2 and <= GridSize && x > 0 && y > 0 &&
+        (mapDimension > 2 && mapDimension <= GridSize) && x > 0 && y > 0 &&
         x < mapDimension - 1 && y < mapDimension - 1;
 
     private static bool IsCellInBounds(int x, int y, int level) =>
-        x is >= 0 and < GridSize && y is >= 0 and < GridSize &&
+        (x >= 0 && x < GridSize) && (y >= 0 && y < GridSize) &&
         level is >= 1 and <= SimsEngine.Simulation.LotGeometry.MaxSupportedStories;
 
     private static int Index(int firstCoordinate, int secondCoordinate, int level) =>
@@ -1075,7 +1075,7 @@ public sealed class RoomMap
 
     internal static bool[] ComputeWallOutsideMask(LotWalls walls)
     {
-        const int size = LotWalls.Size;
+        int size = LotWalls.Size;
         bool Blocks(int x, int y, int side)
         {
             var record = walls[x, y];

@@ -750,11 +750,11 @@ public sealed partial class SimulationWorld
     public List<XObject> InteractionRefreshPendingObjects { get; } = [];
     public List<XObject> InteractionRefreshDeferredObjects { get; } = [];
     public int LotTransformParameter { get; private set; }
-    public LotCoordinateBounds LotBounds { get; private set; } = LotGeometry.TransformLotBounds(64, 0);
+    public LotCoordinateBounds LotBounds { get; private set; } = LotGeometry.TransformLotBounds(global::SimsEngine.World.LotGrid.Size, 0);
     public void SetLotOrientation(int orientation)
     {
         LotTransformParameter = LotGeometry.NormalizeOrientation(orientation);
-        LotBounds = LotGeometry.TransformLotBounds(64, LotTransformParameter);
+        LotBounds = LotGeometry.TransformLotBounds(global::SimsEngine.World.LotGrid.Size, LotTransformParameter);
     }
     public Dictionary<short, NeighborState> Neighbors { get; } = [];
     internal Neighbors? SavedNeighbors { get; set; }

@@ -10,7 +10,7 @@ public sealed partial class SimulationWorld
 
     public int ComputeSaveHouseInfo(out bool lotHasHouse, out int lotSize, out int transitFilterFlags, out int familyFlagsMask)
     {
-        lotSize = this[SimulationGlobal.LotSize] is > 3 and <= LotGeometry.LotDimension
+        lotSize = this[SimulationGlobal.LotSize] is > 3 and <= global::SimsEngine.World.LotGrid.FileSize
             ? this[SimulationGlobal.LotSize]
             : LotRoomMaps.Values.FirstOrDefault()?.Width is { } width && width > 0
                 ? width
@@ -400,33 +400,33 @@ public sealed partial class SimulationWorld
 
     public int TileValueAt(int tileX, int tileY, int level)
     {
-        if (tileX is < 0 or >= 64 || tileY is < 0 or >= 64 || level < 1 || level > MaxIndexedLevel) return 0;
+        if ((tileX < 0 || tileX >= global::SimsEngine.World.LotGrid.Size) || (tileY < 0 || tileY >= global::SimsEngine.World.LotGrid.Size) || level < 1 || level > MaxIndexedLevel) return 0;
         return _tileRoots.GetValueOrDefault((tileX, tileY, level));
     }
 
     public byte BuildModeType6PlacementFlagsAt(int tileX, int tileY, int level)
     {
-        if (tileX is < 0 or >= 64 || tileY is < 0 or >= 64 || level < 1 || level > MaxIndexedLevel + 1) return 0;
-        return BuildModeType6PlacementGrids.TryGetValue(level, out var grid) ? grid[tileX * 64 + tileY] : (byte)0;
+        if ((tileX < 0 || tileX >= global::SimsEngine.World.LotGrid.Size) || (tileY < 0 || tileY >= global::SimsEngine.World.LotGrid.Size) || level < 1 || level > MaxIndexedLevel + 1) return 0;
+        return BuildModeType6PlacementGrids.TryGetValue(level, out var grid) ? grid[tileX * global::SimsEngine.World.LotGrid.Size + tileY] : (byte)0;
     }
 
     public bool HasPlacementEligibilityAt(int tileX, int tileY, int level)
     {
-        if (level != 1 || tileX is < 0 or >= 64 || tileY is < 0 or >= 64) return false;
-        return PlacementEligibilityGrids.TryGetValue(1, out var grid) && grid[tileX * 64 + tileY] != 0xff;
+        if (level != 1 || (tileX < 0 || tileX >= global::SimsEngine.World.LotGrid.Size) || (tileY < 0 || tileY >= global::SimsEngine.World.LotGrid.Size)) return false;
+        return PlacementEligibilityGrids.TryGetValue(1, out var grid) && grid[tileX * global::SimsEngine.World.LotGrid.Size + tileY] != 0xff;
     }
 
     public void SetPlacementEligibilityAt(int tileX, int tileY, byte value)
     {
-        if (tileX is < 0 or >= 64 || tileY is < 0 or >= 64)
+        if ((tileX < 0 || tileX >= global::SimsEngine.World.LotGrid.Size) || (tileY < 0 || tileY >= global::SimsEngine.World.LotGrid.Size))
             throw new ArgumentOutOfRangeException(nameof(tileX), "Placement eligibility cells must be inside the lot grid.");
         if (!PlacementEligibilityGrids.TryGetValue(1, out var grid))
         {
-            grid = new byte[64 * 64];
+            grid = new byte[global::SimsEngine.World.LotGrid.Size * global::SimsEngine.World.LotGrid.Size];
             Array.Fill(grid, (byte)0xff);
             PlacementEligibilityGrids.Add(1, grid);
         }
-        grid[tileX * 64 + tileY] = value;
+        grid[tileX * global::SimsEngine.World.LotGrid.Size + tileY] = value;
     }
 
     internal bool BlocksRouteDirectionAt(SimsEngine.World.RoomMap map, int tileX, int tileY, int direction)
@@ -450,7 +450,7 @@ public sealed partial class SimulationWorld
     {
         var x = position.X >> 4;
         var y = position.Y >> 4;
-        return x is >= 0 and < 64 && y is >= 0 and < 64 && position.Height >= 1 && position.Height <= MaxIndexedLevel
+        return (x >= 0 && x < global::SimsEngine.World.LotGrid.Size) && (y >= 0 && y < global::SimsEngine.World.LotGrid.Size) && position.Height >= 1 && position.Height <= MaxIndexedLevel
             ? (x, y, position.Height)
             : null;
     }
@@ -1068,8 +1068,8 @@ public sealed partial class SimulationWorld
         var parentSlot = anchor[ObjectData.SlotHierNumber];
         var parent = ObjectTableEntry(parentKey);
         var validPriorTile = previousPosition.Height >= 1 && previousPosition.Height <= MaxIndexedLevel + 1 &&
-            previousPosition.X >> 4 is > 0 and < LotGeometry.LotDimension - 1 &&
-            previousPosition.Y >> 4 is > 0 and < LotGeometry.LotDimension - 1;
+            (previousPosition.X >> 4 > 0 && previousPosition.X >> 4 < LotGeometry.LotDimension - 1) &&
+            (previousPosition.Y >> 4 > 0 && previousPosition.Y >> 4 < LotGeometry.LotDimension - 1);
         var directParent = ObjectTableEntry(item[ObjectData.ParentId]);
         var directSlot = item[ObjectData.SlotHierNumber];
         var restoreParentSlot = parent is not null && parentSlot >= 0 && parentSlot < parent.Slots.Count;

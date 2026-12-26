@@ -1058,7 +1058,7 @@ internal static class InteractionOutcomeSweeper
             var off = LotGeometry.FootprintOffset(dir);
             var fx = tx + (off.X >> 4);
             var fy = ty + (off.Y >> 4);
-            if (fx is < 2 or >= LotWalls.Size - 2 || fy is < 2 or >= LotWalls.Size - 2) return false;
+            if ((fx < 2 || fx >= LotWalls.Size - 2) || (fy < 2 || fy >= LotWalls.Size - 2)) return false;
             if (occupiedTiles.Contains((fx, fy))) return false;
             if (roomMap is not null && tx < roomMap.Width && ty < roomMap.Height && fx < roomMap.Width && fy < roomMap.Height)
             {
@@ -1927,7 +1927,7 @@ internal static class InteractionOutcomeSweeper
                 var off = LotGeometry.FootprintOffset(dir);
                 var fx = tx + (off.X >> 4);
                 var fy = ty + (off.Y >> 4);
-                if (fx is < 2 or >= LotWalls.Size - 2 || fy is < 2 or >= LotWalls.Size - 2) return false;
+                if ((fx < 2 || fx >= LotWalls.Size - 2) || (fy < 2 || fy >= LotWalls.Size - 2)) return false;
                 if (roomMap is not null && tx < roomMap.Width && ty < roomMap.Height && fx < roomMap.Width && fy < roomMap.Height)
                 {
                     if (roomMap.RoomAt(tx, ty) != roomMap.RoomAt(fx, fy)) return false;
@@ -2072,7 +2072,7 @@ internal static class InteractionOutcomeSweeper
             if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
             var tx = baseX + dx;
             var ty = baseY + dy;
-            if (tx is < 2 or >= LotWalls.Size - 2 || ty is < 2 or >= LotWalls.Size - 2) continue;
+            if ((tx < 2 || tx >= LotWalls.Size - 2) || (ty < 2 || ty >= LotWalls.Size - 2)) continue;
             var pos = new ObjectPosition(tx * 16 + 8, ty * 16 + 8, targetPos.Height);
             if (!world.IsPoolTile(pos) && world.CanPlaceObjectFromEditor(actor, pos, out _, out _))
                 return pos;

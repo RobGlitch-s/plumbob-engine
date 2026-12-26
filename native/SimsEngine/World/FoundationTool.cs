@@ -388,7 +388,7 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
         };
     }
 
-    private static bool InLot(int x, int y) => x is >= 0 and < LotWalls.Size && y is >= 0 and < LotWalls.Size;
+    private static bool InLot(int x, int y) => (x >= 0 && x < LotWalls.Size) && (y >= 0 && y < LotWalls.Size);
 
     private static (int Left, int Top, int Right, int Bottom)? Bounds(int fromX, int fromY, int toX, int toY)
     {

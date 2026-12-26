@@ -5,7 +5,7 @@ namespace SimsSimulation;
 
 internal sealed class FanSeasonsGround
 {
-    private const int MapSize = 64;
+    private static int MapSize => global::SimsEngine.World.LotGrid.Size;
     private const float LeafRadius = 2.6f;
     private const float Steps = 20f;
     private static readonly TerrainColor BrownLight = new(0x9D, 0x76, 0x41), BrownDark = new(0x51, 0x3C, 0x12);
@@ -83,7 +83,7 @@ internal sealed class FanSeasonsGround
         return (TerrainColor.Lerp(LeafLight[k], LeafLight[k + 1], f), TerrainColor.Lerp(LeafDark[k], LeafDark[k + 1], f));
     }
 
-    private float LeafAt(int x, int y) => x is >= 0 and < MapSize && y is >= 0 and < MapSize ? _leafMap[x, y] : 0f;
+    private float LeafAt(int x, int y) => (x >= 0 && x < MapSize) && (y >= 0 && y < MapSize) ? _leafMap[x, y] : 0f;
 
     private static float[,] LeafMap(SimulationWorld world, ObjectRegistry? registry)
     {
@@ -103,7 +103,7 @@ internal sealed class FanSeasonsGround
                 for (int dy = -reach; dy <= reach; dy++)
                 {
                     int x = tx + dx, y = ty + dy;
-                    if (x is < 0 or >= MapSize || y is < 0 or >= MapSize) continue;
+                    if ((x < 0 || x >= MapSize) || (y < 0 || y >= MapSize)) continue;
                     var radius = LeafRadius * (0.75f + 0.5f * Hash01((uint)(x * 131 + y * 7919 + tx * 17 + ty)));
                     var f = (1f - MathF.Sqrt(dx * dx + dy * dy) / radius) * 1.6f;
                     if (f > 0f && map[x, y] < f) map[x, y] = Math.Min(1f, f);

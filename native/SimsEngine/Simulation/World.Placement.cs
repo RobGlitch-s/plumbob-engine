@@ -476,7 +476,7 @@ public sealed partial class SimulationWorld
         get
         {
             var configured = this[SimulationGlobal.LotSize];
-            return configured is > 3 and <= LotGeometry.LotDimension
+            return configured is > 3 and <= global::SimsEngine.World.LotGrid.FileSize
                 ? configured
                 : LotGeometry.LotDimension;
         }
@@ -1609,8 +1609,8 @@ public sealed partial class SimulationWorld
         var movedParts = new List<XObject>();
         var delegatedTileX = delegatedTarget.X >> 4;
         var delegatedTileY = delegatedTarget.Y >> 4;
-        var targetInLot = delegatedTileX is > 0 and < LotGeometry.LotDimension - 1 &&
-                          delegatedTileY is > 0 and < LotGeometry.LotDimension - 1;
+        var targetInLot = (delegatedTileX > 0 && delegatedTileX < LotGeometry.LotDimension - 1) &&
+                          (delegatedTileY > 0 && delegatedTileY < LotGeometry.LotDimension - 1);
         for (var part = lead; part is not null && visited.Add(part.Id);)
         {
             var nextId = part.MultiTileNextId;
