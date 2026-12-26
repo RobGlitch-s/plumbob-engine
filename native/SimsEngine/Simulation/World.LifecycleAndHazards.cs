@@ -12,9 +12,9 @@ public sealed partial class SimulationWorld
     {
         lotSize = this[SimulationGlobal.LotSize] is > 3 and <= global::SimsEngine.World.LotGrid.FileSize
             ? this[SimulationGlobal.LotSize]
-            : LotRoomMaps.Values.FirstOrDefault()?.Width is { } width && width > 0
+            : GridOrigin == 0 && LotRoomMaps.Values.FirstOrDefault()?.Width is { } width && width > 0
                 ? width
-                : LotGeometry.LotDimension;
+                : global::SimsEngine.World.LotGrid.FileSize;
         this[SimulationGlobal.LotSize] = unchecked((short)lotSize);
 
         lotHasHouse = ComputeLotHasHouse(lotSize);
@@ -137,10 +137,11 @@ public sealed partial class SimulationWorld
             if (item.MultiTileMasterId != 0 && item.MultiTileMasterId != item.Id) continue;
             var objectType = item.TypeRecord?.ObjectType ?? item.Definition[(int)ObjdField.Type];
             if (objectType == 7) continue;
-            var x = item.Position.X >> 4;
-            var y = item.Position.Y >> 4;
+            // Lot coordinates: on an Open World grid the lot starts at GridOrigin.
+            var x = (item.Position.X >> 4) - GridOrigin;
+            var y = (item.Position.Y >> 4) - GridOrigin;
             if (x <= 0 || y <= 0 || x >= lotSize - 1 || y >= lotSize - 1) continue;
-            if (LotTileFlags is not null && !LotTileFlags.InsideLot(x, y)) continue;
+            if (LotTileFlags is not null && !LotTileFlags.InsideLot(x + GridOrigin, y + GridOrigin)) continue;
 
             if (item.Definition[(int)ObjdField.RoomSort] != 0 ||
                 item.Definition[(int)ObjdField.FunctionSort] != 0 ||
@@ -158,10 +159,10 @@ public sealed partial class SimulationWorld
 
         foreach (var (level, roomMap) in LotRoomMaps.OrderBy(pair => pair.Key))
         {
-            var maxX = Math.Min(lotSize - 1, roomMap.Width - 1);
-            var maxY = Math.Min(lotSize - 1, roomMap.Height - 1);
-            for (var x = 1; x < maxX; x++)
-            for (var y = 1; y < maxY; y++)
+            var maxX = Math.Min(lotSize - 1 + GridOrigin, roomMap.Width - 1);
+            var maxY = Math.Min(lotSize - 1 + GridOrigin, roomMap.Height - 1);
+            for (var x = 1 + GridOrigin; x < maxX; x++)
+            for (var y = 1 + GridOrigin; y < maxY; y++)
             {
                 if (LotTileFlags is not null && !LotTileFlags.InsideLot(x, y)) continue;
                 if (roomMap.StatisticsInputAt(x, y) is { } stats)

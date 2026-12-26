@@ -28,6 +28,10 @@ public sealed class LotArray
     public static LotArray CreateEmpty(int rows, int width, int elementSize) =>
         new(false, 0, 0, rows, width, elementSize, false, new byte[checked(rows * width * elementSize)]);
 
+    // The same kind of array (element size, flags) with another shape, written in the current layout.
+    public LotArray Reshaped(int rows, int width) =>
+        new(false, 0, OldLayout ? (short)0 : Field1, rows, width, ElementSize, false, new byte[checked(rows * width * ElementSize)]);
+
     public ReadOnlySpan<byte> Element(int row, int column) =>
         Data.AsSpan((row * Width + column) * ElementSize, ElementSize);
 

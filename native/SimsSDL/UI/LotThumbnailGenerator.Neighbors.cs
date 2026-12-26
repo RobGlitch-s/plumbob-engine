@@ -101,6 +101,8 @@ internal sealed partial class LotThumbnailGenerator
         byte language = (byte)content.Language.Code;
         return await Task.Run<IReadOnlyList<NeighborLotJob>>(() =>
         {
+            // Neighbor lots are read as saved, whatever grid the open lot runs on (Open World).
+            using var fileGrid = global::SimsEngine.World.LotGrid.UseFileGrid();
             // On a town whose streets are known (NeighborhoodLayout) every lot of the map is drawn where the map
             // has it, facing its street; otherwise the eight lots around this one are placed beside it.
             var layout = NeighborhoodLayout.For(house, lotWidth, lotHeight);
@@ -534,7 +536,9 @@ internal sealed partial class LotThumbnailGenerator
         var buildRect = bounds is { } b ? TurnedRect(b.MinX, b.MinY, b.MaxX + 1, b.MaxY + 1) : lotRect;
         Vector2 min = buildRect.Min + offset;
         Vector2 max = buildRect.Max + offset;
-        if (min.X < lotWidth - 1 && max.X > 1 && min.Y < lotHeight - 1 && max.Y > 1)
+        // The active lot starts at the layout's origin (past the town ring on an Open World grid).
+        int o = layout.Origin;
+        if (min.X < o + lotWidth - 1 && max.X > o + 1 && min.Y < o + lotHeight - 1 && max.Y > o + 1)
             return null;
         return (turns, offset, elevation);
     }

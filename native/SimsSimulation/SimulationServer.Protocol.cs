@@ -1065,6 +1065,9 @@ internal sealed partial class SimulationServer
                 ushort? activeFamilyOverride = request.TryGetProperty("activeFamily", out var activeFamProp) && activeFamProp.ValueKind != JsonValueKind.Null
                     ? (activeFamProp.TryGetUInt16(out var parsedActiveFam) ? parsedActiveFam : throw new ArgumentException("activeFamily must be an unsigned 16-bit family id"))
                     : null;
+                if (request.TryGetProperty("openWorld", out var openWorldProp) &&
+                    openWorldProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    global::SimsEngine.World.LotGrid.OpenWorldRequested = openWorldProp.GetBoolean();
                 int? centerX = request.TryGetProperty("centerX", out var cxProp) && cxProp.TryGetInt32(out var cxVal) ? cxVal : null;
                 int? centerY = request.TryGetProperty("centerY", out var cyProp) && cyProp.TryGetInt32(out var cyVal) ? cyVal : null;
                 result = OpenLotInternal(requestedHouse, moveInFamily, activeFamilyOverride, (centerX, centerY));

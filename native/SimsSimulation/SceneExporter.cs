@@ -486,7 +486,7 @@ internal static partial class SceneExporter
             var roofs = new LotRoofCoverage?[maxRoofLevel + 1];
             var rooms = new RoomMap?[maxRoofLevel + 1];
             var roofableRooms = new HashSet<ushort>?[maxRoofLevel + 1];
-            var terrain = ReadArray(lot, 0) is { Rows: global::SimsEngine.World.LotGrid.FileSize, Width: global::SimsEngine.World.LotGrid.FileSize, ElementSize: 4 }
+            var terrain = ReadArray(lot, 0) is { ElementSize: 4 } terrainArray && terrainArray.Rows == Size && terrainArray.Width == Size
                 ? LotTerrain.Read(lot)
                 : null;
             if (terrain is not null)
@@ -725,7 +725,8 @@ internal static partial class SceneExporter
         int[]? FloorRooms = null,
         float[]? FloorLifts = null,
         CutawaySceneDelta? Delta = null,
-        float TerrainFrost = 0f);
+        float TerrainFrost = 0f,
+        int LotOrigin = 0);
 
     internal sealed record CutawaySceneDelta(
         long BaseRevision,

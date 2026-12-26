@@ -408,6 +408,8 @@ internal sealed partial class LotThumbnailGenerator : IDisposable
     {
         if (coldItems.Count == 0 || _disposed || isCancelled?.Invoke() == true)
             return;
+        // Lot pictures are drawn from the lots as saved, whatever grid an open lot runs on (Open World).
+        using var fileGrid = global::SimsEngine.World.LotGrid.UseFileGrid();
 
         string charactersPath = Path.Combine(userPath, "Characters");
         (ObjectRegistry registry, GlobalLibrary library) = GetOrLoadRegistryAndLibrary(contentRoot, charactersPath);

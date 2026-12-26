@@ -574,7 +574,7 @@ internal static partial class SceneExporter
             CutawayRoomsSequenceEqual(kept.CutawayRooms, cutawayRooms))
             return true;
 
-        var lotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : Size;
+        var lotSize = world.GridOrigin == 0 && world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : Size;
         var rooms = world.LotRoomMaps.TryGetValue(viewLevel, out var roomMap) ? roomMap : null;
         var camera = new LotCamera(cameraOrientation, lotSize, lotSize);
         var nextMask = ComputeCutawayMask(rooms, camera, lotSize, wallMode, cutawayTile, cutawayRooms, cutawaySim, cutawayZoom, kept.Heights, kept.BaseHeight, raiseHoveredWalls, kept.ViewLevelWalls, kept.Foundation);

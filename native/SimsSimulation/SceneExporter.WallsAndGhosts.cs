@@ -463,7 +463,7 @@ internal static partial class SceneExporter
             .ToArray();
         if (placed.Length < 2) return null;
 
-        var activeLotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
+        var activeLotSize = world.GridOrigin == 0 && world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
         var camera = new LotCamera(cameraOrientation, activeLotSize, activeLotSize);
         float Altitude(XObject member)
         {
@@ -518,7 +518,7 @@ internal static partial class SceneExporter
             }
         }
 
-        var activeLotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
+        var activeLotSize = world.GridOrigin == 0 && world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
         var camera = new LotCamera(cameraOrientation, activeLotSize, activeLotSize);
         float[] slotHeightOffsets = [0f, 2.5f, 4f, 4.05f, 0f, 0f, 0f, 4f, 0f];
         var objectPositions = new Dictionary<XObject, Vector3>(ReferenceEqualityComparer.Instance);
@@ -694,7 +694,7 @@ internal static partial class SceneExporter
         if ((short)entry.Definition[ObjdField.SubIndex] < 0 && entry.Definition[ObjdField.MasterId] != 0)
             return true;
 
-        var activeLotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
+        var activeLotSize = world.GridOrigin == 0 && world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
         var camera = new LotCamera(cameraOrientation, activeLotSize, activeLotSize);
         var source = world.ObjectById(objectId);
         var origin = source is null
@@ -918,7 +918,7 @@ internal static partial class SceneExporter
         var wallArtwork = FloorCatalog.TryOpenCoreIff(gameRoot, "walls.iff");
         if (wallArtwork is null) return false;
 
-        var activeLotSize = world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
+        var activeLotSize = world.GridOrigin == 0 && world.Globals.Length > 23 && world.Globals[23] is > 0 and <= global::SimsEngine.World.LotGrid.FileSize ? world.Globals[23] : lotSize;
         var camera = new LotCamera(cameraOrientation, activeLotSize, activeLotSize);
         var uniqueTiles = new HashSet<(int X, int Y)>();
         var orderedTiles = new List<(int V, int U, int X, int Y)>();

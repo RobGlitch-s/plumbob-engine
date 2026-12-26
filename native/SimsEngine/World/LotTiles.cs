@@ -121,7 +121,7 @@ public sealed class LotTiles
             templateShape = LotArray.CreateEmpty(LotWalls.Size, LotWalls.Size, 1);
 
         var existingFlag1 = lot.Find(arryType, 8) is { } chunk8 &&
-                            LotArray.Read(lot, chunk8) is { Rows: LotGrid.FileSize, Width: LotGrid.FileSize, ElementSize: 1 } arr8
+                            LotArray.Read(lot, chunk8) is { ElementSize: 1 } arr8 && arr8.Rows == LotWalls.Size && arr8.Width == LotWalls.Size
             ? arr8
             : null;
 
@@ -304,7 +304,7 @@ public sealed class LotTiles
         var flagsId = FlagsChunkId(LotGeometry.BasementLevel);
         var data = new byte[LotWalls.Size * LotWalls.Size];
         if (lot.Find(arryType, flagsId) is { } chunk &&
-            LotArray.Read(lot, chunk) is { Rows: LotGrid.FileSize, Width: LotGrid.FileSize, ElementSize: 1 } existing)
+            LotArray.Read(lot, chunk) is { ElementSize: 1 } existing && existing.Rows == LotWalls.Size && existing.Width == LotWalls.Size)
         {
             for (var x = 0; x < LotWalls.Size; x++)
             for (var y = 0; y < LotWalls.Size; y++)

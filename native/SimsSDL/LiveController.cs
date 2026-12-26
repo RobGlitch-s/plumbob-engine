@@ -2529,6 +2529,7 @@ internal sealed partial class LiveController
         Renderer.AntiAliasedSprites = loadedOptions.AntiAlias;
         Renderer.SmoothSpriteEdges = loadedOptions.SmoothEdges;
         Renderer.FreeCamera = loadedOptions.FreeCamera;
+        global::SimsEngine.World.LotGrid.OpenWorldRequested = loadedOptions.OpenWorld;
         Renderer.ViewDistance = loadedOptions.Detail(OriginalOptionsPanelOverlay.DetailSetting.ViewDistance);
         Renderer.ShadowsEnabled = loadedOptions.Shadows;
         Renderer.TerrainDetail = loadedOptions.Detail(OriginalOptionsPanelOverlay.DetailSetting.Terrain);
@@ -2664,6 +2665,7 @@ internal sealed partial class LiveController
         Renderer.AntiAliasedSprites = updated.AntiAlias;
         Renderer.SmoothSpriteEdges = updated.SmoothEdges;
         Renderer.FreeCamera = updated.FreeCamera;
+        global::SimsEngine.World.LotGrid.OpenWorldRequested = updated.OpenWorld;
         Renderer.ViewDistance = updated.Detail(OriginalOptionsPanelOverlay.DetailSetting.ViewDistance);
         Renderer.ShadowsEnabled = updated.Shadows;
         Renderer.TerrainDetail = updated.Detail(OriginalOptionsPanelOverlay.DetailSetting.Terrain);

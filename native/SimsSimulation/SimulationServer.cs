@@ -1232,7 +1232,7 @@ internal sealed partial class SimulationServer
             world.ReplaceSavedValuation(furnishingsValue, architectureValue);
         }
         var (withObjects, _) = world.WriteSavedLotObjectsTo(lot);
-        var saved = world.WriteSavedSimulationStateTo(withObjects);
+        var saved = world.ToSavedLot(world.WriteSavedSimulationStateTo(withObjects));
         var saveSpeed = speed > 0 ? speed : lastRunningSpeed;
         var savedSuspendedHome = suspendedHomeLot is { } suspendedHome
             ? new SavedSuspendedHomeLot(suspendedHome.HomeHouse, suspendedHome.HomeFamilyChunkId,
@@ -1350,6 +1350,7 @@ internal sealed partial class SimulationServer
         world = null;
         notifiedPluginWorld = null;
         lot = null;
+        global::SimsEngine.World.LotGrid.Reset();
         house = 0;
         activeFamilyChunkId = null;
         neighborhood = null;

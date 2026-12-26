@@ -475,6 +475,8 @@ public sealed partial class SimulationWorld
     {
         get
         {
+            // On an Open World grid the whole grid is walkable ground, the lot one part of it.
+            if (GridOrigin != 0) return LotGeometry.LotDimension;
             var configured = this[SimulationGlobal.LotSize];
             return configured is > 3 and <= global::SimsEngine.World.LotGrid.FileSize
                 ? configured

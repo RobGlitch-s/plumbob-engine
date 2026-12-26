@@ -149,7 +149,13 @@ internal sealed record WorldBootstrap(
         if (!File.Exists(neighborhoodPath)) neighborhoodPath = Path.Combine(userData, "UserData", "Neighborhood.iff");
         var neighborhood = preloadedNeighborhood ?? (File.Exists(neighborhoodPath) ? IffFile.Open(neighborhoodPath) : null);
         Mark("neighborhood read");
-        var world = SavedLotObjectLoader.Load(lot, registry, library, language, neighborhood);
+        // Open World: the lot is loaded into the middle of a larger grid (LotGrid); saving takes it back out.
+        var gridHouse = lotKey ?? ParseHouseNumber(fullLotPath);
+        if (gridHouse > 0 && gridHouse != 99) global::SimsEngine.World.LotGrid.ConfigureForLot();
+        else global::SimsEngine.World.LotGrid.Reset();
+        lot = global::SimsEngine.World.LotGridAdapter.Expand(lot);
+        var world = SavedLotObjectLoader.Load(lot, registry, library, language, neighborhood,
+            global::SimsEngine.World.LotGrid.Origin);
         world[SimulationGlobal.CurrentLanguage] = world.Language;
         world.GlobalSprites = LoadGlobalSprites(gameRoot);
         if (registry.Find(0xB6C90029) is { } magicMaster)

@@ -360,6 +360,7 @@ internal static class NeighborhoodEdits
 
     internal static object Evict(string userPath, string game, int house, byte language = 1)
     {
+        using var fileGrid = global::SimsEngine.World.LotGrid.UseFileGrid(); // other lots are read as saved
         var zoning = NeighborhoodExport.ReadZoningDictionary(userPath, game);
         if (!zoning.TryGetValue((short)house, out var zone) || zone != 0)
             throw new InvalidOperationException("Only a residential lot can be evicted");
@@ -421,6 +422,7 @@ internal static class NeighborhoodEdits
 
     internal static object Bulldoze(string userPath, string game, int house, byte language = 1, int mapMode = 1)
     {
+        using var fileGrid = global::SimsEngine.World.LotGrid.UseFileGrid(); // other lots are read as saved
         var zoning = NeighborhoodExport.ReadZoningDictionary(userPath, game);
         var zoned = house is > 0 and <= short.MaxValue && zoning.ContainsKey((short)house);
         if (!zoned && (!NeighborhoodExport.IsCommunityMap(mapMode) ||

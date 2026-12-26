@@ -370,7 +370,8 @@ internal sealed partial class LiveController
         {
             AppLog.SetStage(FormattableString.Invariant($"Lot: opening house {house}"));
             var tcs = new TaskCompletionSource<DaemonOpenLotResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            string requestId = bridge.Send("openLot", new Dictionary<string, object?>(StringComparer.Ordinal) { ["house"] = house });
+            string requestId = bridge.Send("openLot", new Dictionary<string, object?>(StringComparer.Ordinal)
+                { ["house"] = house, ["openWorld"] = global::SimsEngine.World.LotGrid.OpenWorldRequested });
             _pendingDaemonOpenLotRequests[requestId] = tcs;
             DaemonOpenLotResult result = await tcs.Task.ConfigureAwait(false);
             AppLog.SetStage(FormattableString.Invariant($"Lot: awaiting initial scene for house {house}"));

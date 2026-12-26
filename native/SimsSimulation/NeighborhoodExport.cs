@@ -532,6 +532,7 @@ internal static class NeighborhoodExport
         string? mountRoot = null,
         DirectPackOverlay? packOverlay = null)
     {
+        using var fileGrid = global::SimsEngine.World.LotGrid.UseFileGrid(); // other lots are read as saved
         gameRoot ??= GameRoot ?? Path.GetFullPath(Directory.Exists("The Sims 1") ? "The Sims 1" : ".");
         GameRoot = gameRoot;
         var userPath = Neighborhoods.UserData(profile);

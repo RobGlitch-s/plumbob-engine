@@ -1543,7 +1543,7 @@ internal sealed partial class SimulationServer
         {
             UpdatePreSaveState(sourceWorld, lot);
             var (withObjects, _) = sourceWorld.WriteSavedLotObjectsTo(lot);
-            var savedHomeLot = sourceWorld.WriteSavedSimulationStateTo(withObjects);
+            var savedHomeLot = sourceWorld.ToSavedLot(sourceWorld.WriteSavedSimulationStateTo(withObjects));
             var homeRuntime = CaptureRuntimeMetadata(sourceWorld, savedHomeLot.Bytes.Span, sourceSpeed);
             suspendedHomeLot = new SuspendedHomeLot(house, activeFamilyChunkId, savedHomeLot.Bytes.ToArray(),
                 homeRuntime, sourceSpeed);

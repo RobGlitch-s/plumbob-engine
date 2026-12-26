@@ -13,7 +13,7 @@ public static class SavedLotObjectLoader
     private static readonly HashSet<short> GenericSimsCallPersonRecordTypes = [2, 0x200, 0x400, 0x800, 0x1000];
 
     public static SimulationWorld Load(IffFile lot, ObjectRegistry registry, GlobalLibrary library, byte language = 1,
-        IffFile? neighborhood = null)
+        IffFile? neighborhood = null, int gridOrigin = 0)
     {
         var typesChunk = lot.OfType(ObjectTypesType).FirstOrDefault()
             ?? throw MissingChunk(lot, ObjectTypesType);
@@ -75,7 +75,7 @@ public static class SavedLotObjectLoader
             }
         }
         var world = Restore(objects.Objects, types.Entries, guid => rawEntriesByGuid.GetValueOrDefault(guid) ?? registry.Find(guid), library.ScopeOf,
-            attributes, objects.Version, registry, neighbors, simulationState, language, familyNumbers);
+            attributes, objects.Version, registry, neighbors, simulationState, language, familyNumbers, gridOrigin);
         world.ObjectRegistry = registry;
         world.SavedLotObjects = objects;
         world.NewCharacterName = objects.Name ?? string.Empty;
@@ -392,7 +392,8 @@ public static class SavedLotObjectLoader
         Neighbors? savedNeighbors = null,
         SimulationState? savedSimulationState = null,
         byte language = 1,
-        IReadOnlyDictionary<uint, int>? familyNumbersByGuid = null)
+        IReadOnlyDictionary<uint, int>? familyNumbersByGuid = null,
+        int gridOrigin = 0)
     {
         ArgumentNullException.ThrowIfNull(savedObjects);
         ArgumentNullException.ThrowIfNull(savedTypes);
@@ -404,7 +405,7 @@ public static class SavedLotObjectLoader
             if (!typesByIndex.TryAdd(type.TypeIndex, type))
                 throw new InvalidDataException($"Lot object type index {type.TypeIndex} appears more than once.");
 
-        var world = new SimulationWorld { Language = language };
+        var world = new SimulationWorld { Language = language, GridOrigin = gridOrigin };
         var maxSavedHeight = 2;
         foreach (var savedObj in savedObjects)
         {
@@ -557,9 +558,14 @@ public static class SavedLotObjectLoader
                 if (relationIndex >= instance.Slots.Count) break;
                 instance.FootprintSlots[footprintIndex].OccupantObjectId = instance.Slots[relationIndex];
             }
-            instance.Position = new ObjectPosition(state.Values0x108[4], state.Values0x108[5], state.Value0x110);
+            // On an Open World grid the lot sits at gridOrigin: what is on the lot moves there with it.
+            var placed = gridOrigin != 0 && state.Values0x108[4] >= 0 && state.Values0x108[5] >= 0;
+            int shift = placed ? gridOrigin * 16 : 0;
+            instance.Position = new ObjectPosition(state.Values0x108[4] + shift, state.Values0x108[5] + shift, state.Value0x110);
+            int ShiftBound(int value) => placed && value >= 0 ? value + shift : value;
             instance.FootprintBounds = new FootprintBounds(
-                state.Values0x108[3], state.Values0x108[2], state.Values0x108[1], state.Values0x108[0]);
+                ShiftBound(state.Values0x108[3]), ShiftBound(state.Values0x108[2]),
+                ShiftBound(state.Values0x108[1]), ShiftBound(state.Values0x108[0]));
             instance.FootprintBoundsDirection = instance[ObjectData.Direction];
             instance.Flags = unchecked((uint)(state.Value0x114 ?? 0x80));
             instance.SavedStack.AddRange(state.Stack);

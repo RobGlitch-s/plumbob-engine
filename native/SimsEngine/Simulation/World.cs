@@ -17,6 +17,9 @@ public sealed partial class SimulationWorld
 
     public int ActiveLotNumber { get; set; }
 
+    // Where the lot's saved 64 x 64 tiles start in this world's grid (0 unless it runs on an Open World grid).
+    public int GridOrigin { get; init; }
+
     public HeadlessSpecialEffectService HeadlessSpecialEffects { get; } = new();
 
     public List<SimulationUiMessage> UiMessages { get; } = [];
@@ -177,12 +180,16 @@ public sealed partial class SimulationWorld
             if (live is null) continue;
             var values = state.Values0x108.ToArray();
             var bounds = live.FootprintBounds;
-            values[0] = bounds.MinY;
-            values[1] = bounds.MinX;
-            values[2] = bounds.MaxY;
-            values[3] = bounds.MaxX;
-            values[4] = live.Position.X;
-            values[5] = live.Position.Y;
+            // An Open World grid is saved as the lot alone: positions go back to the lot's own grid.
+            var placed = GridOrigin != 0 && live.Position.X >= 0 && live.Position.Y >= 0;
+            int unshift = placed ? GridOrigin * 16 : 0;
+            int Unshift(int value) => placed && value >= unshift ? value - unshift : value;
+            values[0] = Unshift(bounds.MinY);
+            values[1] = Unshift(bounds.MinX);
+            values[2] = Unshift(bounds.MaxY);
+            values[3] = Unshift(bounds.MaxX);
+            values[4] = Unshift(live.Position.X);
+            values[5] = Unshift(live.Position.Y);
             var flags = state.ManagerFlags is null || live.ClockManagerIndex < 1 ||
                         live.ClockManagerIndex > ClockManager.Entries.Count
                 ? state.ManagerFlags
@@ -265,6 +272,16 @@ public sealed partial class SimulationWorld
         return data.Length == chunk.Data.Length
             ? lot.WithChunkData(chunk.Type, chunk.Id, data)
             : lot.WithChunkDataResized(chunk.Type, chunk.Id, data);
+    }
+
+    /// <summary>
+    /// The lot file as it is written to disk: on an Open World grid the lot's own 64 x 64 arrays are taken back
+    /// out of the larger grid (object positions are already written in the lot's tiles).
+    /// </summary>
+    public IffFile ToSavedLot(IffFile lot)
+    {
+        ArgumentNullException.ThrowIfNull(lot);
+        return GridOrigin != 0 ? global::SimsEngine.World.LotGridAdapter.Crop(lot) : lot;
     }
 
     public byte[] WriteSavedTypeAttributesChunk(int version = 0x49, bool coded = true, bool swap = false) =>

@@ -269,9 +269,9 @@ internal sealed partial class SimulationServer
         var (x, y) = LotGeometry.NormalizeOrientation(current.LotTransformParameter) switch
         {
             0 => (p.X, p.Y),
-            1 => (p.Y, 0x3ff - p.X),
-            2 => (0x3ff - p.X, 0x3ff - p.Y),
-            _ => (0x3ff - p.Y, p.X),
+            1 => (p.Y, global::SimsEngine.World.LotGrid.MaxFixedCoordinate - p.X),
+            2 => (global::SimsEngine.World.LotGrid.MaxFixedCoordinate - p.X, global::SimsEngine.World.LotGrid.MaxFixedCoordinate - p.Y),
+            _ => (global::SimsEngine.World.LotGrid.MaxFixedCoordinate - p.Y, p.X),
         };
         var max = Math.Max(1, LotWidth - 1);
         return (Math.Clamp(x >> 4, 1, max), Math.Clamp(y >> 4, 1, max));

@@ -798,6 +798,9 @@ public sealed record LotScene
     [JsonPropertyName("lotWidth")]
     public int? LotWidth { get; init; }
 
+    // Where the lot's own 64 x 64 tiles start in the scene's grid: 0, or the ring of town round it (Open World).
+    public int LotOrigin { get; init; }
+
     [JsonPropertyName("lotHeight")]
     public int? LotHeight { get; init; }
 
@@ -1114,6 +1117,7 @@ public sealed record LotScene
             Height = payload.Height,
             LotWidth = payload.LotSize,
             LotHeight = payload.LotSize,
+            LotOrigin = payload.LotOrigin,
             FloorDiagonals = diagonals,
             FloorRooms = payload.FloorRooms,
             FloorLifts = payload.FloorLifts,

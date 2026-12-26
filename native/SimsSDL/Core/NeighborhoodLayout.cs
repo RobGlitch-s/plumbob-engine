@@ -62,6 +62,10 @@ public sealed class NeighborhoodLayout
     public int LotHeight { get; }
     public ushort Table { get; }
 
+    // Where the lot starts in the scene's grid: 0, or the width of the town ring round it (Open World). The
+    // layout is built in the lot's own tiles; every query below takes and gives scene tiles.
+    public int Origin { get; private set; }
+
     // How far the town reaches past the lot's edges, in tiles (its farthest street or lot, plus a border).
     public float MapReach { get; private set; } = 400f;
 
@@ -117,7 +121,8 @@ public sealed class NeighborhoodLayout
     /// floors are the lot's own street and sidewalk tiles (x, y, pattern), used to line the map's streets up with
     /// the lot's and to copy its spacing and lane dashes. Null when the town has no traced streets.
     /// </summary>
-    public static NeighborhoodLayout? ForScene(int house, int lotWidth, int lotHeight, IReadOnlyList<(int X, int Y, ushort Pattern)> floors)
+    public static NeighborhoodLayout? ForScene(int house, int lotWidth, int lotHeight, IReadOnlyList<(int X, int Y, ushort Pattern)> floors,
+        int origin = 0)
     {
         if (s_disabled || house <= 0 || house == 99 || TownProvider is not { } provider)
             return null;
@@ -131,8 +136,20 @@ public sealed class NeighborhoodLayout
             {
                 if (s_current is { } current && current.House == house && current.Neighborhood == town.Neighborhood &&
                     current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table &&
-                    current.MapStamp == lines.Stamp)
+                    current.MapStamp == lines.Stamp && current.Origin == origin)
                     return current;
+            }
+
+            // On an Open World grid the lot is the middle of the scene: work in its own tiles.
+            int sceneWidth = lotWidth, sceneHeight = lotHeight;
+            if (origin > 0)
+            {
+                lotWidth -= 2 * origin;
+                lotHeight -= 2 * origin;
+                floors = floors
+                    .Select(f => (X: f.X - origin, Y: f.Y - origin, f.Pattern))
+                    .Where(f => f.X >= 0 && f.Y >= 0 && f.X < lotWidth && f.Y < lotHeight)
+                    .ToList();
             }
 
             // The part of the lot in use ends just past its streets and sidewalks, which run along its edges.
@@ -143,15 +160,16 @@ public sealed class NeighborhoodLayout
             int usedWidth = used >= 12 ? Math.Min(lotWidth, used) : lotWidth;
             int usedHeight = used >= 12 ? Math.Min(lotHeight, used) : lotHeight;
 
-            var layout = new NeighborhoodLayout(house, town.Neighborhood, lotWidth, lotHeight, usedWidth, usedHeight, town.Table, map.Scale);
+            var layout = new NeighborhoodLayout(house, town.Neighborhood, sceneWidth, sceneHeight, usedWidth, usedHeight, town.Table, map.Scale);
             layout.MapStamp = lines.Stamp;
             layout.Build(lines.H, lines.V, town.Self, floors);
             foreach (var lot in town.Others)
             {
-                Vector2 center = layout.MapToWorld(lot);
+                Vector2 center = layout.MapToLot(lot);
                 layout._lots.Add((center - new Vector2(21f), center + new Vector2(21f)));
             }
             layout.MapReach = layout.Reach();
+            layout.Origin = origin;
 
             lock (s_lock)
                 s_current = layout;
@@ -171,7 +189,9 @@ public sealed class NeighborhoodLayout
         new Vector2(map.X + 2f * map.Y, 2f * map.Y - map.X) / (64f * scale);
 
     // A map position (pixels of the 800x600 map) in the active lot's tiles.
-    public Vector2 MapToWorld(Vector2 map) => MapPixelToTiles(map, _scale) + _base;
+    public Vector2 MapToWorld(Vector2 map) => MapToLot(map) + new Vector2(Origin);
+
+    private Vector2 MapToLot(Vector2 map) => MapPixelToTiles(map, _scale) + _base;
 
     private void Build(List<float[]> h, List<float[]> v, Vector2 self, IReadOnlyList<(int X, int Y, ushort Pattern)> floors)
     {
@@ -538,6 +558,12 @@ public sealed class NeighborhoodLayout
     /// </summary>
     public Paving TileAt(int tx, int ty)
     {
+        var cell = TileAtLot(tx - Origin, ty - Origin);
+        return Origin != 0 && cell.Kind != Kind.None ? cell with { Along = cell.Along + Origin } : cell;
+    }
+
+    private Paving TileAtLot(int tx, int ty)
+    {
         Road? onX = null, onY = null;
         foreach (var r in _roads)
         {
@@ -615,7 +641,9 @@ public sealed class NeighborhoodLayout
     }
 
     // Distance in tiles from a point to the nearest paved area (street and sidewalk), 0 on it.
-    public float StreetDistance(float x, float y)
+    public float StreetDistance(float x, float y) => StreetDistanceLot(x - Origin, y - Origin);
+
+    private float StreetDistanceLot(float x, float y)
     {
         float best = float.MaxValue;
         int ring = 1 + _gap;
@@ -635,6 +663,8 @@ public sealed class NeighborhoodLayout
     // Whether a point lies on another lot of the map (no scenery trees there).
     public bool OnOtherLot(float x, float y)
     {
+        x -= Origin;
+        y -= Origin;
         foreach (var (min, max) in _lots)
             if (x >= min.X && x <= max.X && y >= min.Y && y <= max.Y)
                 return true;
@@ -645,7 +675,10 @@ public sealed class NeighborhoodLayout
     /// The street nearest to a point, measured straight along x or y: the direction from the point to it and the
     /// coordinate of its middle line on that axis. Null when no street lies within reach.
     /// </summary>
-    public (Vector2 Facing, float Line)? NearestStreet(Vector2 point, float reach = 60f)
+    public (Vector2 Facing, float Line)? NearestStreet(Vector2 point, float reach = 60f) =>
+        NearestStreetLot(point - new Vector2(Origin), reach) is { } near ? (near.Facing, near.Line + Origin) : null;
+
+    private (Vector2 Facing, float Line)? NearestStreetLot(Vector2 point, float reach)
     {
         (Vector2 Facing, float Line, float Distance)? best = null;
         foreach (var r in _roads)

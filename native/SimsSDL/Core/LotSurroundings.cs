@@ -419,7 +419,7 @@ public sealed class LotSurroundings
             if (coord.X >= 1 && coord.X <= width - 2 && coord.Y >= 1 && coord.Y <= height - 2 && mesh.Floor is { } lf)
                 layoutFloors.Add((coord.X, coord.Y, lf.Pattern));
         }
-        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors);
+        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors, scene.LotOrigin);
         List<(int Edge, int Along)> boulevardMedians = [];
         if (layout is null)
         {
@@ -1458,8 +1458,10 @@ public sealed class LotSurroundings
                 // The lot's own tiles stay as they are, except the empty ones on its border row and those past the
                 // part of the lot really in use (see NeighborhoodLayout.LotWidth), where the town's streets run on.
                 bool inScene = px >= 1 && px <= width - 2 && py >= 1 && py <= height - 2;
-                bool inLot = px >= 1 && px <= map.LotWidth - 2 && py >= 1 && py <= map.LotHeight - 2;
-                bool onRing = inLot && (px == 1 || py == 1 || px == map.LotWidth - 2 || py == map.LotHeight - 2);
+                // On an Open World grid the lot is the middle of the scene; the town ring round it is paved here.
+                int lx = px - map.Origin, ly = py - map.Origin;
+                bool inLot = lx >= 1 && lx <= map.LotWidth - 2 && ly >= 1 && ly <= map.LotHeight - 2;
+                bool onRing = inLot && (lx == 1 || ly == 1 || lx == map.LotWidth - 2 || ly == map.LotHeight - 2);
                 if (inScene && ((inLot && !onRing) || lotFloors.Contains((px, py))))
                     continue;
                 var cell = map.TileAt(px, py);
