@@ -353,9 +353,9 @@ public sealed class LotSurroundings
             return null;
         }
 
-        void PlaceAt(LotScene.Mesh source, (int X, int Y) from, (int X, int Y) target, int? mirrorEdge)
+        void PlaceAt(LotScene.Mesh source, (int X, int Y) from, (int X, int Y) target, int? mirrorEdge, bool transpose = false, bool lotRing = false)
         {
-            if (target.X >= 1 && target.X <= width - 2 && target.Y >= 1 && target.Y <= height - 2)
+            if (!lotRing && target.X >= 1 && target.X <= width - 2 && target.Y >= 1 && target.Y <= height - 2)
                 return;
             if (!placedRoadCoords.Add(target))
                 return;
@@ -390,7 +390,15 @@ public sealed class LotSurroundings
             {
                 LotScene.MeshVertex v = source.Vertices[i];
                 Vector2 p = new(v.X, v.Y);
-                if (mirrorEdge is int me && determinant != 0f)
+                if (transpose && determinant != 0f)
+                {
+                    // Swaps the tile's two axes, so a stripe along one axis runs along the other.
+                    Vector2 d = p - centre;
+                    float a = (d.X * axisY.Y - d.Y * axisY.X) / determinant;
+                    float b = (axisX.X * d.Y - axisX.Y * d.X) / determinant;
+                    p = centre + b * axisX + a * axisY;
+                }
+                else if (mirrorEdge is int me && determinant != 0f)
                 {
                     Vector2 d = p - centre;
                     if (me < 2)
@@ -1358,36 +1366,149 @@ public sealed class LotSurroundings
         // the lot's own plain street and sidewalk tiles.
         void PaveFromLayout(NeighborhoodLayout map)
         {
-            // The lot's own tile of each street pattern is copied out along the map's streets.
-            var sources = new Dictionary<ushort, LotScene.Mesh>();
+            // Six tiles of the lot's own street (one run of lane dashes and one gap), across its whole width, are
+            // copied out along the map's streets in step with the lot, so the dashes carry on as on the lot. A
+            // street running the other way uses the lot's street of that direction or, when the lot has none, the
+            // same tiles turned a quarter (their two axes swapped).
+            LotScene.Mesh?[,]? Sample(bool alongX, out int sampleStart)
+            {
+                sampleStart = 0;
+                var bandList = alongX ? map.LotRows : map.LotColumns;
+                var crossBands = alongX ? map.LotColumns : map.LotRows;
+                int span = alongX ? width : height;
+                foreach (int band0 in bandList)
+                {
+                    bool Clean(int tt)
+                    {
+                        foreach (int cc in crossBands)
+                            if (tt >= cc - 6 && tt <= cc + NeighborhoodLayout.StreetWidth + 5)
+                                return false;
+                        for (int kk = 0; kk < NeighborhoodLayout.StreetWidth; kk++)
+                        {
+                            if (!tiles.TryGetValue(alongX ? (tt, band0 + kk) : (band0 + kk, tt), out var pm) || pm.Floor is not { } pf || pf.Pattern is < 9 or > 11)
+                                return false;
+                            if (pf.Pattern != 9)
+                            {
+                                if (kk != NeighborhoodLayout.StreetWidth / 2)
+                                    return false;
+                            }
+                        }
+                        return true;
+                    }
+
+                    for (int run0 = 1; run0 + 5 <= span - 2; run0++)
+                    {
+                        bool clean = true;
+                        for (int pp = 0; pp < 6 && clean; pp++)
+                            clean = Clean(run0 + pp);
+                        if (!clean)
+                            continue;
+                        var pick = new LotScene.Mesh?[NeighborhoodLayout.StreetWidth, 6];
+                        for (int kk = 0; kk < NeighborhoodLayout.StreetWidth; kk++)
+                        for (int pp = 0; pp < 6; pp++)
+                            pick[kk, pp] = tiles[alongX ? (run0 + pp, band0 + kk) : (band0 + kk, run0 + pp)];
+                        sampleStart = run0;
+                        return pick;
+                    }
+                }
+                return null;
+            }
+
+            var sampleX = Sample(alongX: true, out int startX);
+            var sampleY = Sample(alongX: false, out int startY);
+            LotScene.Mesh? plainTile = null;
             foreach (var (_, mesh) in tiles)
             {
-                if (mesh.Floor is { } f && f.Pattern is >= NeighborhoodLayout.Asphalt and <= NeighborhoodLayout.Sidewalk)
-                    sources.TryAdd(f.Pattern, mesh);
-            }
-            if (!sources.TryGetValue(NeighborhoodLayout.Asphalt, out var asphalt))
-                return;
-            if (!sources.ContainsKey(NeighborhoodLayout.Sidewalk) && anyStdSidewalk is not null)
-                sources[NeighborhoodLayout.Sidewalk] = anyStdSidewalk;
-
-            int lo = 1 - clampedMargin;
-            for (int tx = lo; tx <= width - 2 + clampedMargin; tx++)
-            for (int ty = lo; ty <= height - 2 + clampedMargin; ty++)
-            {
-                if (tx >= 1 && tx <= width - 2 && ty >= 1 && ty <= height - 2)
-                    continue;
-                ushort pattern = map.TileAt(tx, ty);
-                if (pattern == 0)
-                    continue;
-                if (NearOrInOcean(tx + 0.5f, ty + 0.5f, 0.5f, out _))
-                    continue;
-                if (!sources.TryGetValue(pattern, out var source))
+                if (mesh.Floor is { Pattern: NeighborhoodLayout.Asphalt })
                 {
-                    if (pattern == NeighborhoodLayout.Sidewalk)
-                        continue;
-                    source = asphalt;
+                    plainTile = mesh;
+                    break;
                 }
-                PlaceAt(source, (source.Floor!.X, source.Floor.Y), (tx, ty), mirrorEdge: null);
+            }
+            if (plainTile is null)
+                return;
+            LotScene.Mesh? walkTile = anyStdSidewalk;
+
+            // The tile with the lane dash, for crosswalk stripes: a dash of the other direction's street.
+            LotScene.Mesh? Dash(LotScene.Mesh?[,]? pick)
+            {
+                if (pick is null)
+                    return null;
+                for (int pp = 0; pp < 6; pp++)
+                    if (pick[NeighborhoodLayout.StreetWidth / 2, pp] is { Floor.Pattern: not NeighborhoodLayout.Asphalt } dd)
+                        return dd;
+                return null;
+            }
+            LotScene.Mesh? dashX = Dash(sampleX);
+            LotScene.Mesh? dashY = Dash(sampleY);
+
+            // Floors on the lot's border row, where the map's streets may run up to the lot's own.
+            var lotFloors = new HashSet<(int, int)>();
+            if (scene.Meshes is { } sceneMeshList)
+                foreach (var pm in sceneMeshList)
+                    if ((pm.Level ?? 1) == 1 && pm.Floor is { } pf && pf.Pattern != 0)
+                        lotFloors.Add((pf.X, pf.Y));
+
+            int firstTile = 1 - clampedMargin;
+            for (int px = firstTile; px <= width - 2 + clampedMargin; px++)
+            for (int py = firstTile; py <= height - 2 + clampedMargin; py++)
+            {
+                bool inLot = px >= 1 && px <= width - 2 && py >= 1 && py <= height - 2;
+                bool onRing = inLot && (px == 1 || py == 1 || px == width - 2 || py == height - 2);
+                if (inLot && (!onRing || lotFloors.Contains((px, py))))
+                    continue;
+                var cell = map.TileAt(px, py);
+                if (cell.Kind == NeighborhoodLayout.Kind.None)
+                    continue;
+                if (NearOrInOcean(px + 0.5f, py + 0.5f, 0.5f, out _))
+                    continue;
+
+                LotScene.Mesh? src = plainTile;
+                bool turned = false;
+                switch (cell.Kind)
+                {
+                    case NeighborhoodLayout.Kind.Sidewalk:
+                        src = walkTile;
+                        break;
+                    case NeighborhoodLayout.Kind.Road:
+                    {
+                        var ownSample = cell.AlongX ? sampleX : sampleY;
+                        var otherSample = cell.AlongX ? sampleY : sampleX;
+                        int sampleStart = ownSample is not null ? (cell.AlongX ? startX : startY) : (cell.AlongX ? startY : startX);
+                        var pick = ownSample ?? otherSample;
+                        turned = ownSample is null && otherSample is not null;
+                        if (pick is not null)
+                        {
+                            int kk = Math.Clamp(cell.Across, 0, NeighborhoodLayout.StreetWidth - 1);
+                            int pp = ((cell.Along - sampleStart) % 6 + 6) % 6;
+                            src = pick[kk, pp] ?? plainTile;
+                            if (cell.Dashless && src.Floor?.Pattern != NeighborhoodLayout.Asphalt)
+                            {
+                                src = plainTile;
+                                turned = false;
+                            }
+                        }
+                        break;
+                    }
+                    case NeighborhoodLayout.Kind.Crosswalk:
+                    {
+                        // A stripe across the street: the dash of a street running the other way.
+                        var crossDash = cell.AlongX ? dashY : dashX;
+                        var sameDash = cell.AlongX ? dashX : dashY;
+                        if (crossDash is not null)
+                            src = crossDash;
+                        else if (sameDash is not null)
+                        {
+                            src = sameDash;
+                            turned = true;
+                        }
+                        break;
+                    }
+                }
+
+                if (src is null)
+                    continue;
+                PlaceAt(src, (src.Floor!.X, src.Floor.Y), (px, py), mirrorEdge: null, transpose: turned, lotRing: onRing);
             }
         }
 
