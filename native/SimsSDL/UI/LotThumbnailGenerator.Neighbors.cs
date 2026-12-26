@@ -77,6 +77,7 @@ internal sealed partial class LotThumbnailGenerator
         int lotHeight,
         int quality,
         bool bakedShadows,
+        int viewDistance,
         Func<bool>? isCancelled)
     {
         if (_disposed)
@@ -111,11 +112,19 @@ internal sealed partial class LotThumbnailGenerator
                 {
                     NeighborhoodLayout map = layout;
                     Vector2 middle = new(map.LotWidth * 0.5f, map.LotHeight * 0.5f);
+                    // View Distance: low draws the closest few lots, medium those within half the town, high all.
+                    float reach = viewDistance switch
+                    {
+                        <= 0 => 70f,
+                        1 => map.MapReach * 0.5f + map.LotWidth * 0.5f,
+                        _ => float.MaxValue,
+                    };
+                    int count = viewDistance switch { <= 0 => 8, 1 => 40, _ => TownLots };
                     nearby = town.Lots
                         .Select(l => (Lot: l, Distance: Vector2.Distance(map.MapToWorld(new Vector2(l.X, l.Y)), middle)))
-                        .Where(l => l.Distance <= TownReach)
+                        .Where(l => l.Distance <= reach)
                         .OrderBy(l => l.Distance)
-                        .Take(quality >= 2 ? 16 : quality == 1 ? 22 : TownLots)
+                        .Take(count)
                         .Select(l =>
                         {
                             Vector2 at = map.MapToWorld(new Vector2(l.Lot.X, l.Lot.Y)) - middle;
@@ -481,9 +490,8 @@ internal sealed partial class LotThumbnailGenerator
 
     private sealed record Candidate(int House, int CellX, int CellY, string HousePath, bool Community, Vector2? MapPosition);
 
-    // How far from the active lot (tiles, to the middle of the other lot) and how many of the town's lots are drawn.
-    private const float TownReach = 190f;
-    private const int TownLots = 28;
+    // The most lots of the town drawn round the active lot (View Distance high draws them all).
+    private const int TownLots = 100;
 
     // Places a lot where the neighborhood map has it: turned so its street faces the nearest street of the map,
     // and moved across that street so the two lie on one line. Null when it would cover the active lot.

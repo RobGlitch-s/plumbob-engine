@@ -62,8 +62,16 @@ public sealed class NeighborhoodLayout
     public int LotHeight { get; }
     public ushort Table { get; }
 
+    // How far the town reaches past the lot's edges, in tiles (its farthest street or lot, plus a border).
+    public float MapReach { get; private set; } = 400f;
+
     // Which copy of the map's streets the layout was built from (the file's size and time, or "built-in").
     public string MapStamp { get; private set; } = "built-in";
+
+    public static NeighborhoodLayout? Current
+    {
+        get { lock (s_lock) return s_current; }
+    }
 
     public static NeighborhoodLayout? For(int house, int lotWidth, int lotHeight)
     {
@@ -143,6 +151,7 @@ public sealed class NeighborhoodLayout
                 Vector2 center = layout.MapToWorld(lot);
                 layout._lots.Add((center - new Vector2(21f), center + new Vector2(21f)));
             }
+            layout.MapReach = layout.Reach();
 
             lock (s_lock)
                 s_current = layout;
@@ -301,6 +310,23 @@ public sealed class NeighborhoodLayout
                 };
             }
         }
+    }
+
+    private float Reach()
+    {
+        float reach = 0f;
+        void Take(float x0, float y0, float x1, float y1)
+        {
+            reach = MathF.Max(reach, MathF.Max(MathF.Max(-x0, x1 - LotWidth), MathF.Max(-y0, y1 - LotHeight)));
+        }
+        foreach (var r in _roads)
+        {
+            if (r.AlongX) Take(r.From, r.Lo, r.To + 1, r.Lo + RoadTiles);
+            else Take(r.Lo, r.From, r.Lo + RoadTiles, r.To + 1);
+        }
+        foreach (var (min, max) in _lots)
+            Take(min.X, min.Y, max.X, max.Y);
+        return Math.Clamp(reach + 40f, 60f, 640f);
     }
 
     private bool LotBand(bool alongX, int lo) => (alongX ? _lotRows : _lotColumns).Contains(lo);

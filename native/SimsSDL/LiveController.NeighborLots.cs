@@ -5,7 +5,7 @@ namespace SimsSDL;
 // rendered one per frame, so the game does not stall. Set SIMS_NEIGHBOR_LOTS=0 to turn them off.
 internal sealed partial class LiveController
 {
-    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality, bool LiveShadows);
+    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality, bool LiveShadows, int ViewDistance);
 
     private sealed class NeighborLotsBuild(NeighborLotsKey key, IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> jobs)
     {
@@ -56,7 +56,8 @@ internal sealed partial class LiveController
         }
 
         int quality = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.LotImpostors);
-        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows);
+        int viewDistance = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.ViewDistance);
+        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows, viewDistance);
 
         // One picture per frame while a build is rendering.
         if (_neighborLotsRendering is { } rendering)
@@ -82,7 +83,7 @@ internal sealed partial class LiveController
             return;
         }
 
-        if (_neighborLotsCache.Keys.Any(k => k.House != key.House || k.Neighborhood != key.Neighborhood || k.Quality != key.Quality || k.LiveShadows != key.LiveShadows))
+        if (_neighborLotsCache.Keys.Any(k => k.House != key.House || k.Neighborhood != key.Neighborhood || k.Quality != key.Quality || k.LiveShadows != key.LiveShadows || k.ViewDistance != key.ViewDistance))
             _neighborLotsCache.Clear();
 
         if (EnsureLotThumbnailGenerator() is not { } generator)
@@ -120,6 +121,7 @@ internal sealed partial class LiveController
                     lotHeight,
                     key.Quality,
                     !key.LiveShadows,
+                    key.ViewDistance,
                     Cancelled).ConfigureAwait(false);
             }
             catch (Exception ex)

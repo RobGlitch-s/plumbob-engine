@@ -141,9 +141,19 @@ public readonly record struct SceneViewport
             : rawOrigin;
     }
 
-    // Free camera (Options > Graphics): how many tiles past the lot's edges the camera may go, 0 to keep it on the
-    // lot as the original game does.
-    public static float FreeCameraReach { get; set; }
+    // Free camera (Options > Graphics): the camera may go anywhere in the town around the lot (as far as its
+    // farthest street or lot), or, when off, stays on the lot as in the original game.
+    public static bool FreeCamera { get; set; }
+
+    public static float FreeCameraReach => FreeCamera ? CameraReach(null) : 0f;
+
+    public static float CameraReach(LotScene? scene)
+    {
+        var layout = NeighborhoodLayout.Current;
+        if (layout is not null && (scene is null || layout.House == scene.House))
+            return layout.MapReach;
+        return 400f;
+    }
 
     public static Vector2 ClampedPan(Vector2 pan, LotScene scene, float scale, Vector4? panTileBounds = null)
     {
@@ -164,7 +174,7 @@ public readonly record struct SceneViewport
                 : 0f;
             Vector2 liftedProjected = new(projected.X, projected.Y + liftShift);
             Vector2 camera = new(liftedProjected.Y / 32f + liftedProjected.X / 64f, liftedProjected.Y / 32f - liftedProjected.X / 64f);
-            float reach = panTileBounds is null ? MathF.Max(0f, FreeCameraReach) : 0f;
+            float reach = panTileBounds is null && FreeCamera ? CameraReach(scene) : 0f;
             Vector2 minClamp = panTileBounds is { } bounds ? new Vector2(bounds.X + 1f, bounds.Y + 1f) : Vector2.One - new Vector2(reach);
             Vector2 maxClamp = panTileBounds is { } maxBounds ? new Vector2(maxBounds.Z - 1f, maxBounds.W - 1f) : size - Vector2.One + new Vector2(reach);
             Vector2 source = Vector2.Clamp(scene.Camera.LotPoint(camera, size), minClamp, maxClamp);

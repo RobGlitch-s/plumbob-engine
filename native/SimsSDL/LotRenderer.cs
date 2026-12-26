@@ -404,14 +404,17 @@ public sealed partial class LotRenderer : IDisposable
         }
     }
 
-    // Tiles past the lot's edges the free camera may go (Options > Graphics > Free Camera).
-    public const float FreeCameraTiles = 160f;
-
+    // Options > Graphics > Free Camera: the camera may go round the whole town.
     public bool FreeCamera
     {
-        get => SimsSDL.Core.SceneViewport.FreeCameraReach > 0f;
-        set => SimsSDL.Core.SceneViewport.FreeCameraReach = value ? FreeCameraTiles : 0f;
+        get => SimsSDL.Core.SceneViewport.FreeCamera;
+        set => SimsSDL.Core.SceneViewport.FreeCamera = value;
     }
+
+    // Options > Graphics > View Distance: how much of the town is built round the lot. 0 (low): only what the
+    // screen shows next to the lot, the rest stays grey as in the original game; 1 (medium): half the town;
+    // 2 (high): the whole town.
+    public int ViewDistance { get; set; } = 1;
 
     public bool LightingEnabled { get; set; } = true;
     public bool AntiAliasedSprites { get; set; } = true;
