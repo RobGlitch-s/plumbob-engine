@@ -1976,8 +1976,11 @@ internal static unsafe partial class Program
                         }
 
                         LotCurtainStep curtainStep = live.AdvanceLotCurtain();
+                        profiler.Mark("curtain");
                         live.PrepareFrame();
+                        profiler.Mark("prepare");
                         live.PumpLotThumbnails(waitForAllPending: pendingShot is not null);
+                        profiler.Mark("thumbnails");
                         live.UpdateAudio();
                         profiler.Mark("tick");
                         live.Ui.RoofsVisible = renderer.RoofsVisible;
