@@ -1453,9 +1453,12 @@ public sealed class LotSurroundings
             for (int px = firstTile; px <= width - 2 + clampedMargin; px++)
             for (int py = firstTile; py <= height - 2 + clampedMargin; py++)
             {
-                bool inLot = px >= 1 && px <= width - 2 && py >= 1 && py <= height - 2;
-                bool onRing = inLot && (px == 1 || py == 1 || px == width - 2 || py == height - 2);
-                if (inLot && (!onRing || lotFloors.Contains((px, py))))
+                // The lot's own tiles stay as they are, except the empty ones on its border row and those past the
+                // part of the lot really in use (see NeighborhoodLayout.LotWidth), where the town's streets run on.
+                bool inScene = px >= 1 && px <= width - 2 && py >= 1 && py <= height - 2;
+                bool inLot = px >= 1 && px <= map.LotWidth - 2 && py >= 1 && py <= map.LotHeight - 2;
+                bool onRing = inLot && (px == 1 || py == 1 || px == map.LotWidth - 2 || py == map.LotHeight - 2);
+                if (inScene && ((inLot && !onRing) || lotFloors.Contains((px, py))))
                     continue;
                 var cell = map.TileAt(px, py);
                 if (cell.Kind == NeighborhoodLayout.Kind.None)
@@ -1508,7 +1511,7 @@ public sealed class LotSurroundings
 
                 if (src is null)
                     continue;
-                PlaceAt(src, (src.Floor!.X, src.Floor.Y), (px, py), mirrorEdge: null, transpose: turned, lotRing: onRing);
+                PlaceAt(src, (src.Floor!.X, src.Floor.Y), (px, py), mirrorEdge: null, transpose: turned, lotRing: inScene);
             }
         }
 

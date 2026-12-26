@@ -110,7 +110,7 @@ internal sealed partial class LotThumbnailGenerator
                 if (layout is not null && town is not null && town.Table == layout.Table)
                 {
                     NeighborhoodLayout map = layout;
-                    Vector2 middle = new(lotWidth * 0.5f, lotHeight * 0.5f);
+                    Vector2 middle = new(map.LotWidth * 0.5f, map.LotHeight * 0.5f);
                     nearby = town.Lots
                         .Select(l => (Lot: l, Distance: Vector2.Distance(map.MapToWorld(new Vector2(l.X, l.Y)), middle)))
                         .Where(l => l.Distance <= TownReach)
@@ -196,7 +196,7 @@ internal sealed partial class LotThumbnailGenerator
                     (int Turns, Vector2 Offset, float ElevationOffset) placement;
                     if (layout is not null && neighbor.MapPosition is { } mapPosition)
                     {
-                        if (PlaceOnMap(layout, mapPosition, lotWidth, lotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds) is not { } onMap)
+                        if (PlaceOnMap(layout, mapPosition, layout.LotWidth, layout.LotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds) is not { } onMap)
                             return;
                         placement = onMap;
                     }
