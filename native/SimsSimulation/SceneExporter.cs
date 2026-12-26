@@ -486,7 +486,7 @@ internal static partial class SceneExporter
             var roofs = new LotRoofCoverage?[maxRoofLevel + 1];
             var rooms = new RoomMap?[maxRoofLevel + 1];
             var roofableRooms = new HashSet<ushort>?[maxRoofLevel + 1];
-            var terrain = ReadArray(lot, 0) is { Rows: Size, Width: Size, ElementSize: 4 }
+            var terrain = ReadArray(lot, 0) is { Rows: global::SimsEngine.World.LotGrid.FileSize, Width: global::SimsEngine.World.LotGrid.FileSize, ElementSize: 4 }
                 ? LotTerrain.Read(lot)
                 : null;
             if (terrain is not null)

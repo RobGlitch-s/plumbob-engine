@@ -285,7 +285,7 @@ internal sealed partial class SimulationServer
     private void UpdatePreSaveState(SimulationWorld current, IffFile currentLot, ushort? targetFamilyChunkId)
     {
         if (current[SimulationGlobal.LotSize] <= 3)
-            current[SimulationGlobal.LotSize] = LotGeometry.LotDimension;
+            current[SimulationGlobal.LotSize] = global::SimsEngine.World.LotGrid.FileSize;
         current[SimulationGlobal.Hour] = checked((short)current.Clock.Hour);
         current[SimulationGlobal.Minute] = checked((short)current.Clock.Minute);
 
