@@ -304,7 +304,13 @@ public sealed partial class LotRenderer
     private int SurroundingsMargin(Vector2 canvas)
     {
         float scale = MathF.Max(0.01f, UIScale * MathF.Min(Zoom.Factor(), _visualZoomFactor));
-        return (int)MathF.Ceiling((canvas.X + canvas.Y) / (32f * scale)) + 8;
+        int margin = (int)MathF.Ceiling((canvas.X + canvas.Y) / (32f * scale)) + 8;
+        // With the free camera the scenery reaches as far as the camera can go, built in steps of 32 tiles so
+        // zooming out does not rebuild it every time.
+        float reach = SimsSDL.Core.SceneViewport.FreeCameraReach;
+        if (reach > 0f)
+            margin = ((margin + (int)reach + 31) / 32) * 32;
+        return margin;
     }
 
     private void UpdateAmbientMaps(Vector2 canvas, nint command)

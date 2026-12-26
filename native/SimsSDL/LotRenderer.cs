@@ -404,6 +404,15 @@ public sealed partial class LotRenderer : IDisposable
         }
     }
 
+    // Tiles past the lot's edges the free camera may go (Options > Graphics > Free Camera).
+    public const float FreeCameraTiles = 160f;
+
+    public bool FreeCamera
+    {
+        get => SimsSDL.Core.SceneViewport.FreeCameraReach > 0f;
+        set => SimsSDL.Core.SceneViewport.FreeCameraReach = value ? FreeCameraTiles : 0f;
+    }
+
     public bool LightingEnabled { get; set; } = true;
     public bool AntiAliasedSprites { get; set; } = true;
     public bool SmoothSpriteEdges { get; set; } = true;

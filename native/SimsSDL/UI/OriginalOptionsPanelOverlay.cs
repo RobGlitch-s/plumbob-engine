@@ -95,6 +95,10 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("neighborLots")]
         public bool NeighborLots { get; set; } = true;
 
+        // The camera may leave the lot and look round the town (on by default); off keeps it on the lot.
+        [JsonPropertyName("freeCamera")]
+        public bool FreeCamera { get; set; } = true;
+
         // Neighboring lots drawn around the active lot: 0 = low, 1 = medium (default), 2 = high.
         [JsonPropertyName("lotImpostorDetail")]
         public int LotImpostorDetail { get; set; } = 1;
@@ -173,7 +177,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         SharpText,
         Fullscreen,
         SmoothEdges,
-        NeighborLots
+        NeighborLots,
+        FreeCamera
     }
 
     private abstract record PopupTopic
@@ -639,6 +644,13 @@ public sealed partial class OriginalOptionsPanelOverlay
                 const string neighborBody = "Shows the neighboring houses around your lot. Turn it off to see only the lot and its scenery, which also saves memory. The Lot Impostors level on the first page sets their quality.";
                 _playAbout[option] = neighborBody;
                 _slidePopups[topic] = MakePopupText(topic, neighborTitle, neighborBody, option.PopupAsset());
+            }
+            else if (option == PlayOption.FreeCamera)
+            {
+                const string freeCameraTitle = "About Free Camera";
+                const string freeCameraBody = "Lets the camera leave your lot and look around the town: the streets and the neighboring houses. Turn it off to keep the camera on the lot, as in the original game.";
+                _playAbout[option] = freeCameraBody;
+                _slidePopups[topic] = MakePopupText(topic, freeCameraTitle, freeCameraBody, option.PopupAsset());
             }
             else if (option == PlayOption.Fullscreen)
             {
@@ -2287,6 +2299,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 1,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 2,
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 2,
+        OriginalOptionsPanelOverlay.PlayOption.FreeCamera => 2,
         _ => 0,
     };
 
@@ -2300,6 +2313,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.InterfaceEffects => 2,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => 0,
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 1,
+        OriginalOptionsPanelOverlay.PlayOption.FreeCamera => 2,
         _ => (int)option % 4,
     };
 
@@ -2324,6 +2338,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => -1,
         14 => -1,
         15 => -1,
+        16 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2345,6 +2360,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         13 => "Fullscreen",
         14 => "Smooth Edges",
         15 => "Neighbor Lots",
+        16 => "Free Camera",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2366,6 +2382,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => "UIGraphics/CPanel/PopupOptTransUI.bmp",
+        OriginalOptionsPanelOverlay.PlayOption.FreeCamera => "UIGraphics/CPanel/PopupOptAutoCenter.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2391,6 +2408,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => options.Fullscreen,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => options.SmoothEdges,
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => options.NeighborLots,
+        OriginalOptionsPanelOverlay.PlayOption.FreeCamera => options.FreeCamera,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2448,6 +2466,9 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.NeighborLots:
                 copy.NeighborLots = !copy.NeighborLots;
+                break;
+            case OriginalOptionsPanelOverlay.PlayOption.FreeCamera:
+                copy.FreeCamera = !copy.FreeCamera;
                 break;
         }
         return copy;
