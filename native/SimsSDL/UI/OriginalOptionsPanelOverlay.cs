@@ -1556,9 +1556,12 @@ public sealed partial class OriginalOptionsPanelOverlay
         if (option.Page() == Page.Graphics)
         {
             int row = option.Row();
-            double boxY = GraphicsLeftStartY + row * GraphicsLeftPitchY;
-            double labelY = boxY + Math.Max(0.0, Math.Floor((20.0 - _labelFont.LineHeight) / 2.0));
-            return (245.0, 271.0, boxY, labelY, 20.0);
+            // The third page holds four options, so its rows sit closer together to fit the panel.
+            bool fourRows = option.GraphicsBuiltinSubpage() == 2;
+            double box = fourRows ? 18.0 : 20.0;
+            double boxY = fourRows ? 20.0 + row * 18.0 : GraphicsLeftStartY + row * GraphicsLeftPitchY;
+            double labelY = boxY + Math.Max(0.0, Math.Floor((box - _labelFont.LineHeight) / 2.0));
+            return (245.0, 271.0, boxY, labelY, box);
         }
 
         if (ShowsSubpageHeader)
