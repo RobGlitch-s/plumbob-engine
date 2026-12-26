@@ -405,17 +405,13 @@ public sealed class LotSurroundings
 
         // On the standard towns the streets come from the neighborhood map (see NeighborhoodLayout): they turn
         // and cross the way the map shows instead of running straight on from the lot's edges.
-        List<(int X, int Y)> layoutAsphalt = [];
-        List<(int X, int Y)> layoutGround = [];
-        for (int lx = 1; lx <= width - 2; lx++)
-        for (int ly = 1; ly <= height - 2; ly++)
+        List<(int X, int Y, ushort Pattern)> layoutFloors = [];
+        foreach (var (coord, mesh) in tiles)
         {
-            if (tiles.TryGetValue((lx, ly), out var lm) && IsRoadSurface(lm.Floor!.Pattern))
-                layoutAsphalt.Add((lx, ly));
-            else if (!oceanMap.ContainsKey((lx, ly)))
-                layoutGround.Add((lx, ly));
+            if (coord.X >= 1 && coord.X <= width - 2 && coord.Y >= 1 && coord.Y <= height - 2 && mesh.Floor is { } lf)
+                layoutFloors.Add((coord.X, coord.Y, lf.Pattern));
         }
-        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutAsphalt, layoutGround);
+        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors);
         List<(int Edge, int Along)> boulevardMedians = [];
         if (layout is null)
         {
@@ -1328,8 +1324,10 @@ public sealed class LotSurroundings
         if (layout is not null)
         {
             List<float> borderElevs = [];
-            foreach (var (ax, ay) in layoutAsphalt)
+            foreach (var (ax, ay, ap) in layoutFloors)
             {
+                if (ap is < 9 or > 11)
+                    continue;
                 if (ax == 1) borderElevs.Add(EdgeElev(0, ay));
                 else if (ax == width - 2) borderElevs.Add(EdgeElev(1, ay));
                 else if (ay == 1) borderElevs.Add(EdgeElev(2, ax));
@@ -1360,30 +1358,17 @@ public sealed class LotSurroundings
         // the lot's own plain street and sidewalk tiles.
         void PaveFromLayout(NeighborhoodLayout map)
         {
-            LotScene.Mesh? asphalt = null;
-            LotScene.Mesh? sidewalk = anyStdSidewalk;
+            // The lot's own tile of each street pattern is copied out along the map's streets.
+            var sources = new Dictionary<ushort, LotScene.Mesh>();
             foreach (var (_, mesh) in tiles)
             {
-                if (mesh.Floor is not { } f)
-                    continue;
-                if (asphalt is null && f.Pattern == 9)
-                    asphalt = mesh;
-                if (sidewalk is null && f.Pattern == 12)
-                    sidewalk = mesh;
+                if (mesh.Floor is { } f && f.Pattern is >= NeighborhoodLayout.Asphalt and <= NeighborhoodLayout.Sidewalk)
+                    sources.TryAdd(f.Pattern, mesh);
             }
-            if (asphalt is null)
-            {
-                foreach (var (_, mesh) in tiles)
-                {
-                    if (mesh.Floor is { } f && IsRoadSurface(f.Pattern))
-                    {
-                        asphalt = mesh;
-                        break;
-                    }
-                }
-            }
-            if (asphalt is null)
+            if (!sources.TryGetValue(NeighborhoodLayout.Asphalt, out var asphalt))
                 return;
+            if (!sources.ContainsKey(NeighborhoodLayout.Sidewalk) && anyStdSidewalk is not null)
+                sources[NeighborhoodLayout.Sidewalk] = anyStdSidewalk;
 
             int lo = 1 - clampedMargin;
             for (int tx = lo; tx <= width - 2 + clampedMargin; tx++)
@@ -1391,15 +1376,18 @@ public sealed class LotSurroundings
             {
                 if (tx >= 1 && tx <= width - 2 && ty >= 1 && ty <= height - 2)
                     continue;
-                var surface = map.At(tx, ty);
-                if (surface == NeighborhoodLayout.Surface.Grass)
+                ushort pattern = map.TileAt(tx, ty);
+                if (pattern == 0)
                     continue;
                 if (NearOrInOcean(tx + 0.5f, ty + 0.5f, 0.5f, out _))
                     continue;
-                if (surface == NeighborhoodLayout.Surface.Asphalt)
-                    PlaceAt(asphalt, (asphalt.Floor!.X, asphalt.Floor.Y), (tx, ty), mirrorEdge: null);
-                else if (sidewalk is not null)
-                    PlaceAt(sidewalk, (sidewalk.Floor!.X, sidewalk.Floor.Y), (tx, ty), mirrorEdge: null);
+                if (!sources.TryGetValue(pattern, out var source))
+                {
+                    if (pattern == NeighborhoodLayout.Sidewalk)
+                        continue;
+                    source = asphalt;
+                }
+                PlaceAt(source, (source.Floor!.X, source.Floor.Y), (tx, ty), mirrorEdge: null);
             }
         }
 

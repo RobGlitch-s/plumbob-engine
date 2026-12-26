@@ -10,7 +10,7 @@ namespace SimsSDL.UI;
 // lot shows the town at once instead of exporting every lot again. A changed lot file gives a new key.
 internal sealed partial class LotThumbnailGenerator
 {
-    private const string NeighborCacheVersion = "town1";
+    private const string NeighborCacheVersion = "town2";
     private const uint NeighborCacheMagic = 0x494C4E50; // "PNLI"
 
     private static string? FileStamp(string? path)

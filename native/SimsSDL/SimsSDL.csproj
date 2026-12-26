@@ -38,7 +38,7 @@
     <EmbeddedResource Include="VectorUI\**\*.svg" />
     <EmbeddedResource Include="VectorUI\**\*.json" />
     <EmbeddedResource Include="ExtendedMaps\**\*.jpg" />
-    <EmbeddedResource Include="NeighborhoodRoads\**\*.png" />
+    <EmbeddedResource Include="NeighborhoodRoads\**\*.json" />
   </ItemGroup>
 
   <ItemGroup>
