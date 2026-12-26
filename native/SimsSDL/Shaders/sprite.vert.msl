@@ -76,21 +76,35 @@ vertex main0_out main0(constant Quad& quad [[buffer(0)]], uint gl_VertexIndex [[
 {
     main0_out out = {};
     float2 uv = _57[int(gl_VertexIndex)];
-    float2 param = quad.rect.xy + (uv * quad.rect.zw);
+    float2 pixel = quad.rect.xy + (uv * quad.rect.zw);
+    if (quad.tint.w < 0.0)
+    {
+        pixel.x += (((1.0 + quad.tint.w) * quad.rect.w) * (1.0 - uv.y));
+    }
+    float2 param = pixel;
     float param_1 = 0.0;
     out.gl_Position = canvasPosition(param, param_1, quad);
-    float _91;
+    float _114;
     if (quad.canvasPadding.z > 0.0)
     {
-        _91 = 1.0 - uv.x;
+        _114 = 1.0 - uv.x;
     }
     else
     {
-        _91 = uv.x;
+        _114 = uv.x;
     }
-    float2 source = float2(_91, uv.y);
+    float2 source = float2(_114, uv.y);
     out.outUV = quad.uvRect.xy + (source * quad.uvRect.zw);
-    out.outTint = quad.tint;
+    float4 _144;
+    if (quad.tint.w < 0.0)
+    {
+        _144 = float4(quad.tint.xyz, 1.0);
+    }
+    else
+    {
+        _144 = quad.tint;
+    }
+    out.outTint = _144;
     out.outDepthInterval = quad.depthInterval;
     out.outOpacity = quad.canvasPadding.w;
     out.outUVRect = quad.uvRect;

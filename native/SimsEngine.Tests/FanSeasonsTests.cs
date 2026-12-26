@@ -1,3 +1,4 @@
+using SimsEngine.Formats;
 using SimsEngine.Simulation;
 using SimsSimulation;
 using Xunit;
@@ -18,6 +19,56 @@ public sealed class FanSeasonsTests
 
     private static FanSeasons Seasons(FanSeasonsOptions? options = null) =>
         new(options ?? FanSeasonsOptions.Default, rainwearArt: 5, vacation: true, hasRaincoat: _ => true);
+
+    [Fact]
+    public void OlderHousesKeepSnowAndLeavesAcrossSaveAndReload()
+    {
+        var data = new ChunkBuilder().S32(0).S32(0x3e).Tag("IMIS").Raw(new byte[64])
+            .S32(0).S16(0).S32(0).S32(0).S32(0).S32(0).S32(5000).S32(400).S32(300);
+        for (int day = 0; day < 6; day++) data.S32(0).S32(day).Raw(new byte[24]);
+        var (lot, chunk) = data.InFile("SIMI", 1);
+        var world = World();
+        world.SavedSimulationState = SimulationState.Read(lot, chunk);
+        Assert.Equal(data.Length, world.WriteSavedSimulationStateChunk()!.Length);
+        world.FanSeasons = Seasons();
+        world.Globals[41] = 100;
+        world.Globals[42] = 35;
+        world.FanSeasons.Update(world);
+        var saved = world.WriteSavedSimulationStateTo(lot);
+        var state = SimulationState.Read(saved, saved.Chunks.Single());
+        Assert.Equal(100, state.Globals[41]);
+        Assert.Equal(35, state.Globals[42]);
+        Assert.Equal(400, state.Field0xA0);
+        Assert.Equal(300, state.Field0xA4);
+        Assert.Equal(5, state.BudgetDays[5].Values[0]);
+    }
+
+    [Fact]
+    public void JoinUsesTheGuestsAvailableGroupActionAndCannotBeQueuedTwice()
+    {
+        var world = World();
+        var host = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(2)));
+        var guest = world.Add(new XPerson(2, PrimitiveTestWorld.Definition(2)));
+        var builder = new ChunkBuilder().S16(2).S16(6);
+        foreach (var index in new[] { 4, 1 })
+            builder.U16((ushort)(4096 + index)).U16(0).S32(0).U32(0x13).S32(index).S32(0).F32(0).S32(0).S32(1);
+        var (file, chunk) = builder.InFile("TTAB");
+        var table = InteractionTable.Read(file, chunk).WithNames(e => e.TtaIndex == 1 ? "Help Decorate" : "Choose Your Own");
+        var tree = world.Add(new XObject(3, PrimitiveTestWorld.Definition()) { TypeRecord = new TypeRecord(22) { Interactions = table } });
+        host.CurrentActionRecord = new ActionQueueSlot { Owner = tree, Person = host, RawDword10 = 4 };
+        Assert.Null(FanSeasons.JoinChoice(world, host, guest));
+        world.FanSeasons = Seasons();
+        Assert.Null(FanSeasons.JoinChoice(world, host, host));
+        guest[PersonData.PersonAge] = 9;
+        Assert.Null(FanSeasons.JoinChoice(world, host, guest));
+        guest[PersonData.PersonAge] = 30;
+        var choice = Assert.IsType<ActionQueueSlot>(FanSeasons.JoinChoice(world, host, guest));
+        Assert.Same(guest, choice.Person);
+        Assert.Same(tree, choice.Owner);
+        Assert.Equal("Help Decorate", choice.ActionText);
+        Assert.True(world.EnqueueInteractionAction(guest, choice));
+        Assert.Null(FanSeasons.JoinChoice(world, host, guest));
+    }
 
     private static void AdvanceMinutes(SimulationWorld world, FanSeasons seasons, int minutes)
     {

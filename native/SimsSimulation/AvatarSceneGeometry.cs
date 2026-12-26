@@ -120,6 +120,7 @@ internal sealed partial class AvatarSceneGeometry
         public readonly bool[] IsHeadBoneVertex;
         public readonly int[] FlatFaceIndices;
         public readonly (int A, int B, int C)[] FacesTuples;
+        public readonly Vector2[]? FaceTextureShifts;
         private readonly ConditionalWeakTable<Skeleton, SkeletonMeshMap> skeletonMaps = new();
 
         public MeshBindingLayout(Mesh mesh)
@@ -183,6 +184,9 @@ internal sealed partial class AvatarSceneGeometry
                 FlatFaceIndices[f * 3 + 1] = face.B;
                 FlatFaceIndices[f * 3 + 2] = face.C;
                 FacesTuples[f] = (face.A, face.B, face.C);
+                if (face.A >= vertexCount || face.B >= vertexCount || face.C >= vertexCount) continue;
+                var shift = TextureShift(mesh.TextureCoordinates[face.A], mesh.TextureCoordinates[face.B], mesh.TextureCoordinates[face.C]);
+                if (shift != Vector2.Zero) (FaceTextureShifts ??= new Vector2[faceCount])[f] = shift;
             }
         }
 
@@ -201,6 +205,22 @@ internal sealed partial class AvatarSceneGeometry
                     map[b] = info.IndexByNameOrdinal.TryGetValue(mesh.Bones[b], out var idx) ? idx : -1;
                 return new SkeletonMeshMap(map, null);
             });
+    }
+
+    // Sims draw with a clamped sampler, but SKN/BMF textures repeat: the Seasons fan expansion stores every V in -1..0.
+    internal static Vector2 TextureShift(Vector2 a, Vector2 b, Vector2 c)
+    {
+        return new Vector2(Shift(a.X, b.X, c.X), Shift(a.Y, b.Y, c.Y));
+
+        static float Shift(float a, float b, float c)
+        {
+            const float slack = 0.02f;
+            var low = MathF.Min(a, MathF.Min(b, c));
+            var high = MathF.Max(a, MathF.Max(b, c));
+            if (low >= -slack && high <= 1f + slack) return 0f;
+            var tile = MathF.Floor((low + high) / 2f);
+            return low >= tile - slack && high <= tile + 1f + slack ? -tile : 0f;
+        }
     }
 
     private static readonly ConditionalWeakTable<ObjectRegistry, AvatarSceneGeometry> Instances = new();
@@ -740,6 +760,14 @@ internal sealed partial class AvatarSceneGeometry
             {
                 for (var output = 0; output < flatFaces.Length; output++)
                     vertices[output] = projected[flatFaces[output]];
+            }
+            if (meshLayout.FaceTextureShifts is { } textureShifts)
+            {
+                for (var output = 0; output < flatFaces.Length; output++)
+                {
+                    var shift = textureShifts[output / 3];
+                    vertices[output] = vertices[output] with { U = vertices[output].U + shift.X, V = vertices[output].V + shift.Y };
+                }
             }
             parts.Add(new Part(texture.Bytes, texture.Sha1Hex, texture.Encoding, texture.Width, texture.Height, vertices));
         }

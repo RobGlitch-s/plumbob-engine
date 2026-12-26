@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SimsEngine.Formats;
@@ -15,7 +16,7 @@ internal static class ProfileBootstrap
     ["LotLocations.iff", "LotZoning.iff", "StreetNames.iff"];
 
     private readonly record struct ResourceChunk(string Type, ushort Id, byte[] Bytes);
-    private readonly record struct UserDataSource(string Name, string Path);
+    private readonly record struct UserDataSource(string Name, string Path, bool Legacy = false);
 
     internal static bool EnsureImported(string gameDirectory, string profileDirectory)
         => EnsureImported(gameDirectory, profileDirectory, onlySource: null);
@@ -47,6 +48,8 @@ internal static class ProfileBootstrap
 
             if (Directory.Exists(existingDestination))
             {
+                if (allSources.FirstOrDefault(s => s.Name == onlySource) is { Legacy: true } legacy)
+                    RefreshLegacyHouses(game, legacy, existingDestination);
                 EnsureNeighborhoodRoutes(game, existingDestination);
                 return false;
             }
@@ -65,6 +68,7 @@ internal static class ProfileBootstrap
             var destination = Path.Combine(profile, source.Name);
             if (Directory.Exists(destination))
             {
+                if (source.Legacy) RefreshLegacyHouses(game, source, destination);
                 EnsureNeighborhoodRoutes(game, destination);
                 continue;
             }
@@ -89,6 +93,7 @@ internal static class ProfileBootstrap
 
                 MergeNeighborhoodTemplates(game, staging);
                 if (source.Name == "UserData") OfferUnleashedFamilies(game, staging);
+                if (source.Legacy) RefreshLegacyHouses(game, source, staging, initial: true);
 
                 try
                 {
@@ -111,6 +116,98 @@ internal static class ProfileBootstrap
             }
         }
         return imported;
+    }
+
+    private static readonly object LegacyHouseLock = new();
+    private sealed record LegacyHouse(long Size, long Modified, string Digest);
+
+    private static HashSet<int> OccupiedLots(string directory)
+    {
+        var town = IffFile.Open(Path.Combine(directory, "Neighborhood.iff"));
+        return town.OfType(ResourceType.Parse("FAMI")).Where(c => c.Id != 0)
+            .Select(c => Family.Read(town, c).HouseNumber).ToHashSet();
+    }
+
+    private static void RefreshLegacyHouses(string game, UserDataSource source, string destination, bool initial = false)
+    {
+        lock (LegacyHouseLock)
+        try
+        {
+            var houses = Path.Combine(destination, "Houses");
+            var external = Path.Combine(source.Path, "Houses");
+            if (!Directory.Exists(houses) || new DirectoryInfo(houses).LinkTarget != null ||
+                new DirectoryInfo(external).LinkTarget != null || new DirectoryInfo(destination).LinkTarget != null) return;
+            var statePath = Path.Combine(destination, ".legacy-houses.json");
+            var state = !initial && File.Exists(statePath)
+                ? JsonSerializer.Deserialize<Dictionary<int, LegacyHouse>>(File.ReadAllBytes(statePath)) ?? []
+                : new Dictionary<int, LegacyHouse>();
+            HashSet<int>? occupied = null;
+            bool changed = false;
+            foreach (var file in new DirectoryInfo(external).EnumerateFiles("House*.iff"))
+            {
+                if (file.Name.Length != 11 || !int.TryParse(file.Name.AsSpan(5, 2), out int number) ||
+                    number is < 1 or > 98 || file.LinkTarget != null) continue;
+                string target = Path.Combine(houses, file.Name);
+                if (File.Exists(target + ".runtime.json") || new FileInfo(target).LinkTarget != null) continue;
+                long stamp = file.LastWriteTimeUtc.Ticks;
+                if (state.TryGetValue(number, out var previous) && previous.Size == file.Length && previous.Modified == stamp)
+                    continue;
+                try
+                {
+                    if (occupied is null)
+                    {
+                        var local = OccupiedLots(destination);
+                        local.UnionWith(OccupiedLots(source.Path));
+                        occupied = local;
+                    }
+                    if (occupied.Contains(number)) continue;
+                    byte[] incoming = File.ReadAllBytes(file.FullName);
+                    string digest = Convert.ToHexString(SHA256.HashData(incoming));
+                    byte[]? current = File.Exists(target) ? File.ReadAllBytes(target) : null;
+                    if (current is null || !current.AsSpan().SequenceEqual(incoming))
+                    {
+                        if (initial) continue;
+                        string stock = Path.Combine(game, source.Name, "Houses", file.Name);
+                        if (previous != null)
+                        {
+                            if (current is null || Convert.ToHexString(SHA256.HashData(current)) != previous.Digest) continue;
+                        }
+                        else if (current != null && (!File.Exists(stock) || !current.AsSpan().SequenceEqual(File.ReadAllBytes(stock))))
+                            continue;
+                        var lot = new IffFile(incoming, file.FullName);
+                        _ = SimsEngine.World.LotTerrain.Read(lot);
+                        _ = SimsEngine.World.LotWalls.Read(lot, 1);
+                        _ = SimsEngine.World.LotFloors.Read(lot, 1);
+                        WriteLegacyFile(target, incoming, current != null);
+                    }
+                    state[number] = new(file.Length, stamp, digest);
+                    changed = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or ArgumentException or OverflowException)
+                {
+                    Console.Error.WriteLine($"Skipping Legacy house {number}: {ex.Message}");
+                }
+            }
+            if (changed) WriteLegacyFile(statePath, JsonSerializer.SerializeToUtf8Bytes(state), true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Console.Error.WriteLine($"Legacy house refresh unavailable: {ex.Message}");
+        }
+    }
+
+    private static void WriteLegacyFile(string path, byte[] bytes, bool overwrite)
+    {
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, bytes);
+            File.Move(temporary, path, overwrite);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 
     private static void CopyProfileFile(string source, string destination, bool overwrite = false)
@@ -337,7 +434,7 @@ internal static class ProfileBootstrap
         var installed = FindUserDataDirectories(game);
         var legacy = LegacyNeighborhoods(LegacyRoot(game));
         if (legacy.Count == 0) return installed;
-        return legacy.Select(pair => new UserDataSource(Neighborhoods.DirectoryName(pair.Key), pair.Value))
+        return legacy.Select(pair => new UserDataSource(Neighborhoods.DirectoryName(pair.Key), pair.Value, Legacy: true))
             .Concat(installed).DistinctBy(source => source.Name).ToArray();
     }
 

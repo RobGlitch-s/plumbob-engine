@@ -75,6 +75,7 @@ public sealed partial class LotRenderer : IDisposable
         public required List<GPUBuffer?> Buffers { get; init; }
         public required List<int> VertexCounts { get; init; }
         public required CGRect Bounds { get; init; }
+        public float PreviewScale { get; init; }
         public float MaxTurntableSpan { get; init; }
     }
 
@@ -197,11 +198,14 @@ public sealed partial class LotRenderer : IDisposable
     private AvatarVertex[] _dynamicVertexScratch = [];
     private List<ulong> _dynamicMeshHashes = [];
     private List<ulong> _dynamicMeshHashesScratch = [];
-    private readonly record struct RenderedDynSprite(int ObjectId, nint ColorTex, nint DepthTex, float X, float Y, float W, float H, bool Flip, int Level, int Layer, float Depth);
+    private readonly record struct RenderedDynSprite(int ObjectId, nint ColorTex, nint DepthTex, float X, float Y, float W, float H, bool Flip, int Level, int Layer, float Depth, float Slope = 0f);
     private readonly record struct RenderedDynMesh(int ObjectId, ulong VertHash, Vector4 Bounds);
     private long _lastPluginSceneRevision = -1;
     private long _lastPluginAnimSeq = -1;
     private long _lastPluginDynSpriteSeq = -1;
+    private long _foliageSequence;
+    private int _lastPlantCount;
+    private long RenderedSpriteSequence => _worldShadowSpriteSeq + _foliageSequence;
     private LotZoom _lastPluginAssetZoom;
     private byte[]? _lastPluginVoxelPixels;
     private List<RenderedDynMesh> _lastPluginDynMeshes = [];
@@ -422,6 +426,9 @@ public sealed partial class LotRenderer : IDisposable
 
     // Keep in sync with spriteQualityBits() in sprite.frag and spriteDepth.frag.
     private const float SmoothEdgesModeBit = 0.25f;
+
+    // Break exact texel ties consistently across mirrored, independently projected tiles.
+    private static readonly Vector4 PointSampleOffset = new(1f / 256, 1f / 256, 0f, 0f);
 
     private float SpriteCoreModeFlag => AntiAliasedSprites ? 1f + SpriteQualityBits : 0f;
     private float SpriteFringeModeFlag => AntiAliasedSprites ? 2f + SpriteQualityBits : -1f;
@@ -861,6 +868,7 @@ public sealed partial class LotRenderer : IDisposable
         _lastPluginVoxelPixels = null;
         _lastPluginDynMeshes.Clear();
         _lastPluginDynSprites.Clear();
+        _lastPlantCount = 0;
         Array.Clear(_depthStampBatchRing);
         Array.Clear(_depthColorBatchRing);
         _depthSpriteColorIsBlank = false;
@@ -1084,10 +1092,10 @@ public sealed partial class LotRenderer : IDisposable
         GPU.BatchingUploads(() => Install(prepared, path, revision));
     }
 
-    internal static (object Prepared, LotScene Scene) PrepareSceneForThumbnail(string path, GPUContext gpu)
+    internal static (object Prepared, LotScene Scene) PrepareSceneForThumbnail(string path)
     {
         var loaded = LotScene.LoadMetadataWithRoot(path);
-        PreparedScene prepared = PrepareScene(loaded, path, new Dictionary<string, (int Width, int Height, bool Depth8, PickerAlphaMask? Mask)>(), deferMasks: true, gpu: gpu);
+        PreparedScene prepared = PrepareScene(loaded, path, new Dictionary<string, (int Width, int Height, bool Depth8, PickerAlphaMask? Mask)>(), deferMasks: true);
         return (prepared, loaded.Scene);
     }
 
@@ -1481,8 +1489,7 @@ public sealed partial class LotRenderer : IDisposable
             return false;
         }
 
-        if (!ReadOnlyListSequenceEqual(previous.TerrainHeights, next.TerrainHeights) ||
-            !ReadOnlyListSequenceEqual(previous.TerrainVertices, next.TerrainVertices) ||
+        if (!LotSurroundings.SameTerrainBoundary(previous, next) ||
             !ReadOnlyListSequenceEqual(previous.SceneryTypes, next.SceneryTypes))
         {
             return false;
@@ -1819,6 +1826,11 @@ public sealed partial class LotRenderer : IDisposable
             && CanReuseSurroundings(previousScene, loaded.Scene)
             && TryRemapSurroundingsTextures(previousScene, fileMap, out var remappedRoads, out var remappedDecorations))
         {
+            if (!ReadOnlyListSequenceEqual(previousScene.TerrainVertices, loaded.Scene.TerrainVertices))
+            {
+                Retire(_terrainBuffer);
+                _terrainBuffer = MakeTerrain(loaded.Scene, skipOuterSkirtRing: _surroundingsTerrain is not null);
+            }
             IReadOnlyList<LotScene.Sprite> oldDecorations = _surroundingsDecorations;
             _surroundingsRoads = remappedRoads;
             _surroundingsDecorations = remappedDecorations;

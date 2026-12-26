@@ -40,7 +40,7 @@ public sealed class ClientPluginSdkTests
             var page = Assert.Single(pack.Manifest.OptionsPages!);
             Assert.Equal("graphics", page.Category);
             Assert.Equal("lighting-settings", page.PanelId);
-            Assert.Equal(4, page.Items.Count);
+            Assert.Equal(5, page.Items.Count);
             Assert.All(page.Items, item => Assert.Equal("on", item.DefaultValue));
             Assert.Equal("enabled", page.Items[0].Key);
             Assert.Null(page.Items[0].EnabledWhen);
@@ -133,6 +133,8 @@ public sealed class ClientPluginSdkTests
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 3);
             Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, on");
             Assert.Contains(panel.Controls(canvas), c => c.Label == "Dynamic Shadows, on");
+            var air = Assert.Single(panel.Controls(canvas), c => c.Label == "Atmospheric Effects, on");
+            Assert.Equal("toggle-atmosphere", panel.PluginOptionAt(new CGPoint(air.Rect.MidX, air.Rect.MidY), canvas)?.Action);
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 4);
@@ -384,6 +386,7 @@ public sealed class ClientPluginSdkTests
             Assert.Equal(0f, clientHost.Blackboard["sky.snowfall"]);
             Assert.Equal(0f, clientHost.Blackboard["sky.thunder"]);
             Assert.Equal(1f, clientHost.Blackboard["sky.tintScale"]);
+            Assert.Equal(-1f, clientHost.Blackboard["sky.season"]);
 
             sim.House = 40;
             sim.SimlessBuildMode = true;
@@ -472,17 +475,19 @@ public sealed class ClientPluginSdkTests
             Assert.Equal(4, serverHost.Statuses.Count);
             Assert.All(serverHost.Statuses, s => Assert.Equal("loaded", s.State));
 
-            void CheckLighting(bool enabled)
+            void CheckLighting(bool enabled, bool atmosphere = true)
             {
                 serverHost.NotifyWorldLoaded();
                 var panel = JsonSerializer.SerializeToElement(serverHost.PanelState()).EnumerateArray()
                     .Single(p => p.GetProperty("panelId").GetString() == "lighting-settings");
                 var values = panel.GetProperty("values");
                 Assert.Equal(enabled ? "on" : "off", values.GetProperty("enabled").GetString());
+                Assert.Equal(atmosphere ? "on" : "off", values.GetProperty("atmosphere").GetString());
                 foreach (string key in new[] { "shadows", "ao", "cycle" })
                     Assert.Equal("on", values.GetProperty(key).GetString());
                 clientHost.ApplyServerStates(JsonSerializer.SerializeToElement(serverHost.ClientStateSnapshot()));
                 Assert.Equal(enabled, clientHost.SuppressVanillaRoomLighting);
+                Assert.Equal(enabled && atmosphere ? 1f : 0f, clientHost.Blackboard["lighting.atmosphere"]);
             }
 
             CheckLighting(true);
@@ -494,11 +499,14 @@ public sealed class ClientPluginSdkTests
             CheckLighting(false);
             serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-enabled");
             CheckLighting(true);
+            serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-atmosphere");
+            CheckLighting(true, false);
             serverHost.CommitNeighborhood();
+            serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-atmosphere");
             serverHost.PanelAction("local.lighting", "lighting-settings", "toggle-enabled");
             CheckLighting(false);
             serverHost.ReloadNeighborhood(userData);
-            CheckLighting(true);
+            CheckLighting(true, false);
         }
         finally
         {
@@ -671,6 +679,10 @@ public sealed class ClientPluginSdkTests
             var nightCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(false, nightTint, 101UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => nightCtx);
             var winterPass = Assert.Single(nightCtx.Passes, p => p.Shader.EndsWith("seasonWinter.frag", StringComparison.Ordinal));
+            Assert.True(nightCtx.TryGetSharedTexture("surface.highlightColor", out var surfaceColor));
+            Assert.True(nightCtx.TryGetSharedTexture("surface.highlightMask", out var surfaceMask));
+            Assert.Equal(persistentTargets["preLitCache0"], surfaceColor);
+            Assert.Equal(persistentTargets["seasonStageLift0"], surfaceMask);
             const int lampSlots = 64, printSlots = 16;
             Assert.Equal(18 + lampSlots + printSlots, winterPass.Uniforms.Length);
             Assert.Equal(0f, winterPass.Uniforms[1].Y);
@@ -683,6 +695,11 @@ public sealed class ClientPluginSdkTests
             var cachedNightCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(false, nightTint, 101UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => cachedNightCtx);
             Assert.DoesNotContain(cachedNightCtx.Passes, p => p.Shader.EndsWith("seasonWinter.frag", StringComparison.Ordinal));
+
+            Assert.True(cachedNightCtx.TryGetSharedTexture("surface.highlightColor", out var cachedColor));
+            Assert.True(cachedNightCtx.TryGetSharedTexture("surface.highlightMask", out var cachedMask));
+            Assert.Equal(surfaceColor, cachedColor);
+            Assert.Equal(surfaceMask, cachedMask);
 
             var dayCtx = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, MakeScene(false, Vector3.One, 102UL), persistentTargets, ids);
             host.RenderStage(PluginRenderStage.PreLighting, _ => dayCtx);
@@ -707,6 +724,54 @@ public sealed class ClientPluginSdkTests
         {
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RainAdvancesOncePerFrameAtRealSpeedAndHonorsPauseAndOverrides()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var content = new GameContent(CreateMinimalGameRoot(temp.FullName), [Path.Combine(RepoRoot, "packs", "seasons")]);
+            ModManager.TrustAllPlugins(content, temp.FullName);
+            using var host = new ClientPluginHost(content, temp.FullName);
+            var rain = JsonSerializer.SerializeToUtf8Bytes(new { active = true, house = 5, precipitation = 0.6f, wetness = 1f, atmosphere = true });
+            host.ApplyServerStates(JsonSerializer.SerializeToElement(new
+            {
+                states = new[] { new { packId = "local.seasons", data = Convert.ToBase64String(rain) } }
+            }));
+            var targets = new Dictionary<string, PluginTextureHandle>(StringComparer.Ordinal);
+            var ids = new RefInt();
+            Vector4[] Draw(int speed, double delta, float? time = null, bool roofsVisible = false)
+            {
+                var scene = new PluginLotRenderState(
+                    House: 5, SceneRevision: 1, CameraOrientation: 0, ViewLevel: 1, RoofsVisible: roofsVisible,
+                    LotWidth: 64, LotHeight: 64, ViewportOrigin: Vector2.Zero, ViewportScale: 1f,
+                    CanvasSize: new(64, 64), LotHeightFrame: new(0, 0, 8, 4), IndoorBaseAltitude: 0,
+                    WorldShadowViewport: null, Speed: speed, DeltaSeconds: delta, DebugViewMode: 0,
+                    ShadowsEnabled: true, SunDirectionOverride: null, TimeOverrideSeconds: time, Lights: []);
+                var pre = new RecordingPluginRenderContext(PluginRenderStage.PreLighting, scene, targets, ids);
+                var air = new RecordingPluginRenderContext(PluginRenderStage.Atmosphere, scene, targets, ids);
+                host.RenderStage(pre.Stage, _ => pre);
+                host.RenderStage(air.Stage, _ => air);
+                return Assert.Single(air.Passes, p => p.Shader.EndsWith("atmosphere.frag", StringComparison.Ordinal)).Uniforms;
+            }
+
+            Assert.Equal(0.01f, Draw(1, 0.01)[11].X, 5);
+            Assert.Equal(0.02f, Draw(3, 0.03)[11].X, 5);
+            var fast = Draw(10, 0.10);
+            Assert.Equal(0.03f, fast[11].X, 5);
+            Assert.Equal(0f, fast[1].Z);
+            Assert.Equal(1f, Draw(0, 0, roofsVisible: true)[1].Z);
+            Assert.Equal(0.14f, fast[10].Z, 5);
+            Assert.Equal(0.03f, Draw(0, 0)[11].X, 5);
+            Assert.Equal(0.03f + 1f / 30f, Draw(1, 0.5)[11].X, 5);
+            Assert.Equal(8f, Draw(0, 0, 8f)[11].X);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
         }
     }
 

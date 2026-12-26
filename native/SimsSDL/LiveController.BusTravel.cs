@@ -3,8 +3,8 @@ using SimsSDL.Core;
 namespace SimsSDL;
 
 // "Call Bus to Old Town" on the phone: the server pauses and sends "busTravelMap"; the client opens the
-// neighborhood map in travel mode with a local (client-only) dialog token. Picking a house answers with
-// the "busTravel" command instead of a game dialog response, and the whole household rides to that house.
+// Old Town map in travel mode with a local (client-only) dialog token. Picking a lot answers with
+// the "busTravel" command instead of a game dialog response, and the whole household rides to that lot.
 internal sealed partial class LiveController
 {
     private const string BusTravelTokenPrefix = "plumbob-bus-";

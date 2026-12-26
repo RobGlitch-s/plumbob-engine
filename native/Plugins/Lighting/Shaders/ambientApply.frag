@@ -5,7 +5,9 @@
 layout(set = 2, binding = 0) uniform sampler2D lightMap;
 layout(set = 2, binding = 1) uniform sampler2D depthMap;
 layout(set = 2, binding = 2) uniform sampler2D sceneColorMap;
+layout(set = 2, binding = 3) uniform sampler2D sunShadowMap;
 #include "ambientUniforms.glsl"
+#include "daylight.glsl"
 layout(location = 0) out vec4 color;
 
 float ignBlur(vec2 pixel) {
@@ -103,6 +105,45 @@ vec3 edgeBlendedLight(ivec2 pixel, vec3 light) {
     return light + (x.rgb + y.rgb) / max(x.w + y.w, 1.0);
 }
 
+float dust(vec2 pixel) {
+    float strength = shaftStrength();
+    if (strength < 0.01 || ambient.view.z < 0.85) return 0.0;
+    vec2 scene = (pixel - ambient.view.xy) / ambient.view.z;
+    vec2 p = (scene - vec2(1.35, -1.9) * ambient.weather.z) / 11.0;
+    vec2 cell = floor(p);
+    float seed = hash12(cell);
+    vec2 d = fract(p) - 0.25 - 0.5 * vec2(seed, hash12(cell + 71.0));
+    float r2 = dot(d, d);
+    if (r2 > 0.005 || texelFetch(depthMap, ivec2(pixel), 0).r < 1.0) return 0.0;
+    vec2 pos = (pixel - termShift(ambient.extent.w)) / ambient.extent.w;
+    vec2 tap = pos - shadowProjection() * (0.13 + 1.35 * seed);
+    ivec2 size = textureSize(sunShadowMap, 0);
+    if (any(lessThan(tap, vec2(0.0))) || any(greaterThanEqual(tap, vec2(size)))) return 0.0;
+    float beam = texelFetch(sunShadowMap, ivec2(tap), 0).g;
+    float pulse = 0.6 + 0.4 * sin(ambient.weather.z * 1.4 + seed * 31.0);
+    return beam * strength * pulse * (1.0 - smoothstep(0.0, 0.005, r2));
+}
+
+vec3 groundLight(ivec2 pixel, vec4 center) {
+    const vec2 disk[10] = vec2[10](
+        vec2(1.0, 0.0), vec2(0.707, 0.707), vec2(0.0, 1.0), vec2(-0.707, 0.707),
+        vec2(1.932, 0.518), vec2(1.414, 1.414), vec2(0.518, 1.932),
+        vec2(-0.518, 1.932), vec2(-1.414, 1.414), vec2(-1.932, 0.518));
+    float spacing = max(1.0, ambient.view.z * 2.1);
+    ivec2 limit = textureSize(lightMap, 0) - 1;
+    vec3 sum = center.rgb;
+    float weight = 1.0;
+    for (int i = 0; i < 10; i++) {
+        ivec2 offset = ivec2(round(disk[i] * spacing));
+        float w = i < 4 ? 0.68 : 0.26;
+        vec4 a = texelFetch(lightMap, clamp(pixel - offset, ivec2(0), limit), 0);
+        vec4 b = texelFetch(lightMap, clamp(pixel + offset, ivec2(0), limit), 0);
+        if (a.a == center.a) { sum += a.rgb * w; weight += w; }
+        if (b.a == center.a) { sum += b.rgb * w; weight += w; }
+    }
+    return sum / weight;
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 resolved = texelFetch(lightMap, pixel, 0);
@@ -111,6 +152,10 @@ void main() {
         return;
     }
     int cls = int(resolved.w + 0.5);
+    if (cls > 0 && ambient.lamp.x > 0.5 && ambient.lamp.z > 0.001 && ambient.extent.z < 0.5)
+        resolved.rgb = groundLight(pixel, resolved);
     vec3 light = edgeBlendedLight(pixel, resolved.rgb);
+    if (ambient.clouds.y > 0.5)
+        light += vec3(0.48, 0.39, 0.24) * dust(gl_FragCoord.xy);
     color = vec4(ditherOut(light, pixel, cls), 1.0);
 }

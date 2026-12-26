@@ -85,6 +85,10 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
     float ndotl_1 = fast::clamp((dot(n, keyDir) * 0.680000007152557373046875) + 0.319999992847442626953125, 0.0, 1.0);
     float hemi_1 = 0.5 + (0.5 * n.y);
     float light = (0.579999983310699462890625 + (0.3499999940395355224609375 * ndotl_1)) + (0.070000000298023223876953125 * hemi_1);
+    if (in.inTextureOnly < (-0.5))
+    {
+        light = mix(light, 1.0, 0.5);
+    }
     out.color = float4(((sampled.xyz * light) * in.inTint.xyz) * in.inTint.w, sampled.w * in.inTint.w);
     return out;
 }

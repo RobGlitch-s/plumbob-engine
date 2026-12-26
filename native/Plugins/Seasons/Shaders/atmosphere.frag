@@ -1,11 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
-// The rain over the lit lot, blended (premultiplied) over its colour after the ambient term: thin streaks in three
-// layers, slanted by the wind, over the sky that puddles reflect (with animated raindrop ripples). In winter it falls
-// as snow: soft flakes in three layers, drifting with the wind and swaying as they fall (plus hail and lightning during
-// heavy storms). On dry autumn days occasional leaves detach from deciduous trees and flutter down;
-// on warm dry summer evenings gentle fireflies glow over exposed outdoor ground.
 #include "lot.glsl"
 #include "ambientUniforms.glsl"
 layout(set = 2, binding = 0) uniform sampler2D ambientMap;  // the ambient term; its alpha is 1 less the standing water
@@ -14,7 +9,9 @@ layout(set = 2, binding = 2) uniform sampler2D groundMap;
 layout(set = 2, binding = 3) uniform sampler2D overheadMap;
 layout(set = 2, binding = 4) uniform sampler2D trailMap;
 layout(set = 2, binding = 5) uniform sampler2D outFloraMap;
+layout(set = 2, binding = 6) uniform sampler2D indoorMap;
 layout(location = 0) out vec4 color;
+#include "lotSurface.glsl"
 #include "architecture.glsl"
 
 float exposedAt(vec2 pixel) {
@@ -27,7 +24,6 @@ float exposedAt(vec2 pixel) {
     return architecturalExposure(point);
 }
 
-const float DEPTH_UNIT = 27.712813;
 const vec3 WORLD_UP = vec3(0.0, -0.8660254, 0.5);
 
 vec4 atmosPosAt(vec2 px) {
@@ -152,6 +148,80 @@ bool isExposedRoofAt(vec2 px, float scale, out float outKey) {
     return false;
 }
 
+float paneTransmission(vec3 point, int room, int row) {
+    vec2 at = point.xy + ambient.frame.w;
+    ivec2 tile = ivec2(floor(at));
+    if (maskCatAt(tile, 0, row) >= 2) return 0.0;
+    float transmission = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 axis = i < 2 ? ivec2(1, 0) : ivec2(0, 1);
+        ivec2 stepToRoom = (i & 1) == 0 ? axis : -axis;
+        ivec2 edge = tile + max(stepToRoom, ivec2(0));
+        if ((maskCatAt(edge, 4, row) & (i < 2 ? 0x40 : 0x80)) == 0) continue;
+        if ((maskCatAt(tile + stepToRoom, 0, row) >> 1) != room) continue;
+        float height = point.z - floorAt(tile + stepToRoom, row, ambient.contact.w);
+        float pane = smoothstep(0.0, 0.9, height) * (1.0 - smoothstep(2.1, 2.8, height));
+        vec2 delta = at - vec2(tile) - 0.5 - 0.5 * vec2(stepToRoom);
+        transmission = max(transmission, pane * (1.0 - smoothstep(0.05, 0.95, dot(delta, delta))));
+    }
+    return transmission;
+}
+
+vec3 classicRainLight(vec3 point) {
+    vec3 light = ambient.outdoorTint.rgb * (1.0 - 0.20 * ambient.clouds.x - 0.10 * ambient.weather.x);
+    for (int i = 0; i < MAX_LAMPS; i++) {
+        if (i >= int(ambient.lamp.x)) break;
+        vec4 lamp = ambient.lamps[i];
+        vec3 pos = lotPoint(lamp.xy, lamp.z, false, ambient.frame.xy);
+        vec3 delta = pos - point;
+        float d2 = dot(delta, delta);
+        if (d2 >= 12.25) continue;
+        ivec2 tile = ivec2(floor(pos.xy + ambient.frame.w));
+        int row = max(0, int(floor((pos.z - floorAt(tile, 0, pos.z) + 0.1) / STORY_HEIGHT)));
+        int room = maskCatAt(tile, 0, row) >> 1;
+        float visible = room == 0 ? 1.0 : paneTransmission(point, room, row);
+        float power = visible * abs(lamp.w) * (1.0 - smoothstep(0.0, 12.25, d2)) / (1.0 + 0.38 * d2);
+        light += (lamp.w < 0.0 ? FIRE_COLOR : vec3(1.0, 0.64, 0.32)) * power;
+    }
+    return light;
+}
+
+float lampWarmth(vec3 light) {
+    float moon = ambient.params.y * ambient.weather.w;
+    return smoothstep(0.012, 0.105, light.r - light.b * (1.0 - 0.56 * moon));
+}
+
+vec4 rainLight(vec3 light, float flash) {
+    float warm = lampWarmth(light);
+    float energy = clamp(dot(light, LUMA) + 0.28 * warm + flash, 0.0, 1.0);
+    vec3 cool = mix(vec3(0.77, 0.87, 0.96), vec3(0.43, 0.58, 0.82), ambient.weather.w);
+    vec3 tint = mix(cool, vec3(1.0, 0.66, 0.31), warm);
+    vec3 glint = tint * (0.095 + 0.48 * energy + 0.63 * light);
+    return vec4(min(glint, vec3(1.2)) + vec3(0.72, 0.81, 1.0) * flash,
+                0.55 + 0.45 * smoothstep(0.04, 0.62, energy));
+}
+
+vec3 fallingLight(vec3 drop, vec3 localLight) {
+    if (ambient.params.y < 0.01) return classicRainLight(drop);
+    float base = terrainBaseAt(drop.xy, ambient.contact.w);
+    float height = max(0.0, drop.z - base);
+    float low = 1.0 - smoothstep(0.5, 3.2, height);
+    vec3 sky = mix(vec3(0.72, 0.76, 0.82), vec3(0.09, 0.12, 0.18), ambient.weather.w);
+    float bounce = lampWarmth(localLight);
+    vec3 light = mix(sky, localLight, 0.52 + 0.48 * max(low, bounce));
+    if (low <= 0.0) return light;
+    vec2 foot = sceneOf(vec3(drop.xy, base)) * ambient.view.z + ambient.view.xy;
+    if (all(greaterThanEqual(foot, vec2(0.0))) && all(lessThan(foot, ambient.extent.xy))
+        && texelFetch(depthMap, ivec2(foot), 0).r >= 1.0) {
+        float scale = ambient.extent.w;
+        vec2 shift = mod(floor(ambient.view.xy + 0.5), scale);
+        ivec2 uv = clamp(ivec2((foot - shift) / scale), ivec2(0), textureSize(ambientMap, 0) - 1);
+        vec3 below = texelFetch(ambientMap, uv, 0).rgb * 2.0;
+        light = mix(light, below, low * mix(0.64, 0.12, bounce));
+    }
+    return light;
+}
+
 // Sparse animated rain droplets dripping from visible outer rooftop eaves (in lot-anchored drip columns).
 vec4 rooftopEaveDroplets(vec2 pixel, vec2 q, float scale, float time, float dripDrive, vec3 localLight, float flash) {
     float zoomFade = smoothstep(0.45, 0.90, scale);
@@ -222,7 +292,7 @@ vec4 rooftopEaveDroplets(vec2 pixel, vec2 q, float scale, float time, float drip
     float spoutSeed = hash12(vec2(colId, eaveBucket + 19.3));
     if (spoutSeed > 0.32 + 0.38 * dripDrive) return vec4(0.0);
 
-    float period = mix(3.2, 1.45, dripDrive) * (0.72 + 0.65 * hash12(vec2(colId + 11.7, eaveBucket + 71.1)));
+    float period = 1.85 * (0.72 + 0.65 * hash12(vec2(colId + 11.7, eaveBucket + 71.1)));
     float phaseOff = hash12(vec2(colId + 37.1, eaveBucket + 5.9));
     float phase = fract(time / period + phaseOff);
 
@@ -258,8 +328,6 @@ vec4 rooftopEaveDroplets(vec2 pixel, vec2 q, float scale, float time, float drip
     float body = (1.0 - smoothstep(1.0 - aa, 1.0 + aa, d)) * fade * zoomFade;
     if (body <= 0.005) return vec4(0.0);
 
-    // Translucent clear-water shading: soft wispy upper tail concentrating into a glistening lower meniscus
-    // (matches falling rainStreakCol translucency — ~0.24..0.34 peak alpha, never opaque milky white).
     float tailGrad = hanging ? mix(0.55, 1.0, smoothstep(-0.85, 0.55, vPos))
                              : smoothstep(-1.0, 0.45, vPos);
     float coreGrad = 1.0 - smoothstep(0.15, 0.98, d);
@@ -267,215 +335,122 @@ vec4 rooftopEaveDroplets(vec2 pixel, vec2 q, float scale, float time, float drip
     float glint = exp(-dot(glintPos, glintPos) * 2.4) * body;
     float rim = smoothstep(0.55, 0.98, d) * body;
 
-    float nightDim = mix(1.0, 0.50, ambient.weather.w);
-    vec3 dripShade = ambient.params.y < 0.01
-        ? vec3(nightDim)
-        : mix(vec3(0.58 * nightDim), clamp(localLight, vec3(0.35), vec3(1.75)), 0.72) + vec3(0.50, 0.56, 0.68) * flash;
+    vec3 drop = lotPoint(q, keyDrop, false, ambient.frame.xy);
+    vec4 dripShade = rainLight(fallingLight(drop, localLight), flash);
     float streakCover = body * tailGrad * (0.14 + 0.10 * dripDrive) * (0.65 + 0.35 * coreGrad);
     float glintCover = glint * (0.14 + 0.08 * dripDrive);
     float darkRim = rim * (0.08 + 0.04 * dripDrive);
 
-    vec3 waterCol = vec3(0.66, 0.74, 0.84) * dripShade;
-    vec3 glintCol = vec3(0.80, 0.86, 0.94) * dripShade;
+    vec3 waterCol = vec3(0.66, 0.74, 0.84) * dripShade.rgb;
+    vec3 glintCol = vec3(0.80, 0.86, 0.94) * dripShade.rgb;
     vec3 premulRgb = waterCol * streakCover + glintCol * glintCover;
     float outAlpha = clamp(streakCover + glintCover + darkRim, 0.0, 0.38);
-    return vec4(premulRgb, outAlpha);
+    return vec4(premulRgb, outAlpha) * dripShade.a;
 }
 
-// World-space depth-sliced isometric rain curtains occluded strictly behind foreground surfaces (roofs, walls, trees, hills)
-// and lit by actual scene illumination (sunlight, shadows, warm porch lamps, lit windows, and lightning).
-vec4 worldRainCurtains(vec2 pixel, vec2 q, float scale, float time, float rain, vec4 surfPos, vec3 localLight, float flash) {
-    if (rain <= 0.005 || surfPos.w >= 0.75 || ambient.sunLot.w <= 0.0) return vec4(0.0);
-    vec3 surf = lotPoint(surfPos.xy, surfPos.z, surfPos.w > 0.25, ambient.frame.xy);
-    float surfD = surf.x + surf.y;
-    float u = (q.x - ambient.frame.x) / 32.0;
-    float localY = q.y - ambient.frame.y;
-    float windSlope = clamp(ambient.tone.y * 0.42 + 0.08, -0.35, 0.35);
-
-    const float SLICE_STEP = 1.65;
-    float baseSlice = floor(surfD / SLICE_STEP) + 1.0;
-    float streakAcc = 0.0;
-    float glintAcc = 0.0;
-
-    for (int slice = 0; slice < 8; slice++) {
-        float sliceId = baseSlice + float(slice);
-        float Dk = sliceId * SLICE_STEP;
-        float dDepth = Dk - surfD;
-        float sliceFade = smoothstep(0.0, 0.18, dDepth) * (1.0 - smoothstep(6.0 * SLICE_STEP, 7.9 * SLICE_STEP, dDepth));
-        if (sliceFade <= 0.005) continue;
-
-        float h = (16.0 * Dk - localY) / 40.0;
-        float colCoord = (u + windSlope * h) * 2.6 + hash12(vec2(sliceId, 13.7)) * 7.31;
-        float colId = floor(colCoord);
-        float r = hash12(vec2(colId, sliceId * 19.3 + 3.1));
-        float center = 0.18 + 0.64 * hash12(vec2(colId, sliceId * 41.7 + 9.2));
-        float dxPx = abs(fract(colCoord) - center) * (32.0 / 2.6);
-        if (dxPx > 1.8 / max(scale, 0.45) + 0.55) continue;
-
-        float speed = 13.5 + 5.5 * r + 3.5 * rain;
-        float period = mix(4.4, 2.7, rain) * (0.82 + 0.36 * r);
-        float v = (h + time * speed) / period + r * 11.73;
-        float dropId = floor(v);
-        float along = fract(v);
-        float activeProb = mix(0.32, 0.65, rain);
-        if (hash12(vec2(colId + sliceId * 37.0, dropId * 1.7 + 5.3)) > activeProb) continue;
-
-        float streakFrac = (0.36 + 0.26 * r) / period;
-        if (along > streakFrac) continue;
-
-        float tAlong = along / streakFrac;
-        float halfW = mix(0.46, 0.16, tAlong) / max(scale, 0.50);
-        float aa = 0.44 / max(scale, 0.50);
-        float acrossMask = 1.0 - smoothstep(max(0.0, halfW - aa), halfW + aa, dxPx);
-        if (acrossMask <= 0.005) continue;
-
-        vec3 dropPos = vec3(0.5 * (Dk + u), 0.5 * (Dk - u), h);
-        float dropExp = architecturalExposure(dropPos);
-        if (dropExp <= 0.05) continue;
-
-        float tailProfile = smoothstep(0.0, 0.09, tAlong) * pow(1.0 - smoothstep(0.09, 1.0, tAlong), 1.65);
-        float headGlint = exp(-pow((tAlong - 0.13) / 0.14, 2.0)) * 0.52;
-        float depthWeight = mix(1.0, 0.62, clamp(dDepth / (7.5 * SLICE_STEP), 0.0, 1.0));
-        float w = acrossMask * (tailProfile + headGlint) * sliceFade * dropExp * depthWeight * (0.75 + 0.35 * r);
-        streakAcc += w;
-        glintAcc += w * headGlint;
-    }
-
-    if (streakAcc <= 0.002) return vec4(0.0);
-    float snowBg = ambient.season.x > 1.5 ? smoothstep(0.02, 0.35, ambient.season.y) : 0.0;
-    float daySnow = snowBg * (1.0 - ambient.weather.w);
-    vec3 baseTint = mix(vec3(0.72, 0.78, 0.86), vec3(0.38, 0.44, 0.56), ambient.weather.w);
-    baseTint = mix(baseTint, vec3(0.16, 0.24, 0.38), daySnow);
-    vec3 litTint = baseTint * mix(vec3(0.68), clamp(localLight, vec3(0.46), vec3(1.80)), 0.70)
-                 + vec3(0.60, 0.66, 0.76) * flash;
-    float cover = clamp(streakAcc * mix(0.18, 0.28, rain) * mix(1.0, 2.4, daySnow), 0.0, mix(0.34, 0.58, daySnow));
-    float glintScale = mix(0.16, 0.0, daySnow);
-    vec3 rgb = litTint * cover + (litTint * 1.30) * clamp(glintAcc * glintScale, 0.0, 0.14);
-    return vec4(rgb, cover);
-}
-
-// World-anchored raindrop impact rings and micro-splash crowns on exposed outdoor ground and roof shingles.
-vec4 surfaceRainSplashes(vec2 pixel, float scale, float time, float rain, vec4 surfPos, vec3 localLight, float flash) {
-    float zoomFade = smoothstep(0.22, 0.48, scale);
-    if (zoomFade <= 0.01 || rain <= 0.04 || surfPos.w >= 0.75 || ambient.sunLot.w <= 0.0) return vec4(0.0);
-
-    bool isGround = surfPos.w > 0.25;
-    vec3 surf = lotPoint(surfPos.xy, surfPos.z, isGround, ambient.frame.xy);
-    if (!isGround) {
-        if (surf.z - terrainBaseAt(surf.xy, surf.z) <= STORY_HEIGHT + 0.05) return vec4(0.0);
-        if (architecturalExposure(surf + vec3(0.0, 0.0, 0.45)) <= 0.5) return vec4(0.0);
-    }
-
-    float splashAcc = 0.0;
-    bool verifiedRoof = false;
-    for (int layer = 0; layer < 2; layer++) {
-        float gridScale = layer == 0 ? 2.4 : 3.8;
-        float seedOffset = float(layer) * 53.7;
-        vec2 g = surf.xy * gridScale + float(layer) * vec2(0.37, 0.71);
-        vec2 cid = floor(g);
-        float hProb = hash12(cid + seedOffset + 3.1);
-        if (hProb > rain * (layer == 0 ? 0.65 : 0.45)) continue;
-
-        float hTime = hash12(cid + seedOffset + 19.3);
-        float age = fract(time * (2.3 + 1.4 * rain + 0.5 * float(layer)) + hTime);
-        const float SPLASH_LIFE = 0.26;
-        if (age >= SPLASH_LIFE) continue;
-
-        float t = age / SPLASH_LIFE;
-        vec2 dropCenter = cid + 0.22 + 0.56 * vec2(hash12(cid + seedOffset + 7.9), hash12(cid + seedOffset + 31.4));
-        vec2 delta = g - dropCenter;
-
-        float rDist = length(delta);
-        float ringR = mix(0.03, 0.16, t);
-        float ringW = (0.044 * gridScale / 2.4) / max(scale, 0.50);
-        float ring = (1.0 - smoothstep(0.0, ringW, abs(rDist - ringR))) * pow(1.0 - t, 1.5) * 0.72;
-
-        float sx = (delta.x - delta.y) * 0.7071068;
-        float sy = -(delta.x + delta.y) * 0.7071068;
-        float hop = sin(t * 3.14159265) * 0.16;
-        float spread = 0.08 * t;
-        float dotR = (0.048 * gridScale / 2.4) / max(scale, 0.50);
-        float d1 = length(vec2((sx - spread) * 2.0, sy - hop));
-        float d2 = length(vec2((sx + spread) * 2.0, sy - hop));
-        float d0 = length(vec2(sx * 2.0, sy - hop * 0.45));
-        float crown = (1.0 - smoothstep(dotR * 0.35, dotR, min(d0, min(d1, d2)))) * (1.0 - t);
-
-        float s = ring + crown;
-        if (s > 0.005) {
-            if (!isGround && !verifiedRoof) {
-                float roofKey = 0.0;
-                if (!isExposedRoofAt(pixel, scale, roofKey)) return vec4(0.0);
-                verifiedRoof = true;
-            }
-            splashAcc += s * (layer == 0 ? 1.0 : 0.75);
-        }
-    }
-
-    if (splashAcc <= 0.002) return vec4(0.0);
-    float snowBg = ambient.season.x > 1.5 ? smoothstep(0.02, 0.35, ambient.season.y) : 0.0;
-    float daySnow = snowBg * (1.0 - ambient.weather.w);
-    vec3 splashBase = mix(vec3(0.78, 0.84, 0.92), vec3(0.44, 0.50, 0.62), ambient.weather.w);
-    splashBase = mix(splashBase, vec3(0.18, 0.26, 0.40), daySnow);
-    vec3 splashTint = splashBase
-                    * mix(vec3(0.65), clamp(localLight, vec3(0.44), vec3(1.70)), 0.68)
-                    + vec3(0.60, 0.66, 0.76) * flash;
-    float alpha = clamp(splashAcc * 0.28 * zoomFade * mix(1.0, 2.1, daySnow), 0.0, mix(0.30, 0.52, daySnow));
-    return vec4(splashTint * alpha, alpha);
-}
-
-vec4 wetGroundRipples(float scale, float time, float rain, float water, vec4 surfPos, vec3 localLight, float flash) {
-    float zoomFade = smoothstep(0.20, 0.45, scale);
-    if (zoomFade <= 0.01 || rain <= 0.02 || surfPos.w <= 0.25 || surfPos.w >= 0.75 || ambient.sunLot.w <= 0.0 || ambient.season.x > 1.5)
+vec4 rainMist(vec2 pixel, vec3 point, float rain, float time, vec3 light) {
+    if (ambient.sunLot.w <= 0.0 || (ambient.params.y > 0.5 && ambient.clouds.y < 0.5))
         return vec4(0.0);
-
-    float wetMask = ambient.params.y < 0.01 ? clamp(ambient.weather.y, 0.0, 1.0) : water;
-    if (wetMask <= 0.02) return vec4(0.0);
-
-    vec3 surf = lotPoint(surfPos.xy, surfPos.z, true, ambient.frame.xy);
-    float wetStrength = smoothstep(0.02, 0.45, wetMask);
-    float rippleAcc = 0.0;
-
-    for (int layer = 0; layer < 2; layer++) {
-        mat2 rot = layer == 0 ? mat2(0.8660254, 0.5, -0.5, 0.8660254) : mat2(0.5, -0.8660254, 0.8660254, 0.5);
-        float gridScale = layer == 0 ? 2.1 : 3.4;
-        float seed = float(layer) * 41.9;
-        vec2 g = (rot * surf.xy) * gridScale + float(layer) * vec2(17.3, 9.1);
-        vec2 cid = floor(g);
-        float prob = clamp((0.28 + 0.55 * rain) * smoothstep(0.02, 0.35, wetMask), 0.0, 0.85);
-        if (hash12(cid + seed + 3.1) > prob) continue;
-
-        float rate = 0.85 + 0.55 * rain + 0.25 * float(layer);
-        float age = fract(time * rate + hash12(cid + seed + 19.3));
-        const float LIFE = 0.78;
-        if (age >= LIFE) continue;
-
-        float t = age / LIFE;
-        vec2 drop = cid + 0.24 + 0.52 * vec2(hash12(cid + seed + 7.9), hash12(cid + seed + 31.4));
-        float dist = length(g - drop);
-
-        float ringW = (0.032 * gridScale / 2.1) / max(scale, 0.55);
-        float r1 = mix(0.02, 0.34, pow(t, 0.78));
-        float w1 = (1.0 - smoothstep(0.0, ringW, abs(dist - r1))) * smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.35);
-        float t2 = clamp((t - 0.16) / 0.84, 0.0, 1.0);
-        float r2 = mix(0.02, 0.23, pow(t2, 0.80));
-        float w2 = t > 0.16 ? (1.0 - smoothstep(0.0, ringW * 0.85, abs(dist - r2))) * smoothstep(0.0, 0.10, t2) * pow(1.0 - t2, 1.45) * 0.55 : 0.0;
-        rippleAcc += (w1 + w2) * (layer == 0 ? 1.0 : 0.78);
-    }
-
-    if (rippleAcc <= 0.002) return vec4(0.0);
-    vec3 rippleTint = mix(vec3(0.76, 0.84, 0.94), vec3(0.46, 0.54, 0.68), ambient.weather.w)
-                    * mix(vec3(0.72), clamp(localLight, vec3(0.48), vec3(1.75)), 0.65)
-                    + vec3(0.55, 0.62, 0.75) * flash;
-    float alpha = clamp(rippleAcc * (0.28 + 0.18 * wetStrength) * wetStrength * zoomFade, 0.0, 0.42);
-    return vec4(rippleTint * alpha, alpha);
+    float rise = max(0.0, point.z - ambient.contact.w);
+    float distance = (0.65 * ambient.extent.y - pixel.y) / ambient.view.z - 40.0 * rise;
+    float farSide = smoothstep(0.0, 620.0, distance);
+    float density = smoothstep(0.10, 0.95, rain) * (0.004 + 0.047 * farSide);
+    if (density < 0.0005) return vec4(0.0);
+    vec2 field = lotSource(point.xy) * vec2(0.105, 0.15) - time * vec2(0.024, 0.011);
+    float veil = density * (0.40 + 0.60 * valueNoise(field)) * (1.0 - 0.65 * lampWarmth(light));
+    vec3 mist = mix(vec3(0.40, 0.51, 0.60), vec3(0.045, 0.066, 0.102), ambient.weather.w);
+    return vec4(mist, 1.0) * veil;
 }
 
-vec2 lotFromCamera(vec2 camera) {
-    vec2 size = ambient.drift.zw;
-    int orientation = int(ambient.clouds.z + 0.5);
-    return orientation == 1 ? vec2(camera.y, size.y - camera.x)
-         : orientation == 2 ? size - camera
-         : orientation == 3 ? vec2(size.x - camera.y, camera.x) : camera;
+float rainSurface(vec2 camera, float fallback, bool hideCovered) {
+    vec2 source = lotSource(camera);
+    if (any(lessThan(source, vec2(0.0))) || any(greaterThanEqual(source, ambient.drift.zw))) return fallback;
+    ivec2 size = textureSize(overheadMap, 0);
+    bool extended = size.y >= 2 * size.x && size.x > 1;
+    if (extended) size.y /= 2;
+    ivec2 at = min(ivec2(source * vec2(size) / ambient.drift.zw), size - 1);
+    ivec4 data = ivec4(texelFetch(overheadMap, at, 0) * 255.0 + 0.5);
+    if (data.a == 0) return fallback;
+    float base = float(data.g * 256 + data.b - 32768) / 256.0;
+    if (hideCovered && (data.r & 1) != 0) return 1e5;
+    float top = float(max(0, data.a - 2)) / (extended ? 4.0 : 8.0);
+    if ((data.r & (1 | 32)) != 0) top = max(top, STORY_HEIGHT);
+    return base + top;
+}
+
+vec4 fallingRain(vec2 pixel, float scale, float time, float rain, vec4 surfPos, vec3 localLight, float flash) {
+    if (rain <= 0.005 || surfPos.w >= 0.75 || ambient.sunLot.w <= 0.0) return vec4(0.0);
+    vec2 scene = surfPos.xy - ambient.frame.xy;
+    bool terrain = surfPos.w > 0.25;
+    float groundD = surfPos.z;
+    if (!terrain) {
+        float ground = texelFetch(groundMap, ivec2(pixel), 0).r;
+        groundD = ground < 1.0 ? (0.62 - ground) / 0.003 + ambient.view.w
+                               : (scene.y + 40.0 * ambient.contact.w) / 16.0;
+    }
+    float groundZ = (16.0 * groundD - scene.y) / 40.0;
+    float wind = clamp(0.16 + ambient.tone.y, -0.42, 0.42);
+    const int layers = 5;
+    const float maxHeight = 2.6 * STORY_HEIGHT;
+    const float spacing = maxHeight * 40.0 / (16.0 * float(layers));
+    const float laneWidth = 13.33;
+    float first = floor(groundD / spacing) + 1.0;
+    float coverage = 0.0;
+    float strongest = 0.0;
+    vec3 head = vec3(0.0);
+    for (int i = 0; i < layers; i++) {
+        float plane = first + float(i);
+        float depth = plane * spacing;
+        float height = (16.0 * depth - scene.y) / 40.0;
+        if (!terrain && depth + 0.8 * height <= surfPos.z) continue;
+        float layer = hash12(vec2(plane, 3.4));
+        float slope = wind * (0.78 + 0.44 * layer);
+        float lane = (scene.x + slope * height * 40.0) / laneWidth + layer * 9.7;
+        vec2 column = vec2(floor(lane), plane);
+        float rate = 6.6 + 3.4 * hash12(column + 7.3);
+        float cycle = (height + time * rate) * 0.25 + hash12(column + 32.7);
+        float trail = fract(cycle) * 4.0;
+        if (trail > 0.98) continue;
+        vec2 event = column + vec2(floor(cycle), -floor(cycle) * 0.73);
+        trail -= 0.52 * hash12(event + 1.3);
+        float size = hash12(event + 19.7);
+        float span = 0.20 + 0.25 * size;
+        if (trail < 0.0 || trail >= span) continue;
+        float density = smoothstep(0.0, 0.14, 0.15 + 0.88 * rain - hash12(event + 34.8));
+        if (density <= 0.0) continue;
+        float t = trail / span;
+        float dx = (fract(lane) - 0.12 - 0.76 * hash12(event + 9.1)) * laneWidth;
+        float radius = (0.36 + 0.23 * size) * (1.0 - 0.56 * t) * sqrt(scale);
+        float line = 1.0 - smoothstep(max(0.0, radius - 0.60), radius + 0.60, abs(dx) * scale);
+        if (line <= 0.005) continue;
+        float u = (scene.x - dx + slope * trail * 40.0) / 32.0;
+        vec3 drop = vec3(0.5 * (depth + u), 0.5 * (depth - u), height - trail);
+        float clearance = drop.z - rainSurface(drop.xy, groundZ, ambient.params.z < 0.5);
+        if (clearance <= 0.0) continue;
+        // A windblown drop that crossed an eave cannot emerge below it.
+        for (int story = 1; story <= int(maxHeight / STORY_HEIGHT); story++) {
+            float eave = groundZ + float(story) * STORY_HEIGHT;
+            if (drop.z >= eave) continue;
+            vec2 upstream = drop.xy - vec2(1.0, -1.0) * (slope * (40.0 / 64.0) * (eave - drop.z));
+            if (rainSurface(upstream, groundZ, false) >= eave - 0.06) clearance = 0.0;
+        }
+        float visibility = smoothstep(0.0, 0.10, clearance)
+                         * (1.0 - smoothstep(STORY_HEIGHT, maxHeight, height - groundZ));
+        float taper = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.08, 1.0, t));
+        float glint = 1.0 - smoothstep(0.0, 0.19, abs(t - 0.19));
+        float weight = line * (taper + 0.34 * glint) * visibility * density * (0.50 + 0.50 * size);
+        if (weight > strongest) {
+            head = drop;
+            strongest = weight;
+        }
+        coverage += weight;
+    }
+    if (coverage <= 0.002) return vec4(0.0);
+    vec4 lit = rainLight(fallingLight(head, localLight), flash);
+    float snow = ambient.season.x > 1.5 ? smoothstep(0.02, 0.35, ambient.season.y) * (1.0 - ambient.weather.w) : 0.0;
+    vec3 tint = mix(lit.rgb, vec3(0.16, 0.24, 0.38), snow);
+    float alpha = min(coverage * mix(0.23, 0.32, rain) * lit.a * smoothstep(0.0, 0.10, rain), 0.42);
+    return vec4(tint, mix(0.78, 1.0, snow)) * alpha;
 }
 
 vec2 cameraFromLot(vec2 lot) {
@@ -484,6 +459,76 @@ vec2 cameraFromLot(vec2 lot) {
     return orientation == 1 ? vec2(size.y - lot.y, lot.x)
          : orientation == 2 ? size - lot
          : orientation == 3 ? vec2(lot.y, size.x - lot.x) : lot;
+}
+
+float pooledWater(vec3 surf, float water) {
+    ivec2 tile = ivec2(floor(surf.xy + ambient.frame.w));
+    if ((maskCatAt(tile, 2, 0) & 0xB0) != 0x10) return 0.0;
+    return ambient.params.y > 0.5 ? water : smoothstep(0.12, 0.85, ambient.weather.y);
+}
+
+vec4 rainImpacts(vec2 pixel, float scale, float time, float rain, float water, vec4 surfPos, vec3 localLight, float flash) {
+    float zoomFade = smoothstep(0.28, 1.45, scale);
+    if (zoomFade <= 0.01 || rain <= 0.02 || surfPos.w >= 0.75 || ambient.sunLot.w <= 0.0) return vec4(0.0);
+    bool ground = surfPos.w > 0.25;
+    vec3 surf = lotPoint(surfPos.xy, surfPos.z, ground, ambient.frame.xy);
+    if (!ground && surf.z - terrainBaseAt(surf.xy, surf.z) <= STORY_HEIGHT + 0.05) return vec4(0.0);
+    float pool = ground ? pooledWater(surf, water) : 0.0;
+    vec2 lot = lotSource(surf.xy);
+    float splash = 0.0;
+    float ripple = 0.0;
+    float trough = 0.0;
+    for (int layer = 0; layer < 2; layer++) {
+        float frequency = layer == 0 ? 1.32 : 2.15;
+        vec2 g = lot * frequency + float(layer) * vec2(17.3, 9.1);
+        vec2 cell = floor(g);
+        float seed = hash12(cell + 37.5 * float(layer));
+        float phase = time * (1.12 + 0.67 * seed) + seed * 23.7;
+        vec2 event = cell + vec2(floor(phase), 41.9 * float(layer));
+        if (hash12(event + 3.1) > rain * (0.28 + 0.34 * pool)) continue;
+        float t = fract(phase);
+        if (t > 0.26 && pool < 0.08) continue;
+        vec2 d = fract(g) - 0.33 - 0.34 * vec2(hash12(event + 7.9), hash12(event + 31.4));
+        float r = length(d);
+        if (r > 0.33) continue;
+        vec2 view = cameraFromLot(d) - cameraFromLot(vec2(0.0));
+        vec2 iso = vec2(view.x - view.y, view.x + view.y) * 0.707107;
+        float aa = frequency / (32.0 * scale);
+        float lean = 2.0 * hash12(event + 56.4) - 1.0;
+        if (t < 0.26) {
+            float hop = t / 0.26;
+            float lift = (0.25 + 0.15 * seed) * hop * (1.0 - hop);
+            vec2 spray = vec2(iso.x - lean * 0.11 * hop, 0.5 * iso.y + lift);
+            spray.x += lean * spray.y * 0.5;
+            spray.y *= 0.56 + 0.44 * hop;
+            float width = 0.012 * frequency + 0.46 * aa;
+            splash += (1.0 - smoothstep(0.0, width, length(spray))) * (1.0 - hop);
+        }
+        if (pool < 0.08) continue;
+        float radius = (0.22 + 0.08 * seed) * (1.0 - (1.0 - t) * (1.0 - t));
+        vec2 dir = iso / max(r, 0.001);
+        float width = max(0.014 * frequency, aa * (0.76 + 0.64 * abs(dir.y)));
+        float rim = 1.0 - smoothstep(0.0, width, abs(r - radius));
+        float facing = dot(dir, normalize(vec2(lean * 0.95, 1.0)));
+        float arc = smoothstep(0.39, 0.97, abs(facing));
+        float fade = smoothstep(0.02, 0.18, t) * (1.0 - smoothstep(0.18, 0.92, t));
+        float glint = arc * fade * mix(0.27, 1.0, smoothstep(-0.2, 0.2, facing));
+        ripple += rim * glint;
+        trough += (1.0 - smoothstep(0.0, width, abs(r - radius + width))) * glint;
+    }
+    float strength = (0.25 * splash + 0.30 * ripple * pool) * zoomFade;
+    float shade = 0.12 * trough * pool * zoomFade;
+    if (strength + shade < 0.002) return vec4(0.0);
+    if (!ground) {
+        float roofKey;
+        if (!isExposedRoofAt(pixel, scale, roofKey)) return vec4(0.0);
+    }
+    vec3 light = ambient.params.y < 0.01 ? classicRainLight(surf) : localLight;
+    vec4 lit = rainLight(light, flash);
+    float snow = ambient.season.x > 1.5 ? smoothstep(0.02, 0.35, ambient.season.y) * (1.0 - ambient.weather.w) : 0.0;
+    vec3 tint = mix(lit.rgb, vec3(0.18, 0.26, 0.40), snow);
+    float alpha = min(strength * lit.a * (1.0 + snow), 0.48);
+    return vec4(tint * alpha, alpha + shade * (1.0 - alpha));
 }
 
 // Keep synchronized with season.frag fallenLeafColorSrgb.
@@ -533,7 +578,7 @@ vec4 treeFallingLeaves(vec2 q, float scale, float time, vec4 surfPos, vec3 local
     float midH = refBaseZ + 1.5;
     float midD = (localY + 40.0 * midH) / 16.0;
     vec2 midCam = vec2(0.5 * (midD + u), 0.5 * (midD - u));
-    vec2 midLot = lotFromCamera(midCam);
+    vec2 midLot = lotSource(midCam);
     vec2 lotSize = ambient.drift.zw;
 
     const float CELL = 3.0;
@@ -701,7 +746,8 @@ void main() {
 
     float ambScale = ambient.extent.w > 0.5 ? ambient.extent.w : 1.0;
     ivec2 ambLimit = textureSize(ambientMap, 0) - 1;
-    vec4 ambientSample = texelFetch(ambientMap, clamp(ivec2(floor(pixel / ambScale)), ivec2(0), ambLimit), 0);
+    vec2 shift = mod(floor(ambient.view.xy + 0.5), ambScale);
+    vec4 ambientSample = texelFetch(ambientMap, clamp(ivec2(floor((pixel - shift) / ambScale)), ivec2(0), ambLimit), 0);
     float water = 1.0 - ambientSample.a;
     vec3 localLight = ambientSample.rgb * 2.0;
     vec4 surfPos = atmosPosAt(pixel);
@@ -724,20 +770,23 @@ void main() {
     }
     vec3 flashVeil = vec3(0.92, 0.94, 1.0) * thunderFlash * (ambient.params.y < 0.01 ? 1.0 : 0.03);
 
+    float rainTime = ambient.tone.x;
     float dripDrive = (!snowing && rain > 0.02) ? rain : 0.0;
-    vec4 eaveDrip = dripDrive > 0.01 ? rooftopEaveDroplets(pixel, q, scale, time, dripDrive, localLight, thunderFlash) : vec4(0.0);
+    vec4 eaveDrip = dripDrive > 0.01 ? rooftopEaveDroplets(pixel, q, scale, rainTime, dripDrive, localLight, thunderFlash) : vec4(0.0);
 
-    float exposed = exposedAt(pixel);
+    vec3 surface = lotPoint(surfPos.xy, surfPos.z, surfPos.w > 0.25, ambient.frame.xy);
+    float exposed = surfPos.w < 0.75 ? architecturalExposure(surface) : 1.0;
+    vec4 rain3d = fallingRain(pixel, scale, rainTime, rain, surfPos, localLight, thunderFlash);
     if (exposed <= 0.01) {
-        color = eaveDrip + reflection * (1.0 - eaveDrip.a) + vec4(flashVeil, 0.0);
+        vec4 behind = rain3d + reflection * (1.0 - rain3d.a) + vec4(flashVeil, 0.0);
+        color = eaveDrip + behind * (1.0 - eaveDrip.a);
         return;
     }
     vec4 rainCol = vec4(0.0);
     if (rain > 0.0) {
-        vec4 rain3d = worldRainCurtains(pixel, q, scale, time, rain, surfPos, localLight, thunderFlash);
-        vec4 splashes = surfaceRainSplashes(pixel, scale, time, rain, surfPos, localLight, thunderFlash);
-        vec4 ripples = wetGroundRipples(scale, time, rain, water, surfPos, localLight, thunderFlash);
-        vec4 groundFx = splashes + ripples * (1.0 - splashes.a);
+        vec4 mist = surfPos.w < 0.75 ? rainMist(pixel, surface, rain, rainTime, localLight) : vec4(0.0);
+        reflection = mist + reflection * (1.0 - mist.a);
+        vec4 groundFx = rainImpacts(pixel, scale, rainTime, rain, water, surfPos, localLight, thunderFlash);
         rainCol = rain3d + groundFx * (1.0 - rain3d.a);
         cover = rainCol.a;
 
@@ -746,7 +795,7 @@ void main() {
             for (int layer = 0; layer < 2; layer++) {
                 float cell = 24.0 + 12.0 * float(layer);
                 float speed = 640.0 + 220.0 * float(layer);
-                vec2 moved = q - vec2(ambient.tone.y * speed * 0.6 * time, speed * time) + float(layer) * 79.0;
+                vec2 moved = q - vec2(ambient.tone.y * speed * 0.6 * rainTime, speed * rainTime) + float(layer) * 79.0;
                 vec2 at = floor(moved / cell);
                 if (hash12(at + float(layer) * 53.0) > hail * 0.45) continue;
                 vec2 centre = (at + 0.25 + 0.5 * vec2(hash12(at + 11.0), hash12(at + 19.0))) * cell;

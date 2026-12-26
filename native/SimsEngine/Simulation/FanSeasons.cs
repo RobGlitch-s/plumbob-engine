@@ -81,6 +81,24 @@ public sealed class FanSeasons
 
     public static bool IsSnowDrift(uint guid) => guid == 0xADAD9DF9;
 
+    public static ActionQueueSlot? JoinChoice(SimulationWorld world, XPerson host, XPerson guest)
+    {
+        if (world.FanSeasons is null || host == guest || PersonAgeCategory.IsPet(guest) ||
+            guest[PersonData.IsGhost] != 0 || guest[PersonData.IsPersonAtWorkSchool] != 0 ||
+            guest[ObjectData.Hidden] != 0 || guest[PersonData.NonInterruptible] != 0 ||
+            host.CurrentActionRecord is not { Owner: { } owner } active || owner is XPerson ||
+            world.InteractionLifecycle.InterruptRequested(host, active.Sequence) ||
+            world.ObjectById(owner.Id) != owner || guest.CurrentActionRecord?.Owner == owner) return null;
+
+        var interaction = world.EffectiveInteractions(owner)?.Interactions.FirstOrDefault(e => e.TtaIndex == active.RawDword10);
+        if (interaction is not { JoiningIndex: >= 0 } || (interaction.Flags & 2) == 0) return null;
+        for (int i = guest.ActionQueueCurrent; i < guest.ActionQueueEnd; i++)
+            if (guest.ActionQueue[i & 7].Owner == owner) return null;
+
+        return InteractionMenus.Read(world, guest, owner).FirstOrDefault(choice =>
+            choice.RawDword10 == interaction.JoiningIndex && choice.Owner == owner && !world.IsImmediateMenuInteraction(choice));
+    }
+
     public static byte[] LevelSnowDrift(byte[] depth, byte[] alpha, int width, int height, float zoom)
     {
         const float DepthPerRow = 97.97959f / 32f;

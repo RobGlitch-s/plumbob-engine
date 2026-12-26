@@ -260,7 +260,11 @@ public sealed partial class SimulationWorld
         return (updated, overrides.Count);
     }
 
-    public byte[]? WriteSavedSimulationStateChunk() => SavedSimulationState?.WriteChunkData(ObjectManagerRandomState, Globals);
+    public byte[]? WriteSavedSimulationStateChunk()
+    {
+        var state = FanSeasons is null ? SavedSimulationState : SavedSimulationState?.WithExtendedGlobals(Globals);
+        return state?.WriteChunkData(ObjectManagerRandomState, Globals);
+    }
 
     public IffFile WriteSavedSimulationStateTo(IffFile lot)
     {

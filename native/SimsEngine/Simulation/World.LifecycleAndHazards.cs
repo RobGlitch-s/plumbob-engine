@@ -262,7 +262,7 @@ public sealed partial class SimulationWorld
     public int? ObjectValueGlobalWord9C { get; set; }
     public int? ObjectValueGlobalWordA0 { get; set; }
     public int? ObjectValueGlobalWordA4 { get; set; }
-    public short[] CheckTreeAds { get; set; } = [];
+    public short[] CheckTreeAds { get; set; } = new short[48];
     public List<StateClassEntry> StateClasses { get; } = [];
     public Dictionary<(byte Source, bool Child, int Index), AvatarAnimationClip> AvatarAnimationTable { get; } = [];
     public Dictionary<(uint ObjectGuid, int Index), AvatarAnimationClip> CustomWalkAvatarAnimationTable { get; } = [];

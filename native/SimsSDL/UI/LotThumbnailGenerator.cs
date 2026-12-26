@@ -453,7 +453,7 @@ internal sealed partial class LotThumbnailGenerator : IDisposable
                     if (_disposed || isCancelled?.Invoke() == true)
                         return;
 
-                    (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath, _gpu);
+                    (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath);
                     float minGx;
                     float maxGx;
                     float maxGy;

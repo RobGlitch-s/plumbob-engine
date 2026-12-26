@@ -31,12 +31,38 @@ float fetchDepth(thread const int2& dims, thread const int2& c, texture2d<float>
 }
 
 static inline __attribute__((always_inline))
-float4 highlighted(thread const float4& c)
+float4 highlighted(thread const float4& c, texture2d<float> surfaceMask, sampler surfaceMaskSmplr, thread float4& gl_FragCoord, texture2d<float> surfaceColor, sampler surfaceColorSmplr)
 {
     float3 lit = c.xyz / float3(fast::max(c.w, 9.9999997473787516355514526367188e-05));
+    float alpha = c.w;
+    if (int2(surfaceMask.get_width(), surfaceMask.get_height()).x > 1)
+    {
+        int2 pixel = int2(gl_FragCoord.xy);
+        float4 mask = surfaceMask.read(uint2(pixel), 0);
+        if (mask.z > 0.5)
+        {
+            discard_fragment();
+        }
+        bool _136 = mask.z < 0.0;
+        bool _143;
+        if (!_136)
+        {
+            _143 = mask.x > 0.5;
+        }
+        else
+        {
+            _143 = _136;
+        }
+        if (_143)
+        {
+            lit = surfaceColor.read(uint2(pixel), 0).xyz;
+            alpha *= mix(0.119999997317790985107421875, 1.0, smoothstep(0.0199999995529651641845703125, 0.180000007152557373046875, mask.y));
+            alpha *= (1.0 - (0.62000000476837158203125 * smoothstep(0.0500000007450580596923828125, 0.800000011920928955078125, -mask.z)));
+        }
+    }
     float3 srgb = mix(lit * 12.9200000762939453125, (powr(fast::max(lit, float3(0.0)), float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), step(float3(0.003130800090730190277099609375), lit));
     srgb = fast::clamp(srgb + float3(0.0900000035762786865234375), float3(0.0), float3(1.0));
-    return float4(powr((srgb + float3(0.054999999701976776123046875)) / float3(1.05499994754791259765625), float3(2.400000095367431640625)) * c.w, c.w);
+    return float4(powr((srgb + float3(0.054999999701976776123046875)) / float3(1.05499994754791259765625), float3(2.400000095367431640625)) * alpha, alpha);
 }
 
 static inline __attribute__((always_inline))
@@ -69,17 +95,17 @@ bool shouldBevelCorner(thread const float4& K, thread const float4& A, thread co
     float4 param_5 = B;
     float dKB = colorDist(param_4, param_5);
     float minDK = fast::min(dKA, dKB);
-    bool _249 = dAB >= 0.2199999988079071044921875;
-    bool _258;
-    if (!_249)
+    bool _315 = dAB >= 0.2199999988079071044921875;
+    bool _324;
+    if (!_315)
     {
-        _258 = (dAB * 2.0) >= minDK;
+        _324 = (dAB * 2.0) >= minDK;
     }
     else
     {
-        _258 = _249;
+        _324 = _315;
     }
-    if (_258 || (minDK <= 0.07999999821186065673828125))
+    if (_324 || (minDK <= 0.07999999821186065673828125))
     {
         return false;
     }
@@ -93,17 +119,17 @@ bool shouldBevelCorner(thread const float4& K, thread const float4& A, thread co
     {
         return true;
     }
-    bool _293 = M.w > (K.w + 0.25);
-    bool _302;
-    if (_293)
+    bool _359 = M.w > (K.w + 0.25);
+    bool _368;
+    if (_359)
     {
-        _302 = O.w < (M.w - 0.25);
+        _368 = O.w < (M.w - 0.25);
     }
     else
     {
-        _302 = _293;
+        _368 = _359;
     }
-    if (_302)
+    if (_368)
     {
         return true;
     }
@@ -120,17 +146,17 @@ bool shouldBevelCorner(thread const float4& K, thread const float4& A, thread co
         float4 param_16 = K;
         float4 param_17 = S2;
         float dKS = fast::min(colorDist(param_14, param_15), colorDist(param_16, param_17));
-        bool _340 = dKS < 0.23999999463558197021484375;
-        bool _348;
-        if (_340)
+        bool _406 = dKS < 0.23999999463558197021484375;
+        bool _414;
+        if (_406)
         {
-            _348 = (dKS * 1.7999999523162841796875) < minDK;
+            _414 = (dKS * 1.7999999523162841796875) < minDK;
         }
         else
         {
-            _348 = _340;
+            _414 = _406;
         }
-        return _348;
+        return _414;
     }
     return false;
 }
@@ -244,30 +270,30 @@ float4 reshapeEdge(thread const float4& shaped, thread const float4& c00, thread
     float screenSlope = (abs(field.y) * edgeFw.x) + (abs(field.z) * edgeFw.y);
     float coverage = fast::clamp(((field.x - 0.5) / fast::max(screenSlope, 9.9999997473787516355514526367188e-05)) + 0.5, 0.0, 1.0);
     float4 bilinear = mix(mix(c00, c10, float4(f.x)), mix(c01, c11, float4(f.x)), float4(f.y));
-    float4 _823;
+    float4 _885;
     if (shaped.w > 0.0199999995529651641845703125)
     {
-        _823 = shaped;
+        _885 = shaped;
     }
     else
     {
-        _823 = select(spread, bilinear, bool4(bilinear.w > 0.0199999995529651641845703125));
+        _885 = select(spread, bilinear, bool4(bilinear.w > 0.0199999995529651641845703125));
     }
-    float4 source = _823;
-    float4 _841;
+    float4 source = _885;
+    float4 _903;
     if (source.w > 9.9999997473787516355514526367188e-05)
     {
-        _841 = float4((source.xyz / float3(source.w)) * coverage, coverage);
+        _903 = float4((source.xyz / float3(source.w)) * coverage, coverage);
     }
     else
     {
-        _841 = float4(0.0);
+        _903 = float4(0.0);
     }
-    float4 rebuilt = _841;
+    float4 rebuilt = _903;
     return mix(shaped, rebuilt, float4(magnify));
 }
 
-fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[texture(0)]], texture2d<float> depthMap [[texture(1)]], sampler artSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]])
+fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> surfaceColor [[texture(2)]], texture2d<float> surfaceMask [[texture(3)]], sampler artSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler surfaceColorSmplr [[sampler(2)]], sampler surfaceMaskSmplr [[sampler(3)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
     int2 artDims = int2(art.get_width(), art.get_height());
@@ -277,25 +303,25 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
     float2 clampedUV = fast::clamp(in.inUV, halfTexel, float2(1.0) - halfTexel);
     float2 texel = clampedUV * texSize;
     float2 fw = fast::max(fwidth(texel), float2(9.9999997473787516355514526367188e-05));
-    float _903;
+    float _965;
     if (in.inDepthInterval.z < 0.0)
     {
-        _903 = -in.inDepthInterval.z;
+        _965 = -in.inDepthInterval.z;
     }
     else
     {
-        float _913;
+        float _975;
         if (in.inDepthInterval.z > 1.0)
         {
-            _913 = in.inDepthInterval.z - 1.0;
+            _975 = in.inDepthInterval.z - 1.0;
         }
         else
         {
-            _913 = in.inDepthInterval.z;
+            _975 = in.inDepthInterval.z;
         }
-        _903 = _913;
+        _965 = _975;
     }
-    float cutoff = _903;
+    float cutoff = _965;
     if (in.inDepthInterval.w < 0.5)
     {
         int2 nearest = clamp(int2(fast::clamp(in.inUV, float2(0.0), float2(1.0)) * texSize), int2(0), artDims - int2(1));
@@ -312,43 +338,44 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
         }
         if (in.inDepthInterval.w < (-0.5))
         {
-            float _980;
+            float _1042;
             if (in.inDepthInterval.z < 0.0)
             {
-                _980 = fast::min(0.5, cutoff);
+                _1042 = fast::min(0.5, cutoff);
             }
             else
             {
-                _980 = 0.0039215688593685626983642578125;
+                _1042 = 0.0039215688593685626983642578125;
             }
-            float rawLow = _980;
-            float _992;
+            float rawLow = _1042;
+            float _1054;
             if (in.inDepthInterval.z > 1.0)
             {
-                _992 = fast::min(0.5, cutoff);
+                _1054 = fast::min(0.5, cutoff);
             }
             else
             {
-                _992 = cutoff;
+                _1054 = cutoff;
             }
-            float rawHigh = _992;
-            bool _1003 = raw.w >= rawHigh;
-            bool _1011;
-            if (!_1003)
+            float rawHigh = _1054;
+            bool _1065 = raw.w >= rawHigh;
+            bool _1073;
+            if (!_1065)
             {
-                _1011 = raw.w < rawLow;
+                _1073 = raw.w < rawLow;
             }
             else
             {
-                _1011 = _1003;
+                _1073 = _1065;
             }
-            if (_1011)
+            if (_1073)
             {
                 discard_fragment();
             }
             float stepBias = fast::max(1.9999999949504854157567024230957e-06, (0.25 * abs(in.inDepthInterval.y - in.inDepthInterval.x)) / 254.0);
             float4 param_4 = raw * in.inTint;
-            out.color = highlighted(param_4);
+            float4 _1096 = highlighted(param_4, surfaceMask, surfaceMaskSmplr, gl_FragCoord, surfaceColor, surfaceColorSmplr);
+            out.color = _1096;
             out.gl_FragDepth = fast::max(0.0, fast::max(0.0, mix(in.inDepthInterval.x, in.inDepthInterval.y, (d * 255.0) / 254.0) - stepBias) - 9.9999997473787516355514526367188e-06);
             return out;
         }
@@ -356,15 +383,16 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
         {
             discard_fragment();
         }
-        float _1061 = raw.w;
-        float4 _1063 = raw;
-        float3 _1066 = _1063.xyz / float3(fast::max(_1061, 9.9999997473787516355514526367188e-05));
-        raw.x = _1066.x;
-        raw.y = _1066.y;
-        raw.z = _1066.z;
+        float _1123 = raw.w;
+        float4 _1125 = raw;
+        float3 _1128 = _1125.xyz / float3(fast::max(_1123, 9.9999997473787516355514526367188e-05));
+        raw.x = _1128.x;
+        raw.y = _1128.y;
+        raw.z = _1128.z;
         raw.w = 1.0;
         float4 param_5 = raw * in.inTint;
-        out.color = highlighted(param_5);
+        float4 _1140 = highlighted(param_5, surfaceMask, surfaceMaskSmplr, gl_FragCoord, surfaceColor, surfaceColorSmplr);
+        out.color = _1140;
         out.gl_FragDepth = fast::max(0.0, mix(in.inDepthInterval.x, in.inDepthInterval.y, (d * 255.0) / 254.0) - 9.9999997473787516355514526367188e-06);
         return out;
     }
@@ -540,50 +568,50 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
             sampled = reshapeEdge(param_62, param_63, param_64, param_65, param_66, param_67, param_68, param_69, art, artSmplr);
         }
     }
-    float _1622;
+    float _1684;
     if (minified || (maxTapA >= cutoff))
     {
-        _1622 = fast::min(cutoff, 0.4900000095367431640625);
+        _1684 = fast::min(cutoff, 0.4900000095367431640625);
     }
     else
     {
-        _1622 = cutoff;
+        _1684 = cutoff;
     }
-    float coreCutoff = _1622;
+    float coreCutoff = _1684;
     bool isEdgePass = in.inDepthInterval.w > 1.5;
     if (isEdgePass)
     {
-        float _1642;
+        float _1704;
         if (in.inDepthInterval.z < 0.0)
         {
-            _1642 = fast::min(0.5, coreCutoff);
+            _1704 = fast::min(0.5, coreCutoff);
         }
         else
         {
-            _1642 = 0.0039215688593685626983642578125;
+            _1704 = 0.0039215688593685626983642578125;
         }
-        float bandLow = _1642;
-        float _1653;
+        float bandLow = _1704;
+        float _1715;
         if (in.inDepthInterval.z > 1.0)
         {
-            _1653 = fast::min(0.5, coreCutoff);
+            _1715 = fast::min(0.5, coreCutoff);
         }
         else
         {
-            _1653 = coreCutoff;
+            _1715 = coreCutoff;
         }
-        float bandHigh = _1653;
-        bool _1664 = sampled.w >= bandHigh;
-        bool _1672;
-        if (!_1664)
+        float bandHigh = _1715;
+        bool _1726 = sampled.w >= bandHigh;
+        bool _1734;
+        if (!_1726)
         {
-            _1672 = sampled.w < bandLow;
+            _1734 = sampled.w < bandLow;
         }
         else
         {
-            _1672 = _1664;
+            _1734 = _1726;
         }
-        if (_1672)
+        if (_1734)
         {
             discard_fragment();
         }
@@ -611,17 +639,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
     float minValidD = 2.0;
     float maxValidD = -1.0;
     float minCoreD = 2.0;
-    bool _1727 = d00 < 1.0;
-    bool _1733;
-    if (_1727)
+    bool _1789 = d00 < 1.0;
+    bool _1795;
+    if (_1789)
     {
-        _1733 = c00.w > 0.0;
+        _1795 = c00.w > 0.0;
     }
     else
     {
-        _1733 = _1727;
+        _1795 = _1789;
     }
-    if (_1733)
+    if (_1795)
     {
         minValidD = fast::min(minValidD, d00);
         maxValidD = fast::max(maxValidD, d00);
@@ -630,17 +658,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
             minCoreD = fast::min(minCoreD, d00);
         }
     }
-    bool _1751 = d10 < 1.0;
-    bool _1757;
-    if (_1751)
+    bool _1813 = d10 < 1.0;
+    bool _1819;
+    if (_1813)
     {
-        _1757 = c10.w > 0.0;
+        _1819 = c10.w > 0.0;
     }
     else
     {
-        _1757 = _1751;
+        _1819 = _1813;
     }
-    if (_1757)
+    if (_1819)
     {
         minValidD = fast::min(minValidD, d10);
         maxValidD = fast::max(maxValidD, d10);
@@ -649,17 +677,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
             minCoreD = fast::min(minCoreD, d10);
         }
     }
-    bool _1775 = d01 < 1.0;
-    bool _1781;
-    if (_1775)
+    bool _1837 = d01 < 1.0;
+    bool _1843;
+    if (_1837)
     {
-        _1781 = c01.w > 0.0;
+        _1843 = c01.w > 0.0;
     }
     else
     {
-        _1781 = _1775;
+        _1843 = _1837;
     }
-    if (_1781)
+    if (_1843)
     {
         minValidD = fast::min(minValidD, d01);
         maxValidD = fast::max(maxValidD, d01);
@@ -668,17 +696,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
             minCoreD = fast::min(minCoreD, d01);
         }
     }
-    bool _1799 = d11 < 1.0;
-    bool _1805;
-    if (_1799)
+    bool _1861 = d11 < 1.0;
+    bool _1867;
+    if (_1861)
     {
-        _1805 = c11.w > 0.0;
+        _1867 = c11.w > 0.0;
     }
     else
     {
-        _1805 = _1799;
+        _1867 = _1861;
     }
-    if (_1805)
+    if (_1867)
     {
         minValidD = fast::min(minValidD, d11);
         maxValidD = fast::max(maxValidD, d11);
@@ -734,97 +762,97 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
     {
         if ((maxValidD - minValidD) <= 0.01568627543747425079345703125)
         {
-            bool _1941 = d00 < 1.0;
-            bool _1947;
-            if (_1941)
+            bool _2003 = d00 < 1.0;
+            bool _2009;
+            if (_2003)
             {
-                _1947 = c00.w > 0.0;
+                _2009 = c00.w > 0.0;
             }
             else
             {
-                _1947 = _1941;
+                _2009 = _2003;
             }
-            float _1948;
-            if (_1947)
+            float _2010;
+            if (_2009)
             {
-                _1948 = w00 * c00.w;
+                _2010 = w00 * c00.w;
             }
             else
             {
-                _1948 = 0.0;
+                _2010 = 0.0;
             }
-            float dw00 = _1948;
-            bool _1959 = d10 < 1.0;
-            bool _1965;
-            if (_1959)
+            float dw00 = _2010;
+            bool _2021 = d10 < 1.0;
+            bool _2027;
+            if (_2021)
             {
-                _1965 = c10.w > 0.0;
+                _2027 = c10.w > 0.0;
             }
             else
             {
-                _1965 = _1959;
+                _2027 = _2021;
             }
-            float _1966;
-            if (_1965)
+            float _2028;
+            if (_2027)
             {
-                _1966 = w10 * c10.w;
+                _2028 = w10 * c10.w;
             }
             else
             {
-                _1966 = 0.0;
+                _2028 = 0.0;
             }
-            float dw10 = _1966;
-            bool _1977 = d01 < 1.0;
-            bool _1983;
-            if (_1977)
+            float dw10 = _2028;
+            bool _2039 = d01 < 1.0;
+            bool _2045;
+            if (_2039)
             {
-                _1983 = c01.w > 0.0;
+                _2045 = c01.w > 0.0;
             }
             else
             {
-                _1983 = _1977;
+                _2045 = _2039;
             }
-            float _1984;
-            if (_1983)
+            float _2046;
+            if (_2045)
             {
-                _1984 = w01 * c01.w;
+                _2046 = w01 * c01.w;
             }
             else
             {
-                _1984 = 0.0;
+                _2046 = 0.0;
             }
-            float dw01 = _1984;
-            bool _1995 = d11 < 1.0;
-            bool _2001;
-            if (_1995)
+            float dw01 = _2046;
+            bool _2057 = d11 < 1.0;
+            bool _2063;
+            if (_2057)
             {
-                _2001 = c11.w > 0.0;
+                _2063 = c11.w > 0.0;
             }
             else
             {
-                _2001 = _1995;
+                _2063 = _2057;
             }
-            float _2002;
-            if (_2001)
+            float _2064;
+            if (_2063)
             {
-                _2002 = w11 * c11.w;
+                _2064 = w11 * c11.w;
             }
             else
             {
-                _2002 = 0.0;
+                _2064 = 0.0;
             }
-            float dw11 = _2002;
+            float dw11 = _2064;
             float dwSum = ((dw00 + dw10) + dw01) + dw11;
-            float _2021;
+            float _2083;
             if (dwSum > 9.9999997473787516355514526367188e-06)
             {
-                _2021 = ((((d00 * dw00) + (d10 * dw10)) + (d01 * dw01)) + (d11 * dw11)) / dwSum;
+                _2083 = ((((d00 * dw00) + (d10 * dw10)) + (d01 * dw01)) + (d11 * dw11)) / dwSum;
             }
             else
             {
-                _2021 = minValidD;
+                _2083 = minValidD;
             }
-            resolvedDepth = _2021;
+            resolvedDepth = _2083;
         }
         else
         {
@@ -833,17 +861,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
             float fD = 0.0;
             float bW = 0.0;
             float bD = 0.0;
-            bool _2053 = d00 < 1.0;
-            bool _2059;
-            if (_2053)
+            bool _2115 = d00 < 1.0;
+            bool _2121;
+            if (_2115)
             {
-                _2059 = c00.w > 0.0;
+                _2121 = c00.w > 0.0;
             }
             else
             {
-                _2059 = _2053;
+                _2121 = _2115;
             }
-            if (_2059)
+            if (_2121)
             {
                 float tw = w00 * c00.w;
                 if (d00 <= frontCut)
@@ -857,17 +885,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
                     bD += (d00 * tw);
                 }
             }
-            bool _2090 = d10 < 1.0;
-            bool _2096;
-            if (_2090)
+            bool _2152 = d10 < 1.0;
+            bool _2158;
+            if (_2152)
             {
-                _2096 = c10.w > 0.0;
+                _2158 = c10.w > 0.0;
             }
             else
             {
-                _2096 = _2090;
+                _2158 = _2152;
             }
-            if (_2096)
+            if (_2158)
             {
                 float tw_1 = w10 * c10.w;
                 if (d10 <= frontCut)
@@ -881,17 +909,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
                     bD += (d10 * tw_1);
                 }
             }
-            bool _2127 = d01 < 1.0;
-            bool _2133;
-            if (_2127)
+            bool _2189 = d01 < 1.0;
+            bool _2195;
+            if (_2189)
             {
-                _2133 = c01.w > 0.0;
+                _2195 = c01.w > 0.0;
             }
             else
             {
-                _2133 = _2127;
+                _2195 = _2189;
             }
-            if (_2133)
+            if (_2195)
             {
                 float tw_2 = w01 * c01.w;
                 if (d01 <= frontCut)
@@ -905,17 +933,17 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
                     bD += (d01 * tw_2);
                 }
             }
-            bool _2164 = d11 < 1.0;
-            bool _2170;
-            if (_2164)
+            bool _2226 = d11 < 1.0;
+            bool _2232;
+            if (_2226)
             {
-                _2170 = c11.w > 0.0;
+                _2232 = c11.w > 0.0;
             }
             else
             {
-                _2170 = _2164;
+                _2232 = _2226;
             }
-            if (_2170)
+            if (_2232)
             {
                 float tw_3 = w11 * c11.w;
                 if (d11 <= frontCut)
@@ -929,25 +957,25 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
                     bD += (d11 * tw_3);
                 }
             }
-            float _2206;
+            float _2268;
             if ((fW >= bW) && (fW > 9.9999997473787516355514526367188e-06))
             {
-                _2206 = fD / fW;
+                _2268 = fD / fW;
             }
             else
             {
-                float _2215;
+                float _2277;
                 if (bW > 9.9999997473787516355514526367188e-06)
                 {
-                    _2215 = bD / bW;
+                    _2277 = bD / bW;
                 }
                 else
                 {
-                    _2215 = (minCoreD < 1.0) ? minCoreD : minValidD;
+                    _2277 = (minCoreD < 1.0) ? minCoreD : minValidD;
                 }
-                _2206 = _2215;
+                _2268 = _2277;
             }
-            resolvedDepth = _2206;
+            resolvedDepth = _2268;
         }
     }
     float fragZ = mix(in.inDepthInterval.x, in.inDepthInterval.y, (resolvedDepth * 255.0) / 254.0);
@@ -957,7 +985,8 @@ fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> art [[textur
         fragZ = fast::max(0.0, fragZ - stepBias_1);
     }
     float4 param_86 = sampled * in.inTint;
-    out.color = highlighted(param_86);
+    float4 _2321 = highlighted(param_86, surfaceMask, surfaceMaskSmplr, gl_FragCoord, surfaceColor, surfaceColorSmplr);
+    out.color = _2321;
     out.gl_FragDepth = fast::max(0.0, fragZ - 9.9999997473787516355514526367188e-06);
     return out;
 }

@@ -17,6 +17,7 @@ public sealed partial class LotRenderer
         float DepthFar);
 
     private readonly List<NeighborLotSprite> _neighborLots = [];
+    private Core.LotSurroundings.NeighborGround[] _neighborGround = [];
     private int _neighborLotsOrientation = -1;
     private int _neighborLotsHouse = -1;
     private int _neighborLotsGeneration;
@@ -32,6 +33,11 @@ public sealed partial class LotRenderer
             Retire(neighbor.Depth);
         }
 
+        if (_neighborGround.Length > 0)
+        {
+            _neighborGround = [];
+            _surroundingsMargin = 0;
+        }
         _neighborLots.Clear();
         ClearNeighborWindows();
         _neighborLotsOrientation = -1;
@@ -69,6 +75,9 @@ public sealed partial class LotRenderer
                 image.DepthFar));
         }
 
+        _neighborGround = images.Select(i => i.Ground).OfType<Core.LotSurroundings.NeighborGround>().ToArray();
+        if (_neighborGround.Length > 0)
+            _surroundingsMargin = 0;
         SetNeighborWindows(images);
         _neighborLotsOrientation = cameraOrientation;
         _neighborLotsHouse = house;

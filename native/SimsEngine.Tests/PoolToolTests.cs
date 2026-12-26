@@ -49,6 +49,28 @@ public sealed class PoolToolTests
     }
 
     [Fact]
+    public void ErasingChecksSwimmersInTheConnectedPoolInsteadOfTheEntireYard()
+    {
+        var (lot, catalog) = CreateSetup();
+        var world = new SimulationWorld();
+        var rooms = RoomMap.Build(lot, 1, 64, 64);
+        world.LotRoomMaps[1] = rooms;
+        var pools = LotPool.Read(lot);
+        var tool = new PoolTool(world, LotFloors.Read(lot, 1), pools, LotTiles.Read(lot),
+            LotTerrain.Read(lot), LotWalls.Read(lot, 1), catalog, new Budget(5000));
+        Assert.True(tool.Rectangle(10, 10, 11, 10, false).Applied);
+        Assert.True(tool.Rectangle(14, 10, 14, 10, false).Applied);
+        var swimmer = world.Add(new XPerson(1, PrimitiveTestWorld.Definition(XPerson.PersonType))
+        {
+            Position = new ObjectPosition(11 * 16 + 8, 10 * 16 + 8, 1)
+        });
+        swimmer[ObjectData.Room] = (short)rooms.RoomAt(14, 10);
+        Assert.True(tool.Rectangle(14, 10, 14, 10, true).Applied);
+        Assert.Equal("pool-room-not-empty", tool.Rectangle(10, 10, 10, 10, true).Refused);
+        Assert.True(pools.IsPool(10, 10, 1));
+    }
+
+    [Fact]
     public void PoolAllowsExistingFloorTilesAndPerimeterWallsButRejectsInteriorOrPoolSeparatingWalls()
     {
         var (lot, catalog) = CreateSetup();

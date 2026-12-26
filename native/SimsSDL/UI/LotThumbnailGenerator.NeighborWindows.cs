@@ -78,7 +78,7 @@ internal sealed partial class LotThumbnailGenerator
             byte[] depth = [];
 
             byte[] Search(byte[]? reuse, Func<int, bool> lit) => RenderRooms(renderer, lighting, rooms, lit, wantW, wantH, origin, SearchScale, LotZoom.Far,
-                ref _neighborColor, ref _neighborDepth, out width, out height, out _, reuse, readDepth: false);
+                ref color, ref depthTarget, out width, out height, out _, reuse, readDepth: false);
 
             byte[] searchDark = _searchDark = Search(_searchDark, _ => false);
             yield return true;
@@ -102,6 +102,10 @@ internal sealed partial class LotThumbnailGenerator
             if (bounding.GetAwaiter().GetResult() is not { } bounds)
                 yield break;
 
+            color?.Dispose();
+            color = null;
+            depthTarget?.Dispose();
+            depthTarget = null;
             float detail = WindowScale / SearchScale;
             origin = new Vector2(
                 WindowPadding - MathF.Floor((bounds.X0 - NeighborRenderMargin) * detail),

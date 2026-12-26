@@ -42,21 +42,35 @@ float4 canvasPosition(float2 pixel, float z)
 void vert_main()
 {
     float2 uv = _57[gl_VertexIndex];
-    float2 param = quad_rect.xy + (uv * quad_rect.zw);
+    float2 pixel = quad_rect.xy + (uv * quad_rect.zw);
+    if (quad_tint.w < 0.0f)
+    {
+        pixel.x += (((1.0f + quad_tint.w) * quad_rect.w) * (1.0f - uv.y));
+    }
+    float2 param = pixel;
     float param_1 = 0.0f;
     gl_Position = canvasPosition(param, param_1);
-    float _91;
+    float _114;
     if (quad_canvasPadding.z > 0.0f)
     {
-        _91 = 1.0f - uv.x;
+        _114 = 1.0f - uv.x;
     }
     else
     {
-        _91 = uv.x;
+        _114 = uv.x;
     }
-    float2 source = float2(_91, uv.y);
+    float2 source = float2(_114, uv.y);
     outUV = quad_uvRect.xy + (source * quad_uvRect.zw);
-    outTint = quad_tint;
+    float4 _144;
+    if (quad_tint.w < 0.0f)
+    {
+        _144 = float4(quad_tint.xyz, 1.0f);
+    }
+    else
+    {
+        _144 = quad_tint;
+    }
+    outTint = _144;
     outDepthInterval = quad_depthInterval;
     outOpacity = quad_canvasPadding.w;
     outUVRect = quad_uvRect;

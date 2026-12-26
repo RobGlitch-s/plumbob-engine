@@ -64,6 +64,17 @@
           "popupTitle": "About Day / Night Cycle",
           "popupBody": "Moves the sun and moon across the sky over the Sim day with warm dawn and dusk light and dark starry nights.",
           "popupAsset": "UIGraphics/CPanel/PopupOptLighting.bmp"
+        },
+        {
+          "key": "atmosphere",
+          "label": "Atmospheric Effects",
+          "defaultValue": "on",
+          "action": "toggle-atmosphere",
+          "enabledWhen": "enabled",
+          "hostEnabledWhen": "lighting",
+          "popupTitle": "About Atmospheric Effects",
+          "popupBody": "Adds sunbeams, drifting dust, seasonal color, mist, swaying plants and wet reflections. Requires the Day / Night Cycle.",
+          "popupAsset": "UIGraphics/CPanel/PopupOptLighting.bmp"
         }
       ]
     }

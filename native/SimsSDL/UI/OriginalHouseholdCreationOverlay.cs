@@ -85,7 +85,7 @@ public sealed class OriginalHouseholdCreationOverlay
         get
         {
             var stage = Sim["preview"];
-            return new(stage.X + 59, stage.Y + 45, stage.Width - 112, stage.Height - 75);
+            return new(stage.X + 11, stage.Y + 10, stage.Width - 16, stage.Height - 40);
         }
     }
 

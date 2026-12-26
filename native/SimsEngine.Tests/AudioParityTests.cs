@@ -514,7 +514,7 @@ public class AudioParityTests
             Assert.Null(bank.Resolve("bkground_live"));
             Assert.Null(bank.Resolve("bkground_option"));
             Assert.Null(bank.Resolve("bkground_options"));
-            Assert.Null(bank.Resolve("bkground_family"));
+            Assert.NotNull(bank.Resolve("bkground_family"));
             Assert.Null(bank.Resolve("bkground_fade"));
             Assert.Equal(0, bank.GetMusicMode("bkground_live"));
             Assert.Equal(7, bank.GetMusicMode("bkground_option"));

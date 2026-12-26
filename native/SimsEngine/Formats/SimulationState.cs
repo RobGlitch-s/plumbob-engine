@@ -28,6 +28,11 @@ public sealed class SimulationState
         StoredGlobal16, Field0x98, Field0x1A8, Field0x90, Field0xAC, StoredTime, Field0x94, Field0x9C,
         fieldA0, fieldA4, BudgetDays);
 
+    internal SimulationState WithExtendedGlobals(IReadOnlyList<short> globals) => Version >= 0x41 ? this :
+        new(0x41, Swap, globals, null, Field0x98, Field0x1A8, Field0x90, Field0xAC, StoredTime,
+            Field0x94, Field0x9C, Field0xA0, Field0xA4, Version >= 0x26 ? BudgetDays :
+                Enumerable.Range(0, 6).Select(_ => new BudgetDay(false, new int[7])).ToArray());
+
     private SimulationState(int version, bool swap, IReadOnlyList<short> globals, int? global16, int field98, short field1A8,
         int field90, int fieldAC, int time, int field94, int field9C, int fieldA0, int fieldA4,
         IReadOnlyList<BudgetDay> budgetDays)

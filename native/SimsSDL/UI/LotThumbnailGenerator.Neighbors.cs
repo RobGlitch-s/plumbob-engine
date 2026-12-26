@@ -27,7 +27,8 @@ internal sealed partial class LotThumbnailGenerator
         Vector2 ProjectedOffset,
         float DepthShift,
         float Elevation,
-        bool Occupied)
+        bool Occupied,
+        LotSurroundings.NeighborGround? Ground = null)
     {
         // A picture read back from the disk cache: nothing to render.
         public NeighborLotImage? Cached { get; init; }
@@ -46,7 +47,8 @@ internal sealed partial class LotThumbnailGenerator
         float ProjectedX,
         float ProjectedY,
         float DepthNear,
-        float DepthFar)
+        float DepthFar,
+        LotSurroundings.NeighborGround? Ground = null)
     {
         public IReadOnlyList<NeighborWindow> Windows { get; set; } = [];
     }
@@ -169,7 +171,9 @@ internal sealed partial class LotThumbnailGenerator
                 var neighbor = nearby[i];
                 bool occupied = neighbor.Community || homes.Contains(neighbor.House);
                 string? cacheFile = null;
-                if (layout is not null && activeStamp is not null && FileStamp(neighbor.HousePath) is { } neighborStamp)
+                // Vacation lots (40-48) also give the ground they blend into (0.9.26), which the disk cache does not keep.
+                if (layout is not null && activeStamp is not null && neighbor.House is not (>= 40 and <= 48) &&
+                    FileStamp(neighbor.HousePath) is { } neighborStamp)
                 {
                     string cacheKey = $"{NeighborCacheVersion}|{layout.Table}|{layout.MapStamp}|{house}|{activeStamp}|{lotWidth}x{lotHeight}|{neighbor.House}|{neighborStamp}|{cameraOrientation}|{quality}|{bakedShadows}|{occupied}|{neighbor.MapPosition}";
                     cacheFile = Path.Combine(cacheDir, $"h{house:D2}-n{neighbor.House:D2}-{HashKey(cacheKey)}.bin");
@@ -236,7 +240,7 @@ internal sealed partial class LotThumbnailGenerator
                     if (_disposed || isCancelled?.Invoke() == true)
                         return;
 
-                    (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath, _gpu);
+                    (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath);
                     if (scene.OriginX is not float originX || scene.OriginY is not float originY)
                         return;
                     int neighborWidth = scene.LotWidth ?? neighborSize;
@@ -255,6 +259,14 @@ internal sealed partial class LotThumbnailGenerator
                     float depthShift = (delta.X + delta.Y - placement.ElevationOffset * 0.02f) * 0.003f;
                     projectedDelta.Y += placement.ElevationOffset;
 
+                    LotSurroundings.NeighborGround? ground = null;
+                    if (neighbor.House is >= 40 and <= 48 && neighborBounds is { } bounds)
+                    {
+                        var a = Turn(new Vector2(bounds.MinX, bounds.MinY), placement.Turns) + placement.Offset;
+                        var b = Turn(new Vector2(bounds.MaxX + 1, bounds.MaxY + 1), placement.Turns) + placement.Offset;
+                        ground = new(neighbor.House, Vector2.Min(a, b), Vector2.Max(a, b));
+                    }
+
                     jobs[i] = new NeighborLotJob(
                         neighbor.House,
                         neighbor.CellX,
@@ -267,7 +279,7 @@ internal sealed partial class LotThumbnailGenerator
                         new Vector2(originX, originY) + projectedDelta,
                         depthShift,
                         placement.ElevationOffset,
-                        occupied) { CacheFile = cacheFile };
+                        occupied, ground) { CacheFile = cacheFile };
                 }
                 catch (Exception ex)
                 {
@@ -609,10 +621,10 @@ internal sealed partial class LotThumbnailGenerator
     }
 
     // Main thread only: renders one prepared neighbor and builds its color and depth images.
-    internal NeighborLotImage? RenderNeighborLot(NeighborLotJob job, int quality, bool bakedShadows)
+    internal Task<NeighborLotImage?> RenderNeighborLotAsync(NeighborLotJob job, int quality, bool bakedShadows)
     {
         if (_disposed)
-            return null;
+            return Task.FromResult<NeighborLotImage?>(null);
 
         if (_renderer is null)
         {
@@ -638,6 +650,12 @@ internal sealed partial class LotThumbnailGenerator
         byte[] rgba = _renderer.RenderLotImpostor(wantW, wantH, origin, scale, zoom, ref _neighborColor, ref _neighborDepth,
             out int renderW, out int renderH, out byte[] renderedDepth);
 
+        return Task.Run(() => ProcessNeighborPixels(job, quality, scale, origin, renderW, renderH, rgba, renderedDepth));
+    }
+
+    private static NeighborLotImage? ProcessNeighborPixels(NeighborLotJob job, int quality, float scale, Vector2 origin,
+        int renderW, int renderH, byte[] rgba, byte[] renderedDepth)
+    {
         (int x0, int y0, int x1, int y1, bool any) = FindOpaqueBounds(rgba, renderW, renderH);
         if (!any)
             return null;
@@ -651,7 +669,8 @@ internal sealed partial class LotThumbnailGenerator
         float projectedY = job.ProjectedOffset.Y + (y0 - origin.Y) / scale;
 
         ReadOnlySpan<float> sceneDepth = MemoryMarshal.Cast<byte, float>(renderedDepth);
-        var depths = new float[width * height];
+        var depthBytes = new byte[width * height * sizeof(float)];
+        Span<float> depths = MemoryMarshal.Cast<byte, float>(depthBytes);
         float near = float.MaxValue;
         float far = float.MinValue;
         int translucent = 0;
@@ -676,15 +695,14 @@ internal sealed partial class LotThumbnailGenerator
         }
 
         far = MathF.Max(far, near + 1e-6f);
-        var depthBytes = new byte[depths.Length * sizeof(float)];
-        Span<float> normalized = MemoryMarshal.Cast<byte, float>(depthBytes);
         for (int i = 0; i < depths.Length; i++)
-            normalized[i] = depths[i] == 0f ? 1f : (depths[i] - near) / (far - near) * (254f / 255f);
+            depths[i] = depths[i] == 0f ? 1f : (depths[i] - near) / (far - near) * (254f / 255f);
 
         AppLog.Info($"Neighbor lots: house {job.House} picture {width}x{height} at scale {scale:0.##}, " +
             $"{translucent * 100.0 / Math.Max(1, width * height):0.#}% half-transparent pixels");
-        DumpNeighborPicture(job.House, quality, cropped, width, height);
-        return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far);
+        if (Environment.GetEnvironmentVariable("SIMS_DUMP_NEIGHBOR_LOTS") == "1")
+            DumpNeighborPicture(job.House, quality, cropped, width, height);
+        return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far, job.Ground);
     }
 
     private static float NearestSolidDepth(ReadOnlySpan<float> depth, int width, int height, int x, int y)

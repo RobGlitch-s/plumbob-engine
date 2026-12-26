@@ -11,7 +11,7 @@
 layout(set = 2, binding = 0) uniform sampler2D art;
 layout(set = 2, binding = 1) uniform sampler2D depthMap;
 #ifdef SPRITE_ATLAS
-layout(location = 0) flat in vec4 inRect;
+layout(location = 0) in vec4 inRect;
 #else
 layout(location = 0) in vec2 inUV;
 #endif
@@ -23,14 +23,28 @@ layout(location = 3) flat in vec4 inAtlas;
 layout(location = 0) out vec4 color;
 
 #ifdef HIGHLIGHT
+layout(set = 2, binding = 2) uniform sampler2D surfaceColor;
+layout(set = 2, binding = 3) uniform sampler2D surfaceMask;
+
 // kHiliteOffset in Sims.exe, added to the palette's display values.
 const float highlightOffset = 0.09;
 
 vec4 highlighted(vec4 c) {
     vec3 lit = c.rgb / max(c.a, 1e-4);
+    float alpha = c.a;
+    if (textureSize(surfaceMask, 0).x > 1) {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        vec4 mask = texelFetch(surfaceMask, pixel, 0);
+        if (mask.z > 0.5) discard;
+        if (mask.z < 0.0 || mask.x > 0.5) {
+            lit = texelFetch(surfaceColor, pixel, 0).rgb;
+            alpha *= mix(0.12, 1.0, smoothstep(0.02, 0.18, mask.y));
+            alpha *= 1.0 - 0.62 * smoothstep(0.05, 0.80, -mask.z);
+        }
+    }
     vec3 srgb = mix(lit * 12.92, 1.055 * pow(max(lit, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, lit));
     srgb = clamp(srgb + highlightOffset, 0.0, 1.0);
-    return vec4(pow((srgb + 0.055) / 1.055, vec3(2.4)) * c.a, c.a);
+    return vec4(pow((srgb + 0.055) / 1.055, vec3(2.4)) * alpha, alpha);
 }
 #endif
 

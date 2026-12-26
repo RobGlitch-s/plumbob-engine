@@ -359,6 +359,7 @@ public sealed partial class SeasonsPlugin : ISimsPlugin
         float tintScale = effSeason switch { 0 => 1.05f, 1 => 1.00f, 2 => 1.12f, _ => 0.78f };
 
         var bb = context.SharedBlackboard;
+        bb["sky.season"] = seasonal || vacationWinter ? effSeason : -1;
         bb["sky.sunrise"] = rise;
         bb["sky.sunset"] = set;
         bb["sky.cloudCover"] = cover;

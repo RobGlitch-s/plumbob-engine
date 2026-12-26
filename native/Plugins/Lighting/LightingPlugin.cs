@@ -10,6 +10,7 @@ public sealed class LightingPlugin : ISimsPlugin
     private const string LightingKey = "enabled";
     private const string ShadowsKey = "shadows";
     private const string AoKey = "ao";
+    private const string AtmosphereKey = "atmosphere";
     private const string CycleKey = "cycle";
     private const string ChoicePrefix = "optIn.";
 
@@ -51,6 +52,7 @@ public sealed class LightingPlugin : ISimsPlugin
             case "toggle-enabled": Toggle(LightingKey); break;
             case "toggle-shadows": Toggle(ShadowsKey); break;
             case "toggle-ao": Toggle(AoKey); break;
+            case "toggle-atmosphere": Toggle(AtmosphereKey); break;
             case "toggle-cycle": Toggle(CycleKey); break;
             default: return;
         }
@@ -72,12 +74,14 @@ public sealed class LightingPlugin : ISimsPlugin
         var shadows = Flag(ShadowsKey);
         var ao = Flag(AoKey);
         var cycle = Flag(CycleKey);
-        var sig = $"{enabled}|{shadows}|{ao}|{cycle}";
+        var atmosphere = Flag(AtmosphereKey);
+        var sig = $"{enabled}|{shadows}|{ao}|{cycle}|{atmosphere}";
         if (_publishedPanelSignature == sig) return;
         _publishedPanelSignature = sig;
         _context.SetPanelValue(PanelId, "enabled", enabled ? "on" : "off");
         _context.SetPanelValue(PanelId, "shadows", shadows ? "on" : "off");
         _context.SetPanelValue(PanelId, "ao", ao ? "on" : "off");
+        _context.SetPanelValue(PanelId, AtmosphereKey, atmosphere ? "on" : "off");
         _context.SetPanelValue(PanelId, "cycle", cycle ? "on" : "off");
     }
 
@@ -99,7 +103,8 @@ public sealed class LightingPlugin : ISimsPlugin
         bool shadows = Flag(ShadowsKey);
         bool ao = Flag(AoKey);
         bool cycle = Flag(CycleKey);
-        string sig = $"{house}|{minutes}|{enabled}|{shadows}|{ao}|{cycle}";
+        var atmosphere = Flag(AtmosphereKey);
+        string sig = $"{house}|{minutes}|{enabled}|{shadows}|{ao}|{cycle}|{atmosphere}";
         if (string.Equals(_publishedClientSignature, sig, StringComparison.Ordinal))
             return;
         _publishedClientSignature = sig;
@@ -112,6 +117,7 @@ public sealed class LightingPlugin : ISimsPlugin
             shadows,
             ao,
             cycle,
+            atmosphere,
         });
         _context.PublishClientState(payload);
     }

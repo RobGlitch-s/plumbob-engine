@@ -8,6 +8,44 @@ namespace SimsEngine.Tests.Client;
 
 public sealed class LotSurroundingsTests
 {
+    [Theory]
+    [InlineData(44, 48, 255)]
+    [InlineData(44, 41, 0)]
+    [InlineData(48, 44, 65)]
+    public void VacationGroundExtendsPastTheNeighborBeforeBlendingIntoTheSurroundings(int house, int neighbor, byte wear)
+    {
+        var scene = BuildTestScene(16, 16) with { House = house, TerrainHeights = new short[256] };
+        var original = new LotSurroundings(scene, 40);
+        var ground = new LotSurroundings(scene, 40, [new(neighbor, new(36, 0), new(48, 16))]);
+        int Index(int x)
+        {
+            var point = new Vector2(x, 8);
+            var size = new Vector2(16);
+            var cam = scene.Camera.CameraPoint(point, size);
+            var projected = scene.Camera.ProjectedPoint(point, size);
+            return Enumerable.Range(0, ground.Terrain.Count).First(i =>
+                ground.Terrain[i].X == projected.X && MathF.Abs(ground.Depths[i] - (0.62f - 0.003f * (cam.X + cam.Y))) < 0.00001f);
+        }
+
+        Assert.Equal(original.Terrain[Index(22)], ground.Terrain[Index(22)]);
+        Assert.Equal(wear, ground.Terrain[Index(40)].Grass);
+        Assert.Equal(wear, ground.Terrain[Index(34)].Grass);
+        int middle = Index(30);
+        Assert.NotEqual(wear, ground.Terrain[middle].Grass);
+        Assert.NotEqual(original.Terrain[middle].Grass, ground.Terrain[middle].Grass);
+    }
+
+    [Fact]
+    public void AdjacentBeachesAndWoodsShareTheTransitionBetweenThem()
+    {
+        LotSurroundings.NeighborGround beach = new(48, new(0, 0), new(30, 30));
+        LotSurroundings.NeighborGround woods = new(44, new(34, 0), new(64, 30));
+        var middle = LotSurroundings.VacationWeights([beach, woods], 32, 16);
+        Assert.Equal(middle.X, middle.Y);
+        Assert.True(middle.X > 0.4f);
+        Assert.Equal(middle, LotSurroundings.VacationWeights([woods, beach], 32, 16));
+    }
+
     [InstalledTheory]
     [InlineData(7, 48, 0, 3, 36, 41)]
     [InlineData(10, 50, 1, 0, 11, 52)]
@@ -72,6 +110,18 @@ public sealed class LotSurroundingsTests
             Meshes = meshes ?? [],
             Scenery = scenery,
         };
+    }
+
+    [Fact]
+    public void TerrainEditsOnlyInvalidateSurroundingsAtTheBoundary()
+    {
+        var scene = BuildTestScene(16, 16);
+        var vertices = scene.TerrainVertices!.ToArray();
+        var edited = scene with { TerrainVertices = vertices };
+        vertices[6 * (8 * 16 + 8)] = new(0, 0, 0, 0, 0);
+        Assert.True(LotSurroundings.SameTerrainBoundary(scene, edited));
+        vertices[6 * (8 * 16 + 2)] = new(0, 0, 0, 0, 0);
+        Assert.False(LotSurroundings.SameTerrainBoundary(scene, edited));
     }
 
     private static LotScene.Mesh RoadTileMesh(LotCamera camera, Vector2 lotSize, int x, int y, ushort pattern, int texture)

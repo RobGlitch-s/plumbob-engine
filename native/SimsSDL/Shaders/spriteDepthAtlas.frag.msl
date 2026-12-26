@@ -13,7 +13,7 @@ struct main0_out
 
 struct main0_in
 {
-    float4 inRect [[user(locn0), flat]];
+    float4 inRect [[user(locn0)]];
     float4 inTint [[user(locn1), flat]];
     float4 inDepthInterval [[user(locn2), flat]];
     float4 inAtlas [[user(locn3), flat]];

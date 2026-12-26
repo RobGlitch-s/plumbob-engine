@@ -5,6 +5,16 @@ namespace SimsSimulation;
 
 internal sealed partial class SimulationServer
 {
+    private ActionQueueSlot? JoinChoice(XPerson actor, XObject target)
+    {
+        if (world?.FanSeasons is null || target is not XPerson guest || !IsHouseholdPerson(actor) ||
+            !(IsHouseholdPerson(guest) || guest[PersonData.PersonType] == 0 && guest[PersonData.GreetStatus] != 0) ||
+            FanSeasons.JoinChoice(world, actor, guest) is not { Owner: { } owner } choice) return null;
+        if (plugins is not null && pluginWorld is not null && !plugins.AllowInteraction(guest.Id, pluginWorld.Describe(owner),
+                new(MenuIndex(choice), choice.ActionText ?? "", choice.Parameters[0], false) { FromPlayerMenu = true })) return null;
+        return choice;
+    }
+
     private (object[] Entries, XObject? Owner) ObjectMenu(XPerson actor, XObject clicked)
     {
         var target = InteractionMenus.Target(world!, clicked);
@@ -37,7 +47,18 @@ internal sealed partial class SimulationServer
                 plugin = entry.PackId,
                 entry = entry.Entry,
             });
+        var join = JoinChoice(actor, target);
         object[] entries = [.. nativeEntries, .. pluginEntries, .. VisitMenuEntries(actor, clicked), .. PhoneMenuEntries(actor, target)];
+        if (join?.Owner is { } group)
+        {
+            var label = registry?.Find(0x33ad9d51)?.File is { } carolers && carolers.Find(SimsEngine.Formats.ResourceType.Str, 302) is { } labels
+                ? SimsEngine.Formats.StringTable.CachedLanguage(carolers, labels, language).FirstOrDefault() : null;
+            entries = [.. entries, new
+            {
+                name = label ?? "Join", interaction = MenuIndex(join), param0 = join.Parameters[0],
+                global = false, objectID = target.Id, joinObjectID = group.Id
+            }];
+        }
         return (entries, choices.Length > 0 ? choices[0].choice.Owner ?? target : entries.Length > 0 ? target : null);
     }
 

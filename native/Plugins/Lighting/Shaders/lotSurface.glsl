@@ -31,6 +31,30 @@ float groundAt(vec2 pixel) {
     return ground < 1.0 ? ((0.62 - ground) / 0.003 + ambient.view.w) * DEPTH_UNIT : -1.0e5;
 }
 
+vec3 snowSurfaceOffset(vec4 lift) {
+    return lift.z > 0.5 ? vec3(1.25, 1.25, 1.0) * lift.y : vec3(0.0);
+}
+
+vec3 snowLampLight(vec3 light, float coverage) {
+    float peak = max(light.r, max(light.g, light.b));
+    if (peak <= 0.22 || coverage <= 0.001) return light;
+    float excess = peak - 0.22;
+    float compressed = 0.22 + excess / (1.0 + 2.8 * excess);
+    return light * mix(1.0, compressed / peak, smoothstep(0.001, 0.35, coverage));
+}
+
+vec3 groundLampNormal(vec2 pixel, vec3 fallback) {
+    float scale = max(ambient.view.z, 0.25);
+    float radius = max(2.0, round(12.0 * scale));
+    vec2 h = vec2(radius, 0.0);
+    float l = groundAt(pixel - h);
+    float r = groundAt(pixel + h);
+    float u = groundAt(pixel - h.yx);
+    float d = groundAt(pixel + h.yx);
+    if (min(min(l, r), min(u, d)) < -1e4) return fallback;
+    return normalize(vec3(l - r, u - d, 2.0 * radius / scale));
+}
+
 int indoorBandH(ivec2 size) {
     if (size.x <= 1) return max(1, size.y / 10);
     int orient = int(ambient.clouds.z + 0.5);

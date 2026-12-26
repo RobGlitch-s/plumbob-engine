@@ -216,7 +216,6 @@ internal sealed partial class LiveController
 
     private void PrewarmHouseholdAppearanceCatalog()
     {
-        _ = Send("audioEvent", new Dictionary<string, object?> { ["name"] = "bkground_family" });
         if (_deferredAppearanceCatalogRequest is { } req && Bridge is { } bridge)
         {
             _deferredAppearanceCatalogRequest = null;
@@ -938,9 +937,11 @@ internal sealed partial class LiveController
 
     private void RespondToNeighborhood(int house)
     {
-        // Old Town map: a residential lot is only a destination when it is a family's home that can be visited.
-        if (house != -1 && Ui.Neighborhood is { Mode: 4 } oldTown && oldTown.StateClass(house) == 1
-            && !oldTown.IsVisitableHomeLot(house))
+        // Old Town and bus maps: a residential lot is only a destination when it is a family's home that can be visited.
+        bool byBus = _activeNeighborhoodDialog is { } travel && IsBusTravelDialog(travel);
+        if (house != -1 && Ui.Neighborhood is { } map && (map.Mode == 4 || byBus)
+            && (map.StateClass(house) == 1 || (byBus && map.StateClass(house) != 2))
+            && !map.IsVisitableHomeLot(house))
         {
             PlayUISound("ui_nhood_error");
             return;

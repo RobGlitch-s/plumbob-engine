@@ -643,6 +643,16 @@ internal sealed partial class SimulationServer
                 var param0 = request.TryGetProperty("param0", out var parameterValue) && parameterValue.TryGetInt16(out var parsedParameter) ? parsedParameter : (short)0;
                 var global = request.TryGetProperty("global", out var globalValue) && globalValue.ValueKind == JsonValueKind.True;
                 if (global) throw new NotSupportedException("Global interaction choices are not yet represented by the native menu engine.");
+                if (request.TryGetProperty("joinObjectID", out var group))
+                {
+                    if (target is not XPerson guest || JoinChoice(actor, guest) is not { Owner: { } owner } join ||
+                        owner.Id != group.GetInt16() || MenuIndex(join) != interactionId || join.Parameters[0] != param0)
+                        throw new ArgumentException("This Sim can no longer join.");
+                    if (!world.EnqueueInteractionAction(guest, join))
+                        throw new InvalidOperationException("This Sim's action queue is full.");
+                    result = State();
+                    break;
+                }
                 var choice = InteractionMenus.Read(world!, actor, clicked).FirstOrDefault(candidate =>
                     MenuIndex(candidate) == interactionId && candidate.Parameters[0] == param0 &&
                     (plugins is null || pluginWorld is null || plugins.AllowInteraction(actor.Id, pluginWorld.Describe(target),

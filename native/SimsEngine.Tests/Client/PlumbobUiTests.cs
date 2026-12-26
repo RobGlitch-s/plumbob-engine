@@ -1081,7 +1081,7 @@ public sealed class PlumbobUiTests
                 Assert.Contains(draws, d => d.Rect == rect);
             }
         }
-        Assert.Equal(new CGRect(927, 217.5, 150, 330), live.AppearancePreviewRect(canvas));
+        Assert.Equal(new CGRect(855, 165, 294, 382.5), live.AppearancePreviewRect(canvas));
     }
 
     [InstalledFact]

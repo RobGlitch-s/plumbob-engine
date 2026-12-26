@@ -82,6 +82,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
     private Vector3 _latchedSunTiles;
     private float _latchedGlow = -1f;
     private double _runningClockSeconds;
+    private double _rainClockSeconds;
 
     public void Initialize(IClientPluginContext context) => _context = context;
 
@@ -234,9 +235,16 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         if (render.Stage == PluginRenderStage.PreLighting || !RenderStages.Contains(PluginRenderStage.PreLighting))
         {
             if (scene.TimeOverrideSeconds is float overrideSec)
-                _runningClockSeconds = overrideSec;
+                _rainClockSeconds = _runningClockSeconds = overrideSec;
             else
+            {
                 _runningClockSeconds = (_runningClockSeconds + scene.DeltaSeconds) % 3600.0;
+                if (scene.Speed > 0)
+                {
+                    double realDelta = scene.DeltaSeconds / Math.Min(scene.Speed, 10);
+                    _rainClockSeconds = (_rainClockSeconds + Math.Min(realDelta, 1.0 / 30.0)) % 3600.0;
+                }
+            }
             _context.SetBlackboardValue("seasons.clock", (float)_runningClockSeconds);
         }
 
@@ -698,6 +706,21 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         PluginTextureHandle preLitCache = _preLitSlot == 0 ? preLit0 : preLit1;
         PluginTextureHandle winterLift = _preLitSlot == 0 ? winterLift0 : winterLift1;
 
+        void ShareSurface()
+        {
+            if (s.SurfaceMode != 2) return;
+            if (displaced) render.ShareTexture("surface.lift", winterLift);
+            if (s.SurfaceAmount <= 0f || scene.HasBuildOverlay) return;
+            render.ShareTexture("surface.highlightColor", preLitCache);
+            render.ShareTexture("surface.highlightMask", winterLift);
+        }
+
+        void RestoreSurface()
+        {
+            render.CopyTexture(preLitCache, sceneColor);
+            ShareSurface();
+        }
+
         bool cacheValid = !scene.HasBuildOverlay
             && _hasPreLitCache
             && !preLitCreated
@@ -709,9 +732,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             && _preLitAnimSeq == scene.AnimationSequence
             && _preLitDynSpriteSeq == scene.DynamicSpriteSequence)
         {
-            render.CopyTexture(preLitCache, sceneColor);
-            if (displaced && s.SurfaceMode == 2)
-                render.ShareTexture("surface.lift", winterLift);
+            RestoreSurface();
             return;
         }
 
@@ -770,15 +791,13 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             {
                 _preLitAnimSeq = scene.AnimationSequence;
                 _preLitDynSpriteSeq = scene.DynamicSpriteSequence;
-                render.CopyTexture(preLitCache, sceneColor);
-                if (displaced && s.SurfaceMode == 2)
-                    render.ShareTexture("surface.lift", winterLift);
+                RestoreSurface();
                 return;
             }
 
-            int padPanTop = (int)MathF.Ceiling(12f * scene.ViewportScale) + 6;
-            int padPanBot = (int)MathF.Ceiling(10f * scene.ViewportScale) + 6;
-            int padPanX = (int)MathF.Ceiling(10f * scene.ViewportScale) + 6;
+            int padPanTop = (int)MathF.Ceiling(16f * scene.ViewportScale) + 8;
+            int padPanBot = (int)MathF.Ceiling(13f * scene.ViewportScale) + 8;
+            int padPanX = (int)MathF.Ceiling(10f * scene.ViewportScale) + 8;
             if (canPanScroll)
             {
                 int remY0 = 0;
@@ -838,9 +857,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             {
                 _preLitAnimSeq = scene.AnimationSequence;
                 _preLitDynSpriteSeq = scene.DynamicSpriteSequence;
-                render.CopyTexture(preLitCache, sceneColor);
-                if (displaced && s.SurfaceMode == 2)
-                    render.ShareTexture("surface.lift", winterLift);
+                RestoreSurface();
                 return;
             }
 
@@ -853,7 +870,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
                 scCount = MergeIntersectingRects(scCoreBuf[..scCount], maxMergeWaste);
             }
 
-            int outerPad = Math.Max(16, (int)MathF.Ceiling(13f * scene.ViewportScale) + 4);
+            int outerPad = 8 + Math.Max(8, (int)MathF.Ceiling(16f * scene.ViewportScale));
             int resolveCount = ExpandDisjointRects(scCoreBuf[..scCount], scResolveBuf, 6, wMax, hMax);
             int pass1Count = ExpandDisjointRects(scCoreBuf[..scCount], scPass1Buf, 8, wMax, hMax);
             int outerCount = ExpandDisjointRects(scCoreBuf[..scCount], scOuterBuf, outerPad, wMax, hMax);
@@ -1013,6 +1030,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             ReadOnlySpan<PluginTextureHandle> pass1Inputs =
             [
                 seasonDepth, groundDepth, heightMap, indoorMask, sourceCopy, winterTrail, overheadMap, simMask, spriteLayer, snowField0, snowField1, surMask,
+                render.AcquireSceneBuffer(SceneBufferKind.BuiltSurface),
             ];
             render.DrawFullscreenPass(
                 ShaderDir + "seasonWinter.frag",
@@ -1048,7 +1066,6 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
 
             if (displaced)
             {
-                render.ShareTexture("surface.lift", winterLift);
                 var liftGeomKey = (scene.House, scene.SceneRevision, scene.CameraOrientation, scene.ViewLevel, scene.RoofsVisible, s.SurfaceMode);
                 if (!useScissor && (_lastLiftGeomKey != liftGeomKey || _lastLiftSurfAmt < 0f || MathF.Abs(uniforms[12].Y - _lastLiftSurfAmt) >= 0.04f))
                 {
@@ -1087,6 +1104,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         {
             _hasPreLitCache = false;
         }
+        ShareSurface();
     }
 
     private static int ExpandDisjointRects(
@@ -1162,6 +1180,8 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
 
     private void RenderAtmosphere(IPluginRenderContext render, Span<Vector4> uniforms, int extraOffset)
     {
+        uniforms[1].Z = render.Scene.RoofsVisible ? 1f : 0f;
+        uniforms[11].X = render.Scene.TimeOverrideSeconds ?? (float)_rainClockSeconds;
         var sceneColor = render.AcquireSceneBuffer(SceneBufferKind.SceneColor);
         var sceneDepth = render.AcquireSceneBuffer(SceneBufferKind.SceneDepth);
         var groundDepth = render.AcquireSceneBuffer(SceneBufferKind.GroundDepth);
@@ -1185,7 +1205,8 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         if (render.TryGetSharedTexture("lighting.term", out var sharedTerm))
         {
             lightingTerm = sharedTerm;
-            float ambScale = sceneColor.Width > sharedTerm.Width ? 2f : 1f;
+            float ambScale = MathF.Max(1f, MathF.Round((float)sceneColor.Width / sharedTerm.Width));
+            uniforms[8].Y = _context.Blackboard.TryGetValue("lighting.atmosphere", out float air) ? air : 0f;
             uniforms[3].W = ambScale;
         }
         else
@@ -1194,7 +1215,8 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             uniforms[3].W = 1f;
         }
 
-        ReadOnlySpan<PluginTextureHandle> atmosInputs = [lightingTerm, sceneDepth, groundDepth, overheadMap, trail, outFlora];
+        var indoorMask = render.AcquireSceneBuffer(SceneBufferKind.IndoorArchitectureMask);
+        ReadOnlySpan<PluginTextureHandle> atmosInputs = [lightingTerm, sceneDepth, groundDepth, overheadMap, trail, outFlora, indoorMask];
         render.DrawFullscreenPass(
             ShaderDir + "atmosphere.frag",
             sceneColor,

@@ -12,6 +12,31 @@ public class SpriteTests
         return bytes;
     }
 
+    [InstalledFact]
+    public void OnlyConnectedFloodSpritesUsePointSamplingAtEveryZoomAndRotation()
+    {
+        var root = E2E.E2EHarness.RequireGameDir();
+        var archive = FarArchive.Open(Path.Combine(root, "GameData", "Objects", "Objects.far"));
+        var entry = archive.Find("flood.iff");
+        Assert.NotNull(entry);
+        var file = archive.ReadIff(entry);
+        for (ushort id = 100; id <= 115; id++)
+        {
+            var chunk = file.Find(ResourceType.Dgrp, id);
+            Assert.NotNull(chunk);
+            var images = DrawGroup.Read(file, chunk).Images;
+            Assert.Equal(12, images.Count);
+            foreach (var image in images)
+            {
+                var part = Assert.Single(image.Sprites);
+                var texture = SimsSimulation.SceneExporter.Texture.ObjectSprite("water.rgba", 1, 1, 0x3E7470F6u, part.SpriteId);
+                var direct = Assert.Single(SimsSDL.Core.LotScene.ToTextures([texture]));
+                Assert.Equal(id != 109, direct.PointSample);
+            }
+        }
+        Assert.False(SimsSimulation.SceneExporter.Texture.ObjectSprite("other.rgba", 1, 1, 1, 104).PointSample);
+    }
+
     [Fact]
     public void PaletteSkipsEightBytesBeforeTheColours()
     {

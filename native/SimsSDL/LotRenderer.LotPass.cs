@@ -7,6 +7,71 @@ namespace SimsSDL;
 
 public sealed partial class LotRenderer
 {
+    private double _breezeSeconds;
+    private float _breezeSample;
+    private float _breezeStrength;
+    private float _breezeDirection;
+
+    internal void AdvanceFoliage(double delta)
+    {
+        if (!LiveMode || !PluginEffectsActive || AmbientDebug != 0 || ClientPlugins?.Blackboard is not { } sky ||
+            !sky.TryGetValue("sky.windX", out float x) || !sky.TryGetValue("sky.windY", out float y) ||
+            (sky.GetValueOrDefault("lighting.active") > 0.5f && sky.GetValueOrDefault("lighting.atmosphere") < 0.5f))
+        {
+            _breezeStrength = 0f;
+            return;
+        }
+        if (!AmbientPaused && Speed > 0)
+            _breezeSeconds = (_breezeSeconds + Math.Clamp(delta, 0.0, 0.05)) % 3600.0;
+        float sample = (float)(Math.Floor(_breezeSeconds * 30) / 30);
+        if (sample == _breezeSample && _breezeStrength > 0f) return;
+        _breezeSample = sample;
+        float rain = sky.GetValueOrDefault("sky.precipitation");
+        float storm = sky.GetValueOrDefault("sky.thunder");
+        _breezeStrength = Math.Clamp(MathF.Sqrt(x * x + y * y) * 0.028f + rain * 0.018f + storm * 0.007f, 0f, 0.038f);
+        _breezeDirection = Scene?.CameraOrientation switch
+        {
+            1 => -y - x,
+            2 => y - x,
+            3 => y + x,
+            _ => x - y,
+        };
+    }
+
+    internal static float FoliageSlope(float seconds, float phase, float strength, float direction)
+    {
+        float gust = 0.64f + 0.36f * MathF.Sin(0.65f * seconds - phase * 0.53f);
+        float sway = MathF.Sin(1.95f * seconds - phase);
+        float flutter = MathF.Sin(4.5f * seconds - phase * 2.73f);
+        return strength * gust * (0.75f * sway + 0.19f * flutter + 0.5f * Math.Clamp(direction, -1f, 1f));
+    }
+
+    private Vector4 SpritePlacement(LotScene.Sprite sprite, Vector4 rect, Vector2 origin, float scale,
+        bool bend, out Vector4 bounds, out float slope)
+    {
+        var screen = new Vector4(origin.X + rect.X * scale, origin.Y + rect.Y * scale, rect.Z * scale, rect.W * scale);
+        bounds = new Vector4(rect.X, rect.Y, rect.X + rect.Z, rect.Y + rect.W);
+        slope = 0f;
+        if (!bend || sprite.Foliage is not { } plant || _breezeStrength <= 0f) return screen;
+        float raw = FoliageSlope(TimeOverrideSeconds ?? _breezeSample, plant.Phase, _breezeStrength, _breezeDirection);
+        float steps = 512f * scale;
+        slope = MathF.Round(raw * steps) / steps;
+        float rootY = plant.RootY - (rect.Y - sprite.Y);
+        screen.X += (rootY * scale - screen.W) * slope;
+        bounds = FoliageBounds(rect, rootY, slope);
+        return screen;
+    }
+
+    // All three sprite vertex layouts carry the shear in the negative alpha range of opaque foliage.
+    private static Vector4 SpriteTint(Vector4 tint, float slope) => slope == 0f ? tint : tint with { W = slope - 1f };
+
+    internal static Vector4 FoliageBounds(Vector4 rect, float rootY, float slope)
+    {
+        float top = rootY * slope;
+        float bottom = (rootY - rect.W) * slope;
+        return new Vector4(rect.X + MathF.Min(0f, MathF.Min(top, bottom)), rect.Y,
+            rect.X + rect.Z + MathF.Max(0f, MathF.Max(top, bottom)), rect.Y + rect.W);
+    }
 
     private unsafe void EncodeCensorRects(
         IReadOnlyList<LotScene.CensorRect> censors,
@@ -108,7 +173,14 @@ public sealed partial class LotRenderer
             float widthSpan = key == 0 && _previewTurntableActive && preview.MaxTurntableSpan > 0f
                 ? preview.MaxTurntableSpan
                 : (float)preview.Bounds.Width;
-            float scale = MathF.Min(rect.Z / MathF.Max(widthSpan, 0.001f), rect.W);
+            float height = rect.W;
+            if (key == 0 && _previewTurntableActive && preview.PreviewScale > 0f)
+            {
+                const float standardHeight = 220f / 255f;
+                const float standardScale = 0.94f / 80f;
+                height *= Math.Clamp(standardHeight * standardScale / preview.PreviewScale, standardHeight, 1f);
+            }
+            float scale = MathF.Min(rect.Z / MathF.Max(widthSpan, 0.001f), height);
             drawRect = new Vector4(rect.X + rect.Z * 0.5f - scale * 0.5f, rect.Y + rect.W - scale, scale, scale);
             if (key == 0 && _previewTurntableActive)
             {
@@ -712,7 +784,9 @@ public sealed partial class LotRenderer
                 return false;
             }
 
-            var bounds = new Vector4(screenRect.X - 1f, screenRect.Y - 1f, screenRect.X + screenRect.Z + 1f, screenRect.Y + screenRect.W + 1f);
+            float lean = tint.W < 0f ? (tint.W + 1f) * screenRect.W : 0f;
+            var bounds = new Vector4(screenRect.X - 1f + MathF.Min(0f, lean), screenRect.Y - 1f,
+                screenRect.X + screenRect.Z + 1f + MathF.Max(0f, lean), screenRect.Y + screenRect.W + 1f);
             if (atlasCount > 0)
             {
                 bool compatible = atlasPage == slot.Page && atlasFringe == fringe && atlasMode == mode && atlasCount < SpriteAtlasBatchCapacity;
@@ -875,6 +949,9 @@ public sealed partial class LotRenderer
             Draw(6);
         }
 
+        bool trackPlants = !shadowDepthOnly && scaleOverride is null;
+        if (trackPlants) _currPluginDynSprites.Clear();
+
         void DrawSprite(LotScene.Sprite sourceSprite, SpritePassMode passMode)
         {
             if (!skipRoofs && scene.RoofsVisible == true && sourceSprite.Junction is { Down: false, Roofed: true })
@@ -932,9 +1009,10 @@ public sealed partial class LotRenderer
                 return;
             }
 
-            if (origin.X + (rect.X + rect.Z) * scale < clipLeft ||
+            var screenRect = SpritePlacement(sprite, rect, origin, scale, trackPlants, out var bounds, out float slope);
+            if (origin.X + bounds.Z * scale < clipLeft ||
                 origin.Y + (rect.Y + rect.W) * scale < clipTop ||
-                origin.X + rect.X * scale >= clipRight ||
+                origin.X + bounds.X * scale >= clipRight ||
                 origin.Y + rect.Y * scale >= clipBottom)
             {
                 return;
@@ -959,8 +1037,11 @@ public sealed partial class LotRenderer
             {
                 return;
             }
-            var screenRect = new Vector4(origin.X + rect.X * scale, origin.Y + rect.Y * scale, rect.Z * scale, rect.W * scale);
-            Vector4 spriteTint = EffectiveRoomTint(lighting, sprite.Room);
+            Vector4 spriteTint = SpriteTint(EffectiveRoomTint(lighting, sprite.Room), slope);
+            if (trackPlants && sprite.Foliage is not null && _breezeStrength > 0f && passMode != SpritePassMode.EdgeFringe)
+                _currPluginDynSprites.Add(new RenderedDynSprite(sprite.ObjectID ?? 0, colorTex.Handle, 0,
+                    bounds.X, bounds.Y, bounds.Z - bounds.X, bounds.W - bounds.Y, sprite.Flip,
+                    sprite.Level ?? 1, sprite.Layer ?? 0, sprite.Depth ?? 0f, slope));
 
             if (depthTexture is int dt)
             {
@@ -981,12 +1062,14 @@ public sealed partial class LotRenderer
                     depthFar = MathF.Min(0.999f, depthFar + spriteBackShellDepth);
                 }
                 float coreAlphaCutoff = shadowDepthOnly ? 0.15f : (scale < 0.14f ? 0.45f : 0.985f);
+                bool pointSample = !useWallPaint && scene.Textures[texture].PointSample;
+                if (pointSample) screenRect += PointSampleOffset;
                 Vector4 depthInterval = passMode switch
                 {
                     SpritePassMode.Single => new Vector4(depthNear, depthFar, coreAlphaCutoff, 0f),
                     SpritePassMode.OpaqueCore => new Vector4(depthNear, depthFar, coreAlphaCutoff,
-                        shadowDepthOnly ? MathF.Max(1f, SpriteCoreModeFlag) : SpriteCoreModeFlag),
-                    SpritePassMode.EdgeFringe => new Vector4(depthNear, depthFar, -0.985f, SpriteFringeModeFlag),
+                        pointSample ? 0f : shadowDepthOnly ? MathF.Max(1f, SpriteCoreModeFlag) : SpriteCoreModeFlag),
+                    SpritePassMode.EdgeFringe => new Vector4(depthNear, depthFar, -0.985f, pointSample ? -1f : SpriteFringeModeFlag),
                     _ => default,
                 };
                 if (passMode == SpritePassMode.EdgeFringe)
@@ -1373,6 +1456,11 @@ public sealed partial class LotRenderer
                     {
                         continue;
                     }
+                    if (ShowsPlacement && _poolErasePreview is { } erase && mesh.Floor is { } surface &&
+                        (surface.Pattern == 65535 || surface.PoolDeck) && erase.Contains((surface.X, surface.Y)))
+                    {
+                        continue;
+                    }
                     if (skipTerrainAndRoads && mesh.Floor is { } floor && (mesh.Level ?? 1) == 1 && floor.Pattern is 9 or 10 or 11 or 65534)
                     {
                         continue;
@@ -1408,7 +1496,7 @@ public sealed partial class LotRenderer
                     {
                         continue;
                     }
-                    nint samp = mesh.Roof is { Part: "gable" }
+                    nint samp = mesh.Roof is { Part: "gable" or "shingle" }
                         ? (settledIntegerUi && assetZoom == LotZoom.Near ? GPU.PixelRepeatSampler : GPU.RoofSampler)
                         : mesh.Roof is { Part: not "edge" }
                             ? GPU.RoofSampler
@@ -1421,8 +1509,9 @@ public sealed partial class LotRenderer
                         tint *= new Vector4(meshTint[0], meshTint[1], meshTint[2], meshTint[3]);
                     }
                     float uvX = !unlit && mesh.Roof is not null
-                        ? (mesh.Roof.Part == "gable" ? 1f : 2f)
-                        : (!unlit && mesh.Roof is null && CharacterDetail == 0) ? 1f : 0f;
+                        ? (mesh.Roof.Part is "gable" or "shingle" ? 1f : 2f)
+                        : !unlit && CharacterDetail == 0 ? 1f
+                        : !unlit && mesh.ObjectID > 0 && mesh.Tint is null && !IsOutsideRoom(mesh.Room) ? -1f : 0f;
                     Vector3 sunDir = !unlit
                         ? (mesh.Roof is not null
                             ? roofSunDir

@@ -26,6 +26,7 @@ public sealed class PoolTool(SimulationWorld world, LotFloors floors, LotPool po
             return Refused("outside-lot");
 
         var reference = terrain.Corners(fromX, fromY).ToArray();
+        HashSet<(int X, int Y)> checkedPool = [];
         var changed = new List<(int X, int Y)>();
         for (var x = left; x <= right; x++)
         for (var y = top; y <= bottom; y++)
@@ -39,7 +40,7 @@ public sealed class PoolTool(SimulationWorld world, LotFloors floors, LotPool po
                     !(item.Definition[(int)ObjdField.RoomSort] == 0 &&
                       (item.Definition[(int)ObjdField.BuildModeType] == WindowBuildModeType || item.TypeRecord?.AutonomyAlternativeTypeFlag == WindowBuildModeType))))
                 return Refused("occupied");
-            if (erase && DepoolRefusal(x, y) is { } refusal) return Refused(refusal);
+            if (erase && DepoolRefusal(x, y, checkedPool) is { } refusal) return Refused(refusal);
             if (!erase && WallBlocks(x, y, left, top, right, bottom)) return Refused("blocked-by-wall");
             changed.Add((x, y));
         }
@@ -63,11 +64,27 @@ public sealed class PoolTool(SimulationWorld world, LotFloors floors, LotPool po
             budget.ReadFamilyBudget());
     }
 
-    private string? DepoolRefusal(int x, int y)
+    private string? DepoolRefusal(int x, int y, HashSet<(int X, int Y)> checkedPool)
     {
-        if (world.LotRoomMaps.TryGetValue(1, out var rooms) && rooms.RoomAt(x, y) is var room and < 0xfffb && pools.IsPool(x, y, 1)
-            && world.ObjectTableEntries.Any(item => item is not null && (ushort)item[ObjectData.Room] == room))
-            return "pool-room-not-empty";
+        if (checkedPool.Add((x, y)))
+        {
+            Queue<(int X, int Y)> pending = new();
+            pending.Enqueue((x, y));
+            while (pending.TryDequeue(out var tile))
+            {
+                if (world.ObjectsAtTile(tile.X, tile.Y, 1).Any(item => item is XPerson))
+                    return "pool-room-not-empty";
+                Visit(tile.X - 1, tile.Y);
+                Visit(tile.X + 1, tile.Y);
+                Visit(tile.X, tile.Y - 1);
+                Visit(tile.X, tile.Y + 1);
+            }
+
+            void Visit(int tx, int ty)
+            {
+                if (pools.IsPool(tx, ty, 1) && checkedPool.Add((tx, ty))) pending.Enqueue((tx, ty));
+            }
+        }
         return world.ObjectsAtTile(x, y, 1).Any(item =>
                 item[ObjectData.Hidden] == 0 && item.Definition[(int)ObjdField.Type] != CursorObjectType &&
                 ((item.Definition[(int)ObjdField.RoomSort] == 0 &&

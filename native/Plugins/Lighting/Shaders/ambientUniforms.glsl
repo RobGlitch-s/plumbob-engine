@@ -35,6 +35,12 @@ vec2 termPixel(vec2 texel, float s) { return s * texel + termShift(s); }
 
 vec2 sceneOf(vec3 q) { return vec2(32.0 * (q.x - q.y), 16.0 * (q.x + q.y) - 40.0 * q.z) + ambient.frame.xy; }
 
+bool onActiveLot(vec2 point) {
+    int orient = int(ambient.clouds.z + 0.5);
+    vec2 size = max((orient & 1) == 0 ? ambient.drift.zw : ambient.drift.wz, vec2(1.0));
+    return all(greaterThanEqual(point, vec2(0.25))) && all(lessThanEqual(point, size - 0.25));
+}
+
 float hash12(vec2 q) {
     vec3 r = fract(vec3(q.xyx) * 0.1031);
     r += dot(r, r.yzx + 33.33);

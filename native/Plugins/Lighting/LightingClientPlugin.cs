@@ -193,6 +193,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
     private bool _shadows = true;
     private bool _ao = true;
     private bool _cycle = true;
+    private bool _atmosphere = true;
     private int _minutes = 720;
 
     private readonly ViewCache[] _views = [new(), new()];
@@ -233,6 +234,8 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 _ao = aoEl.GetBoolean();
             if (root.TryGetProperty("cycle", out var cyEl) && (cyEl.ValueKind is JsonValueKind.True or JsonValueKind.False))
                 _cycle = cyEl.GetBoolean();
+            if (root.TryGetProperty("atmosphere", out var air) && air.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                _atmosphere = air.GetBoolean();
             if (root.TryGetProperty("minutes", out var mEl) && mEl.TryGetInt32(out int m))
                 _minutes = Math.Clamp(m, 0, 1439);
         }
@@ -266,6 +269,9 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
     private void PublishBlackboard(Vector3 sun, float shadowStrength, float nightGlow)
     {
+        float air = _enabled && _cycle && _atmosphere ? 1f : 0f;
+        if (Sky("lighting.atmosphere", -1f) != air)
+            _context.SetBlackboardValue("lighting.atmosphere", air);
         _context.SetBlackboardValue("lighting.active", _enabled ? 1f : 0f);
         _context.SetBlackboardValue("lighting.shadows", _enabled ? shadowStrength : 0f);
         _context.SetBlackboardValue("lighting.sunUp", sun.X);
@@ -606,8 +612,9 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         uniforms[5] = new Vector4(Default("contactRadius", 10f), contactVal, hasHeightFrame ? windowOut : 0f, scene.IndoorBaseAltitude);
         uniforms[6] = scene.LotHeightFrame ?? new Vector4(0f, 0f, 1f, 0f);
         uniforms[7] = new Vector4(sunTiles, hasHeightFrame ? reach : 0f);
-        uniforms[8] = new Vector4(cover, 0f, orientation, cloudHeight);
-        uniforms[9] = new Vector4(0f, 0f, scene.LotWidth, scene.LotHeight);
+        bool atmosphere = _atmosphere && cycleOn && hasHeightFrame && scene.DebugViewMode == 0;
+        uniforms[8] = new Vector4(cover, atmosphere ? 1f : 0f, orientation, cloudHeight);
+        uniforms[9] = new Vector4(atmosphere ? Sky("sky.season", -1f) : -1f, 0f, scene.LotWidth, scene.LotHeight);
         uniforms[10] = new Vector4(rain, wetness, seconds, hasHeightFrame ? glow : 0f);
         uniforms[11] = new Vector4(tint, 0f, 0f, dayProgress);
         bool hasFireLight = false;
@@ -662,7 +669,6 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         Span<Vector4> scratchUniforms = stackalloc Vector4[UniformVec4Count];
         uniforms.CopyTo(scratchUniforms);
         scratchUniforms[0] = new Vector4(0f, 0f, scene.ViewportScale, Default("groundOffset"));
-        scratchUniforms[9] = new Vector4(0f, 0f, scene.LotWidth, scene.LotHeight);
         scratchUniforms[10].Z = 0f;
         scratchUniforms[ext + 2] = Vector4.Zero;
         ulong ambientUniformHash = HashVectors(scratchUniforms);
@@ -2031,7 +2037,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 loadTarget: (scene.DebugViewMode > 1) || !ambScissors.IsEmpty,
                 ambientInputs,
                 uniformBytes,
-                linearSamplerMask: (1u << 10) | (1u << 12),
+                linearSamplerMask: (1u << 10) | (1u << 12) | (1u << 13),
                 scissors: ambScissors);
             _view.TermVersion[_view.ActiveAmbSlot] = ++_termWriteClock;
 
@@ -2234,7 +2240,10 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
 
         var sceneColorCopy = render.GetOrCreateTarget("sceneColorCopy", sceneColor.Width, sceneColor.Height, PluginTextureFormat.ColorSrgb8, out _);
         render.CopyTexture(sceneColor, sceneColorCopy);
-        ReadOnlySpan<PluginTextureHandle> applyInputs = [lightMap, sceneDepth, sceneColorCopy];
+        if (atmosphere && skipAmbientCompute && sunPoolReady && _view.SunSlots[_view.ActiveSunSlot].Valid && _view.SunSlots[_view.ActiveSunSlot].Key == nextSunStaticKey)
+            sunShadowMap = sunPool[_view.ActiveSunSlot];
+        uniforms[10].Z = seconds;
+        ReadOnlySpan<PluginTextureHandle> applyInputs = [lightMap, sceneDepth, sceneColorCopy, sunShadowMap];
         render.DrawFullscreenPass(
             Assets + "ambientApply.frag",
             sceneColor,

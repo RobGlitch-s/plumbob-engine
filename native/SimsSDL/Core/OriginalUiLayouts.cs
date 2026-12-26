@@ -681,6 +681,9 @@ public sealed record SimInteraction
     [JsonPropertyName("objectID")]
     public int? ObjectId { get; init; }
 
+    [JsonPropertyName("joinObjectID")]
+    public int? JoinObjectId { get; init; }
+
     [JsonPropertyName("plugin")]
     public string? Plugin { get; init; }
 
@@ -718,6 +721,7 @@ public sealed record SimInteraction
             ["param0"] = (int)Param0,
             ["global"] = Global,
         };
+        if (JoinObjectId is { } group) parameters["joinObjectID"] = group;
         if (Plugin is not null && Entry is not null)
         {
             parameters["plugin"] = Plugin;

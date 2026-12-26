@@ -1538,8 +1538,8 @@ public sealed class OriginalNeighborhoodOverlay
     public int? TravelHomeHouse { get; set; }
 
     private bool IsVisitableHome(Manifest.Entry entry) =>
-        Mode == 4 && entry.Residential && entry.Occupied && !IsCommunityLot(entry) &&
-        entry.House is (> 0 and < 20) or (>= 90 and <= 92) && entry.House != TravelHomeHouse;
+        Mode is 1 or 4 && entry.Residential && entry.Occupied && !IsCommunityLot(entry) &&
+        entry.House is (> 0 and < 20) or (>= 50 and <= 80) or (>= 90 and <= 92) && entry.House != TravelHomeHouse;
 
     public bool IsVisitableHomeLot(int house) => FindEntry(house) is { } entry && IsVisitableHome(entry);
 

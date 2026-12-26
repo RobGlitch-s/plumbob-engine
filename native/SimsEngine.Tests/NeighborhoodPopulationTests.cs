@@ -39,6 +39,46 @@ public class NeighborhoodPopulationTests : IDisposable
     }
 
     [InstalledFact]
+    public void LegacyUpdatesVacantHousesButPreservesLocalEditsAndFamilies()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var installed = Path.Combine(TestGameLocator.Locate()!, "UserData");
+        var steam = temp.CreateSubdirectory("steamapps");
+        var game = steam.CreateSubdirectory("common/The Sims 1").FullName;
+        File.WriteAllText(Path.Combine(game, "The Sims 1 Launcher.exe"), "");
+        var legacy = steam.CreateSubdirectory("compatdata/3314060/pfx/drive_c/users/steamuser/Saved Games/Electronic Arts/The Sims 25/UserData").FullName;
+        var profile = temp.CreateSubdirectory("profile").FullName;
+        var user = Path.Combine(profile, "UserData");
+        string Lot(string root, int house) => Path.Combine(root, "Houses", $"House{house:D2}.iff");
+        foreach (var root in new[] { legacy, Path.Combine(game, "UserData"), user })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Houses"));
+            File.Copy(Path.Combine(installed, "Neighborhood.iff"), Path.Combine(root, "Neighborhood.iff"));
+            foreach (int house in new[] { 5, 10 })
+                File.Copy(Lot(installed, house), Lot(root, house));
+        }
+        void Refresh() => ProfileBootstrap.EnsureNeighborhoodImported(game, profile, 1);
+        byte[] replacement = File.ReadAllBytes(Lot(installed, 6));
+        File.WriteAllBytes(Lot(legacy, 10), replacement);
+        File.WriteAllBytes(Lot(legacy, 5), replacement);
+        Refresh();
+        Assert.Equal(replacement, File.ReadAllBytes(Lot(user, 10)));
+        Assert.Equal(File.ReadAllBytes(Lot(installed, 5)), File.ReadAllBytes(Lot(user, 5)));
+        File.WriteAllText(Lot(legacy, 10), "incomplete");
+        Refresh();
+        Assert.Equal(replacement, File.ReadAllBytes(Lot(user, 10)));
+        byte[] next = File.ReadAllBytes(Lot(installed, 3));
+        File.WriteAllBytes(Lot(legacy, 10), next);
+        Refresh();
+        Assert.Equal(next, File.ReadAllBytes(Lot(user, 10)));
+        File.WriteAllText(Lot(user, 10), "my edits");
+        File.WriteAllBytes(Lot(legacy, 10), replacement);
+        Refresh();
+        Assert.Equal("my edits", File.ReadAllText(Lot(user, 10)));
+        Assert.Equal(replacement, File.ReadAllBytes(Lot(legacy, 10)));
+    }
+
+    [InstalledFact]
     public void OldTownPatchesOnlyPopulateUnchangedVacantLots()
     {
         string game = TestGameLocator.Locate()!;

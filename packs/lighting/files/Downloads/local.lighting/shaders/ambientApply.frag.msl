@@ -1,9 +1,55 @@
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
 
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+// Implementation of the GLSL mod() function, which is slightly different than Metal fmod()
+template<typename Tx, typename Ty>
+inline Tx mod(Tx x, Ty y)
+{
+    return x - y * floor(x / y);
+}
 
 struct Ambient
 {
@@ -30,10 +76,39 @@ struct Ambient
     float4 previousView;
 };
 
+constant spvUnsafeArray<float2, 10> _1003 = spvUnsafeArray<float2, 10>({ float2(1.0, 0.0), float2(0.7070000171661376953125), float2(0.0, 1.0), float2(-0.7070000171661376953125, 0.7070000171661376953125), float2(1.93200004100799560546875, 0.51800000667572021484375), float2(1.414000034332275390625), float2(0.51800000667572021484375, 1.93200004100799560546875), float2(-0.51800000667572021484375, 1.93200004100799560546875), float2(-1.414000034332275390625, 1.414000034332275390625), float2(-1.93200004100799560546875, 0.51800000667572021484375) });
+
 struct main0_out
 {
     float4 color [[color(0)]];
 };
+
+static inline __attribute__((always_inline))
+float3 groundLight(thread const int2& pixel, thread const float4& center, constant Ambient& ambient, texture2d<float> lightMap, sampler lightMapSmplr)
+{
+    float spacing = fast::max(1.0, ambient.view.z * 2.099999904632568359375);
+    int2 limit = int2(lightMap.get_width(), lightMap.get_height()) - int2(1);
+    float3 sum = center.xyz;
+    float weight = 1.0;
+    for (int i = 0; i < 10; i++)
+    {
+        int2 offset = int2(round(_1003[i] * spacing));
+        float w = (i < 4) ? 0.680000007152557373046875 : 0.2599999904632568359375;
+        float4 a = lightMap.read(uint2(clamp(pixel - offset, int2(0), limit)), 0);
+        float4 b = lightMap.read(uint2(clamp(pixel + offset, int2(0), limit)), 0);
+        if (a.w == center.w)
+        {
+            sum += (a.xyz * w);
+            weight += w;
+        }
+        if (b.w == center.w)
+        {
+            sum += (b.xyz * w);
+            weight += w;
+        }
+    }
+    return sum / float3(weight);
+}
 
 static inline __attribute__((always_inline))
 float4 fringeLight(thread const int2& pixel, thread const int2& axis, thread const float& depth, thread const float3& here, thread const float3& light, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sceneColorMap, sampler sceneColorMapSmplr, texture2d<float> lightMap, sampler lightMapSmplr)
@@ -88,17 +163,17 @@ float4 edgeLightDelta(thread const int2& pixel, thread const int2& axis, thread 
     int2 b = min((pixel + axis), limit);
     float da = abs(depthMap.read(uint2(a), 0).x - depth);
     float db = abs(depthMap.read(uint2(b), 0).x - depth);
-    bool _186 = fast::max(da, db) < 0.000600000028498470783233642578125;
-    bool _194;
-    if (!_186)
+    bool _325 = fast::max(da, db) < 0.000600000028498470783233642578125;
+    bool _333;
+    if (!_325)
     {
-        _194 = fast::min(da, db) >= 0.000600000028498470783233642578125;
+        _333 = fast::min(da, db) >= 0.000600000028498470783233642578125;
     }
     else
     {
-        _194 = _186;
+        _333 = _325;
     }
-    if (_194)
+    if (_333)
     {
         return float4(0.0);
     }
@@ -146,16 +221,16 @@ float3 edgeBlendedLight(thread const int2& pixel, thread const float3& light, co
     float4 fy = fringeLight(param_5, param_6, param_7, param_8, param_9, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
     if (fast::max(fx.w, fy.w) > 0.0)
     {
-        float3 _625;
+        float3 _757;
         if (fx.w > fy.w)
         {
-            _625 = fx.xyz;
+            _757 = fx.xyz;
         }
         else
         {
-            _625 = fy.xyz;
+            _757 = fy.xyz;
         }
-        return light + _625;
+        return light + _757;
     }
     int2 param_10 = pixel;
     int2 param_11 = int2(1, 0);
@@ -170,6 +245,96 @@ float3 edgeBlendedLight(thread const int2& pixel, thread const float3& light, co
     float3 param_19 = light;
     float4 y = edgeLightDelta(param_15, param_16, param_17, param_18, param_19, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
     return light + ((x.xyz + y.xyz) / float3(fast::max(x.w + y.w, 1.0)));
+}
+
+static inline __attribute__((always_inline))
+float shaftStrength(constant Ambient& ambient)
+{
+    return (((((1.12000000476837158203125 * ambient.clouds.y) * smoothstep(0.100000001490116119384765625, 0.449999988079071044921875, ambient.contact.z)) * (1.0 - smoothstep(0.25, 0.85000002384185791015625, ambient.clouds.x))) * (1.0 - smoothstep(0.0500000007450580596923828125, 0.5, ambient.weather.x))) * (1.0 - smoothstep(0.25, 0.819999992847442626953125, ambient.weather.w))) * smoothstep(0.3499999940395355224609375, 0.85000002384185791015625, ambient.view.z);
+}
+
+static inline __attribute__((always_inline))
+float hash12(thread const float2& q)
+{
+    float3 r = fract(q.xyx * 0.103100001811981201171875);
+    r += float3(dot(r, r.yzx + float3(33.3300018310546875)));
+    return fract((r.x + r.y) * r.z);
+}
+
+static inline __attribute__((always_inline))
+float2 termShift(thread const float& s, constant Ambient& ambient)
+{
+    return mod(floor(ambient.view.xy + float2(0.5)), float2(s));
+}
+
+static inline __attribute__((always_inline))
+float2 shadowProjection(constant Ambient& ambient)
+{
+    float2 slope = ambient.sunLot.xy / float2(fast::max(ambient.sunLot.z, 0.180000007152557373046875));
+    return float2(32.0 * (slope.x - slope.y), (16.0 * (slope.x + slope.y)) - 40.0) * (ambient.view.z / ambient.extent.w);
+}
+
+static inline __attribute__((always_inline))
+float dust(thread const float2& pixel, constant Ambient& ambient, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> sunShadowMap, sampler sunShadowMapSmplr)
+{
+    float strength = shaftStrength(ambient);
+    bool _810 = strength < 0.00999999977648258209228515625;
+    bool _817;
+    if (!_810)
+    {
+        _817 = ambient.view.z < 0.85000002384185791015625;
+    }
+    else
+    {
+        _817 = _810;
+    }
+    if (_817)
+    {
+        return 0.0;
+    }
+    float2 scene = (pixel - ambient.view.xy) / float2(ambient.view.z);
+    float2 p = (scene - (float2(1.35000002384185791015625, -1.89999997615814208984375) * ambient.weather.z)) / float2(11.0);
+    float2 cell = floor(p);
+    float2 param = cell;
+    float seed = hash12(param);
+    float2 param_1 = cell + float2(71.0);
+    float2 d = (fract(p) - float2(0.25)) - (float2(seed, hash12(param_1)) * 0.5);
+    float r2 = dot(d, d);
+    bool _871 = r2 > 0.004999999888241291046142578125;
+    bool _882;
+    if (!_871)
+    {
+        _882 = depthMap.read(uint2(int2(pixel)), 0).x < 1.0;
+    }
+    else
+    {
+        _882 = _871;
+    }
+    if (_882)
+    {
+        return 0.0;
+    }
+    float param_2 = ambient.extent.w;
+    float2 pos = (pixel - termShift(param_2, ambient)) / float2(ambient.extent.w);
+    float2 tap = pos - (shadowProjection(ambient) * (0.12999999523162841796875 + (1.35000002384185791015625 * seed)));
+    int2 size = int2(sunShadowMap.get_width(), sunShadowMap.get_height());
+    bool _914 = any(tap < float2(0.0));
+    bool _923;
+    if (!_914)
+    {
+        _923 = any(tap >= float2(size));
+    }
+    else
+    {
+        _923 = _914;
+    }
+    if (_923)
+    {
+        return 0.0;
+    }
+    float beam = sunShadowMap.read(uint2(int2(tap)), 0).y;
+    float pulse = 0.60000002384185791015625 + (0.4000000059604644775390625 * sin((ambient.weather.z * 1.39999997615814208984375) + (seed * 31.0)));
+    return ((beam * strength) * pulse) * (1.0 - smoothstep(0.0, 0.004999999888241291046142578125, r2));
 }
 
 static inline __attribute__((always_inline))
@@ -194,7 +359,7 @@ float3 ditherOut(thread float3& c, thread const int2& pixel, thread const int& c
     return fast::clamp(c + (stepLin * (tri * 0.2199999988079071044921875)), float3(0.0), float3(1.0));
 }
 
-fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> lightMap [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> sceneColorMap [[texture(2)]], sampler lightMapSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler sceneColorMapSmplr [[sampler(2)]], float4 gl_FragCoord [[position]])
+fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> lightMap [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> sceneColorMap [[texture(2)]], texture2d<float> sunShadowMap [[texture(3)]], sampler lightMapSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler sceneColorMapSmplr [[sampler(2)]], sampler sunShadowMapSmplr [[sampler(3)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
     int2 pixel = int2(gl_FragCoord.xy);
@@ -205,13 +370,55 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         return out;
     }
     int cls = int(resolved.w + 0.5);
-    int2 param = pixel;
-    float3 param_1 = resolved.xyz;
-    float3 light = edgeBlendedLight(param, param_1, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
-    float3 param_2 = light;
-    int2 param_3 = pixel;
-    int param_4 = cls;
-    float3 _718 = ditherOut(param_2, param_3, param_4, ambient);
-    out.color = float4(_718, 1.0);
+    bool _1108 = cls > 0;
+    bool _1114;
+    if (_1108)
+    {
+        _1114 = ambient.lamp.x > 0.5;
+    }
+    else
+    {
+        _1114 = _1108;
+    }
+    bool _1120;
+    if (_1114)
+    {
+        _1120 = ambient.lamp.z > 0.001000000047497451305389404296875;
+    }
+    else
+    {
+        _1120 = _1114;
+    }
+    bool _1126;
+    if (_1120)
+    {
+        _1126 = ambient.extent.z < 0.5;
+    }
+    else
+    {
+        _1126 = _1120;
+    }
+    if (_1126)
+    {
+        int2 param = pixel;
+        float4 param_1 = resolved;
+        float3 _1133 = groundLight(param, param_1, ambient, lightMap, lightMapSmplr);
+        resolved.x = _1133.x;
+        resolved.y = _1133.y;
+        resolved.z = _1133.z;
+    }
+    int2 param_2 = pixel;
+    float3 param_3 = resolved.xyz;
+    float3 light = edgeBlendedLight(param_2, param_3, ambient, depthMap, depthMapSmplr, sceneColorMap, sceneColorMapSmplr, lightMap, lightMapSmplr);
+    if (ambient.clouds.y > 0.5)
+    {
+        float2 param_4 = gl_FragCoord.xy;
+        light += (float3(0.4799999892711639404296875, 0.38999998569488525390625, 0.23999999463558197021484375) * dust(param_4, ambient, depthMap, depthMapSmplr, sunShadowMap, sunShadowMapSmplr));
+    }
+    float3 param_5 = light;
+    int2 param_6 = pixel;
+    int param_7 = cls;
+    float3 _1169 = ditherOut(param_5, param_6, param_7, ambient);
+    out.color = float4(_1169, 1.0);
     return out;
 }

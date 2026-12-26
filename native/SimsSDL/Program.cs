@@ -1987,6 +1987,7 @@ internal static unsafe partial class Program
                         live.Ui.ViewLevel = renderer.ViewLevel;
                         live.Ui.StoryCount = renderer.StoryCount;
                         renderer.AmbientPaused = live.Ui.IsModalDialogBlocking || !live.Ui.ShowsLot;
+                        renderer.AdvanceFoliage(dtSeconds);
                         bool turntableActive = options.Png is null
                             && !live.Ui.IsModalDialogBlocking
                             && (live.Ui.HouseholdCreation is { ShowsFamilyPage: false }

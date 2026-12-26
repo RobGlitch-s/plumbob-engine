@@ -10,7 +10,7 @@ namespace SimsSimulation;
 //    saved exactly as it is now, and the neighbor's lot is loaded with the Sim arriving there.
 //  - The visited lot is never written back to disk: when the Sim goes home it stays as it was before.
 //  - The phone on the home lot offers "Call Bus to Old Town": the whole household rides along and the
-//    player picks the house to visit on the neighborhood map ("busTravelMap" event, "busTravel" command).
+//    player picks a shop or a home to visit on the Old Town map ("busTravelMap" event, "busTravel" command).
 //  - While visiting, clicking your own Sim shows "Go Home" and the whole visiting group goes back.
 // Both entries travel through the same lot-switch path the game's own travel uses.
 internal sealed partial class SimulationServer
@@ -18,7 +18,8 @@ internal sealed partial class SimulationServer
     internal const string VisitMenuPack = "plumbob.visit";
     private const string VisitGoHomeEntry = "goHome";
     private const string VisitBusEntry = "bus";
-    private const int BusTravelMapMode = 1;
+    private const int NeighborhoodMapMode = 1;
+    private const int OldTownMapMode = 4;
     private int? busResumeSpeed;
     private const string VisitEntryPrefix = "visit:";
     private const int MaxVisitMenuEntries = 24;
@@ -26,7 +27,7 @@ internal sealed partial class SimulationServer
     private const uint CarPortalGuid = 0x865A6812u;
     private const uint PedestrianPortalGuid = 0x81E6BEF9u;
 
-    private static bool IsResidentialHouseNumber(int houseNumber) => houseNumber is (> 0 and < 20) or (>= 90 and <= 92);
+    private static bool IsResidentialHouseNumber(int houseNumber) => houseNumber is (> 0 and < 20) or (>= 50 and <= 80) or (>= 90 and <= 92);
 
     // The current lot is someone else's home that the active household is only visiting.
     private bool IsVisitingAnotherHome =>
@@ -78,10 +79,22 @@ internal sealed partial class SimulationServer
         if (IsPhoneObject(target) && IsHouseholdPerson(actor) && IsVisitingNeighborHome && !editingView)
             return [VisitMenuEntry("Go Home", VisitGoHomeEntry)];
         if (!IsPhoneObject(target) || !IsHouseholdPerson(actor) || !CanStartVisitFromHome(out var userData) ||
-            VisitableHomes(userData).Count == 0)
+            (VisitableHomes(userData).Count == 0 && !HasOldTownShops(userData)))
             return [];
         return [VisitMenuEntry("Call Bus to Old Town", VisitBusEntry)];
     }
+
+    private int BusTravelMapMode =>
+        Directory.Exists(Path.Combine(game, "ExpansionPack5")) ? OldTownMapMode : NeighborhoodMapMode;
+
+    private static bool IsOldTownShop(string userData, short houseNumber) =>
+        houseNumber is (> 0 and < 20) or (>= 50 and <= 80) &&
+        Neighborhoods.IsCommunityLot(userData, houseNumber) &&
+        File.Exists(Path.Combine(userData, "Houses", $"House{houseNumber:D2}.iff"));
+
+    private bool HasOldTownShops(string userData) =>
+        BusTravelMapMode == OldTownMapMode &&
+        Enumerable.Range(1, 80).Any(number => IsOldTownShop(userData, (short)number));
 
     private static object VisitMenuEntry(string name, string entry) => new
     {
@@ -179,14 +192,14 @@ internal sealed partial class SimulationServer
         }
 
         if (!CanStartVisitFromHome(out var userData)) throw new InvalidOperationException("The bus only leaves from home.");
-        if (!VisitableHomes(userData).Any(home => home.House == targetHouse))
+        if (!IsOldTownShop(userData, targetHouse) && !VisitableHomes(userData).Any(home => home.House == targetHouse))
             throw new InvalidOperationException("That lot cannot be visited right now.");
         var traveller = SelectedPerson();
         if (!IsHouseholdPerson(traveller)) throw new InvalidOperationException("Only household Sims can travel.");
         if (previousSpeed > 0) lastRunningSpeed = previousSpeed;
         busResumeSpeed = null;
         StartHouseholdTravel(traveller, targetHouse, wholeGroup: true);
-        PlaceArrivingHousehold();
+        if (IsVisitingNeighborHome) PlaceArrivingHousehold();
         return State();
     }
 

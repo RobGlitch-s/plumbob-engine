@@ -933,11 +933,12 @@ internal sealed class HitAudioRuntime : IDisposable
     private bool HandleSpecialControlEventLocked(string name, int? ownerID)
     {
         var mode = soundBank.GetMusicMode(name);
-        if (mode is 0 or 7 or 8 or 9)
+        if (mode == 8) SetMusicModeActive(true);
+        if (mode is 0 or 7 or 9)
         {
             StopNonPositionalMusic();
             if (mode == 0) SetMusicModeActive(false);
-            else if (mode is 7 or 8) SetMusicModeActive(true);
+            else if (mode == 7) SetMusicModeActive(true);
             return true;
         }
 

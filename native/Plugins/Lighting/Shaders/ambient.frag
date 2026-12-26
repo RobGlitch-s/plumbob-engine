@@ -125,14 +125,6 @@ vec2 hiddenAtSoft(vec3 q, float spreadPx, vec2 rayPerp, vec2 rayDirPx, float key
 }
 
 
-// Where sun through a window lands: from an indoor lot point, walk the tiles toward the sun along the floor until the
-// room ends. The wall there lets the sun in if a window has parts on both sides of it and the ray crosses it between the
-// sill and the lintel, across the middle of the tile (the glass). Returns the opening (0 to 1) and a point 1.5 tiles past
-// the wall, clear of the house's own eaves, from which the sun is marched on outside (height map only); heights are taken from the floor of the point's story. The sill and
-// lintel heights are inferred from the window sprites.
-const float WINDOW_SILL = 0.75;
-const float WINDOW_TOP = 2.35;
-
 int effectiveRoomAt(ivec2 cell, int row, vec2 localU) {
     int code = maskCatAt(cell, 0, row);
     int room = code >> 1;
@@ -149,85 +141,7 @@ int storyRowAt(ivec2 cell, float z, float fallbackBase, float margin) {
     return clamp(int(floor((z - base0 + margin) / STORY_HEIGHT)), 0, stories - 1);
 }
 
-// How surely a room around a lot point is lit at night, 0 to 1, plus the share of firelight (0..1) in that source.
-vec2 lampNearInfo(vec3 q) {
-    vec2 at = sceneOf(q);
-    float best = 0.0;
-    float bestFire = 0.0;
-    int lampCount = int(ambient.lamp.x);
-    for (int index = 0; index < MAX_LAMPS; index++) {
-        if (index >= lampCount) break;
-        vec4 lamp = ambient.lamps[index];
-        bool isFire = lamp.w < 0.0;
-        float strength = abs(lamp.w);
-        float hit = strength * clamp(1.0 - length(lamp.xy - at) / (0.8 * ambient.lamp.y * (isFire ? 1.15 : 1.0)), 0.0, 1.0);
-        best = max(best, hit);
-        if (isFire) bestFire = max(bestFire, hit);
-    }
-    return vec2(clamp(best * 2.0, 0.0, 1.0), best > 1e-4 ? clamp(bestFire / best, 0.0, 1.0) : 0.0);
-}
-
-float lampNear(vec3 q) { return lampNearInfo(q).x; }
-
-// Lit windows at night: warm light spilling from a lit room through its windows onto the outdoor ground in front, fading
-// out to two and a half tiles, starting a tile out where light over the sill first reaches the ground. A window is the wall between two tiles that both hold window parts, an indoor room on one
-// side and outside on the other (as throughWindow reads them); the room counts as lit where a lamp or fire stands near it.
-// Returns vec2(spillAmount, fireShare).
-vec2 windowSpillInfo(vec3 here, float onGround) {
-    vec2 at = here.xy + ambient.frame.w;
-    ivec2 cell = ivec2(floor(at));
-    float ground = floorAt(cell, 0, here.z);
-    if (onGround <= 0.5 || here.z > ground + STORY_HEIGHT - 0.1 || maskAt(cell, 0) >= 2) return vec2(0.0);
-    float best = 0.0;
-    vec3 source = vec3(0.0), glass = vec3(0.0);
-    for (int y = -3; y <= 3; y++) {
-        for (int x = -3; x <= 3; x++) {
-            ivec2 room = cell + ivec2(x, y);
-            int code = maskAt(room, 0);
-            if (code < 2 || (code & 1) == 0) continue;
-            for (int d = 0; d < 4; d++) {
-                ivec2 step = d == 0 ? ivec2(1, 0) : d == 1 ? ivec2(-1, 0) : d == 2 ? ivec2(0, 1) : ivec2(0, -1);
-                int outside = maskAt(room + step, 0);
-                if (outside >= 2 || (outside & 1) == 0) continue;
-                // Out from the middle of the shared edge (the glass) over the ground, and along the wall past the glass.
-                vec2 offset = at - (vec2(room) + 0.5 + vec2(step) * 0.5);
-                float out_ = dot(offset, vec2(step));
-                if (out_ < 0.0) continue;
-                float side = max(0.0, abs(dot(offset, vec2(step.y, step.x))) - 0.3);
-                float fall = max(0.0, 1.0 - length(vec2(out_, side)) / 2.6);
-                // The wall below the sill hides the ground near it: light from a tile inside the room, 1.5 above the
-                // floor, crosses the wall at 1.5 out / (out + 1), which must clear the sill.
-                float clear = smoothstep(WINDOW_SILL - 0.1, WINDOW_SILL + 0.15, 1.5 * out_ / (out_ + 1.0));
-                if (fall * fall * clear > best) {
-                    best = fall * fall * clear;
-                    source = vec3(vec2(room) + 0.5 - ambient.frame.w, ground + 1.5);
-                    glass = vec3(vec2(room) + 0.5 + vec2(step) * 0.5 - ambient.frame.w, ground + 1.4);
-                }
-            }
-        }
-    }
-    if (best <= 0.0) return vec2(0.0);
-    // Shadowed like a lamp's light: whatever the height map raises between the ground and the glass blocks it, up to
-    // a third of a tile short of the wall, which the height map holds too.
-    vec2 gridSize = vec2(textureSize(heightMap, 0));
-    vec2 toGlass = glass.xy - here.xy;
-    float span = length(toGlass);
-    if (span < 0.4) {
-        vec2 info = lampNearInfo(source);
-        return vec2(best * info.x, info.y);
-    }
-    vec3 end = vec3(glass.xy - toGlass / span * 0.35, glass.z);
-    float open = 1.0;
-    for (int i = 1; i <= 6; i++) {
-        vec3 q = mix(here, end, float(i) / 6.0);
-        float top = (0.5 - texture(heightMap, (q.xy + ambient.frame.w) * ambient.frame.z / gridSize).r) * HEIGHT_RANGE;
-        open = min(open, 1.0 - clamp((top - q.z - 0.1) / 0.3, 0.0, 1.0));
-    }
-    vec2 info = lampNearInfo(source);
-    return vec2(best * open * info.x, info.y);
-}
-
-float windowSpill(vec3 here, float onGround) { return windowSpillInfo(here, onGround).x; }
+#include "air.glsl"
 
 // Bilinear 2x2 exact 4-view [backKey, frontKey] depth-interval sample for one slice of voxelMap.
 float sampleHullSlice(vec2 op, float key, int yOffset, ivec2 sliceMax, float pad) {
@@ -542,6 +456,8 @@ bool inCellPart(int part, vec2 localU) {
     return dot(localU - 0.5, toward) >= 0.0;
 }
 
+#include "windowLight.glsl"
+
 bool hasFloorSlabAt(ivec2 cell, int row, vec2 localU) {
     if (maskCatAt(cell, 1, row) == 0) return false;
     return inCellPart(maskCatAt(cell, 2, row) & 7, localU);
@@ -693,7 +609,7 @@ int lampSampleMode(vec3 q, vec3 lampLot, bool isFire) {
     return q.z > lampLot.z - 0.50 ? 0 : 2;
 }
 
-float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, float nUp, vec2 horizN, bool isFire, float onSim) {
+float lampMarch(vec3 here, vec3 snowOffset, vec3 lampLot, float onFlatFloor, float isVertical, float nUp, vec2 horizN, bool isFire, float onSim) {
     vec3 origin = here + vec3(horizN * (0.16 * isVertical), 0.0);
     vec3 toReceiver = origin - lampLot;
     float dist3D = length(toReceiver);
@@ -705,6 +621,7 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
     if (rEnd <= rStart + 0.03) return 1.0;
 
     vec3 outDir = toReceiver / dist3D;
+    vec3 simRay = (toReceiver - snowOffset) / dist3D;
     vec2 gridSize = vec2(textureSize(heightMap, 0));
     ivec2 hMax = ivec2(gridSize) - 1;
     ivec2 vSize = textureSize(voxelMap, 0);
@@ -787,7 +704,12 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
                 float coneFrac = clamp(dToReceiver / max(dist3D, 0.35), 0.0, 1.0);
                 float spreadPx = clamp(0.32 + lightRadiusScenePx * coneFrac, 0.32, 4.40) * wScale;
                 float sourceFade = smoothstep(0.0, 0.18, rMid - rStart);
-                float receiverFade = smoothstep(0.0, stepLen * 1.50, rEnd - rMid);
+                if (!isFire) {
+                    float radial = length(q.xy - lampLot.xy);
+                    sourceFade *= sampleMode == 1 ? smoothstep(0.42, 0.72, radial)
+                        : (1.0 - smoothstep(0.26, 0.42, radial)) * smoothstep(0.50, 0.68, lampLot.z - q.z);
+                }
+                float receiverFade = smoothstep(0.0, max(0.16, stepLen * 1.50), rEnd - rMid);
                 float fade = sourceFade * receiverFade;
                 if (hasVoxels) {
                     vec3 dQ = outDir * stepLen;
@@ -815,7 +737,7 @@ float lampMarch(vec3 here, vec3 lampLot, float onFlatFloor, float isVertical, fl
                         float simLampGuard = onSim > 0.5 ? smoothstep(0.40, 0.65, dToReceiver) : 1.0;
                         if (simLampGuard > 0.01) {
                             float rSimPx = clamp(0.35 + (isFire ? 2.40 : 1.75) * coneFrac, 0.35, 2.40) * wScale;
-                            stepSimCone2(q, dQ, 0.18, rSimPx, rayPerp, fade * simLampGuard, wSize, simLaneLit);
+                            stepSimCone2(lampLot + simRay * rMid, simRay * stepLen, 0.18, rSimPx, rayPerp, (onFlatFloor > 0.5 && onSim < 0.5 ? sourceFade : fade) * simLampGuard, wSize, simLaneLit);
                         }
                     }
                     float maxLane = max(max(laneLit.x, laneLit.y), max(laneLit.z, laneLit.w));
@@ -1397,13 +1319,12 @@ float simFootAO(vec3 here) {
     dMin = min(dMin, texelFetch(worldDepthMap, ic + ivec2( 6,  4), 0).r);
     if (dMin >= 0.9999) return 0.0;
 
-    // Contiguous Nyquist-bandlimited 5x5 Gaussian shoe-sole kernel (step = 0.032 tiles): smooth radial peak at r = 0.
     const float KW[5] = float[5](0.0625, 0.25, 0.375, 0.25, 0.0625);
     float acc = 0.0;
     for (int iy = -2; iy <= 2; iy++) {
         float wy = KW[iy + 2];
         for (int ix = -2; ix <= 2; ix++) {
-            vec3 q = vec3(here.xy + vec2(float(ix), float(iy)) * 0.034, here.z + 0.055);
+            vec3 q = vec3(here.xy + vec2(float(ix), float(iy)) * 0.050, here.z + 0.055);
             acc += dynamicSimOccAt(q, 0.10) * (KW[ix + 2] * wy);
         }
     }
@@ -1452,9 +1373,8 @@ vec3 multiBounceAO(float ao, vec3 alb) {
     return max(vec3(ao), ((ao * a + b) * ao + c) * ao);
 }
 
-float voxelGroundAO(vec3 here, int levelRow, ivec2 vSize, out float outContact) {
+float voxelGroundAO(vec3 here, float simContact, int levelRow, ivec2 vSize, out float outContact) {
     vec3 baked = sampleBakedGroundAO(here.xy, levelRow, vSize);
-    float simContact = simFootAO(here);
     const float MOVER_SCALE = 0.52;
     float staticContact = clamp(baked.r * 0.78, 0.0, 1.0);
     float combinedContact = max(staticContact, simContact);
@@ -1818,8 +1738,9 @@ void main() {
     }
     float onGround = (1.0 - smoothstep(2.0, 6.0, riseHere))
         * (centre.w > 0.25 || riseHere >= 6.0 ? 1.0 : spriteFlatness(pixel, here.z, scale));
+    vec3 snowOffset = snowSurfaceOffset(lift);
     if (onSnow) {
-        here += vec3(1.25, 1.25, 1.0) * lift.y;
+        here += snowOffset;
         onGround = 1.0;
         occlusion = 1.0;
         if (centre.w < 0.25) nSurf = normal = bentNormal = WORLD_UP;
@@ -1924,13 +1845,15 @@ void main() {
             occlusion *= 1.0 - 0.42 * clamp(ambient.params.y, 0.0, 1.0) * clamp(wallFloor, 0.0, 1.35);
         }
     }
+    float simContact = 0.0;
     float contact = 1.0;
     if (worldSpaceAO) {
         if ((centre.w > 0.25 || onSnow || onLevel2Floor > 0.5 || onRaisedFloor > 0.5) && (ambient.contact.y > 0.0 || (!onSnow && hasVoxels && ambient.params.y > 0.001))) {
+            simContact = simFootAO(here - snowOffset);
             if (hasVoxels) {
                 int levelRow = onLevel2Floor > 0.5 ? candUpperRow : 0;
                 float voxelContact = 0.0;
-                float voxelHemi = voxelGroundAO(here, levelRow, vSize, voxelContact);
+                float voxelHemi = voxelGroundAO(here, simContact, levelRow, vSize, voxelContact);
                 float borderDist = min(min(here.x, lotSz.x - here.x), min(here.y, lotSz.y - here.y));
                 if (onLevel2Floor <= 0.5 && borderDist < 0.35) {
                     float wOff = 1.0 - smoothstep(-0.05, 0.35, borderDist);
@@ -1979,7 +1902,7 @@ void main() {
                         }
                     }
                 }
-                float feet = max(clamp(0.82 * best + 0.035 * sum, 0.0, 1.0), simFootAO(here));
+                float feet = max(clamp(0.82 * best + 0.035 * sum, 0.0, 1.0), simContact);
                 vec2 gridSize = vec2(textureSize(heightMap, 0));
                 vec2 hCenter = (here.xy + ambient.frame.w) * ambient.frame.z;
                 float over = (0.5 - texture(heightMap, hCenter / gridSize).r) * HEIGHT_RANGE - here.z;
@@ -2021,7 +1944,7 @@ void main() {
     vec2 horizN = length(nLot.xy) > 0.15 ? normalize(nLot.xy) : vec2(0.0);
 
     float gableWall = 0.0;
-    if (worldSpaceAO && !onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && ambient.sunLot.w > 0.0 && riseHere > 102.0 && indoors(here) < 0.20) {
+    if (worldSpaceAO && !onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && ambient.sunLot.w > 0.0 && riseHere > 102.0 && onActiveLot(here.xy) && indoors(here) < 0.20) {
         float upAbs = abs(nUp);
         if (upAbs < 0.32 && length(nLot.xy) > 0.5) {
             gableWall = smoothstep(102.0, 112.0, riseHere) * (1.0 - smoothstep(0.18, 0.32, upAbs)) * (1.0 - archWallMatch);
@@ -2158,6 +2081,8 @@ void main() {
     vec3 pLamp = vec3(p.xy, (here.x + here.y + 0.8 * here.z) * DEPTH_UNIT);
     vec3 spriteLampNormal = normalize(mix(nSurf, vec3(0.0, 0.0, 1.0), max(mix(0.36, 0.85, onDynamicSim), 0.78 * isObjectSprite)));
     vec3 lampNormal = centre.w > 0.25 ? nSurf : normalize(mix(spriteLampNormal, nSurf, onLevel2Floor));
+    if (lampCount > 0 && centre.w > 0.25 && !builtMeshFace && onGround > 0.5)
+        lampNormal = groundLampNormal(pixel, lampNormal);
     float fireGainEst = ambient.lamp.z * mix(2.35, 1.15, smoothstep(0.35, 1.35, ambient.lamp.z));
     if (lampCount > 0 && (ambient.lamp.z > 0.001 || ambient.extent.z > 5.5)) {
         for (int index = 0; index < MAX_LAMPS; index++) {
@@ -2187,7 +2112,8 @@ void main() {
             float facing = isFire
                 ? clamp(dot(lampNormal, direction) * 0.65 + 0.35, 0.0, 1.0)
                 : clamp(dot(lampNormal, direction) * 0.72 + 0.28, 0.0, 1.0);
-            facing = mix(facing, 1.0, nearBulb);
+            float indoorFill = onDynamicSim * inside * (isFire ? 0.25 : 0.55);
+            facing = mix(facing, 1.0, max(nearBulb, indoorFill));
             float rawContrib = strength * flicker * falloff * facing;
             if (rawContrib < 0.0012) continue;
             if (ambient.extent.z < 0.5 && rawContrib * (isFire ? fireGainEst : ambient.lamp.z) < 0.0005) continue;
@@ -2206,12 +2132,12 @@ void main() {
             if (contrib < 0.0012) continue;
             falloff *= smoothstep(0.0012, 0.0035, contrib);
             maxNearBulb = max(maxNearBulb, nearBulb * clamp(strength * falloff * sameSide, 0.0, 1.0));
-            float open = lampMarch(hereSurf, lampLot, onFlatFloor, isVertical, nUp, mix(horizN, vec2(0.0), onDynamicSim), isFire, onDynamicSim);
+            float open = lampMarch(hereSurf, snowOffset, lampLot, onFlatFloor, isVertical, nUp, mix(horizN, vec2(0.0), onDynamicSim), isFire, onDynamicSim);
             if (isFire) {
                 vec3 fireTint = mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.42, 0.08), flicker01);
                 fireLight += fireTint * (strength * flicker * falloff * facing * open * sameSide);
             } else {
-                vec3 coreLampCol = mix(vec3(1.08, 0.98, 0.86), LAMP_COLOR, smoothstep(0.08, 0.65, normD));
+                vec3 coreLampCol = mix(vec3(1.10, 0.96, 0.78), LAMP_COLOR, smoothstep(0.05, 0.48, normD));
                 lampLight += coreLampCol * (strength * falloff * facing * open * sameSide);
             }
         }
@@ -2224,7 +2150,7 @@ void main() {
     vec3 moonWindowColor = vec3(0.68, 0.82, 1.18);
     vec3 windowColor = mix(dayWindowColor, moonWindowColor, smoothstep(0.55, 0.90, nightFactor));
     float fireBoost = mix(2.35, 1.15, smoothstep(0.35, 1.35, ambient.lamp.z));
-    vec3 lamps = ambient.lamp.z * lampLight;
+    vec3 lamps = snowLampLight(ambient.lamp.z * lampLight, -lift.z);
     vec3 fires = ambient.lamp.z * fireBoost * fireLight;
     float firePeak = max(fires.r, max(fires.g, fires.b));
     if (firePeak > 1.35) {
@@ -2232,7 +2158,9 @@ void main() {
         fires *= compressed / firePeak;
     }
     roomGlow *= ambient.lamp.z * LAMP_ROOM_GLOW * inside / (1.0 + 0.6 * max(0.0, roomGlow.r - 1.0));
-    vec3 totalLamps = lamps + fires + roomGlow;
+    vec3 lamplight = lamps + roomGlow;
+    lamplight *= mix(vec3(1.0), vec3(1.19, 1.04, 0.86), inside * nightFactor);
+    vec3 totalLamps = lamplight + fires;
 
     float outdoor = 1.0 - inside;
     float sunWeight = mix(1.0, 0.70, inside);
@@ -2257,10 +2185,12 @@ void main() {
     float giStrength = (1.0 - nightFactor) * (1.0 - lit * 0.55) * mix(0.32, 0.16, inside) * (1.0 - 0.65 * onFlatFloor) * (1.0 - 0.75 * isVertical) * (1.0 - 0.70 * isObjectSprite);
 
     vec3 bounceAlbedo = vec3(0.28);
+    vec3 surfaceColor = vec3(0.35);
     bool hasSceneAlbedo = false;
     if (!onSnow && textureSize(sceneColorMap, 0).x > 1) {
         vec4 baseCol = texelFetch(sceneColorMap, fullPx, 0);
         if (baseCol.a > 0.02) {
+            surfaceColor = baseCol.rgb;
             vec3 rawAlb = clamp(baseCol.rgb, vec3(0.03), vec3(0.88));
             float rawLum = max(dot(rawAlb, LUMA), 1e-4);
             bounceAlbedo = clamp(rawAlb * (mix(0.34, rawLum, 0.46) / rawLum), vec3(0.05), vec3(0.76));
@@ -2271,7 +2201,7 @@ void main() {
         ? mix(vec3(occlusion), multiBounceAO(occlusion, bounceAlbedo), mix(0.64, 0.26, isObjectSprite))
         : vec3(occlusion);
 
-    vec3 roomBounceGI = (!onSnow && worldSpaceAO && ambient.params.y > 0.001)
+    vec3 roomBounceGI = (builtKind != 3 && !onSnow && worldSpaceAO && ambient.params.y > 0.001)
         ? gatherRoomBounceGI(hereSurf, horizN, nLot.xy, isVertical, onFlatFloor, onDynamicSim, storiesCount)
         : vec3(0.0);
     float bounceShadeMask = (1.0 - 0.68 * lit * clamp(shadowStr * 1.6, 0.0, 1.0)) * mix(0.22, 1.0, inside);
@@ -2281,13 +2211,15 @@ void main() {
     vec3 envBase = (dirShade * effVertGrad) * sunBloom * ambient.lamp.w * mix(vec3(1.0), hemiGI, giStrength);
     vec3 skyTerm = (1.0 - shadowStr) * envBase;
     vec3 sunTerm = (shadowStr * lit) * envBase;
-    vec3 windowTerm = 0.22 * ambient.contact.z * window * windowColor;
+    vec3 sunPatch = mix(vec3(1.42, 1.23, 0.95), vec3(1.0), nightFactor);
+    vec3 windowTerm = 0.22 * ambient.contact.z * window * windowColor * sunPatch;
     vec3 ambOcc = mix(mbOcc * contact, vec3(1.0), maxNearBulb);
     float roomFill = 0.85 * inside;
     float sunOccCouple = max(max(mix(0.08, 0.38, isVertical), 0.68 * isObjectSprite), roomFill);
     vec3 sunMicroOcc = mix(mix(vec3(1.0), mbOcc, sunOccCouple) * mix(1.0, contact, max(0.26, roomFill)), vec3(1.0), maxNearBulb);
     vec3 lampOcc = mix(mix(vec3(1.0), mbOcc, 0.52) * mix(1.0, contact, 0.58), vec3(1.0), maxNearBulb);
     vec3 light = ambOcc * skyTerm + sunMicroOcc * sunTerm + windowTerm + lampOcc * totalLamps + giTerm;
+    light *= 1.0 - min(1.45 * ambient.contact.y, 0.50) * simContact;
 
     float daylight = 1.0 - nightFactor;
     vec3 sunTint = mix(coolShade, warmSun, lit);
@@ -2302,16 +2234,26 @@ void main() {
     float lampShare = dot(totalLamps, LUMA) / (ambient.lamp.w + dot(totalLamps, LUMA) + 1e-4);
     tint = mix(tint, blueHour, twilight * mix(1.0, 0.35, inside) * ambient.tone.x * 0.70 * (1.0 - lampShare));
 
-    vec3 moonLit = vec3(0.64, 0.82, 1.38);
-    vec3 moonShade = vec3(0.54, 0.72, 1.44);
+    vec3 moonLit = vec3(0.63, 0.91, 1.72);
+    vec3 moonShade = vec3(0.51, 0.81, 1.78);
     vec3 moon = mix(moonShade, moonLit, lit);
     tint = mix(tint, moon, nightFactor * mix(1.0, 0.42, inside) * 0.88 * (1.0 - lampShare));
     light *= tint;
 
-    if (nightFactor > 0.05 && ambient.sunLot.w > 0.0 && centre.w > 0.25) {
-        vec2 spill = windowSpillInfo(here, onGround);
-        vec3 spillColor = mix(LAMP_COLOR, FIRE_COLOR, spill.y);
-        light += occlusion * 0.70 * nightFactor * spill.x * spillColor;
+    float rawWet = ambient.skyExtra.x > 0.5 ? 0.0 : ambient.weather.y * outdoor;
+    bool wetPaving = rawWet > 0.0 && ambient.clouds.y > 0.5 && centre.w > 0.25 && onGround > 0.5 && pavedGround(here.xy);
+    float reflectedWindow = 0.0;
+    vec2 spill = vec2(0.0);
+    if (builtKind < 2 && onDynamicSim < 0.5 && roofCalm < 0.5
+        && nightFactor > 0.05 && ambient.sunLot.w > 0.0 && lampCount > 0) {
+        if (onGround > 0.5) {
+            spill = windowGroundLight(hereSurf, wetPaving, reflectedWindow);
+            vec3 spillColor = mix(vec3(1.0, 0.65, 0.30), FIRE_COLOR, spill.y);
+            light += mix(0.45, 1.0, occlusion) * 0.86 * nightFactor * spill.x * spillColor;
+        } else if (ambient.clouds.y > 0.5 && builtKind == 0 && onFlatFloor < 0.5 && riseHere > 8.0) {
+            float rim = windowRim(hereSurf, fullPx, limitPx);
+            light += vec3(0.135, 0.064, 0.020) * (nightFactor * rim);
+        }
     }
 
     float flashLight = 0.75 * mix(0.55, 1.0, outdoor);
@@ -2321,7 +2263,6 @@ void main() {
     }
     light += occlusion * vec3(0.85, 0.95, 1.25) * (ambient.tone.y * flashLight);
 
-    float rawWet = ambient.skyExtra.x > 0.5 ? 0.0 : ambient.weather.y * outdoor;
     float wet = rawWet * architecturalExposure(here);
     float standing = 0.0;
     if (rawWet > 0.0) {
@@ -2380,6 +2321,10 @@ void main() {
                 light *= mix(vec3(1.0), soakTint, soaked);
 
                 standing = clamp(pool * 0.72 + soaked * 0.48, 0.0, 0.92);
+                if (ambient.clouds.y > 0.5 && !wetPaving)
+                    standing *= 0.10 + 0.31 * pool;
+                if (reflectedWindow > 0.0)
+                    light += wetWindowLight(here.xy, surfaceColor, reflectedWindow * nightFactor * standing);
 
                 if (ambient.weather.x <= 0.0) {
                     light *= 1.0 + 0.04 * soaked * (1.0 - smoothstep(0.2, 0.6, ambient.weather.w)) * (1.0 - clamp(ambient.clouds.x, 0.0, 1.0));
@@ -2388,6 +2333,17 @@ void main() {
         }
     }
 
+    if (ambient.clouds.y > 0.5) {
+        if (outdoor > 0.01)
+            light = outdoorAir(light, surfaceColor, here, max(0.0, riseHere / 40.0), lit, outdoor * (1.0 - lampShare));
+        float strength = shaftStrength();
+        if (strength > 0.01 && inside > 0.8 && roofCalm < 0.1 && onDynamicSim < 0.1 && isVertical < 0.5) {
+            int row = storyRowAt(hereCell, here.z, ambient.contact.w, 0.10);
+            float base = floorAt(hereCell, row, hereBase0 + float(row) * STORY_HEIGHT);
+            float beam = windowShaft(here, base, row) * strength;
+            light += vec3(0.090, 0.068, 0.042) * beam / max(surfaceColor, vec3(0.055));
+        }
+    }
     vec3 outHalf = clamp(light * 0.5, 0.0, 1.0);
     color = vec4(outHalf, 1.0 - standing);
 }

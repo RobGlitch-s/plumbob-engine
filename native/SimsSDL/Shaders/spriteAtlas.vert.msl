@@ -88,6 +88,11 @@ vertex main0_out main0(constant SpriteAtlasBatch& batch [[buffer(0)]], uint gl_V
     inst.depthInterval = batch.instances[_28].depthInterval;
     inst.tint = batch.instances[_28].tint;
     float2 uv = _54[idx % 6u];
+    if (inst.tint.w < 0.0)
+    {
+        inst.rect.x += (((1.0 + inst.tint.w) * inst.rect.w) * (1.0 - uv.y));
+        inst.tint.w = 1.0;
+    }
     float2 pixel = inst.rect.xy + (uv * inst.rect.zw);
     out.gl_Position = float4(((pixel.x / batch.canvas.x) * 2.0) - 1.0, 1.0 - ((pixel.y / batch.canvas.y) * 2.0), 0.0, 1.0);
     out.outRect = float4(inst.rect.xy, float2(1.0) / inst.rect.zw);

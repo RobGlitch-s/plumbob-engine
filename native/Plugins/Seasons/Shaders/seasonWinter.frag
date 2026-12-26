@@ -14,6 +14,7 @@ layout(set = 2, binding = 8) uniform sampler2D spriteMap;
 layout(set = 2, binding = 9) uniform sampler2D snowField0;
 layout(set = 2, binding = 10) uniform sampler2D snowField1;
 layout(set = 2, binding = 11) uniform sampler2D surMask;
+layout(set = 2, binding = 12) uniform sampler2D builtSurfaceMap;
 #include "ambientUniforms.glsl"
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 lift;
@@ -25,20 +26,6 @@ layout(location = 1) out vec4 lift;
 float snowCrust(vec2 lq) {
     return valueNoise(lq * 3.6 + 3.2) * 0.65 + valueNoise(lq * 8.8 + 17.4) * 0.35;
 }
-
-const vec2 ROOF_DIRS[12] = vec2[12](
-    vec2(1.0, 0.0),
-    vec2(0.70710678, 0.70710678),
-    vec2(0.0, 1.0),
-    vec2(-0.70710678, 0.70710678),
-    vec2(-1.0, 0.0),
-    vec2(-0.70710678, -0.70710678),
-    vec2(0.0, -1.0),
-    vec2(0.70710678, -0.70710678),
-    vec2(0.8944272, 0.4472136),
-    vec2(0.8944272, -0.4472136),
-    vec2(-0.8944272, 0.4472136),
-    vec2(-0.8944272, -0.4472136));
 
 float topAt(vec2 at) {
     vec2 gridSize = vec2(textureSize(heightMap, 0));
@@ -341,7 +328,7 @@ vec3 winterDullColor(vec3 c, vec3 herePt, vec2 lotPt, float lumVal, float greenV
 
 vec3 marchSnowDrift(
     vec3 srcCol, vec3 baseCol, float lumVal, vec3 pt, float baseZ, float h0,
-    float amount, float deep, float earthMask, float terrainWear, float isVacSnowLot, bool isGround, ivec2 sfSize,
+    float amount, float deep, float earthMask, float terrainWear, float isVacSnowLot, bool isGround, ivec2 sfSize, float capCoverage,
     out float outEdge, out float outHitT, out float outHitS)
 {
     outEdge = 0.0;
@@ -491,26 +478,22 @@ vec3 marchSnowDrift(
     float qGlint = smoothstep(0.68, 0.94, valueNoise(lq * 24.0) * valueNoise(lq * 41.0 + 31.7)) * daySun2;
     qSnow += vec3(0.020, 0.024, 0.034) * qGlint;
     vec3 seen = mix(qSnow * lit, SNOW_SHADE * (0.90 + 0.08 * qCrust), faceBlend);
-    float edge;
-    if (isGround) {
-        float pondWater = pondWaterOf(srcCol);
-        float normSnow = hitS / 0.055;
-        float tuft = valueNoise(lq * 22.0 + 4.1) * 0.65 + valueNoise(lq * 39.0 + 13.7) * 0.35;
-        float grassBlade = greenOf(srcCol) * (1.0 - pondWater) * clamp(0.45 * smoothstep(0.04, 0.16, lumVal) + 0.55 * tuft, 0.0, 1.0);
-        float roughness = mix(grassBlade, max(grassBlade, 0.30 + 0.40 * tuft), greySlab);
-        float stoneGrain = qPaved > 0.01 ? (0.55 + 0.45 * tuft) : 1.0;
-        float dust = smoothstep(0.03, 0.32, normSnow * stoneGrain)
-                   * (1.0 - 0.48 * roughness * (1.0 - smoothstep(0.22, 0.62, normSnow)));
-        float blanket = smoothstep(0.22 + 0.10 * roughness, 0.62, normSnow);
-        baseCol *= mix(1.0, 0.30, greySlab * smoothstep(0.12, 0.45, normSnow));
-        edge = clamp(mix(0.45 * dust, 1.0, blanket), 0.0, 1.0);
-    } else {
-        edge = smoothstep(0.006, 0.024, hitS);
-    }
+    float pondWater = pondWaterOf(srcCol);
+    float normSnow = hitS / 0.055;
+    float tuft = valueNoise(lq * 22.0 + 4.1) * 0.65 + valueNoise(lq * 39.0 + 13.7) * 0.35;
+    float grassBlade = greenOf(srcCol) * (1.0 - pondWater) * clamp(0.45 * smoothstep(0.04, 0.16, lumVal) + 0.55 * tuft, 0.0, 1.0);
+    float roughness = mix(grassBlade, max(grassBlade, 0.30 + 0.40 * tuft), greySlab);
+    float stoneGrain = qPaved > 0.01 ? (0.55 + 0.45 * tuft) : 1.0;
+    float dust = smoothstep(0.03, 0.32, normSnow * stoneGrain)
+               * (1.0 - 0.48 * roughness * (1.0 - smoothstep(0.22, 0.62, normSnow)));
+    float blanket = smoothstep(0.22 + 0.10 * roughness, 0.62, normSnow);
+    baseCol *= mix(1.0, 0.30, greySlab * smoothstep(0.12, 0.45, normSnow));
+    float edge = clamp(mix(0.45 * dust, 1.0, blanket), 0.0, 1.0);
     outEdge = edge;
     outHitT = hitT;
     outHitS = hitS;
-    return mixPerceptual(baseCol, seen, edge);
+    float extra = max(0.0, edge - capCoverage) / max(1.0 - capCoverage, 1e-4);
+    return mixPerceptual(baseCol, seen, extra);
 }
 
 void main() {
@@ -528,19 +511,22 @@ void main() {
         return;
     }
     vec3 src = unlitOutdoor(orig.rgb);
-    bool ground = centre.w > 0.25;
+    vec4 built = texelFetch(builtSurfaceMap, ip, 0);
+    int kind = int(built.a * 4.0 + 0.5);
+    bool onRoof = kind == 3;
+    bool ground = !onRoof && centre.w > 0.25;
     bool mapped = ambient.sunLot.w > 0.0;
     float key = ground ? (0.62 - texelFetch(groundMap, ip, 0).r) / 0.003 + ambient.view.w
                        : (0.62 - texelFetch(depthMap, ip, 0).r) / 0.003;
     vec3 here = lotPoint(centre.xy, key, ground, ambient.frame.xy);
-    float inHere = mapped ? indoors(here) : 0.0;
+    float inHere = mapped && !onRoof ? indoors(here) : 0.0;
     float outdoor = mapped ? 1.0 - inHere : 1.0;
-    if (mapped && !ground) outdoor = min(outdoor, 1.0 - indoors(here - vec3(0.0, 0.0, 0.25)));
+    if (mapped && !ground && !onRoof) outdoor = min(outdoor, 1.0 - indoors(here - vec3(0.0, 0.0, 0.25)));
     if (outdoor <= 0.0) {
         color = orig;
         return;
     }
-    float skyExposed = mapped ? surfaceSkyExposure(ground ? here : here + vec3(0.0, 0.0, 0.45)) : 1.0;
+    float skyExposed = mapped && !onRoof ? surfaceSkyExposure(ground ? here : here + vec3(0.0, 0.0, 0.45)) : 1.0;
     float winterOutdoor = min(outdoor, skyExposed);
     if (mapped) winterOutdoor *= 1.0 - smoothstep(0.32, 0.48, inHere);
 
@@ -566,7 +552,7 @@ void main() {
         bool sim = textureSize(simMap, 0).x > 1 && texelFetch(simMap, ip, 0).r > 0.5;
         bool hasSpriteLayer = textureSize(spriteMap, 0).x > 4;
         vec4 sp = hasSpriteLayer ? texelFetch(spriteMap, ip, 0) : vec4(0.0);
-        bool hasPartialSprite = hasSpriteLayer && sp.a > 0.004 && sp.a < 0.99;
+        bool hasPartialSprite = !onRoof && hasSpriteLayer && sp.a > 0.004 && sp.a < 0.99;
         vec3 spUnlit = unlitOutdoor(sp.rgb);
         vec3 maxUnlit = maxUnlitOutdoor();
         vec3 spriteB = hasPartialSprite ? clamp((src - spUnlit) / max(1.0 - sp.a, 0.02), vec3(0.0), maxUnlit) : src;
@@ -585,7 +571,7 @@ void main() {
             vec2 maxIdx = ambient.extent.xy - 1.0;
             float facing = 1.0;
             bool smoothVertWall = false;
-            if (!ground) {
+            if (!ground && !onRoof && kind != 2) {
                 vec3 p = centre.xyz;
                 float s1 = max(2.0, 2.0 * ambient.view.z);
                 float s2 = s1 * 2.0;
@@ -684,122 +670,6 @@ void main() {
                 hasClampedBaseG = true;
             }
             float relZ = mapped ? here.z - roofBase : 0.0;
-            int roofWedges = 0;
-            float bestRoofFacing = 0.0;
-            if (!ground && mapped && !smoothVertWall && relZ > STORY_HEIGHT + 0.08 && workGreen < 0.35) {
-                vec3 p0 = centre.xyz;
-                vec2 maxPx = ambient.extent.xy - 0.5;
-                float rP = max(3.0, 6.5 * ambient.view.z);
-                float wP = max(1.2, 1.5 * ambient.view.z);
-                float planeTol = clamp(0.32 / max(ambient.view.z, 0.25), 0.32, 1.15);
-                for (int i = 0; i < 12; i++) {
-                    vec2 dir = ROOF_DIRS[i];
-                    vec2 perp = vec2(-dir.y, dir.x);
-                    vec2 pT = clamp(floor(pixel + dir * rP)             + 0.5, vec2(0.5), maxPx);
-                    vec2 pL = clamp(floor(pixel + dir * rP + perp * wP) + 0.5, vec2(0.5), maxPx);
-                    vec2 pR = clamp(floor(pixel + dir * rP - perp * wP) + 0.5, vec2(0.5), maxPx);
-                    if (length(pT - pixel) < 0.65 * rP || length(pL - pR) < 0.75 * wP) continue;
-                    vec4 qL = positionAt(pL);
-                    if (qL.w >= 0.25 || abs(qL.z - p0.z) >= 130.0) continue;
-                    vec4 qR = positionAt(pR);
-                    if (qR.w >= 0.25 || abs(qR.z - p0.z) >= 130.0 || abs(qL.z - qR.z) >= 45.0) continue;
-                    vec3 cr = cross(qL.xyz - p0, qR.xyz - p0);
-                    float crLen = length(cr);
-                    if (crLen <= 1.0) continue;
-                    vec3 nW = cr / crLen;
-                    if (nW.z < 0.0) nW = -nW;
-                    float wFacing = dot(nW, WORLD_UP);
-                    if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || ((!hasSpriteLayer || sp.a > 0.004) && abs(nW.x) <= 0.12)) continue;
-                    vec4 qT = positionAt(pT);
-                    if (qT.w >= 0.25 || abs(qT.z - p0.z) >= 130.0 || abs(dot(qT.xyz - p0, nW)) >= planeTol) continue;
-                    vec2 pML = clamp(floor(pixel + dir * (0.5 * rP) + perp * (0.5 * wP)) + 0.5, vec2(0.5), maxPx);
-                    vec4 qML = positionAt(pML);
-                    if (qML.w >= 0.25 || abs(qML.z - p0.z) >= 75.0 || abs(dot(qML.xyz - p0, nW)) >= planeTol) continue;
-                    vec2 pMR = clamp(floor(pixel + dir * (0.5 * rP) - perp * (0.5 * wP)) + 0.5, vec2(0.5), maxPx);
-                    vec4 qMR = positionAt(pMR);
-                    if (qMR.w >= 0.25 || abs(qMR.z - p0.z) >= 75.0 || abs(dot(qMR.xyz - p0, nW)) >= planeTol) continue;
-                    roofWedges = 1;
-                    bestRoofFacing = wFacing;
-                    break;
-                }
-                if (roofWedges == 0) {
-                    float shift = max(2.0, 5.0 * ambient.view.z);
-                    for (int i = 0; i < 12; i++) {
-                        vec2 dir = ROOF_DIRS[i];
-                        vec2 perp = vec2(-dir.y, dir.x);
-                        vec2 pB = clamp(floor(pixel + dir * shift) + 0.5, vec2(0.5), maxPx);
-                        if (length(pB - pixel) < 1.0) continue;
-                        vec4 qB = positionAt(pB);
-                        if (qB.w >= 0.25 || abs(qB.z - p0.z) >= 60.0) continue;
-                        vec2 pT = clamp(floor(pB + dir * rP)             + 0.5, vec2(0.5), maxPx);
-                        vec2 pL = clamp(floor(pB + dir * rP + perp * wP) + 0.5, vec2(0.5), maxPx);
-                        vec2 pR = clamp(floor(pB + dir * rP - perp * wP) + 0.5, vec2(0.5), maxPx);
-                        if (length(pT - pB) < 0.65 * rP || length(pL - pR) < 0.75 * wP) continue;
-                        vec4 qL = positionAt(pL);
-                        if (qL.w >= 0.25 || abs(qL.z - qB.z) >= 130.0) continue;
-                        vec4 qR = positionAt(pR);
-                        if (qR.w >= 0.25 || abs(qR.z - qB.z) >= 130.0 || abs(qL.z - qR.z) >= 45.0) continue;
-                        vec3 cr = cross(qL.xyz - qB.xyz, qR.xyz - qB.xyz);
-                        float crLen = length(cr);
-                        if (crLen <= 1.0) continue;
-                        vec3 nW = cr / crLen;
-                        if (nW.z < 0.0) nW = -nW;
-                        float wFacing = dot(nW, WORLD_UP);
-                        if (wFacing <= 0.32 || wFacing >= 0.94 || nW.z <= 0.025 || ((!hasSpriteLayer || sp.a > 0.004) && abs(nW.x) <= 0.12)) continue;
-                        if (abs(dot(p0 - qB.xyz, nW)) >= planeTol * 2.2) continue;
-                        vec4 qT = positionAt(pT);
-                        if (qT.w >= 0.25 || abs(qT.z - qB.z) >= 130.0 || abs(dot(qT.xyz - qB.xyz, nW)) >= planeTol) continue;
-                        vec2 pML = clamp(floor(pB + dir * (0.5 * rP) + perp * (0.5 * wP)) + 0.5, vec2(0.5), maxPx);
-                        vec4 qML = positionAt(pML);
-                        if (qML.w >= 0.25 || abs(qML.z - qB.z) >= 75.0 || abs(dot(qML.xyz - qB.xyz, nW)) >= planeTol) continue;
-                        vec2 pMR = clamp(floor(pB + dir * (0.5 * rP) - perp * (0.5 * wP)) + 0.5, vec2(0.5), maxPx);
-                        vec4 qMR = positionAt(pMR);
-                        if (qMR.w >= 0.25 || abs(qMR.z - qB.z) >= 75.0 || abs(dot(qMR.xyz - qB.xyz, nW)) >= planeTol) continue;
-                        roofWedges = 1;
-                        bestRoofFacing = wFacing;
-                        break;
-                    }
-                }
-                if (roofWedges == 0 && facing >= 0.91) {
-                    float rF = max(6.0, 22.0 * ambient.view.z);
-                    float wF = max(3.0, 10.0 * ambient.view.z);
-                    for (int i = 0; i < 8; i++) {
-                        vec2 dir = ROOF_DIRS[i];
-                        vec2 perp = vec2(-dir.y, dir.x);
-                        vec2 pML = pixel + dir * (0.5 * rF) + perp * (0.5 * wF);
-                        vec2 pMR = pixel + dir * (0.5 * rF) - perp * (0.5 * wF);
-                        vec2 pT  = pixel + dir * rF;
-                        vec2 pL  = pixel + dir * rF + perp * wF;
-                        vec2 pR  = pixel + dir * rF - perp * wF;
-                        if (any(lessThan(pML, vec2(0.5))) || any(greaterThan(pML, maxPx)) ||
-                            any(lessThan(pMR, vec2(0.5))) || any(greaterThan(pMR, maxPx)) ||
-                            any(lessThan(pT,  vec2(0.5))) || any(greaterThan(pT,  maxPx)) ||
-                            any(lessThan(pL,  vec2(0.5))) || any(greaterThan(pL,  maxPx)) ||
-                            any(lessThan(pR,  vec2(0.5))) || any(greaterThan(pR,  maxPx))) continue;
-                        vec4 qL = positionAt(pL);
-                        if (qL.w >= 0.25 || abs(qL.z - p0.z) >= 48.0) continue;
-                        vec4 qR = positionAt(pR);
-                        if (qR.w >= 0.25 || abs(qR.z - p0.z) >= 48.0 || abs(qL.z - qR.z) >= 20.0) continue;
-                        vec3 cr = cross(qL.xyz - p0, qR.xyz - p0);
-                        float crLen = length(cr);
-                        if (crLen <= 1.0) continue;
-                        vec3 nW = cr / crLen;
-                        if (nW.z < 0.0) nW = -nW;
-                        float wFacing = dot(nW, WORLD_UP);
-                        if (wFacing < 0.92 || nW.z <= 0.35) continue;
-                        vec4 qT = positionAt(pT);
-                        if (qT.w >= 0.25 || abs(qT.z - p0.z) >= 48.0 || abs(dot(qT.xyz - p0, nW)) / nW.z >= 0.80) continue;
-                        vec4 qML = positionAt(pML);
-                        if (qML.w >= 0.25 || abs(qML.z - p0.z) >= 28.0 || abs(dot(qML.xyz - p0, nW)) / nW.z >= 0.80) continue;
-                        vec4 qMR = positionAt(pMR);
-                        if (qMR.w >= 0.25 || abs(qMR.z - p0.z) >= 28.0 || abs(dot(qMR.xyz - p0, nW)) / nW.z >= 0.80) continue;
-                        roofWedges = 1;
-                        bestRoofFacing = wFacing;
-                        break;
-                    }
-                }
-            }
-            bool onRoof = !ground && mapped && (relZ > STORY_HEIGHT + 0.08) && (roofWedges >= 1);
             poolWater = (!ground && mapped && !onRoof && abs(relZ) < 0.22 && facing > 0.82)
                 ? smoothstep(0.14, 0.26, workSrc.b)
                   * smoothstep(1.55, 2.15, workSrc.b / max(workSrc.r, 0.015))
@@ -807,8 +677,9 @@ void main() {
                 : 0.0;
             float settle = 1.0;
             float organic = 0.0;
+            float clippedTop = 0.0;
             float pillowField = 0.0;
-            float selfFol = foliageOf(workSrc);
+            float selfFol = onRoof ? 0.0 : foliageOf(workSrc);
             float isFoliage = selfFol;
             vec2 capLot = lot;
             float capCrust = hereCrust;
@@ -818,8 +689,12 @@ void main() {
             float snowGrow = clamp(amount / 1.15, 0.0, 1.0);
             if (!ground) {
                 if (onRoof) {
-                    float roofSlope = max(facing, bestRoofFacing);
-                    settle = smoothstep(0.20, 0.48, roofSlope);
+                    float roofSlope = clamp(built.b * 2.0 - 1.0, 0.0, 1.0);
+                    bool shingleEdge = roofSlope < 0.05;
+                    settle = shingleEdge ? 0.88 * smoothstep(0.12, 0.70, amount) : 1.0;
+                    vec3 roofNormal = normalize(built.rgb * 2.0 - 1.0);
+                    float roofSun = max(0.0, dot(roofNormal, normalize(ambient.sunLot.xyz)));
+                    ledgeShade = shingleEdge ? 0.46 : 0.40 * (1.0 - roofSun) * (1.0 - 0.5 * roofSlope);
                     float pitchHold = smoothstep(0.24, 0.78, roofSlope);
                     float eaveBase = max(1.0, floor((relZ + 0.15 * STORY_HEIGHT) / STORY_HEIGHT)) * STORY_HEIGHT;
                     float upSlope = clamp((relZ - eaveBase) / max(0.85 * STORY_HEIGHT, 0.5), 0.0, 1.0);
@@ -834,7 +709,7 @@ void main() {
                                    * (1.0 - 0.42 * tileRidge * (1.0 - smoothstep(0.22, 0.60, roofAmt)));
                     float roofBlanket = smoothstep(0.22, 0.68, roofAmt - 0.10 * tileRidge);
                     capLying = clamp(mix(0.42 * roofDust, 1.0, roofBlanket), 0.0, 1.0);
-                } else if (amount <= 0.001) {
+                } else if (kind == 2 || amount <= 0.001) {
                     isFoliage = 0.0;
                     settle = 0.0;
                 } else {
@@ -1012,11 +887,15 @@ void main() {
                                 capLying = mix(lying, folLying, organic);
                             }
                         }
-                        settle = mix(settleSolid, settleFoliage, organic) * (1.0 - poolWater);
+                        clippedTop = smoothstep(0.50, 0.78, nearFolFrac) * smoothstep(0.65, 0.91, facMacro)
+                                   * (1.0 - smoothstep(2.0, 4.0, planeErr)) * smoothstep(0.8, 2.2, wSum);
+                        rimGuard *= 1.0 - nearFolFrac * (1.0 - clippedTop);
+                        settle = max(mix(settleSolid, settleFoliage, organic), clippedTop) * (1.0 - poolWater);
+                        organic = mix(organic, 0.0, clippedTop);
                     }
                 }
             }
-            if (!ground && mapped && !onRoof && amount > 0.001 && relZ > 0.08 && organic < 0.5) {
+            if (!ground && mapped && kind == 0 && amount > 0.001 && relZ > 0.08 && organic < 0.5) {
                 float ledge = (2.0 * min(amount, 1.0) + 2.6 * deep) * (0.75 + 0.5 * valueNoise(lot * 5.0));
                 for (int i = 1; i <= 4; i++) {
                     float rise = 0.25 * float(i) * ledge * max(ambient.view.z, 0.25);
@@ -1046,13 +925,13 @@ void main() {
                 }
             }
             settle *= 1.0 - smoothstep(0.02, 0.25, wallBlock);
-            float capAlpha = onRoof ? mix(0.88, 0.94, smoothstep(0.50, 1.05, amount)) : mix(0.88, 0.94, organic);
+            float capAlpha = onRoof ? mix(0.88, 0.94, smoothstep(0.50, 1.05, amount)) : mix(0.88, 0.94, organic) + 0.09 * clippedTop;
             float cover = ground ? capLying * winterOutdoor : clamp(capLying * settle * winterOutdoor * capAlpha, 0.0, 1.0);
             if (cover > 1e-4) {
                 float swell = valueNoise(capLot * 0.26 + 9.0);
                 float capShade = (1.0 - capCrust) * mix(0.09, 0.04, deep) + (1.0 - smoothstep(0.2, 0.8, swell)) * 0.09;
                 vec3 snow = mix(SNOW, SNOW_SHADE, min(clamp(capShade, 0.0, 0.30) + ledgeShade, 1.0));
-                float objUnder = ground ? workLum : max(workLum, 0.16);
+                float objUnder = ground ? workLum : mix(max(workLum, 0.16), 0.22, clippedTop);
                 snow *= 1.0 + 0.28 * (1.0 - 0.7 * deep) * (objUnder - 0.22);
                 if (!ground && !onRoof && organic > 0.01) {
                     float pillowTop = smoothstep(0.42, 0.82, pillowField);
@@ -1092,7 +971,7 @@ void main() {
                         evalGroundTerms(spriteB, hereG.xy, 1.0, vacLot, sfSize, gVacSnow, gEarth, gWear, gGrn, gLum, gWTile);
                         vec3 gDull = winterDullColor(spriteB, hereG, gLot, gLum, gGrn, snowCrust(gLot), gVacSnow, gOver, true, amount, gWTile);
                         float gEdge, gHitT, gHitS;
-                        vec3 gMarch = marchSnowDrift(spriteB, gDull, gLum, hereG, hereG.z, 0.0, amount, deep, gEarth, gWear, gVacSnow, true, sfSize, gEdge, gHitT, gHitS);
+                        vec3 gMarch = marchSnowDrift(spriteB, gDull, gLum, hereG, hereG.z, 0.0, amount, deep, gEarth, gWear, gVacSnow, true, sfSize, 0.0, gEdge, gHitT, gHitS);
                         B_win = mix(spriteB, gMarch, gWinOut);
                     }
                 }
@@ -1104,13 +983,13 @@ void main() {
                     hasClampedBaseG = true;
                 }
                 float h0Cap = mapped ? max(0.0, here.z - clampedBaseG) : 1.0;
-                float roofW = (onRoof && workGreen < 0.35 && cover > 0.05) ? cover : 0.0;
+                float roofW = onRoof ? cover : 0.0;
                 lift = vec4(isFoliage, h0Cap, -max(cover, 0.001), roofW);
             }
         } else {
             result = dull;
         }
-        if (mapped && !sim && poolWater < 0.5) {
+        if (mapped && !sim && !onRoof && poolWater < 0.5) {
             float base = here.z;
             if (!ground) {
                 if (!hasClampedBaseG) {
@@ -1125,7 +1004,8 @@ void main() {
             }
             float h0 = ground ? 0.0 : max(0.0, here.z - base);
             float mEdge, mHitT, mHitS;
-            result = marchSnowDrift(workSrc, result, workLum, here, base, h0, amount, deep, earthMask, terrainWear, isVacSnowLot, ground, sfSize, mEdge, mHitT, mHitS);
+            float cap = !ground && !hasPartialSprite ? max(0.0, -lift.z) : 0.0;
+            result = marchSnowDrift(workSrc, result, workLum, here, base, h0, amount, deep, earthMask, terrainWear, isVacSnowLot, ground, sfSize, cap, mEdge, mHitT, mHitS);
             if (mEdge > 0.85 && mHitS > 0.032) {
                 lift = vec4(mHitT, base + mHitS - here.z, 1.0, 0.0);
             } else if (ground && hasPartialSprite) {

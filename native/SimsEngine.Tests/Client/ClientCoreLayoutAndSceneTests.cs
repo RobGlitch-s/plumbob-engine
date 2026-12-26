@@ -10,6 +10,34 @@ namespace SimsEngine.Tests.Client;
 [Collection("UI rendering")]
 public sealed class ClientCoreLayoutAndSceneTests
 {
+    [Theory]
+    [InlineData(100f, 0.05f, 10f, 65f)]
+    [InlineData(100f, -0.05f, 5f, 60f)]
+    [InlineData(40f, 0.05f, 8f, 62f)]
+    [InlineData(100f, 0f, 10f, 60f)]
+    public void FoliageBoundsIncludeStationaryAndBentEdges(float rootY, float slope, float left, float right)
+    {
+        var bounds = LotRenderer.FoliageBounds(new Vector4(10, 20, 50, 80), rootY, slope);
+        Assert.Equal(new Vector4(left, 20, right, 100), bounds);
+    }
+
+    [Fact]
+    public void FoliagePartsShareAPlantedRootAndWindPhase()
+    {
+        var crown = new SimsSimulation.SceneExporter.SceneSprite(0, 0, 10, 48, 70, false, 1, 0, 1,
+            Foliage: new(100, 2.4f));
+        var trunk = crown with { Y = 80, Height = 30, Foliage = new(30, 2.4f) };
+        var sprites = LotScene.ToSprites([crown, trunk, crown with { Foliage = null }]);
+        var top = Assert.IsType<LotScene.FoliageAnchor>(sprites[0].Foliage);
+        var bottom = Assert.IsType<LotScene.FoliageAnchor>(sprites[1].Foliage);
+        Assert.Null(sprites[2].Foliage);
+        Assert.Equal(sprites[0].Y + top.RootY, sprites[1].Y + bottom.RootY);
+        float lean = LotRenderer.FoliageSlope(1.0f, top.Phase, 0.02f, 0.18f);
+        Assert.Equal(lean, LotRenderer.FoliageSlope(1.0f, bottom.Phase, 0.02f, 0.18f));
+        Assert.NotEqual(lean, LotRenderer.FoliageSlope(2.0f, top.Phase, 0.02f, 0.18f));
+        Assert.Equal(0f, LotRenderer.FoliageSlope(1.0f, top.Phase, 0f, 0.18f));
+    }
+
     [Fact]
     public void AwayBadgeMeasuresOnlyVisiblePixelsInTheSelectedFrame()
     {

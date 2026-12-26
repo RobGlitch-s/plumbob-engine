@@ -13,7 +13,7 @@ static float4 inTint;
 
 struct SPIRV_Cross_Input
 {
-    nointerpolation float4 inRect : TEXCOORD0;
+    float4 inRect : TEXCOORD0;
     nointerpolation float4 inTint : TEXCOORD1;
     nointerpolation float4 inDepthInterval : TEXCOORD2;
     nointerpolation float4 inAtlas : TEXCOORD3;

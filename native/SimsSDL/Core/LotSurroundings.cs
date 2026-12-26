@@ -65,7 +65,56 @@ public sealed class LotSurroundings
             (byte)Math.Clamp((int)MathF.Round(a.B + (b.B - a.B) * t), 0, 255));
     }
 
-    public LotSurroundings(LotScene scene, int margin)
+    internal static bool SameTerrainBoundary(LotScene a, LotScene b)
+    {
+        if (a.LotWidth is not int width || a.LotHeight is not int height ||
+            b.LotWidth != width || b.LotHeight != height ||
+            a.TerrainVertices is not { } left || b.TerrainVertices is not { } right ||
+            left.Count != width * height * 6 || right.Count != left.Count ||
+            (a.TerrainHeights?.Count == width * height) != (b.TerrainHeights?.Count == width * height))
+            return false;
+        if (ReferenceEquals(left, right)) return true;
+
+        for (int y = 1; y < height - 1; y++)
+        for (int x = 1; x < width - 1; x++)
+        {
+            if (x > 2 && x < width - 3 && y > 2 && y < height - 3) continue;
+            int start = (y * width + x) * 6;
+            for (int i = start; i < start + 6; i++)
+                if (left[i] != right[i]) return false;
+        }
+        return true;
+    }
+
+    internal readonly record struct NeighborGround(int House, Vector2 Min, Vector2 Max)
+    {
+        internal float Distance(Vector2 point) => Vector2.Distance(point, Vector2.Clamp(point, Min, Max));
+    }
+
+    internal static Vector3 VacationWeights(NeighborGround[] neighbors, int x, int y)
+    {
+        var point = new Vector2(x, y);
+        var distances = new Vector3(12f);
+        foreach (var neighbor in neighbors)
+        {
+            float distance = neighbor.Distance(point);
+            int index = ResolveTerrainType(neighbor.House) switch { 1 => 1, 3 => 2, _ => 0 };
+            distances[index] = Math.Min(distances[index], distance);
+        }
+
+        float nearest = Math.Min(distances.X, Math.Min(distances.Y, distances.Z));
+        if (nearest >= 12f) return Vector3.Zero;
+        float variation = 1.15f * MathF.Sin(x * 0.37f + y * 0.23f) + 0.65f * MathF.Sin(y * 0.65f - x * 0.43f);
+        float coverage = 1f - SmoothStep(3.5f, 10f, nearest + variation);
+        var weights = Vector3.Zero;
+        for (int i = 0; i < 3; i++)
+            weights[i] = (1f - SmoothStep(0f, 6f, distances[i] - nearest)) * (1f - SmoothStep(10f, 12f, distances[i]));
+        return weights * (coverage / Math.Max(0.00001f, weights.X + weights.Y + weights.Z));
+    }
+
+    public LotSurroundings(LotScene scene, int margin) : this(scene, margin, []) { }
+
+    internal LotSurroundings(LotScene scene, int margin, NeighborGround[] neighbors)
     {
         if (scene.LotWidth is not int width ||
             scene.LotHeight is not int height ||
@@ -1789,6 +1838,22 @@ public sealed class LotSurroundings
                 float blend = grassByte / 255f;
                 var lightBase = LerpColor(LightGreen[terrainType], LightBrown[terrainType], blend);
                 var darkBase = LerpColor(DarkGreen[terrainType], DarkBrown[terrainType], blend);
+                if (neighbors.Length > 0 && scene.House is >= 40 and <= 48)
+                {
+                    var weights = VacationWeights(neighbors, x, y);
+                    float total = Math.Max(0f, 1f - weights.X - weights.Y - weights.Z) + weights[terrainType == 3 ? 2 : terrainType];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int type = i == 2 ? 3 : i;
+                        if (type == terrainType || weights[i] <= 0f) continue;
+                        total += weights[i];
+                        float weight = weights[i] / total;
+                        byte wear = type switch { 1 => 255, 3 => 0, _ => 65 };
+                        lightBase = LerpColor(lightBase, LerpColor(LightGreen[type], LightBrown[type], wear / 255f), weight);
+                        darkBase = LerpColor(darkBase, LerpColor(DarkGreen[type], DarkBrown[type], wear / 255f), weight);
+                        grassByte = (byte)MathF.Round(grassByte + (wear - grassByte) * weight);
+                    }
+                }
                 if (scene.TerrainFrost > 0f)
                 {
                     lightBase = LerpColor(lightBase, LightGreen[3], scene.TerrainFrost);

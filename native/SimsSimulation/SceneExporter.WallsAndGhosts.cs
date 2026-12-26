@@ -1402,7 +1402,7 @@ internal static partial class SceneExporter
         return grass;
     }
 
-    private static ushort[] ReadFloors(IffFile lot, int level)
+    private static ushort[] ReadFloors(IffFile lot, int level, HashSet<(int, int)>? deck = null)
     {
         var floors = new ushort[Size * Size];
         var advanced = ReadArray(lot, LotFloors.AdvancedChunkId(level));
@@ -1430,7 +1430,10 @@ internal static partial class SceneExporter
                 if (pool is not null && pool.Element(x, y)[0] < 0x10)
                     floors[x * Size + y] = 65535;
                 else if (pool is not null && pool.Element(x, y)[0] == 0x10 && floors[x * Size + y] == 0)
+                {
                     floors[x * Size + y] = 12;
+                    deck?.Add((x, y));
+                }
                 else if (water is not null && water.Element(x, y)[0] != waterSentinel && floors[x * Size + y] == 0)
                     floors[x * Size + y] = 65534;
             }

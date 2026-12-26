@@ -13,6 +13,7 @@ internal sealed partial class LiveController
         public IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> Jobs { get; } = jobs;
         public List<LotThumbnailGenerator.NeighborLotImage> Images { get; } = [];
         public int Next { get; set; }
+        public Task<LotThumbnailGenerator.NeighborLotImage?>? Picture { get; set; }
         public IEnumerator<bool>? Windows { get; set; }
         public List<(LotThumbnailGenerator.NeighborLotJob Job, LotThumbnailGenerator.NeighborLotImage Image)> Rendered { get; } = [];
     }
@@ -48,6 +49,7 @@ internal sealed partial class LiveController
                 _neighborLotsShown = null;
                 if (_neighborLotsRendering is not null)
                 {
+                    _neighborLotsRendering.Windows?.Dispose();
                     _neighborLotsRendering = null;
                     _lotThumbnails?.ReleaseNeighborRenderer();
                 }
@@ -69,6 +71,7 @@ internal sealed partial class LiveController
                 return;
             }
 
+            rendering.Windows?.Dispose();
             _neighborLotsRendering = null;
             _lotThumbnails?.ReleaseNeighborRenderer();
         }
@@ -168,16 +171,20 @@ internal sealed partial class LiveController
 
         if (build.Next < build.Jobs.Count)
         {
-            var job = build.Jobs[build.Next++];
+            var job = build.Jobs[build.Next];
+            // A picture already kept on disk (see the cache key) is shown as it is.
             if (job.Cached is { } cachedImage)
             {
                 build.Images.Add(cachedImage);
+                build.Next++;
                 return;
             }
 
             try
             {
-                if (generator.RenderNeighborLot(job, build.Key.Quality, !build.Key.LiveShadows) is { } image)
+                build.Picture ??= generator.RenderNeighborLotAsync(job, build.Key.Quality, !build.Key.LiveShadows);
+                if (!build.Picture.IsCompleted) return;
+                if (build.Picture.GetAwaiter().GetResult() is { } image)
                 {
                     build.Images.Add(image);
                     build.Rendered.Add((job, image));
@@ -189,6 +196,8 @@ internal sealed partial class LiveController
                 AppLog.Warn($"Neighbor lots: rendering house {job.House} failed: {ex.Message}");
             }
 
+            build.Picture = null;
+            build.Next++;
             return;
         }
 

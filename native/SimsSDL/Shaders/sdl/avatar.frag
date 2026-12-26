@@ -27,5 +27,7 @@ void main() {
     float ndotl = clamp(dot(n, keyDir) * 0.68 + 0.32, 0.0, 1.0);
     float hemi = 0.5 + 0.5 * n.y;
     float light = 0.58 + 0.35 * ndotl + 0.07 * hemi;
+    if (inTextureOnly < -0.5)
+        light = mix(light, 1.0, 0.50);
     color = vec4(sampled.rgb * light * inTint.rgb * inTint.a, sampled.a * inTint.a);
 }

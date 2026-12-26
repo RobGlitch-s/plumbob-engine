@@ -1541,7 +1541,7 @@ internal sealed partial class LiveController
             || FloorBrushSelection.Create(
                 rectangle,
                 hit.Half,
-                water: Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water && !modDeleting,
+                water: Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water && (!modDeleting || (_floorStroke?.Selection ?? Ui.Build.SelectedItem?.Id) == 65535),
                 roomFill: shiftRoomFill) is not { } selection)
         {
             return null;

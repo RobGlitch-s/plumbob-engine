@@ -1549,7 +1549,7 @@ internal sealed partial class SimulationServer
                 homeRuntime, sourceSpeed);
 
             var departureWrites = new List<AtomicSaveCommitter.StagedWrite>(6);
-            if (house is (> 0 and < 20) or (>= 90 and <= 92) && !Neighborhoods.IsCommunityLot(userData, house))
+            if (IsResidentialHouseNumber(house) && !Neighborhoods.IsCommunityLot(userData, house))
             {
                 var homeHousePath = Path.Combine(userData, "Houses", $"House{house:D2}.iff");
                 departureWrites.Add(new AtomicSaveCommitter.StagedWrite(homeHousePath, savedHomeLot.Bytes));

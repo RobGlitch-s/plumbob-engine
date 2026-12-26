@@ -744,7 +744,7 @@ float rayStepOf(float relT, float dtBase, float sCap, float relTCap) {
         : sCap + (relT - relTCap) / 0.20;
 }
 
-vec3 sunMarchFast(vec3 here, float start, float canopyClearZ, float selfSimGuard, float scenerySelfGuard, float ignPhase, float ignAngle, ivec2 vSize, int stories) {
+vec3 sunMarchFast(vec3 here, vec3 snowOffset, float start, float canopyClearZ, float selfSimGuard, float scenerySelfGuard, float ignPhase, float ignAngle, ivec2 vSize, int stories) {
     bool hasVoxels = vSize.x > 1;
     vec2 invVSize = 1.0 / vec2(max(vSize, ivec2(1)));
     vec2 wSize = vec2(textureSize(worldDepthMap, 0));
@@ -936,7 +936,8 @@ vec3 sunMarchFast(vec3 here, float start, float canopyClearZ, float selfSimGuard
         float relZPrev = qPrev.z - here.z;
         if (qMid.z - here.z > maxCasterH) break;
         float startFade = smoothstep(0.0, dtBase * 1.15, tMid - start);
-        float distFade = (1.0 - smoothstep(maxReach * 0.86, maxReach, tMid)) * startFade;
+        float reachFade = 1.0 - smoothstep(maxReach * 0.86, maxReach, tMid);
+        float distFade = reachFade * startFade;
 
         float prevVis = min(roofLit, min(dot(laneLit, vec4(0.25)), 0.5 * (simLaneLit.x + simLaneLit.y)));
 
@@ -985,9 +986,9 @@ vec3 sunMarchFast(vec3 here, float start, float canopyClearZ, float selfSimGuard
                 stepSceneryCone4(qMid, dQ, rotU, rotV, rTiles, shellDepth, frontSoft, scnGate, scSize, laneLit);
             }
             if (inSim && tMid >= selfSimGuard && relZPrev <= maxSimH) {
-                float simGate = smoothstep(selfSimGuard, selfSimGuard + 0.22, tMid) * distFade;
+                float simGate = selfSimGuard <= 0.0 ? reachFade : smoothstep(selfSimGuard, selfSimGuard + 0.22, tMid) * distFade;
                 float rSimPx = clamp(0.35 + 0.48 * tMid, 0.35, 2.60) * wScale;
-                stepSimCone2(qMid, dQ, 0.18 + 0.02 * rSimPx, rSimPx, simOffUnit, simGate, wSize, simLaneLit);
+                stepSimCone2(qMid - snowOffset, dQ, 0.18 + 0.02 * rSimPx, rSimPx, simOffUnit, simGate, wSize, simLaneLit);
             }
         }
 
@@ -1092,6 +1093,7 @@ void main() {
     float scale = ambient.view.z;
     vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
     bool onSnow = lift.z > 0.5;
+    vec3 snowOffset = snowSurfaceOffset(lift);
     float closedCentreDepth = builtMeshFace
         ? texelFetch(groundMap, fullPx, 0).r - 0.003 * ambient.view.w
         : onSnow ? texelFetch(depthMap, fullPx, 0).r
@@ -1118,7 +1120,7 @@ void main() {
     if (centre.w > 0.25 && lift.w <= 0.001) {
         float gKey = (0.62 - texelFetch(groundMap, fullPx, 0).r) / 0.003 + ambient.view.w;
         hereSurf = lotPoint(p.xy, gKey, true, ambient.frame.xy);
-        if (onSnow) hereSurf += vec3(1.25, 1.25, 1.0) * lift.y;
+        if (onSnow) hereSurf += snowOffset;
     } else {
         vec3 normal;
         vec3 nSurf;
@@ -1220,7 +1222,7 @@ void main() {
         float onGround = (1.0 - smoothstep(2.0, 6.0, riseHere))
             * (centre.w > 0.25 || riseHere >= 6.0 ? 1.0 : spriteFlatness(pixel, here.z, scale));
         if (onSnow) {
-            here += vec3(1.25, 1.25, 1.0) * lift.y;
+            here += snowOffset;
             onGround = 1.0;
         }
 
@@ -1325,7 +1327,7 @@ void main() {
         horizN = length(nLot.xy) > 0.15 ? normalize(nLot.xy) : vec2(0.0);
 
         float gableWall = 0.0;
-        if (!onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && riseHere > 102.0 && indoors(here) < 0.20) {
+        if (!onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && riseHere > 102.0 && onActiveLot(here.xy) && indoors(here) < 0.20) {
             float upAbs = abs(nUp);
             if (upAbs < 0.32 && length(nLot.xy) > 0.5) {
                 gableWall = smoothstep(102.0, 112.0, riseHere) * (1.0 - smoothstep(0.18, 0.32, upAbs)) * (1.0 - archWallMatch);
@@ -1375,10 +1377,7 @@ void main() {
         return;
     }
 
-    int orient = int(ambient.clouds.z + 0.5);
-    vec2 camLotSz = max((orient & 1) == 0 ? ambient.drift.zw : ambient.drift.wz, vec2(1.0));
-    bool onOffLotSprite = centre.w < 0.25 && onFlatFloor < 0.5 &&
-        (hereSurf.x < 0.25 || hereSurf.y < 0.25 || hereSurf.x > camLotSz.x - 0.25 || hereSurf.y > camLotSz.y - 0.25);
+    bool onOffLotSprite = centre.w < 0.25 && onFlatFloor < 0.5 && !onActiveLot(hereSurf.xy);
     float scenerySelfGuard = onOffLotSprite ? 1.05 : 0.05;
     vec2 ignCoord = floor(gl_FragCoord.xy) - floor(floor(ambient.view.xy + 0.5) / ambScale);
     float ignPhase = fract(52.9829189 * fract(dot(ignCoord, vec2(0.06711056, 0.00583715))));
@@ -1388,9 +1387,9 @@ void main() {
     vec3 marchOrigin = hereSurf + vec3(horizN * (0.20 * isVertical), 0.0) + nLot * (0.18 * roofCalm);
     float marchStart = mix(mix(0.65, 0.18, roofCalm), 0.16, isVertical);
     marchStart = mix(marchStart, 0.06, onFlatFloor);
-    float selfSimGuard = mix(0.10, 0.62, onDynamicSim);
+    float selfSimGuard = mix(0.10 * (1.0 - onFlatFloor), 0.62, onDynamicSim);
     float canopyClearZ = hereRelZ + mix(0.20, -0.05, isVertical);
-    vec3 march = sunMarchFast(marchOrigin, marchStart, canopyClearZ, selfSimGuard, scenerySelfGuard, ignPhase, ignAngle, vSize, storiesCount);
+    vec3 march = sunMarchFast(marchOrigin, snowOffset, marchStart, canopyClearZ, selfSimGuard, scenerySelfGuard, ignPhase, ignAngle, vSize, storiesCount);
     float lit = min(min(wall.x, march.x), selfShadow);
     float window = 0.0;
     if (wall.y > 0.001 && march.x > 0.001) {

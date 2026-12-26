@@ -1336,7 +1336,7 @@ public sealed partial class LotRenderer
         {
             for (int i = 0; i < meshes.Count && i < _meshSlices.Count; i++)
             {
-                if (meshes[i].Unlit != true && meshes[i].Roof is null && !IsTranslucentAvatarMesh(meshes[i]) && _meshSlices[i] is not null
+                if (meshes[i].Unlit != true && meshes[i].Roof is null && meshes[i].Indicator != true && !IsTranslucentAvatarMesh(meshes[i]) && _meshSlices[i] is not null
                     && !Scene.Buried(meshes[i].Level ?? 1))
                 {
                     if (i < _meshBounds.Length)
@@ -1562,7 +1562,7 @@ public sealed partial class LotRenderer
         var cacheKey = (
             Scene?.House ?? 0,
             _sceneRevision,
-            _worldShadowSpriteSeq,
+            RenderedSpriteSequence,
             orient,
             ViewLevel,
             RoofsVisible,
@@ -1646,12 +1646,11 @@ public sealed partial class LotRenderer
                 if (depthTexture is not int dt || (uint)texture >= (uint)_sceneTextures.Count || (uint)dt >= (uint)_sceneTextures.Count)
                     return;
 
-                float sx0 = origin.X + rect.X * scale;
-                float sy0 = origin.Y + rect.Y * scale;
-                float sw = rect.Z * scale;
-                float sh = rect.W * scale;
-                float sx1 = sx0 + sw;
-                float sy1 = sy0 + sh;
+                var screen = SpritePlacement(sprite, rect, origin, scale, true, out var bounds, out float slope);
+                float sx0 = origin.X + bounds.X * scale;
+                float sy0 = screen.Y;
+                float sx1 = origin.X + bounds.Z * scale;
+                float sy1 = screen.Y + screen.W;
                 if (sx1 < 0f || sy1 < 0f || sx0 >= canvas.X || sy0 >= canvas.Y)
                     return;
 
@@ -1678,9 +1677,9 @@ public sealed partial class LotRenderer
 
                 uint instIdx = (uint)_depthColorVerticesScratch.Count;
                 _depthColorVerticesScratch.Add(new SpriteBatchVertex(
-                    new Vector4(sx0, sy0, sw, sh),
+                    screen,
                     new Vector4(sprite.DepthNear ?? 0f, sprite.DepthFar ?? 0f, 0f, 0f),
-                    EffectiveRoomTint(lighting, sprite.Room),
+                    SpriteTint(EffectiveRoomTint(lighting, sprite.Room), slope),
                     sprite.Flip ? 1f : 0f,
                     -1f,
                     passMode == SpritePassMode.EdgeFringe ? 0.985f : coreAlphaCutoff,
@@ -1799,13 +1798,13 @@ public sealed partial class LotRenderer
         var depthTarget = new SDL_GPUDepthStencilTargetInfo
         {
             texture = sceneDepth.Handle,
-            load_op = needDraws ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE,
-            store_op = SDL_GPU_STOREOP_DONT_CARE,
+            load_op = SDL_GPU_LOADOP_LOAD,
+            store_op = SDL_GPU_STOREOP_STORE,
             stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
             stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
         };
 
-        nint pass = SDL_BeginGPURenderPass(command, &colorTarget, 1, &depthTarget);
+        nint pass = SDL_BeginGPURenderPass(command, &colorTarget, 1, needDraws ? &depthTarget : null);
         if (pass == 0)
             throw new SDLError("SDL_BeginGPURenderPass");
 
@@ -1943,12 +1942,11 @@ public sealed partial class LotRenderer
                 if (depthTexture is not int dt || (uint)texture >= (uint)_sceneTextures.Count || (uint)dt >= (uint)_sceneTextures.Count)
                     continue;
 
-                float sx0 = origin.X + rect.X * scale;
-                float sy0 = origin.Y + rect.Y * scale;
-                float sw = rect.Z * scale;
-                float sh = rect.W * scale;
-                float sx1 = sx0 + sw;
-                float sy1 = sy0 + sh;
+                var screen = SpritePlacement(sprite, rect, origin, scale, true, out var bounds, out float slope);
+                float sx0 = origin.X + bounds.X * scale;
+                float sy0 = screen.Y;
+                float sx1 = origin.X + bounds.Z * scale;
+                float sy1 = screen.Y + screen.W;
                 if (sx1 < 0f || sy1 < 0f || sx0 >= canvas.X || sy0 >= canvas.Y)
                     continue;
 
@@ -1974,9 +1972,9 @@ public sealed partial class LotRenderer
                     continue;
 
                 var vert = new SpriteBatchVertex(
-                    new Vector4(sx0, sy0, sw, sh),
+                    screen,
                     new Vector4(sprite.DepthNear ?? 0f, sprite.DepthFar ?? 0f, 0f, 0f),
-                    Vector4.One,
+                    SpriteTint(Vector4.One, slope),
                     sprite.Flip ? 1f : 0f,
                     -1f,
                     alphaCutoff,
@@ -2302,6 +2300,18 @@ public sealed partial class LotRenderer
         public bool TryGetSharedTexture(string globalKey, out PluginTextureHandle texture) =>
             _shared.TryGetValue(globalKey, out texture);
 
+        public HighlightSurface HighlightSurface()
+        {
+            if (!TryGetSharedTexture("surface.highlightColor", out var color) ||
+                !TryGetSharedTexture("surface.highlightMask", out var mask))
+                return default;
+            GPUTexture layer = Resolve(color);
+            GPUTexture coverage = Resolve(mask);
+            bool Compatible(GPUTexture t) => t != sceneColor && t != sceneDepth &&
+                t.Width == sceneColor.Width && t.Height == sceneColor.Height;
+            return Compatible(layer) && Compatible(coverage) ? new(layer, coverage) : default;
+        }
+
         public void CopyTexture(PluginTextureHandle source, PluginTextureHandle destination, ReadOnlySpan<PluginPixelRect> regions = default)
         {
             EventProfiler.RecordPass("host:copyTexture", regions.IsEmpty ? (long)source.Width * source.Height : 0);
@@ -2516,7 +2526,7 @@ public sealed partial class LotRenderer
         }
     }
 
-    private void EncodePluginRenderStages(
+    private HighlightSurface EncodePluginRenderStages(
         nint command,
         GPUTexture color,
         GPUTexture depth,
@@ -2524,7 +2534,7 @@ public sealed partial class LotRenderer
         Vector2 canvas)
     {
         if (ClientPlugins is not { HasActiveRenderPasses: true } clientPlugins || Scene is not { ViewingBasement: false } scene)
-            return;
+            return default;
 
         _pluginEncodeCount++;
         RestoreFloorDepth(command, depth, viewport, canvas);
@@ -2874,7 +2884,10 @@ public sealed partial class LotRenderer
             }
         }
 
-        _currPluginDynSprites.Clear();
+        int plantCount = _currPluginDynSprites.Count;
+        if (_lastPlantCount != plantCount ||
+            !CollectionsMarshal.AsSpan(_currPluginDynSprites).SequenceEqual(CollectionsMarshal.AsSpan(_lastPluginDynSprites)[.._lastPlantCount]))
+            _foliageSequence++;
         if (scene.Sprites.Count > _staticSpriteCount)
         {
             for (int si = _staticSpriteCount; si < scene.Sprites.Count; si++)
@@ -2918,7 +2931,7 @@ public sealed partial class LotRenderer
             && _lastPluginSceneRevision == _sceneRevision
             && _lastPluginAssetZoom == curAssetZoom
             && ReferenceEquals(_lastPluginVoxelPixels, scene.VoxelMap?.Pixels)
-            && (_animationSequence != prevAnimSeq || _worldShadowSpriteSeq != prevDynSpriteSeq))
+            && (_animationSequence != prevAnimSeq || RenderedSpriteSequence != prevDynSpriteSeq))
         {
             _dirtySceneBoxesScratch.Clear();
             var boxes = _dirtySceneBoxesScratch;
@@ -2966,7 +2979,7 @@ public sealed partial class LotRenderer
                     boxes.Add(_currPluginDynMeshes[i].Bounds);
             }
 
-            if (_worldShadowSpriteSeq != prevDynSpriteSeq || _lastPluginDynSprites.Count != _currPluginDynSprites.Count)
+            if (RenderedSpriteSequence != prevDynSpriteSeq || _lastPluginDynSprites.Count != _currPluginDynSprites.Count)
             {
                 bool fastDiffDone = false;
                 if (_lastPluginDynSprites.Count == _currPluginDynSprites.Count)
@@ -3097,7 +3110,7 @@ public sealed partial class LotRenderer
             WorldRoofShadowBounds = worldRoofBounds,
             WorldCasterZBounds = worldCasterZBounds,
             AnimationSequence = _animationSequence,
-            DynamicSpriteSequence = _worldShadowSpriteSeq,
+            DynamicSpriteSequence = RenderedSpriteSequence,
             PreviousAnimationSequence = prevAnimSeq,
             PreviousDynamicSpriteSequence = prevDynSpriteSeq,
             AnimationDirtySceneBoxes = animDirtyBoxes,
@@ -3135,10 +3148,12 @@ public sealed partial class LotRenderer
 
         _lastPluginSceneRevision = _sceneRevision;
         _lastPluginAnimSeq = _animationSequence;
-        _lastPluginDynSpriteSeq = _worldShadowSpriteSeq;
+        _lastPluginDynSpriteSeq = RenderedSpriteSequence;
+        _lastPlantCount = plantCount;
         _lastPluginAssetZoom = curAssetZoom;
         _lastPluginVoxelPixels = scene.VoxelMap?.Pixels;
         (_lastPluginDynMeshes, _currPluginDynMeshes) = (_currPluginDynMeshes, _lastPluginDynMeshes);
         (_lastPluginDynSprites, _currPluginDynSprites) = (_currPluginDynSprites, _lastPluginDynSprites);
+        return frame.HighlightSurface();
     }
 }

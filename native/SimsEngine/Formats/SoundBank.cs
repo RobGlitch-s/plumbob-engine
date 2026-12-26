@@ -827,6 +827,7 @@ public sealed class SoundBank : IDisposable
         AddModeMusic(4, Path.Combine("Music", "Modes", "NhoodUS"));
         AddModeMusic(5, Path.Combine("Music", "Modes", "Load"), Path.Combine("Music", "Modes", "Superstar"));
         AddModeMusic(6, Path.Combine("Music", "Modes", "Credits"), Path.Combine("Music", "Modes", "MM_credits"), Path.Combine("Music", "Modes", "MM_Credits"));
+        AddModeMusic(8, Path.Combine("Music", "Modes", "Family"), Path.Combine("Music", "Modes", "Nhood"));
         AddModeMusic(10, Path.Combine("Music", "Modes", "dt_nhood"));
         AddModeMusic(11, Path.Combine("Music", "Modes", "Vacation"));
         AddModeMusic(12, Path.Combine("Music", "Stations", "UnlSpeak"));
@@ -1405,7 +1406,7 @@ public sealed class SoundBank : IDisposable
             return ResolveStationOrPiano(name, pianoSkillLevel);
         }
 
-        if (mode.Value is 0 or 7 or 8 or 9 || !musicModes.TryGetValue(mode.Value, out var files) || files.Count == 0) return null;
+        if (mode.Value is 0 or 7 or 9 || !musicModes.TryGetValue(mode.Value, out var files) || files.Count == 0) return null;
 
         for (int attempt = 0; attempt < files.Count; attempt++)
         {

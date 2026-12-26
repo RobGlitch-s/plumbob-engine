@@ -17,14 +17,14 @@ public sealed class FireLightingTests
         ushort buildModeType = 0,
         short tileX = 20,
         short tileY = 20,
-        short level = 1)
+        short level = 1, short id = 101)
     {
         var def = new short[XObject.DefinitionCount];
         def[(int)ObjdField.Guid1] = unchecked((short)(ushort)(guid & 0xFFFF));
         def[(int)ObjdField.Guid2] = unchecked((short)(ushort)(guid >> 16));
         def[(int)ObjdField.BuildModeType] = unchecked((short)buildModeType);
 
-        var obj = new XObject(101, def)
+        var obj = new XObject(id, def)
         {
             Position = new ObjectPosition((short)(tileX * 16 + 8), (short)(tileY * 16 + 8), level),
             RoomWord84 = 1,
@@ -34,6 +34,33 @@ public sealed class FireLightingTests
         obj[ObjectData.LightSource] = lightSource ? (short)1 : (short)0;
         obj[ObjectData.Hidden] = hidden ? (short)1 : (short)0;
         return obj;
+    }
+
+    [Fact]
+    public void MultiTileDecorationEmitsOneLightWithoutMergingNearbyLamps()
+    {
+        var world = new SimulationWorld();
+        var parts = Enumerable.Range(0, 4).Select(i => world.Add(MakeObject(42, 100,
+            tileX: (short)(20 + i % 2), tileY: (short)(20 + i / 2), id: (short)(101 + i)))).ToArray();
+        for (int i = 1; i < parts.Length; i++)
+        {
+            parts[i].MultiTileMasterId = parts[0].Id;
+            parts[i - 1].MultiTileNextId = parts[i].Id;
+        }
+        var lamp = world.Add(MakeObject(42, 30, tileX: 22, id: 105));
+        HashSet<short>? emitted = null;
+        var light = SceneLighting.ObjectLight(world, parts[2], false, ref emitted);
+        Assert.Equal((21f, 21f, 100, SceneLighting.FireLightKind.None), light);
+        foreach (var part in parts) Assert.Null(SceneLighting.ObjectLight(world, part, false, ref emitted));
+        Assert.Equal((22.5f, 20.5f, 30, SceneLighting.FireLightKind.None),
+            SceneLighting.ObjectLight(world, lamp, false, ref emitted));
+
+        parts[0][ObjectData.Hidden] = 1;
+        parts[1][ObjectData.LightingContribution0100] = 0;
+        parts[2][ObjectData.LightingContribution0100] = 20;
+        emitted = null;
+        Assert.Equal((21f, 21.5f, 100, SceneLighting.FireLightKind.None),
+            SceneLighting.ObjectLight(world, parts[2], false, ref emitted));
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using SimsEngine.Formats;
+using SimsSDL.Client;
 
 namespace SimsSDL.Core;
 
@@ -11,6 +13,8 @@ public sealed record PackAvatarResource(
 
 internal static class AvatarContainer
 {
+    private const int MaxContainerBytes = 64 * 1024 * 1024;
+
     private ref struct BinaryCursor
     {
         private readonly ReadOnlySpan<byte> _data;
@@ -50,7 +54,7 @@ internal static class AvatarContainer
 
         public Reader(ReadOnlySpan<byte> data, bool text)
         {
-            if (data.Length > 64 * 1024 * 1024)
+            if (data.Length > MaxContainerBytes)
             {
                 throw new ContentError("Avatar container exceeds size limit");
             }
@@ -268,6 +272,31 @@ internal static class AvatarContainer
                 }
             }
         }
+    }
+
+    internal static IEnumerable<PackAvatarResource> ReadInstalled(byte[] data, string path)
+    {
+        if (!path.EndsWith(".cmx", StringComparison.Ordinal))
+            return Read(data, path, "base", allowDuplicates: true);
+
+        if (data.Length > MaxContainerBytes)
+            throw new ContentError($"Avatar container exceeds size limit in {path}");
+
+        CharacterData character;
+        try
+        {
+            character = CharacterData.ReadText(data, path);
+        }
+        catch (ResourceFormatException error)
+        {
+            AppLog.Warn($"Skipping unreadable installed CMX: {error.Message}");
+            return [];
+        }
+
+        PackAvatarResource Resource(string kind, string name) => new(kind, name.ToLowerInvariant(), path, "base");
+        return character.Skeletons.Select(s => Resource("skeleton", s.Name))
+            .Concat(character.Appearances.Select(a => Resource("appearance", a.Name)))
+            .Concat(character.Animations.Select(a => Resource("animation", a.Name)));
     }
 
     internal static List<PackAvatarResource> Read(byte[] data, string path, string owner, bool allowDuplicates = false)
@@ -545,7 +574,7 @@ public sealed partial class PackStack
                 return;
             }
 
-            foreach (var original in AvatarContainer.Read(data, path, "base", allowDuplicates: true))
+            foreach (var original in AvatarContainer.ReadInstalled(data, path))
             {
                 var symbol = original.Kind + ":" + original.Name;
                 if (symbols.TryGetValue(symbol, out var existingReplacement))

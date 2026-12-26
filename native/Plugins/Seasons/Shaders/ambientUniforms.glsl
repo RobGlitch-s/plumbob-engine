@@ -6,7 +6,7 @@ const float TRAIL_TEXELS = 32.0;
 const float TRAIL_MARGIN = 1.0;
 layout(std140, set = 3, binding = 0) uniform Ambient {
     vec4 view;    // origin x, y (screen pixels), screen pixels per scene pixel, terrain depth offset (units of x + y)
-    vec4 params;  // occlusion radius (scene pixels), occlusion strength, shadow strength, occluder thickness
+    vec4 params;  // occlusion radius (scene pixels), occlusion strength, roof visibility in atmosphere, occluder thickness
     vec4 light;   // direction toward the sun in view space (unused here), shadow reach (tiles)
     vec4 extent;  // lot area in screen pixels: width, height; debug mode
     vec4 lamp;    // lamp count, lamp reach (scene pixels), lamp gain, light away from lamps
@@ -17,7 +17,7 @@ layout(std140, set = 3, binding = 0) uniform Ambient {
     vec4 clouds;  // cloud cover (0 clear to 1 overcast), how much sun a cloud takes, camera orientation, cloud height (tiles)
     vec4 drift;   // how far the clouds have blown (lot tiles, x and y), the lot's width and height (tiles)
     vec4 weather; // rain (0 to 1), how wet the ground is (0 to 1), seconds of running clock, night glow (0 day to 1 night)
-    vec4 tone;    // warm sun and cool shade strength, rain slant (screen x per screen y), wind strength (0 to 1), day progress (0 sunrise..1 sunset, <0 unset)
+    vec4 tone;    // rain seconds, rain slant (screen x per screen y), wind strength (0 to 1), day progress (0 sunrise..1 sunset, <0 unset)
     vec4 season;  // 0 as drawn, 1 autumn, 2 winter; how far into it (0 to 1); trail fill since the last frame; −1 to
                   // start the trail over
     vec4 lamps[MAX_LAMPS];  // scene x, y, distance toward the camera (units of x + y), signed intensity (negative = fire)

@@ -166,11 +166,12 @@ vec4 resolveLight(ivec2 pixel) {
         vec3 biCol = mix(mix(c00, c10, biFrac.x), mix(c01, c11, biFrac.x), biFrac.y);
         vec3 span = maxC - minC;
         float maxSpan = max(span.r, max(span.g, span.b));
-        if (maxSpan <= 0.0025) {
-            return vec4(biCol, float(0));
-        }
-
         float dC = texelFetch(depthMap, pixel, 0).r;
+        bool snow = hasLift && texelFetch(liftMap, pixel, 0).z > 0.5;
+        if (maxSpan <= 0.0025) {
+            if (dC >= 1.0 && texelFetch(groundMap, pixel, 0).r >= 1.0) return vec4(0.5, 0.5, 0.5, -1.0);
+            return vec4(biCol, snow ? 2.0 : (dC >= 1.0 ? 1.0 : 0.0));
+        }
         ivec2 pTL = clamp(pixel + ivec2(-3, -3), ivec2(0), limit);
         ivec2 pTR = clamp(pixel + ivec2( 3, -3), ivec2(0), limit);
         ivec2 pBL = clamp(pixel + ivec2(-3,  3), ivec2(0), limit);
@@ -185,7 +186,7 @@ vec4 resolveLight(ivec2 pixel) {
             float gTL = texelFetch(groundMap, pTL, 0).r;
             float gBR = texelFetch(groundMap, pBR, 0).r;
             if (max(abs(gTL - gC), abs(gBR - gC)) < 0.0012 && radWeight > 1e-4) {
-                return vec4(radTotal / radWeight, float(hasLift ? 2 : 1));
+                return vec4(radTotal / radWeight, snow ? 2.0 : 1.0);
             }
         } else if (maxSpan <= 0.008
             && max(dC, max(max(dTL, dTR), max(dBL, dBR))) < 1.0

@@ -64,53 +64,67 @@ void vert_main()
     inst.tint = _80.tint;
     inst.params = _80.params;
     float2 uv = _98[cornerIdx];
+    bool isDepthMode = inst.params.y < (-0.5f);
+    bool _118;
+    if (isDepthMode)
+    {
+        _118 = inst.tint.w < 0.0f;
+    }
+    else
+    {
+        _118 = isDepthMode;
+    }
+    if (_118)
+    {
+        inst.rect.x += (((1.0f + inst.tint.w) * inst.rect.w) * (1.0f - uv.y));
+        inst.tint.w = 1.0f;
+    }
     float2 param = inst.rect.xy + (uv * inst.rect.zw);
     float param_1 = 0.0f;
     gl_Position = canvasPosition(param, param_1);
-    bool isDepthMode = inst.params.y < (-0.5f);
-    float4 _131;
+    float4 _156;
     if (isDepthMode)
     {
-        _131 = float4(0.0f, 0.0f, 1.0f, 1.0f);
+        _156 = float4(0.0f, 0.0f, 1.0f, 1.0f);
     }
     else
     {
-        _131 = inst.uvRect;
+        _156 = inst.uvRect;
     }
-    float4 uvRect = _131;
-    float2 _141;
+    float4 uvRect = _156;
+    float2 _166;
     if (isDepthMode)
     {
-        _141 = inst.uvRect.xy;
+        _166 = inst.uvRect.xy;
     }
     else
     {
-        _141 = 0.0f.xx;
+        _166 = 0.0f.xx;
     }
-    float2 depthRange = _141;
-    float _153;
+    float2 depthRange = _166;
+    float _178;
     if (inst.params.x > 0.0f)
     {
-        _153 = 1.0f - uv.x;
+        _178 = 1.0f - uv.x;
     }
     else
     {
-        _153 = uv.x;
+        _178 = uv.x;
     }
-    float2 source = float2(_153, uv.y);
+    float2 source = float2(_178, uv.y);
     outUV = uvRect.xy + (source * uvRect.zw);
     outTint = inst.tint;
     outDepthInterval = float4(depthRange, inst.params.z, inst.params.w);
-    float _192;
+    float _216;
     if (isDepthMode)
     {
-        _192 = 1.0f;
+        _216 = 1.0f;
     }
     else
     {
-        _192 = inst.params.y;
+        _216 = inst.params.y;
     }
-    outOpacity = _192;
+    outOpacity = _216;
     outUVRect = uvRect;
 }
 

@@ -6,8 +6,10 @@ public sealed partial class LotRenderer
 {
     public IReadOnlySet<int> HighlightedObjects { get; set; } = new HashSet<int>();
 
+    private readonly record struct HighlightSurface(GPUTexture? Color, GPUTexture? Mask);
+
     // Runs after lighting: Sims.exe draws a highlighted object from an unlit palette, whatever the room's light.
-    private unsafe void EncodeHighlight(nint pass, nint command, Vector2 canvas, int sampleCount)
+    private unsafe void EncodeHighlight(nint pass, nint command, Vector2 canvas, int sampleCount, HighlightSurface surface = default)
     {
         if (HighlightedObjects.Count == 0 || Scene is not { } scene || Viewport(canvas) is not { } viewport)
             return;
@@ -24,7 +26,9 @@ public sealed partial class LotRenderer
         bool far = scale < 0.14f;
         nint spritePipeline = GPU.Pipeline(GPUContext.Program.HighlightSprite, GPUContext.DepthMode.MeshEdge, sampleCount);
         nint meshPipeline = GPU.Pipeline(GPUContext.Program.Avatar, GPUContext.DepthMode.MeshEdge, sampleCount);
-        SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[2];
+        SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[4];
+        bindings[2] = new SDL_GPUTextureSamplerBinding { texture = (surface.Color ?? EmptyTransparent()).Handle, sampler = GPU.PixelSampler };
+        bindings[3] = new SDL_GPUTextureSamplerBinding { texture = (surface.Mask ?? EmptyTransparent()).Handle, sampler = GPU.PixelSampler };
         var scissor = new SDL_Rect { x = 0, y = 0, w = (int)canvas.X, h = (int)canvas.Y };
         SDL_SetGPUScissor(pass, in scissor);
 
@@ -55,22 +59,22 @@ public sealed partial class LotRenderer
                 if (bindings[0].texture == nint.Zero || bindings[1].texture == nint.Zero)
                     continue;
                 SDL_BindGPUGraphicsPipeline(pass, spritePipeline);
-                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
+                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 4);
 
-                var quad = new Quad(
-                    new Vector4(origin.X + rect.X * scale, origin.Y + rect.Y * scale, rect.Z * scale, rect.W * scale),
-                    canvas,
-                    sprite.Flip)
+                bool pointSample = scene.Textures[texture].PointSample;
+                var screenRect = SpritePlacement(sprite, rect, origin, scale, true, out _, out float slope);
+                if (pointSample) screenRect += PointSampleOffset;
+                var quad = new Quad(screenRect, canvas, sprite.Flip)
                 {
-                    Tint = Vector4.One,
-                    DepthInterval = new Vector4(sprite.DepthNear ?? 0f, sprite.DepthFar ?? 0f, far ? 0.45f : 0.985f, SpriteCoreModeFlag),
+                    Tint = SpriteTint(Vector4.One, slope),
+                    DepthInterval = new Vector4(sprite.DepthNear ?? 0f, sprite.DepthFar ?? 0f, far ? 0.45f : 0.985f, pointSample ? 0f : SpriteCoreModeFlag),
                 };
                 SDL_PushGPUVertexUniformData(command, 0, (nint)(&quad), (uint)sizeof(Quad));
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
                 if (far)
                     continue;
 
-                quad.DepthInterval.W = SpriteFringeModeFlag;
+                quad.DepthInterval.W = pointSample ? -1f : SpriteFringeModeFlag;
                 SDL_PushGPUVertexUniformData(command, 0, (nint)(&quad), (uint)sizeof(Quad));
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
             }

@@ -750,15 +750,12 @@ flows = {
         control Next Graphics Page
         wait 10
         shot {shots}/lighting-settings-default.png
+        control Enhanced Lighting, on
+        wait 15
+        shot {shots}/lighting-settings-disabled.png
         control Enhanced Lighting, off
         wait 15
         shot {shots}/lighting-settings-enabled.png
-        control Dynamic Shadows, off
-        wait 15
-        control Ambient Occlusion, off
-        wait 15
-        control Day / Night Cycle, off
-        wait 15
         shot {shots}/lighting-settings-all.png
         key f1
         wait 10
@@ -787,6 +784,9 @@ flows = {
         zoom closer
         wait 90
         shot {shots}/lighting-views-5-closer.png
+        timesweep 180 180 60
+        wait 60
+        shot {shots}/lighting-views-night.png
         quit
     """,
     "contact-shadows": """
@@ -1246,6 +1246,39 @@ flows = {
         shot {shots}/soak-b.png
         quit
     """,
+    "pool-delete": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        cheat motherlode
+        key f3
+        control Water
+        waitfor catalog 300
+        controls
+        control Pool
+        centerground 22 35
+        wait 25
+        press 640 360
+        dragmove 640 436
+        wait 15
+        release 640 436
+        waitfor built 300
+        move 5 5
+        wait 20
+        shot {shots}/pool-built.png
+        hold ctrl
+        press 640 340
+        dragmove 640 455
+        wait 20
+        shot {shots}/pool-preview.png
+        release 640 455
+        hold none
+        waitfor built 300
+        move 5 5
+        wait 20
+        shot {shots}/pool-erased.png
+        quit
+    """,
     "build-delete": """
         autodismiss
         waitfor lot
@@ -1351,6 +1384,24 @@ flows = {
         choose Gossip
         wait 900
         shot {shots}/socials-3-gossip.png
+        quit
+    """,
+    "visit-menu": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key p
+        clicksim 0
+        waitfor menu 600
+        waitfor head 120
+        shot {shots}/visit-menu-1-self.png
+        choose Visit...
+        wait 12
+        shot {shots}/visit-menu-2-families.png
+        choose Newbie
+        waitfor house 7 1200
+        waitfor quiet
+        shot {shots}/visit-menu-3-arrival.png
         quit
     """,
     "pie-menu": """
@@ -4930,6 +4981,8 @@ flows["ui-large"] = flows["ui-small"].replace("small-", "large-")
 def run(name, work):
     data = work / "data"
     arguments = ["--game", str(game), "--data-root", str(data)]
+    if name == "visit-menu":
+        arguments += ["--packs", str(root / "packs")]
     if name in ("ui-framework","ui-small","ui-large"):
         packs = work / "packs"
         example = root / "native/Examples/SavingsGoal"
@@ -5066,12 +5119,20 @@ quit
         start += ["--zoom", "far", "--width", "1280", "--height", "958"]
     if name == "shadow-stability":
         start += ["--width", "1280", "--height", "958", "--zoom", "near"]
-    if name in ("ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "wide-window", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-paint", "foundation-slope"):
+    if name in ("pool-delete", "ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "wide-window", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-paint", "foundation-slope"):
         start += ["--width", "1280", "--height", "958"]
     if name in ("ui-small","ui-large"):
         start += ["--width","1280","--height","958","--scale", "1.65" if name == "ui-small" else "3.1"]
-    check_audio = name in ("studio-music", "lot-ambience")
+    check_audio = name in ("create-family", "studio-music", "lot-ambience")
     flow_env = env | {"SDL_AUDIO_DRIVER": "dummy"} if check_audio else env
+    if name == "create-family":
+        flow_env["SIMS_LOG_AUDIO"] = "1"
+    if name == "lot-surroundings":
+        settings = data / "Settings/options.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        options = json.loads(settings.read_text()) if settings.exists() else {}
+        options.update(neighborLots=True, lotImpostorDetail=2)
+        settings.write_text(json.dumps(options))
     if name in ("shadow-stability", "lot-surroundings", "contact-shadows"):
         flow_env = env | {"SIMS_SDL_CLOUDS": "0,0,0"}
     if name in ("shadow-stability", "contact-shadows", "winter-road-edge"):
@@ -5094,6 +5155,10 @@ quit
     failure = next((line for line in result.stderr.splitlines() if "script failed" in line), None)
     if result.returncode != 0:
         return failure or f"exit {result.returncode}: {result.stderr[-400:]}"
+    if name == "create-family":
+        for cue in ("bkground_family", "ui_cac_cyclehead", "ui_cac_cycleparts"):
+            if f"[Audio] play cue={cue} " not in output:
+                return f"Missing Create a Sim audio cue {cue}"
     if name == "needs-decay":
         settings = data / "Settings/options.json"
         if json.loads(settings.read_text()).get("needsDecayPercent") != 50:

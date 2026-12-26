@@ -138,6 +138,36 @@ internal static class SceneLighting
                item[ObjectData.LightSource] == 1;
     }
 
+    internal static (float X, float Y, int Strength, FireLightKind Kind)? ObjectLight(
+        SimulationWorld world, XObject item, bool preview, ref HashSet<short>? emittedParts)
+    {
+        if (emittedParts?.Contains(item.Id) == true) return null;
+        var strength = preview ? PreviewStrength(item) : 0;
+        if (strength == 0 && !IsLightSource(item)) return null;
+        var kind = FireKind(item);
+        if (strength == 0) strength = LightStrength(item, kind);
+        var x = item.Position.X / 16f;
+        var y = item.Position.Y / 16f;
+        if (kind is not (FireLightKind.None or FireLightKind.Fireplace) ||
+            item.MultiTileMasterId == 0 && item.MultiTileNextId == 0) return (x, y, strength, kind);
+
+        emittedParts ??= [];
+        emittedParts.Add(item.Id);
+        int count = 1;
+        foreach (var part in world.MultiTileMembers(item))
+        {
+            if (part == item || part.Position.Height != item.Position.Height) continue;
+            var partStrength = preview ? PreviewStrength(part) : 0;
+            if (partStrength == 0 && !IsLightSource(part)) continue;
+            if (FireKind(part) != kind || !emittedParts.Add(part.Id)) continue;
+            x += part.Position.X / 16f;
+            y += part.Position.Y / 16f;
+            strength = Math.Max(strength, partStrength > 0 ? partStrength : LightStrength(part, kind));
+            count++;
+        }
+        return (x / count, y / count, strength, kind);
+    }
+
     public static int LightStrength(XObject item, FireLightKind kind)
     {
         var raw = (int)item[ObjectData.LightingContribution0100];

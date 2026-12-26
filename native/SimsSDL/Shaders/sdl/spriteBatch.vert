@@ -24,8 +24,12 @@ void main() {
     uint cornerIdx = idx % 6u;
     SpriteInstance inst = vertices[instanceIdx];
     vec2 uv = corners[cornerIdx];
-    gl_Position = canvasPosition(inst.rect.xy + uv * inst.rect.zw, 0.0);
     bool isDepthMode = inst.params.y < -0.5;
+    if (isDepthMode && inst.tint.a < 0.0) {
+        inst.rect.x += (1.0 + inst.tint.a) * inst.rect.w * (1.0 - uv.y);
+        inst.tint.a = 1.0;
+    }
+    gl_Position = canvasPosition(inst.rect.xy + uv * inst.rect.zw, 0.0);
     vec4 uvRect = isDepthMode ? vec4(0.0, 0.0, 1.0, 1.0) : inst.uvRect;
     vec2 depthRange = isDepthMode ? inst.uvRect.xy : vec2(0.0);
     vec2 source = vec2(inst.params.x > 0.0 ? 1.0 - uv.x : uv.x, uv.y);
