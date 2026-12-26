@@ -37,7 +37,7 @@ public sealed class NeighborhoodLayout
 
     private static readonly object s_lock = new();
     private static NeighborhoodLayout? s_current;
-    private static readonly Dictionary<string, (List<float[]> H, List<float[]> V)?> s_maps = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (List<float[]> H, List<float[]> V, string Stamp)?> s_maps = new(StringComparer.Ordinal);
 
     private readonly List<Road> _roads = [];
     private readonly List<(Vector2 Min, Vector2 Max)> _lots = [];
@@ -61,6 +61,9 @@ public sealed class NeighborhoodLayout
     public int LotWidth { get; }
     public int LotHeight { get; }
     public ushort Table { get; }
+
+    // Which copy of the map's streets the layout was built from (the file's size and time, or "built-in").
+    public string MapStamp { get; private set; } = "built-in";
 
     public static NeighborhoodLayout? For(int house, int lotWidth, int lotHeight)
     {
@@ -114,15 +117,15 @@ public sealed class NeighborhoodLayout
         {
             if (provider(house) is not { } town)
                 return null;
+            if (MapFor(town.Table) is not { } map || LoadMap(map.Asset) is not { } lines)
+                return null;
             lock (s_lock)
             {
                 if (s_current is { } current && current.House == house && current.Neighborhood == town.Neighborhood &&
-                    current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table)
+                    current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table &&
+                    current.MapStamp == lines.Stamp)
                     return current;
             }
-
-            if (MapFor(town.Table) is not { } map || LoadMap(map.Asset) is not { } lines)
-                return null;
 
             // The part of the lot in use ends just past its streets and sidewalks, which run along its edges.
             int used = 0;
@@ -133,6 +136,7 @@ public sealed class NeighborhoodLayout
             int usedHeight = used >= 12 ? Math.Min(lotHeight, used) : lotHeight;
 
             var layout = new NeighborhoodLayout(house, town.Neighborhood, lotWidth, lotHeight, usedWidth, usedHeight, town.Table, map.Scale);
+            layout.MapStamp = lines.Stamp;
             layout.Build(lines.H, lines.V, town.Self, floors);
             foreach (var lot in town.Others)
             {
@@ -636,34 +640,81 @@ public sealed class NeighborhoodLayout
         return best is { } b ? (b.Facing, b.Line) : null;
     }
 
-    private static (List<float[]> H, List<float[]> V)? LoadMap(string asset)
+    // The streets of each map are kept as a plain file next to the game, NeighborhoodRoads/<map>.json, so they can
+    // be corrected or added to without building the game again: "h" lists the streets running along x and "v"
+    // those running along y, each as [middle line, from, to] in tiles from the map picture's top-left corner. The
+    // copy built into the game is used when the file is missing or cannot be read. An edited file is read again
+    // the next time a lot opens.
+    public static string RoadsFolder => Path.Combine(AppContext.BaseDirectory, "NeighborhoodRoads");
+
+    private static (List<float[]> H, List<float[]> V, string Stamp)? LoadMap(string asset)
     {
+        string file = Path.Combine(RoadsFolder, asset);
+        string stamp = "built-in";
+        try
+        {
+            var info = new FileInfo(file);
+            if (info.Exists)
+                stamp = $"{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch
+        {
+        }
+
         lock (s_lock)
         {
-            if (s_maps.TryGetValue(asset, out var cached))
+            if (s_maps.TryGetValue(asset, out var cached) && cached?.Stamp == stamp)
                 return cached;
-            (List<float[]>, List<float[]>)? loaded = null;
-            try
+
+            static (List<float[]> H, List<float[]> V) Parse(Stream stream)
             {
-                var assembly = typeof(NeighborhoodLayout).Assembly;
-                string? name = assembly.GetManifestResourceNames()
-                    .FirstOrDefault(n => n.EndsWith("." + asset, StringComparison.OrdinalIgnoreCase));
-                if (name is not null && assembly.GetManifestResourceStream(name) is { } stream)
+                using var json = JsonDocument.Parse(stream);
+                List<float[]> Read(string key) => json.RootElement.GetProperty(key).EnumerateArray()
+                    .Select(line => line.EnumerateArray().Select(n => n.GetSingle()).ToArray())
+                    .Where(line => line.Length >= 3)
+                    .ToList();
+                return (Read("h"), Read("v"));
+            }
+
+            (List<float[]> H, List<float[]> V, string Stamp)? loaded = null;
+            if (stamp != "built-in")
+            {
+                try
                 {
-                    using (stream)
-                    {
-                        using var json = JsonDocument.Parse(stream);
-                        List<float[]> Read(string key) => json.RootElement.GetProperty(key).EnumerateArray()
-                            .Select(line => line.EnumerateArray().Select(n => n.GetSingle()).ToArray())
-                            .ToList();
-                        loaded = (Read("h"), Read("v"));
-                    }
+                    using var stream = File.OpenRead(file);
+                    var (h, v) = Parse(stream);
+                    loaded = (h, v, stamp);
+                    AppLog.Info($"Neighborhood layout: streets read from {file} ({h.Count + v.Count} streets)");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"Neighborhood layout: could not read {file}, using the built-in streets: {ex.Message}");
+                    stamp = "built-in";
                 }
             }
-            catch (Exception ex)
+
+            if (loaded is null)
             {
-                AppLog.Warn($"Neighborhood layout: could not read {asset}: {ex.Message}");
+                try
+                {
+                    var assembly = typeof(NeighborhoodLayout).Assembly;
+                    string? name = assembly.GetManifestResourceNames()
+                        .FirstOrDefault(n => n.EndsWith("." + asset, StringComparison.OrdinalIgnoreCase));
+                    if (name is not null && assembly.GetManifestResourceStream(name) is { } stream)
+                    {
+                        using (stream)
+                        {
+                            var (h, v) = Parse(stream);
+                            loaded = (h, v, stamp);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"Neighborhood layout: could not read the built-in {asset}: {ex.Message}");
+                }
             }
+
             s_maps[asset] = loaded;
             return loaded;
         }

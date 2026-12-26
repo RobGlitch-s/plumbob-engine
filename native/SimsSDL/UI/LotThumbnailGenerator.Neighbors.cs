@@ -160,7 +160,7 @@ internal sealed partial class LotThumbnailGenerator
                 string? cacheFile = null;
                 if (layout is not null && activeStamp is not null && FileStamp(neighbor.HousePath) is { } neighborStamp)
                 {
-                    string cacheKey = $"{NeighborCacheVersion}|{layout.Table}|{house}|{activeStamp}|{lotWidth}x{lotHeight}|{neighbor.House}|{neighborStamp}|{cameraOrientation}|{quality}|{bakedShadows}|{occupied}|{neighbor.MapPosition}";
+                    string cacheKey = $"{NeighborCacheVersion}|{layout.Table}|{layout.MapStamp}|{house}|{activeStamp}|{lotWidth}x{lotHeight}|{neighbor.House}|{neighborStamp}|{cameraOrientation}|{quality}|{bakedShadows}|{occupied}|{neighbor.MapPosition}";
                     cacheFile = Path.Combine(cacheDir, $"h{house:D2}-n{neighbor.House:D2}-{HashKey(cacheKey)}.bin");
                     if (LoadCachedNeighbor(cacheFile) is { } cachedImage)
                     {
