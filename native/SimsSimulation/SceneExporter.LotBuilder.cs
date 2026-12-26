@@ -747,6 +747,11 @@ internal static partial class SceneExporter
                 int nearTexture;
                 int farTexture;
                 WaterSurface? water = null;
+                // A town lot's lake stops at the lot's edge: the water saved on the border row outside it is not drawn,
+                // so the shore inside the lot is the lake's last edge.
+                if (pattern == 65534 && lotSize > 2 && LakeEndsAtLotEdge(house) &&
+                    (tileX < 1 || tileX > lotSize - 2 || tileY < 1 || tileY > lotSize - 2))
+                    return;
                 if (pattern is 65534 or 65535)
                 {
                     ReadOnlySpan<(int Dx, int Dy)> neighbourOffsets =
