@@ -12,8 +12,11 @@ public static class LotGridAdapter
 {
     private static readonly ResourceType Arry = ResourceType.Parse("Arry");
 
-    // Tile flags of the ground round the lot: off the lot (0x20) and not buildable.
-    public const byte OffLotFlags = 0x20;
+    // Tile flags of the ground round the lot: off the lot (0x20), open to the sky (0x06), not buildable. Without
+    // the sky bits the town ring counts as indoors and Enhanced Lighting shades it as a dark room.
+    public const byte OffLotFlags = 0x26;
+    private const byte OpenSky = 0x06;
+    private const byte VoidFlags = 0x20;
 
     public static IffFile Expand(IffFile lot)
     {
@@ -41,6 +44,8 @@ public static class LotGridAdapter
             }
             if (id == GroundRooms && OutdoorRoom(array) is { } outdoor)
                 lot = MarkVoidOutdoors(lot, data, element, size, origin, file, outdoor);
+            if (id == GroundFlags && element == 1)
+                lot = MarkVoidOpenSky(lot, data, size, origin, file);
             lot = lot.WithChunkDataResized(Arry, id, shape.ToChunkData(data));
         }
         return MoveEngineChunks(lot, file, size, origin);
@@ -68,9 +73,16 @@ public static class LotGridAdapter
                 for (int i = 0; i < voids.Length; i++)
                     if (voids[i] != 0) data.AsSpan(i * element, element).Clear();
             }
+            if (id == GroundFlags && element == 1 && lot.Find(VoidMask, 2) is { } flagMask && flagMask.Data.Length == file * file)
+            {
+                var voids = flagMask.Data.Span;
+                for (int i = 0; i < voids.Length; i++)
+                    if (voids[i] != 0) data[i] = VoidFlags;
+            }
             lot = lot.WithChunkDataResized(Arry, id, shape.ToChunkData(data));
         }
         if (lot.Find(VoidMask, 1) is not null) lot = lot.WithoutChunk(VoidMask, 1);
+        if (lot.Find(VoidMask, 2) is not null) lot = lot.WithoutChunk(VoidMask, 2);
         return MoveEngineChunks(lot, size, file, -origin);
     }
 
@@ -78,6 +90,22 @@ public static class LotGridAdapter
     // row and column) with no room at all; on the larger grid those tiles and the town round the lot are
     // outdoors, as the lot's corner is, or lighting would treat them as dark rooms.
     private const ushort GroundRooms = 2;
+    private const ushort GroundFlags = 8;
+
+    // The lot's unused tiles (flags 0x20 alone) open to the sky like the ring round them; saved back as they were.
+    private static IffFile MarkVoidOpenSky(IffFile lot, byte[] data, int size, int origin, int file)
+    {
+        var mask = new byte[file * file];
+        for (int lx = 0; lx < file; lx++)
+        for (int ly = 0; ly < file; ly++)
+        {
+            int at = (lx + origin) * size + ly + origin;
+            if (data[at] != VoidFlags) continue;
+            data[at] = OffLotFlags;
+            mask[lx * file + ly] = 1;
+        }
+        return lot.WithAddedOrReplacedChunk(VoidMask, 2, mask, label: "open world void flags");
+    }
     private static readonly ResourceType VoidMask = ResourceType.Parse("PBvd");
 
     private static byte[]? OutdoorRoom(LotArray rooms)
@@ -182,7 +210,7 @@ public static class LotGridAdapter
     private static byte? FillFor(ushort id, LotArray array) => (id % 100) switch
     {
         1 or 11 or 3 or 12 => 0,                                  // floors, objects, walls
-        8 => id == 8 ? OffLotFlags : (byte)0,                     // tile flags
+        8 => id == 8 ? OffLotFlags : OpenSky,                     // tile flags
         9 or 10 => array.Element(0, 0)[0] == 0 ? (byte)0 : (byte)0xff, // pool, water: none
         _ => null,
     };
