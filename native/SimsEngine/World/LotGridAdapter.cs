@@ -39,6 +39,8 @@ public static class LotGridAdapter
                 else
                     target.Fill(fill.Value);
             }
+            if (id == GroundRooms && OutdoorRoom(array) is { } outdoor)
+                lot = MarkVoidOutdoors(lot, data, element, size, origin, file, outdoor);
             lot = lot.WithChunkDataResized(Arry, id, shape.ToChunkData(data));
         }
         return MoveEngineChunks(lot, file, size, origin);
@@ -59,9 +61,54 @@ public static class LotGridAdapter
             for (int x = 0; x < file; x++)
             for (int y = 0; y < file; y++)
                 array.Element(x + origin, y + origin).CopyTo(data.AsSpan((x * file + y) * element, element));
+            // The lot's unused tiles were outdoors only while on the larger grid: they are saved empty again.
+            if (id == GroundRooms && lot.Find(VoidMask, 1) is { } mask && mask.Data.Length == file * file)
+            {
+                var voids = mask.Data.Span;
+                for (int i = 0; i < voids.Length; i++)
+                    if (voids[i] != 0) data.AsSpan(i * element, element).Clear();
+            }
             lot = lot.WithChunkDataResized(Arry, id, shape.ToChunkData(data));
         }
+        if (lot.Find(VoidMask, 1) is not null) lot = lot.WithoutChunk(VoidMask, 1);
         return MoveEngineChunks(lot, size, file, -origin);
+    }
+
+    // The ground floor's rooms (Arry 2). A lot leaves the tiles it does not use (past its size, and its last
+    // row and column) with no room at all; on the larger grid those tiles and the town round the lot are
+    // outdoors, as the lot's corner is, or lighting would treat them as dark rooms.
+    private const ushort GroundRooms = 2;
+    private static readonly ResourceType VoidMask = ResourceType.Parse("PBvd");
+
+    private static byte[]? OutdoorRoom(LotArray rooms)
+    {
+        var corner = rooms.Element(0, 0);
+        if (corner.ContainsAnyExcept((byte)0)) return corner.ToArray();
+        var counts = new Dictionary<string, (int Count, byte[] Value)>();
+        for (int x = 0; x < rooms.Rows; x++)
+        for (int y = 0; y < rooms.Width; y++)
+        {
+            var e = rooms.Element(x, y);
+            if (!e.ContainsAnyExcept((byte)0)) continue;
+            string k = Convert.ToHexString(e);
+            counts[k] = counts.TryGetValue(k, out var c) ? (c.Count + 1, c.Value) : (1, e.ToArray());
+        }
+        return counts.Count == 0 ? null : counts.Values.MaxBy(static c => c.Count).Value;
+    }
+
+    private static IffFile MarkVoidOutdoors(IffFile lot, byte[] data, int element, int size, int origin, int file, byte[] outdoor)
+    {
+        var mask = new byte[file * file];
+        for (int x = 0; x < size; x++)
+        for (int y = 0; y < size; y++)
+        {
+            var cell = data.AsSpan((x * size + y) * element, element);
+            if (cell.ContainsAnyExcept((byte)0)) continue;
+            outdoor.AsSpan(0, Math.Min(element, outdoor.Length)).CopyTo(cell);
+            int lx = x - origin, ly = y - origin;
+            if (lx >= 0 && ly >= 0 && lx < file && ly < file) mask[lx * file + ly] = 1;
+        }
+        return lot.WithAddedOrReplacedChunk(VoidMask, 1, mask, label: "open world void");
     }
 
     // The engine's own chunks (foundations PBFd, drawn roofs PBRf and their selection, ghost and erase marks)
