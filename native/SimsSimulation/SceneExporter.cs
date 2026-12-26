@@ -869,12 +869,12 @@ internal static partial class SceneExporter
         byte styleSide0,
         byte styleSide1,
         byte? diagonalStyle = null,
-        int stride = Size,
+        int stride = -1, // -1: the world grid size
         bool[]? cutawayMask = null)
     {
         if (segments == 0) return;
         var diagStyle = diagonalStyle ?? styleSide1;
-        var s = stride > 0 ? stride : (junctions.Length >= lotSize * lotSize ? lotSize : Size);
+        var s = stride > 0 ? stride : stride == -1 ? Size : (junctions.Length >= lotSize * lotSize ? lotSize : Size);
 
         bool CutawayEdge(int otherX, int otherY) =>
             cutawayMask is not null &&
