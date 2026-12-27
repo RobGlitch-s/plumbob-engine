@@ -76,6 +76,9 @@ internal sealed partial class SimulationServer
     private FameTuning? fameTuning;
     private IReadOnlyList<string>? fameTitles;
     private IffFile? lot;
+    // The lot's own street tiles were corrected to meet the town's streets (see the "streetFloors" command): the
+    // first save that writes the lot keeps a copy of the file as it was.
+    private bool streetFloorsFixed;
     private ObjectRegistry? registry;
     private SuspendedHomeLot? suspendedHomeLot;
     private (ushort FamilyChunkId, int VacationHouse)? committedVacationState;
@@ -1265,6 +1268,19 @@ internal sealed partial class SimulationServer
 
         if (lotWritten)
         {
+            if (streetFloorsFixed)
+            {
+                var originalCopy = housePath + ".antes-ruas";
+                try
+                {
+                    if (File.Exists(housePath) && !File.Exists(originalCopy))
+                        File.Copy(housePath, originalCopy);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"SimsSimulation: could not keep a copy of {housePath} before its street fix: {ex.Message}");
+                }
+            }
             stagedWrites.Add(new AtomicSaveCommitter.StagedWrite(housePath, saved.Bytes));
             stagedWrites.Add(new AtomicSaveCommitter.StagedWrite(CanonicalRuntimePath(housePath), runtimeJson));
             StageUnhousedCharacterDeletes(neighborhoodUserData, stagedDeletes, out removedUnhousedGuids);

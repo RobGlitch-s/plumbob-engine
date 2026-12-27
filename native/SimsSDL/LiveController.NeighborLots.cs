@@ -38,6 +38,7 @@ internal sealed partial class LiveController
         Renderer.NeighborMinutes = TimePreviewMinutes[_timePreviewIndex] ?? Ui.ClockMinutes;
         if (Renderer.Scene is not { LotWidth: int lotWidth, LotHeight: int lotHeight } scene || scene.House <= 0 || scene.House == 99)
             return;
+        UpdateLotStreetFixes(scene);
 
         if (!Ui.OptionsPanel.PlayOptions.NeighborLots)
         {

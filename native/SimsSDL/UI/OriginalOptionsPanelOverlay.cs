@@ -104,6 +104,10 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("openWorld")]
         public bool OpenWorld { get; set; }
 
+        // The lot's own street tiles are corrected to meet the town's streets (on by default).
+        [JsonPropertyName("fixLotStreets")]
+        public bool FixLotStreets { get; set; } = true;
+
         // Neighboring lots drawn around the active lot: 0 = low, 1 = medium (default), 2 = high.
         [JsonPropertyName("lotImpostorDetail")]
         public int LotImpostorDetail { get; set; } = 1;
@@ -191,7 +195,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         SmoothEdges,
         NeighborLots,
         FreeCamera,
-        OpenWorld
+        OpenWorld,
+        FixLotStreets
     }
 
     private abstract record PopupTopic
@@ -674,6 +679,13 @@ public sealed partial class OriginalOptionsPanelOverlay
                 const string openWorldBody = "Experimental. Loads your lot inside a larger piece of the town, so Sims can walk off the lot onto the streets around it. Takes effect the next time a lot is loaded. The lot is still saved as it always was.";
                 _playAbout[option] = openWorldBody;
                 _slidePopups[topic] = MakePopupText(topic, openWorldTitle, openWorldBody, option.PopupAsset());
+            }
+            else if (option == PlayOption.FixLotStreets)
+            {
+                const string fixStreetsTitle = "About Fix Lot Streets";
+                const string fixStreetsBody = "Repaints the street on the edge of each lot so it meets the town's streets: crosswalks, crossings and the boulevard. The lot is saved that way, and the first save keeps a copy of the original lot file (.antes-ruas).";
+                _playAbout[option] = fixStreetsBody;
+                _slidePopups[topic] = MakePopupText(topic, fixStreetsTitle, fixStreetsBody, option.PopupAsset());
             }
             else if (option == PlayOption.FreeCamera)
             {
@@ -1556,8 +1568,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         if (option.Page() == Page.Graphics)
         {
             int row = option.Row();
-            // The third page holds four options, so its rows sit closer together to fit the panel.
-            bool fourRows = option.GraphicsBuiltinSubpage() == 2;
+            // The second and third pages hold four options, so their rows sit closer together to fit the panel.
+            bool fourRows = option.GraphicsBuiltinSubpage() is 1 or 2;
             double box = fourRows ? 18.0 : 20.0;
             double boxY = fourRows ? 20.0 + row * 18.0 : GraphicsLeftStartY + row * GraphicsLeftPitchY;
             double labelY = boxY + Math.Max(0.0, Math.Floor((box - _labelFont.LineHeight) / 2.0));
@@ -2336,6 +2348,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 2,
         OriginalOptionsPanelOverlay.PlayOption.FreeCamera => 2,
         OriginalOptionsPanelOverlay.PlayOption.OpenWorld => 2,
+        OriginalOptionsPanelOverlay.PlayOption.FixLotStreets => 1,
         _ => 0,
     };
 
@@ -2351,6 +2364,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => 1,
         OriginalOptionsPanelOverlay.PlayOption.FreeCamera => 2,
         OriginalOptionsPanelOverlay.PlayOption.OpenWorld => 3,
+        OriginalOptionsPanelOverlay.PlayOption.FixLotStreets => 3,
         _ => (int)option % 4,
     };
 
@@ -2377,6 +2391,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         15 => -1,
         16 => -1,
         17 => -1,
+        18 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2400,6 +2415,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         15 => "Neighbor Lots",
         16 => "Free Camera",
         17 => "Open World",
+        18 => "Fix Lot Streets",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2423,6 +2439,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.FreeCamera => "UIGraphics/CPanel/PopupOptAutoCenter.bmp",
         OriginalOptionsPanelOverlay.PlayOption.OpenWorld => "UIGraphics/CPanel/PopupOptAutoCenter.bmp",
+        OriginalOptionsPanelOverlay.PlayOption.FixLotStreets => "UIGraphics/CPanel/PopupOptAutoCenter.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2450,6 +2467,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => options.NeighborLots,
         OriginalOptionsPanelOverlay.PlayOption.FreeCamera => options.FreeCamera,
         OriginalOptionsPanelOverlay.PlayOption.OpenWorld => options.OpenWorld,
+        OriginalOptionsPanelOverlay.PlayOption.FixLotStreets => options.FixLotStreets,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2513,6 +2531,9 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.OpenWorld:
                 copy.OpenWorld = !copy.OpenWorld;
+                break;
+            case OriginalOptionsPanelOverlay.PlayOption.FixLotStreets:
+                copy.FixLotStreets = !copy.FixLotStreets;
                 break;
         }
         return copy;

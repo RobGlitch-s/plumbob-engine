@@ -37,6 +37,11 @@ public sealed class NeighborhoodLayout
     // between them: both carriageways share Boulevard, and GapEnd says at which end (1 the low end, 2 the high
     // end) the strip opens for the crosswalk.
     private readonly record struct Road(bool AlongX, int Lo, int From, int To, int Boulevard = 0, int GapEnd = 0);
+    private IReadOnlyList<(int X, int Y, ushort Pattern)> _lotFloors = [];
+
+    /// <summary>Whether the lot's own street tiles are corrected to meet the town's streets (Options).</summary>
+    public static bool FixLotStreets { get; set; } = true;
+
     private const int MedianTiles = 1; // 7 + 1 + 7 = the boulevard's 15 tiles
     private int _boulevards;
 
@@ -168,6 +173,7 @@ public sealed class NeighborhoodLayout
             var layout = new NeighborhoodLayout(house, town.Neighborhood, sceneWidth, sceneHeight, usedWidth, usedHeight, town.Table, map.Scale);
             layout.MapStamp = lines.Stamp;
             layout.Build(lines.H, lines.V, town.Self, floors);
+            layout._lotFloors = floors;
             foreach (var lot in town.Others)
             {
                 Vector2 center = layout.MapToLot(lot);
@@ -709,6 +715,52 @@ public sealed class NeighborhoodLayout
                 return new Paving(Kind.Sidewalk, r.AlongX, 0, along, true);
         }
         return default;
+    }
+
+    /// <summary>
+    /// The lot's own street and sidewalk tiles (scene tiles and the pattern each should have) that differ from the
+    /// town's streets where they meet: crosswalk stripes, crossings and corners without lane dashes, a boulevard's
+    /// strip. Only tiles already paved as street or sidewalk are listed; lane dashes are never added.
+    /// </summary>
+    public IReadOnlyList<(int X, int Y, ushort Pattern)> StreetFixes()
+    {
+        // The lot's own lane dash of each direction (patterns 10 and 11 are the two directions, which way round
+        // depends on the lot); a crosswalk stripe across a street is the other direction's dash.
+        ushort? DashOf(bool alongX)
+        {
+            var counts = new Dictionary<ushort, int>();
+            foreach (int lo in alongX ? _lotRows : _lotColumns)
+                foreach (var (x, y, pattern) in _lotFloors)
+                    if (pattern is 10 or 11 && (alongX ? y : x) == lo + RoadTiles / 2)
+                        counts[pattern] = counts.GetValueOrDefault(pattern) + 1;
+            return counts.Count == 0 ? null : counts.MaxBy(kv => kv.Value).Key;
+        }
+        ushort? dashX = DashOf(alongX: true), dashY = DashOf(alongX: false);
+        if (dashX is null && dashY is null)
+            return [];
+        ushort laneX = dashX ?? (ushort)(dashY == 10 ? 11 : 10);
+        ushort laneY = dashY ?? (ushort)(laneX == 10 ? 11 : 10);
+
+        var fixes = new List<(int X, int Y, ushort Pattern)>();
+        foreach (var (x, y, current) in _lotFloors)
+        {
+            if (current is < Asphalt or > Sidewalk)
+                continue;
+            if (x < 1 || y < 1 || x > LotWidth - 2 || y > LotHeight - 2)
+                continue;
+            var cell = TileAtLot(x, y);
+            ushort? want = cell.Kind switch
+            {
+                Kind.Crosswalk => cell.AlongX ? laneY : laneX,
+                Kind.Crossing => Asphalt,
+                Kind.Road when cell.Dashless && current is 10 or 11 => Asphalt,
+                Kind.Sidewalk when MedianAt(x, y).In && current != Sidewalk => Sidewalk,
+                _ => null,
+            };
+            if (want is { } w && w != current)
+                fixes.Add((x + Origin, y + Origin, w));
+        }
+        return fixes;
     }
 
     // Each boulevard's two carriageways, the nearer one (lower Lo) first.

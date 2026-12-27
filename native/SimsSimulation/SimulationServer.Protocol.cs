@@ -1065,6 +1065,37 @@ internal sealed partial class SimulationServer
                 result = new { warmed = true, entries = reg.Entries.Count };
                 break;
             }
+            case "streetFloors":
+            {
+                // The lot's own street and sidewalk tiles on its unbuildable border, set to meet the town's streets
+                // (crosswalks, crossings without lane dashes, a boulevard's strip): [[x, y, pattern], ...] in the
+                // scene's grid. Only street patterns (9-12) are touched, and only by other street patterns.
+                if (world is null || lot is null) { result = new { changed = 0 }; break; }
+                var streetFloors = global::SimsEngine.World.LotFloors.Read(lot, 1);
+                int streetChanged = 0;
+                int gridSize = global::SimsEngine.World.LotGrid.Size;
+                if (request.TryGetProperty("tiles", out var streetTiles) && streetTiles.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var t in streetTiles.EnumerateArray())
+                    {
+                        if (t.ValueKind != JsonValueKind.Array || t.GetArrayLength() != 3) continue;
+                        int sx = t[0].GetInt32(), sy = t[1].GetInt32(), sp = t[2].GetInt32();
+                        if (sx < 1 || sy < 1 || sx >= gridSize - 1 || sy >= gridSize - 1 || sp is < 9 or > 12) continue;
+                        ushort current = streetFloors[sx, sy];
+                        if (current is < 9 or > 12 || current == sp) continue;
+                        streetFloors[sx, sy] = (ushort)sp;
+                        streetChanged++;
+                    }
+                }
+                if (streetChanged > 0)
+                {
+                    lot = streetFloors.WriteTo(lot);
+                    streetFloorsFixed = true;
+                    Export();
+                }
+                result = new { changed = streetChanged };
+                break;
+            }
             case "offLotBlocks":
             {
                 // Open World: the ground of neighbor lots drawn round this one, as tile rectangles
@@ -1089,6 +1120,7 @@ internal sealed partial class SimulationServer
             }
             case "openLot":
             {
+                streetFloorsFixed = false;
                 var requestedHouse = request.TryGetProperty("house", out var houseProp) && houseProp.TryGetInt16(out var hVal) && hVal > 0
                     ? hVal : throw new ArgumentException("house must be a positive integer");
                 ushort? moveInFamily = request.TryGetProperty("moveInFamily", out var moveInFamProp) && moveInFamProp.ValueKind != JsonValueKind.Null
