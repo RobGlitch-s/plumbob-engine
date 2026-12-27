@@ -235,6 +235,22 @@ internal sealed partial class LiveController
             AppLog.Info($"Neighbor lots: shown on house {scene.House} camera {scene.Camera} scene {scene.Width}x{scene.Height} lot {scene.LotWidth}x{scene.LotHeight} " +
                 $"origin {scene.OriginX},{scene.OriginY} lotOrigin {scene.LotOrigin}: " +
                 string.Join("; ", images.Select(i => $"{i.House}@{i.ProjectedX - (scene.OriginX ?? 0f):0.#},{i.ProjectedY - (scene.OriginY ?? 0f):0.#}")));
+            if (scene.TerrainVertices is { } tv && scene.Width > 0)
+            {
+                int w = scene.LotWidth ?? 0, h = scene.LotHeight ?? 0;
+                var sz = new System.Numerics.Vector2(w, h);
+                string Probe(int tx, int ty)
+                {
+                    int at = (ty * w + tx) * 6;
+                    if (at < 0 || at >= tv.Count) return "-";
+                    var v = tv[at];
+                    var flat = scene.Camera.ProjectedPoint(new System.Numerics.Vector2(tx, ty), sz);
+                    return $"({tx},{ty}) v {v.X:0.#},{v.Y:0.#} flat-origin {flat.X - (scene.OriginX ?? 0f):0.#},{flat.Y - (scene.OriginY ?? 0f):0.#}";
+                }
+                int o = scene.LotOrigin;
+                string hs = scene.TerrainHeights is { } th && th.Count == w * h ? $"h00 {th[0]} hLot {th[(o + 1) * w + o + 1]}" : "no heights";
+                AppLog.Info($"Neighbor lots: scene probe {hs}; grid {Probe(1, 1)}; lot {Probe(o + 1, o + 1)}; lot far {Probe(o + 20, o + 20)}");
+            }
             SendOffLotBlocks(scene, images);
         }
         catch (Exception ex)
