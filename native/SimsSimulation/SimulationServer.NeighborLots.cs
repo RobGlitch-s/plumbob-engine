@@ -24,7 +24,7 @@ internal sealed partial class SimulationServer
     }
 
     private long neighborSceneRevision = 2_000_000;
-    private const int NeighborSceneEveryTicks = 30;
+    private const int NeighborSceneEveryTicks = 6;
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
@@ -160,6 +160,7 @@ internal sealed partial class SimulationServer
             var directory = Path.Combine(SceneDirectory, "neighbors");
             Directory.CreateDirectory(directory);
             string scenePath;
+            var exportTimer = System.Diagnostics.Stopwatch.StartNew();
             using (LotGrid.UseFileGrid())
             {
                 int stories = Math.Clamp(SceneExporter.Stories(neighbor.Lot, neighbor.World), 1, LotGeometry.MaxSupportedStories);
@@ -172,6 +173,8 @@ internal sealed partial class SimulationServer
                 try { File.Delete(previous); } catch { }
             }
             neighbor.LastScene = scenePath;
+            if (neighborSceneRevision % 50 == 0)
+                NeighborLog($"lot {neighbor.House}: live picture exported in {exportTimer.ElapsedMilliseconds} ms");
             Write(new { type = "neighborScene", house = (int)neighbor.House, scene = scenePath, offsetX = neighbor.OffsetX, offsetY = neighbor.OffsetY });
         }
         catch (Exception ex)

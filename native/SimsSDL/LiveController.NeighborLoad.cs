@@ -59,7 +59,12 @@ internal sealed partial class LiveController
             {
                 if (LotThumbnailGenerator.LiveNeighborJob(still, scenePath, (int)scene.Camera, lotWidth, lotHeight) is { } job)
                 {
-                    _liveNeighborPicture = (house, generator.RenderNeighborLotAsync(job, key.Quality, !key.LiveShadows));
+                    // Drawn as sharp as the open lot at the current zoom (the zoomed-in neighbor detail).
+                    float viewScale = Renderer.NeighborViewScale;
+                    var settings = viewScale > 0f
+                        ? (DetailScale(viewScale, job.SceneWidth, job.SceneHeight), DetailZoom(DetailScale(viewScale, job.SceneWidth, job.SceneHeight)))
+                        : ((float, LotZoom)?)null;
+                    _liveNeighborPicture = (house, generator.RenderNeighborLotAsync(job, key.Quality, !key.LiveShadows, settings));
                     return;
                 }
             }
