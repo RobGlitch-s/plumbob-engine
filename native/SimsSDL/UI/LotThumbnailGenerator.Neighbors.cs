@@ -556,7 +556,6 @@ internal sealed partial class LotThumbnailGenerator
         // other street on the town street round the corner: that one is its front (the other turns it sideways).
         if (allBands is { Count: > 1 } && near is { } corner)
         {
-            float reach = MathF.Max(neighborWidth, neighborHeight) * 0.5f + 20f;
             int bestScore = -1;
             StreetBand? best = neighborStreet;
             foreach (var candidate in allBands)
@@ -573,7 +572,11 @@ internal sealed partial class LotThumbnailGenerator
                         continue;
                     Vector2 side = Turn(other.Outward, t);
                     bool sideIsX = side.X != 0f;
-                    if (layout.StreetLineNear(center, sideIsX, reach) is float sideLine &&
+                    // The town street must lie about as far from the lot's middle as that street of the lot does,
+                    // not past a whole other lot on that side.
+                    float expected = MathF.Abs(other.Center - (other.Outward.X != 0f ? neighborWidth : neighborHeight) * 0.5f);
+                    float sideCenter = Along(center, sideIsX) + (sideIsX ? side.X : side.Y) * expected;
+                    if (layout.StreetLineNear(sideIsX ? new Vector2(sideCenter, center.Y) : new Vector2(center.X, sideCenter), sideIsX, 14f) is float sideLine &&
                         (sideLine - Along(center, sideIsX)) * (sideIsX ? side.X : side.Y) > 0f)
                         score++;
                 }
