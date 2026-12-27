@@ -659,15 +659,27 @@ public sealed class NeighborhoodLayout
             bool crosswalks = true;
             // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
             // past the lot's street, as the town map has it (the lot only paints the stripes on its own tiles).
-            foreach (var c in _roads.Concat(LotStreetRoads()))
+            foreach (var c0 in _roads.Concat(LotStreetRoads()))
             {
-                if (c.AlongX == road.AlongX || c.From > road.Lo + RoadTiles - 1 || c.To < road.Lo)
+                if (c0.AlongX == road.AlongX || c0.From > road.Lo + RoadTiles - 1 || c0.To < road.Lo)
                     continue;
+                // A boulevard crossing counts as one wide street: its two carriageways and the strip between them
+                // (no stripes down the strip's line), the stripes on either side of the whole.
+                var c = c0;
+                int width = RoadTiles;
+                if (c0.Boulevard != 0)
+                {
+                    var pair = Boulevards().FirstOrDefault(p => p.A == c0 || p.B == c0);
+                    if (pair.B == c0 && pair.A.Boulevard != 0)
+                        continue; // the near carriageway stands for both
+                    if (pair.A == c0 && pair.B.Boulevard != 0)
+                        width = pair.B.Lo + RoadTiles - c0.Lo;
+                }
                 // Two crosswalk stripes on each side of a crossing, either side of the sidewalk's line, as on a lot
                 // (its street on tiles 2-8, its sidewalk on 10, the stripes on 9 and 11).
-                if (crosswalks && (along == c.Lo - 1 || along == c.Lo - 3 || along == c.Lo + RoadTiles || along == c.Lo + RoadTiles + 2))
+                if (crosswalks && (along == c.Lo - 1 || along == c.Lo - 3 || along == c.Lo + width || along == c.Lo + width + 2))
                     return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
-                if (along >= c.Lo - 5 && along <= c.Lo + RoadTiles + 4)
+                if (along >= c.Lo - 5 && along <= c.Lo + width + 4)
                     dashless = true;
             }
             return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, dashless);
@@ -772,11 +784,13 @@ public sealed class NeighborhoodLayout
             bool endMeets = Touches(a, start: false) || Touches(b, start: false);
             // The strip starts on the crosswalk's line (an island the crosswalk crosses, as lot 6 of the town
             // paints it), its shrubs a little further on.
-            int stripFrom = startMeets ? from + RoadTiles + 1 : from;
-            int stripTo = endMeets ? to - RoadTiles - 1 : to;
+            // The strip starts just past the crosswalk, which runs straight across the whole boulevard.
+            int stripFrom = startMeets ? from + RoadTiles + 3 : from;
+            int stripTo = endMeets ? to - RoadTiles - 3 : to;
             if (along >= stripFrom && along <= stripTo)
-                return (true, along <= stripFrom + 2 || along >= stripTo - 2, false, null);
-            bool stripe = (startMeets && along == from + RoadTiles) || (endMeets && along == to - RoadTiles);
+                return (true, along <= stripFrom + 1 || along >= stripTo - 1, false, null);
+            bool stripe = (startMeets && (along == from + RoadTiles || along == from + RoadTiles + 2)) ||
+                (endMeets && (along == to - RoadTiles || along == to - RoadTiles - 2));
             return (false, false, true, stripe ? (a.AlongX, along) : null);
         }
         return (false, false, false, null);
