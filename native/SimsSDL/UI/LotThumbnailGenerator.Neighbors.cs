@@ -548,8 +548,8 @@ internal sealed partial class LotThumbnailGenerator
                 bool normalIsX = band.Outward.X != 0f;
                 float bandLine = Along(placed, normalIsX) + band.Center;
                 Vector2 probe = normalIsX ? new Vector2(bandLine, center.Y) : new Vector2(center.X, bandLine);
-                if (layout.StreetLineNear(probe, normalIsX, 20f) is float line)
-                    placed = normalIsX ? new Vector2(placed.X + line - bandLine, placed.Y) : new Vector2(placed.X, placed.Y + line - bandLine);
+                if (layout.StreetLineNear(probe, normalIsX, 20f) is float streetLine)
+                    placed = normalIsX ? new Vector2(placed.X + streetLine - bandLine, placed.Y) : new Vector2(placed.X, placed.Y + streetLine - bandLine);
             }
             var flatBuild = bounds is { } fb
                 ? (Min: new Vector2(fb.MinX, fb.MinY), Max: new Vector2(fb.MaxX + 1, fb.MaxY + 1))

@@ -646,9 +646,9 @@ public sealed class NeighborhoodLayout
             // straight across both carriageways and the strip between them.
             if (road.Boulevard != 0 && BoulevardEnds(road) is { } ends)
             {
-                bool stripe = (ends.StartMeets && (along == ends.From + RoadTiles + 1 || along == ends.From + RoadTiles + 3)) ||
+                bool onStripe = (ends.StartMeets && (along == ends.From + RoadTiles + 1 || along == ends.From + RoadTiles + 3)) ||
                     (ends.EndMeets && (along == ends.To - RoadTiles - 1 || along == ends.To - RoadTiles - 3));
-                if (stripe)
+                if (onStripe)
                     return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
                 bool nearEnd = (ends.StartMeets && along <= ends.From + RoadTiles + 5) || (ends.EndMeets && along >= ends.To - RoadTiles - 5);
                 return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, nearEnd);
