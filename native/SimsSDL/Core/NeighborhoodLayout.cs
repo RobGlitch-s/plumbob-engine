@@ -33,7 +33,12 @@ public sealed class NeighborhoodLayout
 
     private const int RoadTiles = 7;
 
-    private readonly record struct Road(bool AlongX, int Lo, int From, int To);
+    // A boulevard (a map line marked with a fourth number) is two one-way carriageways with a planted strip
+    // between them: both carriageways share Boulevard, and GapEnd says at which end (1 the low end, 2 the high
+    // end) the strip opens for the crosswalk.
+    private readonly record struct Road(bool AlongX, int Lo, int From, int To, int Boulevard = 0, int GapEnd = 0);
+    private const int MedianTiles = 2;
+    private int _boulevards;
 
     private static readonly object s_lock = new();
     private static NeighborhoodLayout? s_current;
@@ -242,13 +247,29 @@ public sealed class NeighborhoodLayout
                 float at = line[0] + (alongX ? _base.Y : _base.X);
                 float a = line[1] + (alongX ? _base.X : _base.Y);
                 float b = line[2] + (alongX ? _base.X : _base.Y);
-                int lo = (int)MathF.Floor(at - RoadTiles * 0.5f + 0.5f);
+                bool boulevard = line.Length >= 4 && line[3] > 0f;
+                int second = RoadTiles + MedianTiles; // from the first carriageway to the second
+                int width = boulevard ? RoadTiles + second : RoadTiles;
+                int center = (int)MathF.Floor(at - width * 0.5f + 0.5f);
+                int lo = center;
                 foreach (int band in lotBands)
-                    if (Math.Abs(band - lo) <= 6)
+                {
+                    if (Math.Abs(band - center) <= 6)
                         lo = band;
+                    else if (boulevard && Math.Abs(band - (center + second)) <= 6)
+                        lo = band - second; // the lot holds the boulevard's far carriageway
+                }
                 int from = (int)MathF.Floor(MathF.Min(a, b) - RoadTiles * 0.5f + 0.5f);
                 int to = (int)MathF.Floor(MathF.Max(a, b) + RoadTiles * 0.5f + 0.5f) - 1;
-                _roads.Add(new Road(alongX, lo, from, to));
+                if (boulevard)
+                {
+                    int id = ++_boulevards;
+                    int gapEnd = line[3] >= 2f ? 2 : 1;
+                    _roads.Add(new Road(alongX, lo, from, to, id, gapEnd));
+                    _roads.Add(new Road(alongX, lo + second, from, to, id, gapEnd));
+                }
+                else
+                    _roads.Add(new Road(alongX, lo, from, to));
             }
         }
 
@@ -359,7 +380,8 @@ public sealed class NeighborhoodLayout
         for (int i = _roads.Count - 1; i >= 0; i--)
         {
             var r = _roads[i];
-            if (LotBand(r.AlongX, r.Lo))
+            // A boulevard's carriageways keep their places beside each other (the lot holds one of them).
+            if (LotBand(r.AlongX, r.Lo) || r.Boulevard != 0)
                 continue;
             int size = r.AlongX ? LotWidth : LotHeight;
             int across = r.AlongX ? LotHeight : LotWidth;
@@ -442,6 +464,19 @@ public sealed class NeighborhoodLayout
             foreach (var r in _roads)
                 if (r.AlongX == alongX && r.Lo == lo && r.From <= outside && r.To >= outside)
                     return;
+            // Where the town's street turns a corner on this side of the lot (a crossing street that ends at this
+            // one), the street does not go on past the corner.
+            foreach (var c in _roads)
+            {
+                if (c.AlongX == alongX || c.From > lo + RoadTiles - 1 + 2 || c.To < lo - 2)
+                    continue;
+                bool endsHere = c.From >= lo - 3 || c.To <= lo + RoadTiles + 2;
+                bool thisSide = high
+                    ? c.Lo >= size / 2 && c.Lo <= size + 2
+                    : c.Lo + RoadTiles - 1 <= size / 2 && c.Lo + RoadTiles - 1 >= -3;
+                if (endsHere && thisSide)
+                    return;
+            }
 
             // The nearest crossing street ahead.
             int? stop = null;
@@ -540,11 +575,16 @@ public sealed class NeighborhoodLayout
                 float b = MathF.Max(line[1], line[2]) + (alongX ? _base.X : _base.Y);
                 if (b < -12f || a > size + 12f)
                     continue;
-                float d = center - at;
-                if (MathF.Abs(d) < bestDistance)
+                // A boulevard meets the lot's street with one of its two carriageways.
+                float half = line.Length >= 4 && line[3] > 0f ? (RoadTiles + MedianTiles) * 0.5f : 0f;
+                foreach (float off in half == 0f ? new[] { 0f } : new[] { -half, half })
                 {
-                    bestDistance = MathF.Abs(d);
-                    best = d;
+                    float d = center - (at + off);
+                    if (MathF.Abs(d) < bestDistance)
+                    {
+                        bestDistance = MathF.Abs(d);
+                        best = d;
+                    }
                 }
             }
         }
@@ -581,7 +621,11 @@ public sealed class NeighborhoodLayout
         {
             int across = road.AlongX ? ty : tx;
             int along = road.AlongX ? tx : ty;
-            bool dashless = false;
+            // A boulevard's carriageways are one-way: no lane dashes, and crosswalks only at the end where the
+            // planted strip opens.
+            bool dashless = road.Boulevard != 0;
+            bool crosswalks = road.Boulevard == 0 ||
+                (road.GapEnd == 2 ? along >= road.To - RoadTiles - 4 : along <= road.From + RoadTiles + 4);
             // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
             // past the lot's street, as the town map has it (the lot only paints the stripes on its own tiles).
             foreach (var c in _roads.Concat(LotStreetRoads()))
@@ -589,13 +633,17 @@ public sealed class NeighborhoodLayout
                 if (c.AlongX == road.AlongX || c.From > road.Lo + RoadTiles - 1 || c.To < road.Lo)
                     continue;
                 // Two crosswalk stripes on each side of a crossing, one and three tiles past it, as on a lot.
-                if (along == c.Lo - 2 || along == c.Lo - 4 || along == c.Lo + RoadTiles + 1 || along == c.Lo + RoadTiles + 3)
+                if (crosswalks && (along == c.Lo - 2 || along == c.Lo - 4 || along == c.Lo + RoadTiles + 1 || along == c.Lo + RoadTiles + 3))
                     return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
                 if (along >= c.Lo - 6 && along <= c.Lo + RoadTiles + 5)
                     dashless = true;
             }
             return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, dashless);
         }
+
+        // The strip between a boulevard's carriageways is paved (its shrubs stand on it, see HedgePoints).
+        if (MedianAt(tx, ty).In)
+            return new Paving(Kind.Sidewalk, true, 0, tx, true);
 
         int ring = 1 + _gap;
         foreach (var r in _roads)
@@ -610,6 +658,78 @@ public sealed class NeighborhoodLayout
                 return new Paving(Kind.Sidewalk, r.AlongX, 0, along, true);
         }
         return default;
+    }
+
+    // Each boulevard's two carriageways, the nearer one (lower Lo) first.
+    private IEnumerable<(Road A, Road B)> Boulevards()
+    {
+        foreach (var a in _roads)
+        {
+            if (a.Boulevard == 0)
+                continue;
+            foreach (var b in _roads)
+                if (b.Boulevard == a.Boulevard && b.AlongX == a.AlongX && b.Lo > a.Lo && b.From <= a.To && b.To >= a.From)
+                    yield return (a, b);
+        }
+    }
+
+    // Whether a tile lies on a boulevard's planted strip, and whether it is the opening the crosswalk runs through
+    // (in line with the crosswalk stripes just past the crossing street at that end).
+    private (bool In, bool Gap) MedianAt(int tx, int ty)
+    {
+        foreach (var (a, b) in Boulevards())
+        {
+            int across = a.AlongX ? ty : tx;
+            int along = a.AlongX ? tx : ty;
+            int from = Math.Max(a.From, b.From), to = Math.Min(a.To, b.To);
+            if (across < a.Lo + RoadTiles || across >= b.Lo || along < from || along > to)
+                continue;
+            bool gap = a.GapEnd == 2
+                ? along >= to - RoadTiles - 3 && along <= to - RoadTiles - 1
+                : along >= from + RoadTiles + 1 && along <= from + RoadTiles + 3;
+            return (true, gap);
+        }
+        return (false, false);
+    }
+
+    private bool OnRoad(int tx, int ty)
+    {
+        foreach (var r in _roads)
+        {
+            int across = r.AlongX ? ty : tx;
+            int along = r.AlongX ? tx : ty;
+            if (across >= r.Lo && across < r.Lo + RoadTiles && along >= r.From && along <= r.To)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Where the shrubs of the boulevards' planted strips stand (scene tiles, one per tile along the strip),
+    /// leaving the opening for the crosswalk and a tile clear before each crossing street.
+    /// </summary>
+    public IEnumerable<Vector2> HedgePoints()
+    {
+        foreach (var (a, b) in Boulevards())
+        {
+            float middle = (a.Lo + RoadTiles + b.Lo) * 0.5f;
+            int from = Math.Max(a.From, b.From), to = Math.Min(a.To, b.To);
+            int strip = a.Lo + RoadTiles;
+            for (int along = from; along <= to; along++)
+            {
+                (int, int) Tile(int t) => a.AlongX ? (t, strip) : (strip, t);
+                var (tx, ty) = Tile(along);
+                var median = MedianAt(tx, ty);
+                if (!median.In || median.Gap || OnRoad(tx, ty))
+                    continue;
+                var (px, py) = Tile(along - 1);
+                var (nx, ny) = Tile(along + 1);
+                if (OnRoad(px, py) || OnRoad(nx, ny) || MedianAt(px, py).Gap || MedianAt(nx, ny).Gap)
+                    continue;
+                float at = along + 0.5f;
+                yield return (a.AlongX ? new Vector2(at, middle) : new Vector2(middle, at)) + new Vector2(Origin);
+            }
+        }
     }
 
     // The lot's own street bands as roads across the whole lot (in the lot's tiles).

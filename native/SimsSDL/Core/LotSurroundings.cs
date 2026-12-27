@@ -2617,6 +2617,43 @@ public sealed class LotSurroundings
             }
         }
 
+        // The planted strip down the middle of a boulevard: a row of shrubs (or small trees where the town has no
+        // shrubs), with an opening where the crosswalk runs through.
+        if (layout is not null)
+        {
+            (IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name)? hedge = null;
+            int hedgeStep = 1;
+            if (shrubProtos.Count > 0)
+                hedge = shrubProtos[0];
+            else if (subCanopyProtos.Count > 0)
+            {
+                hedge = (subCanopyProtos[0].Sprites, subCanopyProtos[0].Guid, subCanopyProtos[0].Name);
+                hedgeStep = 2;
+            }
+            else if (overstoryProtos.Count > 0)
+            {
+                hedge = (overstoryProtos[0].Sprites, overstoryProtos[0].Guid, overstoryProtos[0].Name);
+                hedgeStep = 2;
+            }
+            if (hedge is { } hedgeProto)
+            {
+                int hedgeCount = 0;
+                foreach (var hp in layout.HedgePoints())
+                {
+                    if (hedgeCount++ % hedgeStep != 0)
+                        continue;
+                    int hlx = (int)MathF.Floor(hp.X) - layout.Origin, hly = (int)MathF.Floor(hp.Y) - layout.Origin;
+                    if (hlx >= 2 && hlx <= layout.LotWidth - 3 && hly >= 2 && hly <= layout.LotHeight - 3)
+                        continue;
+                    if (hp.X < outerLo + 1f || hp.X > outerHiX - 1f || hp.Y < outerLo + 1f || hp.Y > outerHiY - 1f)
+                        continue;
+                    if (NearOrInOcean(hp.X, hp.Y, 0.5f, out _))
+                        continue;
+                    PlacePrototype(hedgeProto, hp.X, hp.Y);
+                }
+            }
+        }
+
         decorations.Sort(static (a, b) => (a.Depth ?? 0f).CompareTo(b.Depth ?? 0f));
         Decorations = decorations;
         SceneryInstances = sceneryInstances;
