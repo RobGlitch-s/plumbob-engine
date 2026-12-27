@@ -214,6 +214,20 @@ internal sealed partial class LotThumbnailGenerator
                     {
                         var neighborBands = StreetBands(lot, neighborSize, neighborSize, out _, out _);
                         neighborStreet = neighborBands.Count > 0 ? neighborBands[0] : null;
+                        // A corner lot has two streets: the one facing the town street nearest to the lot keeps
+                        // the lot unturned (lots of a town map all face the same way), so that one is used.
+                        if (neighborBands.Count > 1 && layout is not null && neighbor.MapPosition is { } nearPosition &&
+                            layout.NearestStreet(layout.MapToWorld(nearPosition)) is { } nearStreet)
+                        {
+                            foreach (var band in neighborBands)
+                            {
+                                if (Vector2.Distance(band.Outward, nearStreet.Facing) < 0.01f)
+                                {
+                                    neighborStreet = band;
+                                    break;
+                                }
+                            }
+                        }
                     }
                     catch
                     {

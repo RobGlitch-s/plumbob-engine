@@ -37,7 +37,7 @@ public sealed class NeighborhoodLayout
     // between them: both carriageways share Boulevard, and GapEnd says at which end (1 the low end, 2 the high
     // end) the strip opens for the crosswalk.
     private readonly record struct Road(bool AlongX, int Lo, int From, int To, int Boulevard = 0, int GapEnd = 0);
-    private const int MedianTiles = 2;
+    private const int MedianTiles = 1; // 7 + 1 + 7 = the boulevard's 15 tiles
     private int _boulevards;
 
     private static readonly object s_lock = new();
@@ -465,17 +465,23 @@ public sealed class NeighborhoodLayout
                 if (r.AlongX == alongX && r.Lo == lo && r.From <= outside && r.To >= outside)
                     return;
             // Where the town's street turns a corner on this side of the lot (a crossing street that ends at this
-            // one), the street does not go on past the corner.
-            foreach (var c in _roads)
+            // one), the street does not go on past the corner: the corner is put where the lot's street ends, so
+            // no stub of the lot's street is left beyond it.
+            for (int i = 0; i < _roads.Count; i++)
             {
+                var c = _roads[i];
                 if (c.AlongX == alongX || c.From > lo + RoadTiles - 1 + 2 || c.To < lo - 2)
                     continue;
                 bool endsHere = c.From >= lo - 3 || c.To <= lo + RoadTiles + 2;
                 bool thisSide = high
                     ? c.Lo >= size / 2 && c.Lo <= size + 2
                     : c.Lo + RoadTiles - 1 <= size / 2 && c.Lo + RoadTiles - 1 >= -3;
-                if (endsHere && thisSide)
-                    return;
+                if (!endsHere || !thisSide)
+                    continue;
+                int cornerLo = high ? edge - RoadTiles + 1 : edge;
+                if (!LotBand(c.AlongX, c.Lo) && Math.Abs(c.Lo - cornerLo) <= 8)
+                    _roads[i] = c with { Lo = cornerLo };
+                return;
             }
 
             // The nearest crossing street ahead.
@@ -621,9 +627,9 @@ public sealed class NeighborhoodLayout
         {
             int across = road.AlongX ? ty : tx;
             int along = road.AlongX ? tx : ty;
-            // A boulevard's carriageways are one-way: no lane dashes, and crosswalks only at the end where the
+            // A boulevard's carriageways keep their lane dashes; their crosswalks are only at the end where the
             // planted strip opens.
-            bool dashless = road.Boulevard != 0;
+            bool dashless = false;
             bool crosswalks = road.Boulevard == 0 ||
                 (road.GapEnd == 2 ? along >= road.To - RoadTiles - 4 : along <= road.From + RoadTiles + 4);
             // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
