@@ -552,6 +552,31 @@ internal sealed partial class LotThumbnailGenerator
     {
         Vector2 center = layout.MapToWorld(mapPosition);
         var near = layout.NearestStreet(center);
+        // A lot with one street of its own can still sit on a corner of the town: of the town streets round it,
+        // its front is the one lying as far from its middle as its own street does (the nearest one can be the
+        // street along its side).
+        if ((allBands is null || allBands.Count <= 1) && neighborStreet is { } single)
+        {
+            float expected = MathF.Abs(single.Center - (single.Outward.X != 0f ? neighborWidth : neighborHeight) * 0.5f);
+            float bestError = float.MaxValue;
+            foreach (var dir in new[] { new Vector2(1, 0), new Vector2(-1, 0), new Vector2(0, 1), new Vector2(0, -1) })
+            {
+                bool dirIsX = dir.X != 0f;
+                float sign = dirIsX ? dir.X : dir.Y;
+                float at = Along(center, dirIsX) + sign * expected;
+                if (layout.StreetLineNear(dirIsX ? new Vector2(at, center.Y) : new Vector2(center.X, at), dirIsX, 14f) is not float found)
+                    continue;
+                float distance = (found - Along(center, dirIsX)) * sign;
+                if (distance <= 0f)
+                    continue;
+                float error = MathF.Abs(distance - expected);
+                if (error < bestError)
+                {
+                    bestError = error;
+                    near = (dir, found);
+                }
+            }
+        }
         // A corner lot can face the nearest street with either of its streets, but only one way also puts its
         // other street on the town street round the corner: that one is its front (the other turns it sideways).
         if (allBands is { Count: > 1 } && near is { } corner)
