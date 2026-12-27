@@ -484,6 +484,7 @@ internal sealed partial class LiveController
         try
         {
             UpdateNeighborLots();
+            UpdateNeighborLoading();
         }
         catch (Exception ex)
         {

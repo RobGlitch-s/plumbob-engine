@@ -38,6 +38,9 @@ internal sealed partial class LotThumbnailGenerator
 
         // The lot's ground in the active scene's tiles (min x, min y, max x, max y): Sims walk round it (Open World).
         public Vector4? Footprint { get; init; }
+
+        // Where the neighbor's own tile (0, 0) lies in the active scene's tiles (Open World: loading it for real).
+        public Vector2 Offset { get; init; }
     }
 
     internal sealed record NeighborLotImage(
@@ -57,6 +60,10 @@ internal sealed partial class LotThumbnailGenerator
 
         // See NeighborLotJob.Footprint.
         public Vector4? Footprint { get; set; }
+
+        // See NeighborLotJob.Offset; Turns is how far the lot is turned to face its street.
+        public Vector2 Offset { get; set; }
+        public int Turns { get; set; }
     }
 
     private const int NeighborRenderMargin = 4;
@@ -316,7 +323,7 @@ internal sealed partial class LotThumbnailGenerator
                         new Vector2(originX, originY) + projectedDelta,
                         depthShift,
                         placement.ElevationOffset,
-                        occupied, ground) { CacheFile = cacheFile, Footprint = footprint };
+                        occupied, ground) { CacheFile = cacheFile, Footprint = footprint, Offset = placement.Offset };
                 }
                 catch (Exception ex)
                 {
@@ -831,6 +838,8 @@ internal sealed partial class LotThumbnailGenerator
         return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far, job.Ground)
         {
             Footprint = job.Footprint,
+            Offset = job.Offset,
+            Turns = job.Turns,
         };
     }
 

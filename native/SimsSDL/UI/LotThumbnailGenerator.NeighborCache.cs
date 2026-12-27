@@ -10,7 +10,7 @@ namespace SimsSDL.UI;
 // lot shows the town at once instead of exporting every lot again. A changed lot file gives a new key.
 internal sealed partial class LotThumbnailGenerator
 {
-    private const string NeighborCacheVersion = "town17";
+    private const string NeighborCacheVersion = "town18";
     private const uint NeighborCacheMagic = 0x494C4E50; // "PNLI"
 
     private static string? FileStamp(string? path)
@@ -72,6 +72,8 @@ internal sealed partial class LotThumbnailGenerator
             image.Windows = windows;
             if (reader.ReadBoolean())
                 image.Footprint = new System.Numerics.Vector4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            image.Offset = new System.Numerics.Vector2(reader.ReadSingle(), reader.ReadSingle());
+            image.Turns = reader.ReadInt32();
             return image;
         }
         catch (Exception ex)
@@ -133,6 +135,9 @@ internal sealed partial class LotThumbnailGenerator
                     writer.Write(footprint.Z);
                     writer.Write(footprint.W);
                 }
+                writer.Write(image.Offset.X);
+                writer.Write(image.Offset.Y);
+                writer.Write(image.Turns);
             }
             File.Move(temp, file, overwrite: true);
         }

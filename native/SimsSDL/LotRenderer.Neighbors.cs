@@ -30,6 +30,27 @@ public sealed partial class LotRenderer
     private Vector2 _neighborViewOrigin;
     internal float NeighborViewScale { get; private set; }
 
+    // Open World: neighbor lots loaded for real are drawn by the scene itself, not by their picture.
+    private readonly HashSet<int> _hiddenNeighborHouses = [];
+
+    internal void SetHiddenNeighborHouses(IEnumerable<int> houses)
+    {
+        _hiddenNeighborHouses.Clear();
+        _hiddenNeighborHouses.UnionWith(houses);
+    }
+
+    // The town tile (scene tiles, ground level) in the middle of the screen, while the neighbor lots are drawn.
+    internal Vector2? ViewCenterTile()
+    {
+        if (Scene is not { } scene || NeighborViewScale <= 0f || scene.OriginX is not float ox || scene.OriginY is not float oy ||
+            scene.LotWidth is not int w || scene.LotHeight is not int h || !DrawsNeighborLots(scene))
+            return null;
+        Vector2 at = (_neighborCanvas / 2f - _neighborViewOrigin) / NeighborViewScale + new Vector2(ox, oy);
+        float px = at.X - 34f, py = at.Y - 158f;
+        var camera = new Vector2((px / 32f + py / 16f) * 0.5f, (py / 16f - px / 32f) * 0.5f);
+        return scene.Camera.LotPoint(camera, new Vector2(w, h));
+    }
+
     /// <summary>
     /// The neighbor lots on screen, nearest the middle of the screen first (at most <paramref name="count"/>).
     /// </summary>
@@ -172,6 +193,7 @@ public sealed partial class LotRenderer
         float coreCutoff = scale < 0.14f ? 0.45f : 0.985f;
         foreach (var neighbor in _neighborLots)
         {
+            if (_hiddenNeighborHouses.Contains(neighbor.House)) continue;
             if (!NeighborLotScreenRect(neighbor, scene, viewport.Origin, scale, 0f, 0f, canvas.X, canvas.Y, out Vector4 rect))
                 continue;
 
@@ -218,6 +240,7 @@ public sealed partial class LotRenderer
             return;
         foreach (var neighbor in _neighborLots)
         {
+            if (_hiddenNeighborHouses.Contains(neighbor.House)) continue;
             float x = neighbor.ProjectedX - (scene.OriginX ?? 0f);
             float y = neighbor.ProjectedY - (scene.OriginY ?? 0f);
             minX = MathF.Min(minX, x);
@@ -234,6 +257,7 @@ public sealed partial class LotRenderer
             return;
         foreach (var neighbor in _neighborLots)
         {
+            if (_hiddenNeighborHouses.Contains(neighbor.House)) continue;
             if (!NeighborLotScreenRect(neighbor, scene, viewport.Origin, viewport.Scale, 0f, 0f, canvas.X, canvas.Y, out Vector4 rect))
                 continue;
             entries.Add((neighbor.Color.Handle, neighbor.Depth.Handle, new SpriteBatchVertex(

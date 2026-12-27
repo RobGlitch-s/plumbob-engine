@@ -7,6 +7,7 @@ public sealed partial class LotRenderer
         public required GPUTexture Color { get; init; }
         public required SimsSDL.UI.LotThumbnailGenerator.NeighborWindow Window { get; init; }
         public required (int On, int Off) Hours { get; init; }
+        public int House { get; init; }
         public float Level { get; set; } = -1f;
     }
 
@@ -68,6 +69,7 @@ public sealed partial class LotRenderer
                 Color = textures[i],
                 Window = windows[i].Window,
                 Hours = NeighborRoomHours(windows[i].House, windows[i].Window.Room, windows[i].Window.RoomCount),
+                House = windows[i].House,
             });
         }
     }
@@ -94,6 +96,7 @@ public sealed partial class LotRenderer
         SDL_GPUTextureSamplerBinding* bindings = stackalloc SDL_GPUTextureSamplerBinding[2];
         foreach (var light in _neighborWindows)
         {
+            if (_hiddenNeighborHouses.Contains(light.House)) continue;
             float target = NeighborRoomLit(light.Hours, minutes) ? 1f : 0f;
             light.Level = light.Level < 0f ? target : light.Level + Math.Clamp(target - light.Level, -step, step);
             float level = light.Level * night;

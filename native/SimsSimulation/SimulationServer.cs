@@ -1227,6 +1227,8 @@ internal sealed partial class SimulationServer
     private object SaveLotToSlot(string slot, bool isCanonical, bool saveLot)
     {
         if (world is null || lot is null) throw new InvalidOperationException("There is no native lot to save.");
+        // Neighbor lots loaded onto the town ring (Open World) never go into this lot's file.
+        UnloadAllNeighborLots();
         RefreshPendingPersonPortraits();
         UpdatePreSaveState(world, lot);
         if (world.SavedSimulationState is { } savedSimi)

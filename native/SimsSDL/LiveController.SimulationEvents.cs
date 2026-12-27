@@ -1033,6 +1033,7 @@ internal sealed partial class LiveController
                 RoofAnswered(id, ok, evt);
                 WallScaffoldAnswered(id, ok, evt);
                 FoundationQuoteAnswered(id, ok, evt);
+                NeighborSyncAnswered(id, ok, evt);
             }
 
             if (type == "response" && id is not null && id == _pendingViewRequestID)

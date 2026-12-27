@@ -287,6 +287,7 @@ internal sealed partial class LiveController
         if (scene.LotOrigin <= 0 || Bridge is null)
             return;
         var rects = images
+            .Where(i => !_loadedNeighborHouses.Contains(i.House))
             .Select(i => i.Footprint)
             .OfType<System.Numerics.Vector4>()
             .Select(f => new[] { (int)MathF.Floor(f.X), (int)MathF.Floor(f.Y), (int)MathF.Ceiling(f.Z), (int)MathF.Ceiling(f.W) })

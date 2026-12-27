@@ -1123,8 +1123,12 @@ internal sealed partial class SimulationServer
                 result = new { blocked = world.OffLotBlockedTiles };
                 break;
             }
+            case "neighborLot":
+                result = NeighborLotCommand(request);
+                break;
             case "openLot":
             {
+                UnloadAllNeighborLots();
                 streetFloorsFixed = false;
                 var requestedHouse = request.TryGetProperty("house", out var houseProp) && houseProp.TryGetInt16(out var hVal) && hVal > 0
                     ? hVal : throw new ArgumentException("house must be a positive integer");
@@ -1145,6 +1149,7 @@ internal sealed partial class SimulationServer
             case "closeLot":
             {
                 var saveBeforeClose = request.TryGetProperty("save", out var saveProp) && saveProp.ValueKind == JsonValueKind.True;
+                UnloadAllNeighborLots();
                 result = CloseLotInternal(saveBeforeClose);
                 Write(new { type = "state", state = State() });
                 break;
