@@ -76,6 +76,9 @@ public sealed class NeighborhoodLayout
     // layout is built in the lot's own tiles; every query below takes and gives scene tiles.
     public int Origin { get; private set; }
 
+    // How many street and sidewalk tiles the scene the layout was built from had (see ForScene).
+    public int StreetTiles { get; private set; }
+
     // How far the town reaches past the lot's edges, in tiles (its farthest street or lot, plus a border).
     public float MapReach { get; private set; } = 400f;
 
@@ -142,11 +145,16 @@ public sealed class NeighborhoodLayout
                 return null;
             if (MapFor(town.Table) is not { } map || LoadMap(map.Asset) is not { } lines)
                 return null;
+            // The lot's street tiles are part of the key: a lot picture (the neighborhood thumbnail) is exported
+            // without the lot's street, and its layout must not stand in for the open lot's.
+            int streetTiles = 0;
+            foreach (var f in floors)
+                if (f.Pattern is >= Asphalt and <= Sidewalk) streetTiles++;
             lock (s_lock)
             {
                 if (s_current is { } current && current.House == house && current.Neighborhood == town.Neighborhood &&
                     current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table &&
-                    current.MapStamp == lines.Stamp && current.Origin == origin)
+                    current.MapStamp == lines.Stamp && current.Origin == origin && current.StreetTiles == streetTiles)
                     return current;
             }
 
@@ -181,9 +189,17 @@ public sealed class NeighborhoodLayout
             }
             layout.MapReach = layout.Reach();
             layout.Origin = origin;
+            layout.StreetTiles = streetTiles;
 
+            // The open lot's layout stays the current one: a layout of the same lot that found fewer of its streets
+            // (a picture of the lot) is used for that picture only.
             lock (s_lock)
-                s_current = layout;
+            {
+                if (s_current is not { } previous || previous.House != house || previous.Origin != origin ||
+                    previous.SceneWidth != sceneWidth || previous.SceneHeight != sceneHeight ||
+                    layout._lotRows.Count + layout._lotColumns.Count >= previous._lotRows.Count + previous._lotColumns.Count)
+                    s_current = layout;
+            }
             AppLog.Info($"Neighborhood layout: house {house} on map {town.Table}, {layout._roads.Count} streets, " +
                 $"map at {layout._base.X:0.#},{layout._base.Y:0.#}, sidewalk gap {layout._gap}, lot {layout.LotWidth}x{layout.LotHeight} of {lotWidth}x{lotHeight}, " +
             $"streets on the lot: rows {string.Join("/", layout._lotRows)} columns {string.Join("/", layout._lotColumns)}");

@@ -684,7 +684,11 @@ internal sealed partial class LotThumbnailGenerator
         Vector2 max = buildRect.Max + offset;
         // The active lot starts at the layout's origin (past the town ring on an Open World grid).
         int o = layout.Origin;
-        if (min.X < o + lotWidth - 1 && max.X > o + 1 && min.Y < o + lotHeight - 1 && max.Y > o + 1)
+        // Lots next to each other on the map can share a strip of their unused edge (two lots of 50 tiles 41 tiles
+        // apart): only a neighbor that reaches well into the open lot is left out.
+        float overlapX = MathF.Min(max.X, o + lotWidth - 1) - MathF.Max(min.X, o + 1);
+        float overlapY = MathF.Min(max.Y, o + lotHeight - 1) - MathF.Max(min.Y, o + 1);
+        if (overlapX > 0f && overlapY > 0f && MathF.Min(overlapX, overlapY) > 12f)
             return null;
         return (turns, offset, elevation);
     }
