@@ -479,8 +479,23 @@ public sealed class NeighborhoodLayout
                 if (!endsHere || !thisSide)
                     continue;
                 int cornerLo = high ? edge - RoadTiles + 1 : edge;
-                if (!LotBand(c.AlongX, c.Lo) && Math.Abs(c.Lo - cornerLo) <= 8)
+                if (!LotBand(c.AlongX, c.Lo) && Math.Abs(c.Lo - cornerLo) <= 8 && c.Lo != cornerLo)
+                {
+                    int oldLo = c.Lo;
                     _roads[i] = c with { Lo = cornerLo };
+                    // Streets that ended flush with it keep ending flush with it.
+                    for (int j = 0; j < _roads.Count; j++)
+                    {
+                        var r = _roads[j];
+                        if (r.AlongX == c.AlongX)
+                            continue;
+                        if (r.From == oldLo)
+                            r = r with { From = cornerLo };
+                        if (r.To == oldLo + RoadTiles - 1)
+                            r = r with { To = cornerLo + RoadTiles - 1 };
+                        _roads[j] = r;
+                    }
+                }
                 return;
             }
 
