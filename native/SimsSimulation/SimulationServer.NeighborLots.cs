@@ -20,7 +20,11 @@ internal sealed partial class SimulationServer
         public required IffFile Lot { get; set; }
         public required string LotPath { get; init; }
         public long Ticks;
+        public string? LastScene;
     }
+
+    private long neighborSceneRevision = 2_000_000;
+    private const int NeighborSceneEveryTicks = 30;
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
@@ -113,6 +117,7 @@ internal sealed partial class SimulationServer
             Lot = setup.Lot,
             LotPath = path,
         };
+        ExportNeighborScene(neighborWorlds[target]);
         int residents = neighbor.Objects.Values.OfType<XPerson>().Count();
         NeighborLog($"lot {target}: opened beside the open lot at {offsetX},{offsetY} in {started.ElapsedMilliseconds} ms " +
             $"({neighbor.Objects.Count} objects, {residents} Sims)");
@@ -132,6 +137,8 @@ internal sealed partial class SimulationServer
                     neighbor.World.AdvanceSimulationTick(control, 0, neighbor.World.Clock.Ticks);
                 }
                 neighbor.Ticks++;
+                if (neighbor.Ticks % NeighborSceneEveryTicks == 0)
+                    ExportNeighborScene(neighbor);
                 if (neighbor.Ticks % 1800 == 0)
                     NeighborLog($"lot {neighbor.House}: {neighbor.Ticks} ticks, clock {neighbor.World.Clock.Hour:D2}:{neighbor.World.Clock.Minute:D2}");
             }
@@ -143,9 +150,43 @@ internal sealed partial class SimulationServer
         }
     }
 
+    // The open neighbor is drawn as a picture of its live world (its family moving about), exported now and then
+    // the way the lot pictures are and sent to the client, which redraws that lot's picture from it.
+    private void ExportNeighborScene(NeighborWorld neighbor)
+    {
+        if (registry is null) return;
+        try
+        {
+            var directory = Path.Combine(SceneDirectory, "neighbors");
+            Directory.CreateDirectory(directory);
+            string scenePath;
+            using (LotGrid.UseFileGrid())
+            {
+                int stories = Math.Clamp(SceneExporter.Stories(neighbor.Lot, neighbor.World), 1, LotGeometry.MaxSupportedStories);
+                scenePath = SceneExporter.Export(neighbor.Lot, neighbor.World, registry, game, directory, neighbor.House,
+                    ++neighborSceneRevision, viewLevel: stories, wallMode: "up", cameraOrientation: cameraOrientation,
+                    roofsVisible: true, allowPlumbbob: false, lotThumbnail: true);
+            }
+            if (neighbor.LastScene is { } previous && previous != scenePath)
+            {
+                try { File.Delete(previous); } catch { }
+            }
+            neighbor.LastScene = scenePath;
+            Write(new { type = "neighborScene", house = (int)neighbor.House, scene = scenePath, offsetX = neighbor.OffsetX, offsetY = neighbor.OffsetY });
+        }
+        catch (Exception ex)
+        {
+            NeighborLog($"lot {neighbor.House}: picture not exported: {ex.Message}");
+        }
+    }
+
     private bool UnloadNeighborWorld(short target)
     {
         if (!neighborWorlds.Remove(target, out var neighbor)) return false;
+        if (neighbor.LastScene is { } last)
+        {
+            try { File.Delete(last); } catch { }
+        }
         NeighborLog($"lot {target}: closed after {neighbor.Ticks} ticks");
         return true;
     }

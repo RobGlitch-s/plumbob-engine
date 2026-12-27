@@ -61,9 +61,11 @@ internal sealed partial class LotThumbnailGenerator
         // See NeighborLotJob.Footprint.
         public Vector4? Footprint { get; set; }
 
-        // See NeighborLotJob.Offset; Turns is how far the lot is turned to face its street.
+        // See NeighborLotJob.Offset; Turns is how far the lot is turned to face its street, Elevation how far its
+        // street stands above the open lot's (picture units).
         public Vector2 Offset { get; set; }
         public int Turns { get; set; }
+        public float Elevation { get; set; }
     }
 
     private const int NeighborRenderMargin = 4;
@@ -753,6 +755,32 @@ internal sealed partial class LotThumbnailGenerator
     }
 
     // Main thread only: renders one prepared neighbor and builds its color and depth images.
+    // Open World: a neighbor lot open beside the active one sends pictures of its live world (see the server's
+    // "neighborScene"); each is placed exactly as that lot's still picture was.
+    internal static NeighborLotJob? LiveNeighborJob(NeighborLotImage still, string scenePath, int cameraOrientation, int lotWidth, int lotHeight)
+    {
+        (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath);
+        if (scene.OriginX is not float originX || scene.OriginY is not float originY)
+            return null;
+        int neighborWidth = scene.LotWidth ?? LotFloors.Size;
+        int neighborHeight = scene.LotHeight ?? LotFloors.Size;
+        int neighborOrientation = (cameraOrientation + still.Turns) % 4;
+        var camera = Enum.IsDefined(typeof(LotCamera), cameraOrientation) ? (LotCamera)cameraOrientation : LotCamera.TopLeft;
+        var neighborCamera = (LotCamera)neighborOrientation;
+        Vector2 activeCorner = camera.CameraPoint(still.Offset, new Vector2(lotWidth, lotHeight));
+        Vector2 neighborCorner = neighborCamera.CameraPoint(Vector2.Zero, new Vector2(neighborWidth, neighborHeight));
+        Vector2 delta = activeCorner - neighborCorner;
+        var projectedDelta = new Vector2((delta.X - delta.Y) * 32f, (delta.X + delta.Y) * 16f);
+        float depthShift = (delta.X + delta.Y - still.Elevation * 0.02f) * 0.003f;
+        projectedDelta.Y += still.Elevation;
+        return new NeighborLotJob(still.House, 0, 0, still.Turns, prepared, scenePath, scene.Width, scene.Height,
+            new Vector2(originX, originY) + projectedDelta, depthShift, still.Elevation, true, still.Ground)
+        {
+            Footprint = still.Footprint,
+            Offset = still.Offset,
+        };
+    }
+
     internal Task<NeighborLotImage?> RenderNeighborLotAsync(NeighborLotJob job, int quality, bool bakedShadows,
         (float Scale, LotZoom Zoom)? settings = null)
     {
@@ -840,6 +868,7 @@ internal sealed partial class LotThumbnailGenerator
             Footprint = job.Footprint,
             Offset = job.Offset,
             Turns = job.Turns,
+            Elevation = job.Elevation,
         };
     }
 

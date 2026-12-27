@@ -96,7 +96,8 @@ internal sealed partial class LiveController
             return;
         state.LastCheck = now;
 
-        var wanted = Renderer.NeighborHousesNearView(count);
+        // Neighbor lots open beside this one (Open World) are drawn from their live world instead.
+        var wanted = Renderer.NeighborHousesNearView(count).Where(h => !_loadedNeighborHouses.Contains(h)).ToList();
         float viewScale = Renderer.NeighborViewScale;
 
         // Lots that left the middle of the screen get their usual picture back.

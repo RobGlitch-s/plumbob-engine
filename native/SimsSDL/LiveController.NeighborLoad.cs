@@ -16,8 +16,63 @@ internal sealed partial class LiveController
     private string? _neighborSyncRequest;
     private string? _neighborRefusedLogged;
 
+    // Live pictures of the open neighbors: the newest scene each one sent, and the one picture being rendered.
+    private readonly Dictionary<int, string> _pendingNeighborScenes = [];
+    private (int House, Task<LotThumbnailGenerator.NeighborLotImage?> Picture)? _liveNeighborPicture;
+
+    private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
+    {
+        if (evt.JsonInt("house") is not int house || evt.JsonString("scene") is not { } scene)
+            return;
+        _pendingNeighborScenes[house] = scene;
+    }
+
+    private void PumpLiveNeighborPictures()
+    {
+        if (_liveNeighborPicture is { } inFlight)
+        {
+            if (!inFlight.Picture.IsCompleted)
+                return;
+            _liveNeighborPicture = null;
+            try
+            {
+                if (inFlight.Picture.GetAwaiter().GetResult() is { } image && _loadedNeighborHouses.Contains(inFlight.House) &&
+                    Renderer.Scene is { } shown)
+                    Renderer.ReplaceNeighborLot(LiftForOpenWorld(shown, [image])[0]);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Open World: live picture of lot {inFlight.House} failed: {ex.Message}");
+            }
+        }
+
+        if (_pendingNeighborScenes.Count == 0 || _lotThumbnails is not { } generator || Renderer.Scene is not { } scene ||
+            scene.LotWidth is not int lotWidth || scene.LotHeight is not int lotHeight || _neighborLotsShown is not { } key ||
+            !_neighborLotsCache.TryGetValue(key, out var images))
+            return;
+        foreach (var (house, scenePath) in _pendingNeighborScenes.ToList())
+        {
+            _pendingNeighborScenes.Remove(house);
+            if (!_loadedNeighborHouses.Contains(house) || images.FirstOrDefault(i => i.House == house) is not { } still)
+                continue;
+            try
+            {
+                if (LotThumbnailGenerator.LiveNeighborJob(still, scenePath, (int)scene.Camera, lotWidth, lotHeight) is { } job)
+                {
+                    _liveNeighborPicture = (house, generator.RenderNeighborLotAsync(job, key.Quality, !key.LiveShadows));
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Open World: live scene of lot {house} unreadable: {ex.Message}");
+            }
+        }
+    }
+
     private void UpdateNeighborLoading()
     {
+        PumpLiveNeighborPictures();
         long now = Environment.TickCount64;
         if (now - _neighborLoadCheckAt < NeighborLoadCheckMs || _neighborSyncRequest is not null)
             return;
@@ -109,6 +164,13 @@ internal sealed partial class LiveController
             !_neighborLotsCache.TryGetValue(key, out var images))
             return;
         AppLog.Info($"Open World: neighbor lots loaded for real: [{string.Join(", ", loaded.OrderBy(h => h))}]");
+        // A lot that closed gets its still picture back.
+        foreach (int closed in _loadedNeighborHouses.Where(h => !loaded.Contains(h)).ToList())
+        {
+            _pendingNeighborScenes.Remove(closed);
+            if (images.FirstOrDefault(i => i.House == closed) is { } still)
+                Renderer.ReplaceNeighborLot(LiftForOpenWorld(scene, [still])[0]);
+        }
         _loadedNeighborHouses.Clear();
         _loadedNeighborHouses.UnionWith(loaded);
         // The picture stays until the open neighbor is drawn live (next step), and the player's Sims still walk

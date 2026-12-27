@@ -120,6 +120,12 @@ internal sealed partial class LiveController
             string? id = evt.JsonString("id");
             bool ok = evt.JsonBool("ok") == true;
 
+            if (type == "neighborScene")
+            {
+                NeighborSceneArrived(evt);
+                return;
+            }
+
             if (type == "response" && _pendingBiography is { } bio && id == bio.Id)
             {
                 _pendingBiography = null;
