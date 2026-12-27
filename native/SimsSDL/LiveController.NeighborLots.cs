@@ -232,6 +232,9 @@ internal sealed partial class LiveController
         {
             Renderer.SetNeighborLots(key.House, key.Orientation, images);
             _neighborLotsShown = key;
+            AppLog.Info($"Neighbor lots: shown on house {scene.House} camera {scene.Camera} scene {scene.Width}x{scene.Height} lot {scene.LotWidth}x{scene.LotHeight} " +
+                $"origin {scene.OriginX},{scene.OriginY} lotOrigin {scene.LotOrigin}: " +
+                string.Join("; ", images.Select(i => $"{i.House}@{i.ProjectedX - (scene.OriginX ?? 0f):0.#},{i.ProjectedY - (scene.OriginY ?? 0f):0.#}")));
             SendOffLotBlocks(scene, images);
         }
         catch (Exception ex)
