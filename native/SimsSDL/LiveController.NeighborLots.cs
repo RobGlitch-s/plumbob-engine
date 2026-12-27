@@ -222,6 +222,26 @@ internal sealed partial class LiveController
         ShowNeighborLots(build.Key, build.Images);
     }
 
+    // On an Open World grid the scene measures heights from the town ring's corner (ground level 0), while a
+    // neighbor's picture is placed from the lot's own corner, as on a plain lot: when the lot stands higher than
+    // the ring, the lot and its streets are drawn that much higher, so the pictures are moved up with them.
+    private static IReadOnlyList<LotThumbnailGenerator.NeighborLotImage> LiftForOpenWorld(LotScene scene,
+        IReadOnlyList<LotThumbnailGenerator.NeighborLotImage> images)
+    {
+        int o = scene.LotOrigin;
+        if (o <= 0 || scene.TerrainVertices is not { } vertices || scene.LotWidth is not int w || scene.LotHeight is not int h ||
+            scene.OriginY is not float originY)
+            return images;
+        int at = (o * w + o) * 6;
+        if (at < 0 || at >= vertices.Count)
+            return images;
+        var flat = scene.Camera.ProjectedPoint(new System.Numerics.Vector2(o, o), new System.Numerics.Vector2(w, h));
+        float lift = vertices[at].Y - (flat.Y - originY);
+        if (MathF.Abs(lift) < 0.5f)
+            return images;
+        return images.Select(i => i with { ProjectedY = i.ProjectedY + lift }).ToList();
+    }
+
     private void ShowNeighborLots(NeighborLotsKey key, IReadOnlyList<LotThumbnailGenerator.NeighborLotImage> images)
     {
         // Only the view that is still on screen gets uploaded; a stale build waits in the cache.
@@ -230,7 +250,7 @@ internal sealed partial class LiveController
 
         try
         {
-            Renderer.SetNeighborLots(key.House, key.Orientation, images);
+            Renderer.SetNeighborLots(key.House, key.Orientation, LiftForOpenWorld(scene, images));
             _neighborLotsShown = key;
             AppLog.Info($"Neighbor lots: shown on house {scene.House} camera {scene.Camera} scene {scene.Width}x{scene.Height} lot {scene.LotWidth}x{scene.LotHeight} " +
                 $"origin {scene.OriginX},{scene.OriginY} lotOrigin {scene.LotOrigin}: " +
