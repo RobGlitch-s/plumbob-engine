@@ -23,7 +23,7 @@ internal static partial class SceneExporter
     // lot's lake or pond ends at the lot's edge with a shore.
     private static bool LakeEndsAtLotEdge(short house) => house is not (28 or 29) and not (>= 40 and <= 48);
 
-    private static object Build(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, bool roofsVisible, AnimationState? retain, bool animating, long sequence, long updates, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals = false, float subTickAlpha = 0f, bool directAnimation = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int cachedSpriteVariant = 0, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true, bool cutawayDeltaOnly = false)
+    private static object Build(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot, string directory, short house, long revision, int viewLevel, string wallMode, int cameraOrientation, (int X, int Y)? cutawayTile, bool roofsVisible, AnimationState? retain, bool animating, long sequence, long updates, IReadOnlyList<ushort>? cutawayRooms, (int X, int Y)? cutawaySim, int cutawayZoom, bool showLoweredPortals = false, float subTickAlpha = 0f, bool directAnimation = false, bool hideInteriorPeople = false, bool allowPlumbbob = true, short? authoritativeSelectedPersonId = null, bool raiseHoveredWalls = false, SimsNative.Plugins.IPluginObjectSpriteModifier? spriteModifier = null, int cachedSpriteVariant = 0, int? storiesOverride = null, bool lotThumbnail = false, bool externalSeasonsPresented = false, bool includeVoxelMap = true, bool cutawayDeltaOnly = false, bool thumbnailPeople = false)
     {
         if (roofsVisible) wallMode = "up";
         var shadowParts = GetShadowParts(registry);
@@ -2072,7 +2072,7 @@ internal static partial class SceneExporter
                 list.Add(walkGuid);
             }
         }
-        if (!lotThumbnail)
+        if (!lotThumbnail || thumbnailPeople) // the live picture of an open neighbor shows its Sims
         foreach (var walkEntry in world.WalkOrder)
         {
             if (walkEntry is not XPerson person) continue;
@@ -2084,7 +2084,7 @@ internal static partial class SceneExporter
             BuildAvatar(person);
         }
 
-        if (!lotThumbnail) world.ViewOrientation = cameraOrientation;
+        if (!lotThumbnail || thumbnailPeople) world.ViewOrientation = cameraOrientation;
 
         void BuildAvatar(XPerson person, bool refreshPose = false, bool poseOnly = false)
         {

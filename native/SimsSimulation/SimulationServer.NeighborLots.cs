@@ -165,7 +165,7 @@ internal sealed partial class SimulationServer
                 int stories = Math.Clamp(SceneExporter.Stories(neighbor.Lot, neighbor.World), 1, LotGeometry.MaxSupportedStories);
                 scenePath = SceneExporter.Export(neighbor.Lot, neighbor.World, registry, game, directory, neighbor.House,
                     ++neighborSceneRevision, viewLevel: stories, wallMode: "up", cameraOrientation: cameraOrientation,
-                    roofsVisible: true, allowPlumbbob: false, lotThumbnail: true);
+                    roofsVisible: true, allowPlumbbob: false, lotThumbnail: true, thumbnailPeople: true);
             }
             if (neighbor.LastScene is { } previous && previous != scenePath)
             {
