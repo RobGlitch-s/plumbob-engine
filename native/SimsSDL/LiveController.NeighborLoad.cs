@@ -111,8 +111,7 @@ internal sealed partial class LiveController
         AppLog.Info($"Open World: neighbor lots loaded for real: [{string.Join(", ", loaded.OrderBy(h => h))}]");
         _loadedNeighborHouses.Clear();
         _loadedNeighborHouses.UnionWith(loaded);
-        Renderer.SetHiddenNeighborHouses(_loadedNeighborHouses);
-        // Sims walk round the pictures only: a lot loaded for real is walked into.
-        SendOffLotBlocks(scene, images);
+        // The picture stays until the open neighbor is drawn live (next step), and the player's Sims still walk
+        // round it until they can cross into the neighbor's world.
     }
 }

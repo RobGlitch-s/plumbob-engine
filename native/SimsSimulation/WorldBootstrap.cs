@@ -98,7 +98,8 @@ internal sealed record WorldBootstrap(
         ObjectRegistry? existingRegistry = null,
         IffFile? preloadedNeighborhood = null,
         Func<XPerson, bool>? directsAutonomy = null,
-        Func<AutonomySelectionContext, IReadOnlyList<AutonomyCandidateSnapshot>, int?>? selectAutonomy = null)
+        Func<AutonomySelectionContext, IReadOnlyList<AutonomyCandidateSnapshot>, int?>? selectAutonomy = null,
+        bool configureGrid = true)
     {
         var profile = Environment.GetEnvironmentVariable("SIMS_PROFILE") is not null;
         var stageStarted = Stopwatch.GetTimestamp();
@@ -151,8 +152,12 @@ internal sealed record WorldBootstrap(
         Mark("neighborhood read");
         // Open World: the lot is loaded into the middle of a larger grid (LotGrid); saving takes it back out.
         var gridHouse = lotKey ?? ParseHouseNumber(fullLotPath);
-        if (gridHouse > 0 && gridHouse != 99) global::SimsEngine.World.LotGrid.ConfigureForLot();
-        else global::SimsEngine.World.LotGrid.Reset();
+        // A neighbor lot opened beside the open one (Open World) keeps its own saved grid: the shared grid is left alone.
+        if (configureGrid)
+        {
+            if (gridHouse > 0 && gridHouse != 99) global::SimsEngine.World.LotGrid.ConfigureForLot();
+            else global::SimsEngine.World.LotGrid.Reset();
+        }
         lot = global::SimsEngine.World.LotGridAdapter.Expand(lot);
         var world = SavedLotObjectLoader.Load(lot, registry, library, language, neighborhood,
             global::SimsEngine.World.LotGrid.Origin);
