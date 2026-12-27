@@ -1011,6 +1011,22 @@ public sealed class RoomMap
 
     public ushort RoomAt(int x, int y) => _rooms[y * Width + x];
 
+    // Open World: ground taken by a neighbor lot drawn as an impostor counts as no room, so routes go round it.
+    // Returns the room the tile had, to give it back later.
+    internal ushort Block(int x, int y)
+    {
+        var index = y * Width + x;
+        var previous = _rooms[index];
+        _rooms[index] = NoRoom;
+        return previous;
+    }
+
+    internal void Unblock(int x, int y, ushort room)
+    {
+        var index = y * Width + x;
+        if (_rooms[index] == NoRoom) _rooms[index] = room;
+    }
+
     public byte DiagonalKind(int x, int y) => InBounds(x, y) ? _diagonalDividers[y * Width + x] : (byte)0;
 
     public (ushort First, ushort Second)? AdjacentRoomsAtTile(int x, int y)

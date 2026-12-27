@@ -20,6 +20,45 @@ public sealed partial class SimulationWorld
     // Where the lot's saved 64 x 64 tiles start in this world's grid (0 unless it runs on an Open World grid).
     public int GridOrigin { get; init; }
 
+    // Open World: ground-floor tiles off the lot that a neighbor lot covers (drawn as an impostor). Sims route
+    // round them; the room each had is kept to give it back.
+    private readonly Dictionary<(int X, int Y), ushort> _offLotBlocks = [];
+
+    public int OffLotBlockedTiles => _offLotBlocks.Count;
+
+    /// <summary>Replaces the off-lot tiles Sims cannot walk on (only tiles off the lot itself are taken).</summary>
+    public void SetOffLotBlocks(IEnumerable<(int X, int Y)> tiles)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        var wanted = GridOrigin == 0 ? new HashSet<(int X, int Y)>() : tiles.Where(IsOffLotTile).ToHashSet();
+        if (LotRoomMaps.TryGetValue(1, out var ground))
+        {
+            foreach (var ((x, y), room) in _offLotBlocks)
+                if (x < ground.Width && y < ground.Height) ground.Unblock(x, y, room);
+        }
+        _offLotBlocks.Clear();
+        foreach (var tile in wanted) _offLotBlocks[tile] = SimsEngine.World.RoomMap.NoRoom;
+        ApplyOffLotBlocks();
+    }
+
+    private bool IsOffLotTile((int X, int Y) tile)
+    {
+        int last = SimsEngine.World.LotGrid.Size - 1, file = SimsEngine.World.LotGrid.FileSize;
+        if (tile.X < 1 || tile.Y < 1 || tile.X >= last || tile.Y >= last) return false;
+        return tile.X < GridOrigin || tile.Y < GridOrigin || tile.X >= GridOrigin + file || tile.Y >= GridOrigin + file;
+    }
+
+    private void ApplyOffLotBlocks()
+    {
+        if (_offLotBlocks.Count == 0 || !LotRoomMaps.TryGetValue(1, out var ground)) return;
+        foreach (var tile in _offLotBlocks.Keys.ToList())
+        {
+            if (tile.X >= ground.Width || tile.Y >= ground.Height) continue;
+            var room = ground.Block(tile.X, tile.Y);
+            if (room != SimsEngine.World.RoomMap.NoRoom) _offLotBlocks[tile] = room;
+        }
+    }
+
     public HeadlessSpecialEffectService HeadlessSpecialEffects { get; } = new();
 
     public List<SimulationUiMessage> UiMessages { get; } = [];
@@ -528,6 +567,9 @@ public sealed partial class SimulationWorld
 
         MaxIndexedLevel = maxLevel;
         RoomManagerRecordsLoaded = true;
+        // Fresh maps from the lot: the neighbor lots' ground is taken again.
+        foreach (var tile in _offLotBlocks.Keys.ToList()) _offLotBlocks[tile] = SimsEngine.World.RoomMap.NoRoom;
+        ApplyOffLotBlocks();
         ReconcileObjectTileIndexAfterMapLoad();
         ReconcileObjectRoomsAfterMapLoad();
         RefreshDirtyRoomRecords();

@@ -230,12 +230,34 @@ internal sealed partial class LiveController
         {
             Renderer.SetNeighborLots(key.House, key.Orientation, images);
             _neighborLotsShown = key;
+            SendOffLotBlocks(scene, images);
         }
         catch (Exception ex)
         {
             AppLog.Warn($"Neighbor lots: upload failed: {ex.Message}");
             Renderer.ClearNeighborLots();
             _neighborLotsShown = null;
+        }
+    }
+
+    // Open World: Sims walk round the neighbor lots drawn on the town ring instead of through them.
+    private void SendOffLotBlocks(LotScene scene, IReadOnlyList<LotThumbnailGenerator.NeighborLotImage> images)
+    {
+        if (scene.LotOrigin <= 0 || Bridge is null)
+            return;
+        var rects = images
+            .Select(i => i.Footprint)
+            .OfType<System.Numerics.Vector4>()
+            .Select(f => new[] { (int)MathF.Floor(f.X), (int)MathF.Floor(f.Y), (int)MathF.Ceiling(f.Z), (int)MathF.Ceiling(f.W) })
+            .ToArray();
+        try
+        {
+            _ = Send("offLotBlocks", new Dictionary<string, object?>(StringComparer.Ordinal) { ["rects"] = rects });
+            AppLog.Info($"Open World: {rects.Length} neighbor lots marked as ground Sims walk round.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Open World: could not send the neighbor lots' ground: {ex.Message}");
         }
     }
 

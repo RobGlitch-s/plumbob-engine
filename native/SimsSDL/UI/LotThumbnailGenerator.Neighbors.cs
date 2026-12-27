@@ -35,6 +35,9 @@ internal sealed partial class LotThumbnailGenerator
 
         // Where the rendered picture is kept for the next visit.
         public string? CacheFile { get; init; }
+
+        // The lot's ground in the active scene's tiles (min x, min y, max x, max y): Sims walk round it (Open World).
+        public Vector4? Footprint { get; init; }
     }
 
     internal sealed record NeighborLotImage(
@@ -51,6 +54,9 @@ internal sealed partial class LotThumbnailGenerator
         LotSurroundings.NeighborGround? Ground = null)
     {
         public IReadOnlyList<NeighborWindow> Windows { get; set; } = [];
+
+        // See NeighborLotJob.Footprint.
+        public Vector4? Footprint { get; set; }
     }
 
     private const int NeighborRenderMargin = 4;
@@ -264,6 +270,16 @@ internal sealed partial class LotThumbnailGenerator
                     float depthShift = (delta.X + delta.Y - placement.ElevationOffset * 0.02f) * 0.003f;
                     projectedDelta.Y += placement.ElevationOffset;
 
+                    Vector4? footprint = null;
+                    if (neighborBounds is { } lotBounds)
+                    {
+                        var a = Turn(new Vector2(lotBounds.MinX, lotBounds.MinY), placement.Turns) + placement.Offset;
+                        var b = Turn(new Vector2(lotBounds.MaxX + 1, lotBounds.MaxY + 1), placement.Turns) + placement.Offset;
+                        var min = Vector2.Min(a, b);
+                        var max = Vector2.Max(a, b);
+                        footprint = new Vector4(min.X, min.Y, max.X, max.Y);
+                    }
+
                     LotSurroundings.NeighborGround? ground = null;
                     if (neighbor.House is >= 40 and <= 48 && neighborBounds is { } bounds)
                     {
@@ -284,7 +300,7 @@ internal sealed partial class LotThumbnailGenerator
                         new Vector2(originX, originY) + projectedDelta,
                         depthShift,
                         placement.ElevationOffset,
-                        occupied, ground) { CacheFile = cacheFile };
+                        occupied, ground) { CacheFile = cacheFile, Footprint = footprint };
                 }
                 catch (Exception ex)
                 {
@@ -708,7 +724,10 @@ internal sealed partial class LotThumbnailGenerator
             $"{translucent * 100.0 / Math.Max(1, width * height):0.#}% half-transparent pixels");
         if (Environment.GetEnvironmentVariable("SIMS_DUMP_NEIGHBOR_LOTS") == "1")
             DumpNeighborPicture(job.House, quality, cropped, width, height);
-        return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far, job.Ground);
+        return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far, job.Ground)
+        {
+            Footprint = job.Footprint,
+        };
     }
 
     private static float NearestSolidDepth(ReadOnlySpan<float> depth, int width, int height, int x, int y)

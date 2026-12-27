@@ -1065,6 +1065,28 @@ internal sealed partial class SimulationServer
                 result = new { warmed = true, entries = reg.Entries.Count };
                 break;
             }
+            case "offLotBlocks":
+            {
+                // Open World: the ground of neighbor lots drawn round this one, as tile rectangles
+                // [minX, minY, maxX, maxY) in the scene's grid. Sims route round them.
+                if (world is null) { result = new { blocked = 0 }; break; }
+                var tiles = new List<(int X, int Y)>();
+                if (request.TryGetProperty("rects", out var rects) && rects.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var rect in rects.EnumerateArray())
+                    {
+                        if (rect.ValueKind != JsonValueKind.Array || rect.GetArrayLength() != 4) continue;
+                        int x0 = rect[0].GetInt32(), y0 = rect[1].GetInt32(), x1 = rect[2].GetInt32(), y1 = rect[3].GetInt32();
+                        int size = global::SimsEngine.World.LotGrid.Size;
+                        for (int x = Math.Max(0, x0); x < Math.Min(size, x1); x++)
+                        for (int y = Math.Max(0, y0); y < Math.Min(size, y1); y++)
+                            tiles.Add((x, y));
+                    }
+                }
+                world.SetOffLotBlocks(tiles);
+                result = new { blocked = world.OffLotBlockedTiles };
+                break;
+            }
             case "openLot":
             {
                 var requestedHouse = request.TryGetProperty("house", out var houseProp) && houseProp.TryGetInt16(out var hVal) && hVal > 0
