@@ -80,7 +80,8 @@ internal sealed partial class LotThumbnailGenerator
         int quality,
         bool bakedShadows,
         int viewDistance,
-        Func<bool>? isCancelled)
+        Func<bool>? isCancelled,
+        IReadOnlySet<int>? onlyHouses = null)
     {
         if (_disposed)
             return [];
@@ -162,6 +163,10 @@ internal sealed partial class LotThumbnailGenerator
             string charactersPath = Path.Combine(userPath, "Characters");
             (ObjectRegistry registry, GlobalLibrary library) = GetOrLoadRegistryAndLibrary(contentRoot, charactersPath);
             HashSet<int> homes = OccupiedHouses(userPath, content.Root);
+            // High-detail lots (see LiveController.NeighborDetail): only those lots, exported again whatever the
+            // disk cache holds, so they can be drawn at any zoom.
+            if (onlyHouses is not null)
+                nearby = nearby.Where(n => onlyHouses.Contains(n.House)).ToList();
             var jobs = new NeighborLotJob?[nearby.Count];
             // Two at a time: each one loads a whole lot.
             Parallel.For(0, nearby.Count, new ParallelOptions { MaxDegreeOfParallelism = 2 }, i =>
@@ -172,7 +177,7 @@ internal sealed partial class LotThumbnailGenerator
                 bool occupied = neighbor.Community || homes.Contains(neighbor.House);
                 string? cacheFile = null;
                 // Vacation lots (40-48) also give the ground they blend into (0.9.26), which the disk cache does not keep.
-                if (layout is not null && activeStamp is not null && neighbor.House is not (>= 40 and <= 48) &&
+                if (onlyHouses is null && layout is not null && activeStamp is not null && neighbor.House is not (>= 40 and <= 48) &&
                     FileStamp(neighbor.HousePath) is { } neighborStamp)
                 {
                     string cacheKey = $"{NeighborCacheVersion}|{layout.Table}|{layout.MapStamp}|{house}|{activeStamp}|{lotWidth}x{lotHeight}|{neighbor.House}|{neighborStamp}|{cameraOrientation}|{quality}|{bakedShadows}|{occupied}|{neighbor.MapPosition}";
@@ -621,7 +626,8 @@ internal sealed partial class LotThumbnailGenerator
     }
 
     // Main thread only: renders one prepared neighbor and builds its color and depth images.
-    internal Task<NeighborLotImage?> RenderNeighborLotAsync(NeighborLotJob job, int quality, bool bakedShadows)
+    internal Task<NeighborLotImage?> RenderNeighborLotAsync(NeighborLotJob job, int quality, bool bakedShadows,
+        (float Scale, LotZoom Zoom)? settings = null)
     {
         if (_disposed)
             return Task.FromResult<NeighborLotImage?>(null);
@@ -642,7 +648,7 @@ internal sealed partial class LotThumbnailGenerator
         }
 
         _renderer.ShadowsEnabled = bakedShadows;
-        (float scale, LotZoom zoom) = NeighborRenderSettings(quality);
+        (float scale, LotZoom zoom) = settings ?? NeighborRenderSettings(quality);
         _renderer.InstallPreparedThumbnailScene(job.PreparedScene, job.ScenePath);
         int wantW = Math.Clamp((int)MathF.Ceiling(job.SceneWidth * scale) + NeighborRenderMargin * 2, 16, 4096);
         int wantH = Math.Clamp((int)MathF.Ceiling(job.SceneHeight * scale) + NeighborRenderMargin * 2, 16, 4096);

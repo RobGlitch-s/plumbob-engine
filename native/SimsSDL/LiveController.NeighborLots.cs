@@ -76,7 +76,12 @@ internal sealed partial class LiveController
             _lotThumbnails?.ReleaseNeighborRenderer();
         }
 
-        if (_neighborLotsShown == key || _neighborLotsBuilding == key)
+        if (_neighborLotsShown == key)
+        {
+            UpdateNeighborDetail(key, scene);
+            return;
+        }
+        if (_neighborLotsBuilding == key)
             return;
 
         // Rotating back to a view already built only needs the pictures uploaded again.

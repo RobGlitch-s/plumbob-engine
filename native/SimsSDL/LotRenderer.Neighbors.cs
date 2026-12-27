@@ -25,6 +25,59 @@ public sealed partial class LotRenderer
 
     internal int NeighborLotCount => _neighborLots.Count;
 
+    // The view the neighbors were last drawn in, for picking the lots nearest the camera (high-detail lots).
+    private Vector2 _neighborCanvas;
+    private Vector2 _neighborViewOrigin;
+    internal float NeighborViewScale { get; private set; }
+
+    /// <summary>
+    /// The neighbor lots on screen, nearest the middle of the screen first (at most <paramref name="count"/>).
+    /// </summary>
+    internal IReadOnlyList<int> NeighborHousesNearView(int count)
+    {
+        if (count <= 0 || NeighborViewScale <= 0f || Scene is not { } scene || !DrawsNeighborLots(scene))
+            return [];
+        Vector2 center = _neighborCanvas / 2f;
+        var near = new List<(int House, float Distance)>();
+        foreach (var neighbor in _neighborLots)
+        {
+            if (!NeighborLotScreenRect(neighbor, scene, _neighborViewOrigin, NeighborViewScale, 0f, 0f,
+                    _neighborCanvas.X, _neighborCanvas.Y, out Vector4 rect))
+                continue;
+            float dx = MathF.Max(0f, MathF.Max(rect.X - center.X, center.X - (rect.X + rect.Z)));
+            float dy = MathF.Max(0f, MathF.Max(rect.Y - center.Y, center.Y - (rect.Y + rect.W)));
+            near.Add((neighbor.House, dx * dx + dy * dy));
+        }
+        return near.OrderBy(n => n.Distance).Take(count).Select(n => n.House).ToList();
+    }
+
+    internal float? NeighborLotScale(int house) =>
+        _neighborLots.FirstOrDefault(n => n.House == house) is { } sprite ? sprite.Scale : null;
+
+    /// <summary>Swaps the picture of one neighbor lot (a sharper one near the camera, or back to the usual one).</summary>
+    internal void ReplaceNeighborLot(SimsSDL.UI.LotThumbnailGenerator.NeighborLotImage image)
+    {
+        int index = _neighborLots.FindIndex(n => n.House == image.House);
+        if (index < 0)
+            return;
+        var old = _neighborLots[index];
+        var uploads = new List<(int Width, int Height, bool Depth8, byte[] Pixels)> { (image.Width, image.Height, false, image.Rgba) };
+        List<GPUTexture> textures = GPU.BatchingUploads(() => GPU.UploadTextures(uploads, new bool[1]));
+        _neighborLots[index] = new NeighborLotSprite(
+            image.House,
+            textures[0],
+            GPU.UploadDataTexture(image.Width, image.Height, image.Depth, SDL_GPU_TEXTUREFORMAT_R32_FLOAT),
+            image.Width,
+            image.Height,
+            image.Scale,
+            image.ProjectedX,
+            image.ProjectedY,
+            image.DepthNear,
+            image.DepthFar);
+        Retire(old.Color);
+        Retire(old.Depth);
+    }
+
     internal void ClearNeighborLots()
     {
         foreach (var neighbor in _neighborLots)
@@ -109,6 +162,9 @@ public sealed partial class LotRenderer
         if (pass == 0 || Scene is not { } scene || !DrawsNeighborLots(scene))
             return;
 
+        _neighborCanvas = canvas;
+        _neighborViewOrigin = viewport.Origin;
+        NeighborViewScale = viewport.Scale;
         var scissor = new SDL_Rect { x = 0, y = 0, w = (int)canvas.X, h = (int)canvas.Y };
         SDL_SetGPUScissor(pass, in scissor);
         Vector4 tint = EffectiveOutsideTint(ActiveLighting(scene));
