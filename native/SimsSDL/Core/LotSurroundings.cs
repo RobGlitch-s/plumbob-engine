@@ -2352,13 +2352,14 @@ public sealed class LotSurroundings
             return false;
         }
 
-        void PlacePrototype((IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name) proto, float x, float y)
+        void PlacePrototype((IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name) proto, float x, float y,
+            (float X, float Y)? groundAt = null)
         {
             var group = proto.Sprites;
             placedPositions.Add((x, y));
             if (proto.Guid != 0u || proto.Name.Length > 0)
                 sceneryInstances.Add(new SimsNative.Plugins.PluginSceneryInstance(proto.Guid, proto.Name, x, y));
-            var (groundX, groundY) = SampleGroundPosition(x, y);
+            var (groundX, groundY) = groundAt ?? SampleGroundPosition(x, y);
             Vector2 cam = scene.Camera.CameraPoint(new Vector2(x, y), size);
             Vector2 flat = scene.Camera.ProjectedPoint(new Vector2(x, y), size);
             float altitude = (flat.Y - originY - groundY) / 40f;
@@ -2635,6 +2636,17 @@ public sealed class LotSurroundings
                 hedge = (overstoryProtos[0].Sprites, overstoryProtos[0].Guid, overstoryProtos[0].Name);
                 hedgeStep = 2;
             }
+            // The shrubs stand on the street's level, as the paved strip does (street tiles are laid at the lot's
+            // own street height, not on the terrain), so they line up with it wherever the terrain lies.
+            (int X, int Y)? streetRef = null;
+            foreach (var (coord, mesh) in tiles)
+            {
+                if (mesh.Floor is { Pattern: NeighborhoodLayout.Asphalt })
+                {
+                    streetRef = coord;
+                    break;
+                }
+            }
             if (hedge is { } hedgeProto)
             {
                 int hedgeCount = 0;
@@ -2649,7 +2661,15 @@ public sealed class LotSurroundings
                         continue;
                     if (NearOrInOcean(hp.X, hp.Y, 0.5f, out _))
                         continue;
-                    PlacePrototype(hedgeProto, hp.X, hp.Y);
+                    (float X, float Y)? hedgeGround = null;
+                    if (streetRef is { } sr)
+                    {
+                        var refGround = SampleGroundPosition(sr.X + 0.5f, sr.Y + 0.5f);
+                        Vector2 hedgeShift = scene.Camera.ProjectedPoint(new Vector2(hp.X, hp.Y), size)
+                            - scene.Camera.ProjectedPoint(new Vector2(sr.X + 0.5f, sr.Y + 0.5f), size);
+                        hedgeGround = (refGround.X + hedgeShift.X, refGround.Y + hedgeShift.Y);
+                    }
+                    PlacePrototype(hedgeProto, hp.X, hp.Y, hedgeGround);
                 }
             }
         }

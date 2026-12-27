@@ -642,11 +642,8 @@ public sealed class NeighborhoodLayout
         {
             int across = road.AlongX ? ty : tx;
             int along = road.AlongX ? tx : ty;
-            // A boulevard's carriageways keep their lane dashes; their crosswalks are only at the end where the
-            // planted strip opens.
             bool dashless = false;
-            bool crosswalks = road.Boulevard == 0 ||
-                (road.GapEnd == 2 ? along >= road.To - RoadTiles - 4 : along <= road.From + RoadTiles + 4);
+            bool crosswalks = true;
             // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
             // past the lot's street, as the town map has it (the lot only paints the stripes on its own tiles).
             foreach (var c in _roads.Concat(LotStreetRoads()))
@@ -662,9 +659,16 @@ public sealed class NeighborhoodLayout
             return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, dashless);
         }
 
-        // The strip between a boulevard's carriageways is paved (its shrubs stand on it, see HedgePoints).
-        if (MedianAt(tx, ty).In)
+        // Between a boulevard's carriageways: the planted strip (paved, its shrubs stand on it, see HedgePoints),
+        // and at each end asphalt up to the crossing street, with the crosswalk stripes running on across it in
+        // line with those on the two carriageways.
+        var median = MedianAt(tx, ty);
+        if (median.In)
             return new Paving(Kind.Sidewalk, true, 0, tx, true);
+        if (median.Stripe is { } stripe)
+            return new Paving(Kind.Crosswalk, stripe.AlongX, 0, stripe.Along, true);
+        if (median.Junction)
+            return new Paving(Kind.Crossing, true, 0, tx, true);
 
         int ring = 1 + _gap;
         foreach (var r in _roads)
@@ -694,9 +698,10 @@ public sealed class NeighborhoodLayout
         }
     }
 
-    // Whether a tile lies on a boulevard's planted strip, and whether it is the opening the crosswalk runs through
-    // (in line with the crosswalk stripes just past the crossing street at that end).
-    private (bool In, bool Gap) MedianAt(int tx, int ty)
+    // Whether a tile lies between a boulevard's carriageways: on its planted strip (In), or at an end where the
+    // strip stops short of the crossing street (Junction, asphalt), or on a crosswalk stripe there (Stripe, in line
+    // with the stripes on the carriageways). Gap is kept for HedgePoints: no shrub right where the strip ends.
+    private (bool In, bool Gap, bool Junction, (bool AlongX, int Along)? Stripe) MedianAt(int tx, int ty)
     {
         foreach (var (a, b) in Boulevards())
         {
@@ -705,12 +710,17 @@ public sealed class NeighborhoodLayout
             int from = Math.Max(a.From, b.From), to = Math.Min(a.To, b.To);
             if (across < a.Lo + RoadTiles || across >= b.Lo || along < from || along > to)
                 continue;
-            bool gap = a.GapEnd == 2
-                ? along >= to - RoadTiles - 3 && along <= to - RoadTiles - 1
-                : along >= from + RoadTiles + 1 && along <= from + RoadTiles + 3;
-            return (true, gap);
+            bool startMeets = Touches(a, start: true) || Touches(b, start: true);
+            bool endMeets = Touches(a, start: false) || Touches(b, start: false);
+            int stripFrom = startMeets ? from + RoadTiles + 4 : from;
+            int stripTo = endMeets ? to - RoadTiles - 4 : to;
+            if (along >= stripFrom && along <= stripTo)
+                return (true, along == stripFrom || along == stripTo, false, null);
+            bool stripe = (startMeets && (along == from + RoadTiles + 1 || along == from + RoadTiles + 3)) ||
+                (endMeets && (along == to - RoadTiles - 1 || along == to - RoadTiles - 3));
+            return (false, false, true, stripe ? (a.AlongX, along) : null);
         }
-        return (false, false);
+        return (false, false, false, null);
     }
 
     private bool OnRoad(int tx, int ty)
