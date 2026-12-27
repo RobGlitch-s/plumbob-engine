@@ -1424,8 +1424,10 @@ public sealed class LotSurroundings
             LotScene.Mesh?[,]? Sample(bool alongX, out int sampleStart)
             {
                 sampleStart = 0;
-                var bandList = alongX ? map.LotRows : map.LotColumns;
-                var crossBands = alongX ? map.LotColumns : map.LotRows;
+                // The layout's street bands are in the lot's own tiles; on an Open World grid the lot starts at
+                // map.Origin in the scene.
+                var bandList = (alongX ? map.LotRows : map.LotColumns).Select(b => b + map.Origin).ToList();
+                var crossBands = (alongX ? map.LotColumns : map.LotRows).Select(b => b + map.Origin).ToList();
                 int span = alongX ? width : height;
                 foreach (int band0 in bandList)
                 {
