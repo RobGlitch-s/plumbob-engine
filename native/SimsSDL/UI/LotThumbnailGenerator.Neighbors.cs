@@ -571,6 +571,10 @@ internal sealed partial class LotThumbnailGenerator
                 if (distance <= 0f)
                     continue;
                 float error = MathF.Abs(distance - expected);
+                // A lot's own file is laid out the way the town is, so when two streets fit about as well (a corner
+                // with both streets as far away), the one on the side its own street is on wins.
+                if (Vector2.Distance(dir, single.Outward) < 0.01f)
+                    error -= 4f;
                 if (error < bestError)
                 {
                     bestError = error;
