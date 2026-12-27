@@ -126,11 +126,16 @@ internal sealed partial class SimulationServer
         var area = (MinX: 1 + offsetX, MinY: 1 + offsetY, MaxX: used - 2 + offsetX, MaxY: used - 2 + offsetY);
         if (area.MinX < 1 || area.MinY < 1 || area.MaxX > size - 2 || area.MaxY > size - 2)
             return new { loaded = false, house = (int)target, reason = "outside the world grid" };
-        if (area.MinX < origin + activeUsed && area.MaxX >= origin && area.MinY < origin + activeUsed && area.MaxY >= origin)
-            return new { loaded = false, house = (int)target, reason = "overlaps the open lot" };
-        foreach (var other in loadedNeighborLots.Values)
-            if (area.MinX <= other.Area.MaxX && area.MaxX >= other.Area.MinX && area.MinY <= other.Area.MaxY && area.MaxY >= other.Area.MinY)
-                return new { loaded = false, house = (int)target, reason = "overlaps another loaded lot" };
+        // Lots next to each other share the street between them, so their squares overlap there: tile by tile,
+        // the neighbor never writes over the open lot or over another neighbor already loaded.
+        bool Taken(int wx, int wy)
+        {
+            if (wx >= origin && wx < origin + activeUsed && wy >= origin && wy < origin + activeUsed) return true;
+            foreach (var other in loadedNeighborLots.Values)
+                if (wx >= other.Area.MinX && wx <= other.Area.MaxX && wy >= other.Area.MinY && wy <= other.Area.MaxY) return true;
+            return false;
+        }
+        int skipped = 0;
 
         var loaded = new LoadedNeighborLot { House = target, OffsetX = offsetX, OffsetY = offsetY, Area = area };
 
@@ -159,6 +164,11 @@ internal sealed partial class SimulationServer
                     if (pattern is >= 9 and <= 12) continue;
                 }
                 int wx = x + offsetX, wy = y + offsetY;
+                if (Taken(wx, wy))
+                {
+                    skipped++;
+                    continue;
+                }
                 var cell = data.AsSpan((wx * size + wy) * element, element);
                 if (cell.SequenceEqual(value)) continue;
                 loaded.Tiles.Add((id, wx, wy, cell.ToArray()));
@@ -182,6 +192,7 @@ internal sealed partial class SimulationServer
             if (position.X < 0 || position.Y < 0 || position.Height < 1) continue;
             int tileX = position.X >> 4, tileY = position.Y >> 4;
             if (tileX < 1 || tileY < 1 || tileX > used - 2 || tileY > used - 2) continue;
+            if (Taken(tileX + offsetX, tileY + offsetY)) continue;
             uint guid = ResolveCatalogSpawnGuid(item);
             if (guid == 0 || registry?.Find(guid) is null) continue;
             try
@@ -199,7 +210,7 @@ internal sealed partial class SimulationServer
         }
 
         loadedNeighborLots[target] = loaded;
-        NeighborLog($"neighbor lot {target}: loaded at {offsetX},{offsetY} with {loaded.Tiles.Count} tiles and {loaded.Objects.Count} objects ({failed} not placed)");
+        NeighborLog($"neighbor lot {target}: loaded at {offsetX},{offsetY} with {loaded.Tiles.Count} tiles and {loaded.Objects.Count} objects ({failed} not placed, {skipped} tile values left to the lots already there)");
         Export();
         return new { loaded = true, house = (int)target, objects = loaded.Objects.Count, failed };
     }

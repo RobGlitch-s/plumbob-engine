@@ -14,6 +14,7 @@ internal sealed partial class LiveController
     private const long NeighborLoadCheckMs = 500;
     private const long NeighborFocusRestMs = 1500;
     private string? _neighborSyncRequest;
+    private string? _neighborRefusedLogged;
 
     private void UpdateNeighborLoading()
     {
@@ -98,8 +99,11 @@ internal sealed partial class LiveController
         if (root.TryGetProperty("loaded", out var loadedValue) && loadedValue.ValueKind == JsonValueKind.Array)
             foreach (var entry in loadedValue.EnumerateArray())
                 if (entry.TryGetInt32(out int h)) loaded.Add(h);
-        if (root.TryGetProperty("refused", out var refused) && refused.ValueKind == JsonValueKind.Array && refused.GetArrayLength() > 0)
-            AppLog.Info($"Open World: neighbor lots not loaded: {refused.GetRawText()}");
+        string? refusedText = root.TryGetProperty("refused", out var refused) && refused.ValueKind == JsonValueKind.Array && refused.GetArrayLength() > 0
+            ? refused.GetRawText() : null;
+        if (refusedText is not null && refusedText != _neighborRefusedLogged)
+            AppLog.Info($"Open World: neighbor lots not loaded: {refusedText}");
+        _neighborRefusedLogged = refusedText;
 
         if (loaded.SetEquals(_loadedNeighborHouses) || Renderer.Scene is not { } scene || _neighborLotsShown is not { } key ||
             !_neighborLotsCache.TryGetValue(key, out var images))
