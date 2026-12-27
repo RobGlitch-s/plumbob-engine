@@ -642,6 +642,17 @@ public sealed class NeighborhoodLayout
         {
             int across = road.AlongX ? ty : tx;
             int along = road.AlongX ? tx : ty;
+            // A boulevard's carriageways take their crosswalks from the boulevard's own ends, so the stripes run
+            // straight across both carriageways and the strip between them.
+            if (road.Boulevard != 0 && BoulevardEnds(road) is { } ends)
+            {
+                bool stripe = (ends.StartMeets && (along == ends.From + RoadTiles + 1 || along == ends.From + RoadTiles + 3)) ||
+                    (ends.EndMeets && (along == ends.To - RoadTiles - 1 || along == ends.To - RoadTiles - 3));
+                if (stripe)
+                    return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
+                bool nearEnd = (ends.StartMeets && along <= ends.From + RoadTiles + 5) || (ends.EndMeets && along >= ends.To - RoadTiles - 5);
+                return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, nearEnd);
+            }
             bool dashless = false;
             bool crosswalks = true;
             // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
@@ -696,6 +707,19 @@ public sealed class NeighborhoodLayout
                 if (b.Boulevard == a.Boulevard && b.AlongX == a.AlongX && b.Lo > a.Lo && b.From <= a.To && b.To >= a.From)
                     yield return (a, b);
         }
+    }
+
+    // A boulevard's ends (shared by its two carriageways) and whether a crossing street meets each.
+    private (int From, int To, bool StartMeets, bool EndMeets)? BoulevardEnds(Road road)
+    {
+        foreach (var (a, b) in Boulevards())
+        {
+            if (a != road && b != road)
+                continue;
+            int from = Math.Max(a.From, b.From), to = Math.Min(a.To, b.To);
+            return (from, to, Touches(a, start: true) || Touches(b, start: true), Touches(a, start: false) || Touches(b, start: false));
+        }
+        return null;
     }
 
     // Whether a tile lies between a boulevard's carriageways: on its planted strip (In), or at an end where the
@@ -857,6 +881,33 @@ public sealed class NeighborhoodLayout
             }
         }
         return best is { } b ? (b.Facing, b.Line) : null;
+    }
+
+    /// <summary>
+    /// The middle line (scene tiles) of the street nearest to a point among those running across the given axis
+    /// (normalIsX: streets running along y, measured on x) and passing the point, within reach; null when none.
+    /// </summary>
+    public float? StreetLineNear(Vector2 point, bool normalIsX, float reach)
+    {
+        Vector2 p = point - new Vector2(Origin);
+        float? best = null;
+        float bestDistance = reach;
+        foreach (var r in _roads)
+        {
+            if (r.AlongX == normalIsX)
+                continue;
+            float along = r.AlongX ? p.X : p.Y;
+            if (along < r.From - 8 || along > r.To + 9)
+                continue;
+            float center = r.Lo + RoadTiles * 0.5f;
+            float d = MathF.Abs(center - (normalIsX ? p.X : p.Y));
+            if (d <= bestDistance)
+            {
+                bestDistance = d;
+                best = center + Origin;
+            }
+        }
+        return best;
     }
 
     // The streets of each map are kept as a plain file next to the game, NeighborhoodRoads/<map>.json, so they can

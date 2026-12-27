@@ -210,10 +210,12 @@ internal sealed partial class LotThumbnailGenerator
                         : LotFloors.Size;
                     var neighborBounds = BuildableBounds(lot, neighborSize, neighborSize);
                     StreetBand? neighborStreet = null;
+                    IReadOnlyList<StreetBand>? neighborAllBands = null;
                     try
                     {
                         var neighborBands = StreetBands(lot, neighborSize, neighborSize, out _, out _);
                         neighborStreet = neighborBands.Count > 0 ? neighborBands[0] : null;
+                        neighborAllBands = neighborBands;
                     }
                     catch
                     {
@@ -222,7 +224,7 @@ internal sealed partial class LotThumbnailGenerator
                     (int Turns, Vector2 Offset, float ElevationOffset) placement;
                     if (layout is not null && neighbor.MapPosition is { } mapPosition)
                     {
-                        if (PlaceOnMap(layout, mapPosition, layout.LotWidth, layout.LotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds) is not { } onMap)
+                        if (PlaceOnMap(layout, mapPosition, layout.LotWidth, layout.LotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds, neighborAllBands) is not { } onMap)
                             return;
                         placement = onMap;
                     }
@@ -532,9 +534,33 @@ internal sealed partial class LotThumbnailGenerator
     // and moved across that street so the two lie on one line. Null when it would cover the active lot.
     internal static (int Turns, Vector2 Offset, float ElevationOffset)? PlaceOnMap(NeighborhoodLayout layout, Vector2 mapPosition,
         int lotWidth, int lotHeight, StreetBand? activeStreet, int neighborWidth, int neighborHeight, StreetBand? neighborStreet,
-        (int MinX, int MinY, int MaxX, int MaxY)? bounds)
+        (int MinX, int MinY, int MaxX, int MaxY)? bounds, IReadOnlyList<StreetBand>? allBands = null)
     {
         Vector2 center = layout.MapToWorld(mapPosition);
+        // The lots of a town map all face the same way: each of the lot's own streets (one, or two on a corner)
+        // is put on the town street running the same way nearest to it, the lot unturned.
+        if (allBands is { Count: > 0 })
+        {
+            var unturned = new Vector2(neighborWidth, neighborHeight);
+            Vector2 placed = center - unturned * 0.5f;
+            foreach (var band in allBands)
+            {
+                bool normalIsX = band.Outward.X != 0f;
+                float bandLine = Along(placed, normalIsX) + band.Center;
+                Vector2 probe = normalIsX ? new Vector2(bandLine, center.Y) : new Vector2(center.X, bandLine);
+                if (layout.StreetLineNear(probe, normalIsX, 20f) is float line)
+                    placed = normalIsX ? new Vector2(placed.X + line - bandLine, placed.Y) : new Vector2(placed.X, placed.Y + line - bandLine);
+            }
+            var flatBuild = bounds is { } fb
+                ? (Min: new Vector2(fb.MinX, fb.MinY), Max: new Vector2(fb.MaxX + 1, fb.MaxY + 1))
+                : (Min: Vector2.Zero, Max: unturned);
+            Vector2 flatMin = flatBuild.Min + placed, flatMax = flatBuild.Max + placed;
+            int lotOrigin = layout.Origin;
+            if (flatMin.X < lotOrigin + lotWidth - 1 && flatMax.X > lotOrigin + 1 && flatMin.Y < lotOrigin + lotHeight - 1 && flatMax.Y > lotOrigin + 1)
+                return null;
+            float flatElevation = neighborStreet is { } ns && activeStreet is { } act ? ns.Elevation - act.Elevation : 0f;
+            return (0, placed, flatElevation);
+        }
         var near = layout.NearestStreet(center);
         int turns = 0;
         if (neighborStreet is { } own && near is { } street)
