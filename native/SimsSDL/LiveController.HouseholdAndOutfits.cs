@@ -171,7 +171,8 @@ internal sealed partial class LiveController
         if (lot > 0)
         {
             _lastNeighborhoodMode = neighborhood.Mode;
-            LotSaveDisabled = neighborhood.Mode == 1 && (neighborhood.ZoningIndex(lot) != 0 || (lot >= 93 && lot <= 99));
+            // A community lot opened from the town map (without a family) is edited and saved like any lot.
+            LotSaveDisabled = neighborhood.Mode == 1 && lot >= 93 && lot <= 99;
         }
 
         _neighborhoodBeforeHouseholdCreation = neighborhood;
@@ -264,7 +265,8 @@ internal sealed partial class LiveController
         if (Ui.Neighborhood is { } neighborhood)
         {
             _lastNeighborhoodMode = neighborhood.Mode;
-            LotSaveDisabled = neighborhood.Mode == 1 && (neighborhood.ZoningIndex(house) != 0 || (house >= 93 && house <= 99));
+            // A community lot opened from the town map (without a family) is edited and saved like any lot.
+            LotSaveDisabled = neighborhood.Mode == 1 && house >= 93 && house <= 99;
         }
 
         _neighborhoodBeforeHouseholdCreation = createHousehold || retainNeighborhood ? Ui.Neighborhood : null;
