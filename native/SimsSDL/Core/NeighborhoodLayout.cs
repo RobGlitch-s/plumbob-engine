@@ -582,7 +582,9 @@ public sealed class NeighborhoodLayout
             int across = road.AlongX ? ty : tx;
             int along = road.AlongX ? tx : ty;
             bool dashless = false;
-            foreach (var c in _roads)
+            // The lot's own streets count as crossings too: a map street leaving the lot gets its crosswalk just
+            // past the lot's street, as the town map has it (the lot only paints the stripes on its own tiles).
+            foreach (var c in _roads.Concat(LotStreetRoads()))
             {
                 if (c.AlongX == road.AlongX || c.From > road.Lo + RoadTiles - 1 || c.To < road.Lo)
                     continue;
@@ -608,6 +610,13 @@ public sealed class NeighborhoodLayout
                 return new Paving(Kind.Sidewalk, r.AlongX, 0, along, true);
         }
         return default;
+    }
+
+    // The lot's own street bands as roads across the whole lot (in the lot's tiles).
+    private IEnumerable<Road> LotStreetRoads()
+    {
+        foreach (int row in _lotRows) yield return new Road(true, row, 0, LotWidth - 1);
+        foreach (int column in _lotColumns) yield return new Road(false, column, 0, LotHeight - 1);
     }
 
     // The grass strip between a street and its sidewalk stays grass.
