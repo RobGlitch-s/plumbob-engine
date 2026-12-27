@@ -596,6 +596,10 @@ public sealed class OffLotTransitManager
                     continue;
                 if (_heldPassengers.Contains(p.Id) || _baselinePeople.Contains(p.Id))
                     continue;
+                // Vacation shuttles can unload the household beside a pedestrian portal.
+                if (world.ActiveLotNumber is >= 40 and <= 48 && p.TypeRecord is { } record &&
+                    world.ActivePersonRecordKeys.Contains(record.Key))
+                    continue;
 
                 int ptx = p.Position.X >> 4;
                 int pty = p.Position.Y >> 4;
