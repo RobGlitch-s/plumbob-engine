@@ -177,6 +177,8 @@ public sealed partial class LotRenderer : IDisposable
     private IReadOnlyList<SimsNative.Plugins.PluginSceneryInstance> _surroundingsScenery = [];
     private int _surroundingsMargin;
     private (int Margin, SimsSDL.Core.LotSurroundings Value)? _preparedSurroundings;
+    private static readonly IReadOnlySet<(int X, int Y)> s_noHiddenFloors = new HashSet<(int X, int Y)>();
+    private IReadOnlySet<(int X, int Y)> _hiddenLotFloors = s_noHiddenFloors;
     private Vector2? _lastAmbientCanvas;
     private long _surroundingsGeneration;
     private List<MeshSlice?> _meshSlices = [];
@@ -1873,9 +1875,21 @@ public sealed partial class LotRenderer : IDisposable
         List<int> staticAllIndices = new(allMeshes.Count);
         List<LotScene.Mesh> dynamicMeshesInitial = [];
         List<int> dynamicAllIndices = [];
+        // Fix Lot Streets: the lot's own street tiles the town's street is drawn over (see LotSurroundings).
+        if (loaded.Surroundings is { } freshSurroundings)
+            _hiddenLotFloors = freshSurroundings.Value.HiddenLotFloors;
+        else if (previousScene is null || previousScene.House != loaded.Scene.House || _surroundingsMargin <= 0)
+            _hiddenLotFloors = s_noHiddenFloors;
+        int hiddenFloorCount = 0;
         for (int allIdx = 0; allIdx < allMeshes.Count; allIdx++)
         {
             LotScene.Mesh mesh = allMeshes[allIdx];
+            if (mesh.ObjectID == 0 && mesh.Floor is { } hiddenFloor && (mesh.Level ?? 1) == 1 &&
+                _hiddenLotFloors.Contains((hiddenFloor.X, hiddenFloor.Y)))
+            {
+                hiddenFloorCount++;
+                continue;
+            }
             if (mesh.ObjectID == 0)
             {
                 keptMeshes.Add(mesh);
@@ -1892,7 +1906,7 @@ public sealed partial class LotRenderer : IDisposable
         _staticMeshes = keptMeshes;
         _staticSpriteCount = keptSprites.Count;
         _staticMeshCount = keptMeshes.Count;
-        _staticMeshBounds = loaded.StaticMeshBounds;
+        _staticMeshBounds = hiddenFloorCount > 0 ? ScenePicker.ComputeMeshBounds(keptMeshes) : loaded.StaticMeshBounds;
 
         HasElevatedOrBuildingContent = HasElevatedOrBuilding(allMeshes, loaded.Scene.Sprites);
         bool hasStaticRenderableMesh = false;

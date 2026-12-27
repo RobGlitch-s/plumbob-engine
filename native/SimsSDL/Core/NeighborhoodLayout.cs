@@ -823,6 +823,19 @@ public sealed class NeighborhoodLayout
         return fixes;
     }
 
+    /// <summary>Whether a scene tile lies on one of the lot's own street bands (with its sidewalk).</summary>
+    public bool OnLotStreet(int tx, int ty)
+    {
+        int x = tx - Origin, y = ty - Origin, ring = 1 + _gap;
+        foreach (int lo in _lotRows)
+            if (y >= lo - ring && y <= lo + RoadTiles - 1 + ring && x >= 0 && x < LotWidth)
+                return true;
+        foreach (int lo in _lotColumns)
+            if (x >= lo - ring && x <= lo + RoadTiles - 1 + ring && y >= 0 && y < LotHeight)
+                return true;
+        return false;
+    }
+
     // Each boulevard's two carriageways, the nearer one (lower Lo) first.
     private IEnumerable<(Road A, Road B)> Boulevards()
     {

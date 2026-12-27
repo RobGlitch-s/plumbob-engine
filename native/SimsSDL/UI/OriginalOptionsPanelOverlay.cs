@@ -683,7 +683,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             else if (option == PlayOption.FixLotStreets)
             {
                 const string fixStreetsTitle = "About Fix Lot Streets";
-                const string fixStreetsBody = "Repaints the street on the edge of each lot so it meets the town's streets: crosswalks, crossings and the boulevard. The lot is saved that way, and the first save keeps a copy of the original lot file (.antes-ruas).";
+                const string fixStreetsBody = "Draws the town's street over the street on the edge of each lot, so they meet: crosswalks, crossings and the boulevard. Only the picture changes: the lot file keeps its own street.";
                 _playAbout[option] = fixStreetsBody;
                 _slidePopups[topic] = MakePopupText(topic, fixStreetsTitle, fixStreetsBody, option.PopupAsset());
             }

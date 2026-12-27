@@ -31,6 +31,10 @@ public sealed class LotSurroundings
     public IReadOnlyList<LotScene.TerrainVertex> Terrain { get; }
     public float[] Depths { get; }
     public IReadOnlyList<LotScene.Mesh> Roads { get; }
+
+    // The lot's own street and sidewalk tiles hidden while drawing, the town's street drawn in their place (Fix Lot
+    // Streets). The lot file keeps them: only the picture changes.
+    public IReadOnlySet<(int X, int Y)> HiddenLotFloors { get; private set; } = new HashSet<(int X, int Y)>();
     public IReadOnlyList<LotScene.Sprite> Decorations { get; }
     public IReadOnlyList<SimsNative.Plugins.PluginSceneryInstance> SceneryInstances { get; }
     public int SurfaceMaskWidth { get; }
@@ -1505,10 +1509,23 @@ public sealed class LotSurroundings
 
             // Floors on the lot's border row, where the map's streets may run up to the lot's own.
             var lotFloors = new HashSet<(int, int)>();
+            var lotStreetFloors = new HashSet<(int, int)>();
             if (scene.Meshes is { } sceneMeshList)
                 foreach (var pm in sceneMeshList)
-                    if ((pm.Level ?? 1) == 1 && pm.Floor is { } pf && pf.Pattern != 0)
+                    if ((pm.Level ?? 1) == 1 && pm.ObjectID == 0 && pm.Floor is { } pf && pf.Pattern != 0)
+                    {
                         lotFloors.Add((pf.X, pf.Y));
+                        if (pf.Pattern is >= NeighborhoodLayout.Asphalt and <= NeighborhoodLayout.Sidewalk)
+                            lotStreetFloors.Add((pf.X, pf.Y));
+                    }
+            // Fix Lot Streets: the lot's own street and sidewalk tiles where the town's streets run (or on the lot's
+            // street bands) are hidden, and the town's street is drawn there instead, the whole border alike.
+            var hidden = new HashSet<(int X, int Y)>();
+            if (NeighborhoodLayout.FixLotStreets)
+                foreach (var (hx, hy) in lotStreetFloors)
+                    if (map.OnLotStreet(hx, hy) || map.TileAt(hx, hy).Kind != NeighborhoodLayout.Kind.None)
+                        hidden.Add((hx, hy));
+            HiddenLotFloors = hidden;
 
             int firstTile = 1 - clampedMargin;
             for (int px = firstTile; px <= width - 2 + clampedMargin; px++)
@@ -1521,7 +1538,11 @@ public sealed class LotSurroundings
                 int lx = px - map.Origin, ly = py - map.Origin;
                 bool inLot = lx >= 1 && lx <= map.LotWidth - 2 && ly >= 1 && ly <= map.LotHeight - 2;
                 bool onRing = inLot && (lx == 1 || ly == 1 || lx == map.LotWidth - 2 || ly == map.LotHeight - 2);
-                if (inScene && ((inLot && !onRing) || lotFloors.Contains((px, py))))
+                // The lot's own street tiles hidden above, and its bare ground on its street bands, take the town's
+                // street too.
+                bool drawOverLot = hidden.Contains((px, py)) ||
+                    (NeighborhoodLayout.FixLotStreets && inLot && !lotFloors.Contains((px, py)) && map.OnLotStreet(px, py));
+                if (inScene && ((inLot && !onRing) || lotFloors.Contains((px, py))) && !drawOverLot)
                     continue;
                 var cell = map.TileAt(px, py);
                 if (cell.Kind == NeighborhoodLayout.Kind.None)
