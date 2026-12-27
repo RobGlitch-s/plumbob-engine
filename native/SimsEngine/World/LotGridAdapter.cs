@@ -210,6 +210,11 @@ public static class LotGridAdapter
     private static byte? FillFor(ushort id, LotArray array) => (id % 100) switch
     {
         1 or 11 or 3 or 12 => 0,                                  // floors, objects, walls
+        // Rooms and the other per-tile arrays hold what stands on the lot's own tiles: copied out from the lot's
+        // edge they made strips of the lot's rooms (and its pond, drive or street) run on across the town ring.
+        // The ring is empty (void rooms become the outdoor room in MarkVoidOutdoors). Only the terrain heights
+        // carry on from the edge.
+        0 or 2 or 4 => 0,
         8 => id == 8 ? OffLotFlags : OpenSky,                     // tile flags
         9 or 10 => array.Element(0, 0)[0] == 0 ? (byte)0 : (byte)0xff, // pool, water: none
         _ => null,
