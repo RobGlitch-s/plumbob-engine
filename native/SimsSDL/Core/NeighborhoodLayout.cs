@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Text.Json;
 using SimsSDL.Client;
 
@@ -718,14 +718,19 @@ public sealed class NeighborhoodLayout
     }
 
     /// <summary>
-    /// The lot's own street and sidewalk tiles (scene tiles and the pattern each should have) that differ from the
-    /// town's streets where they meet: crosswalk stripes, crossings and corners without lane dashes, a boulevard's
-    /// strip. Only tiles already paved as street or sidewalk are listed; lane dashes are never added.
+    /// The lot's border repainted as the town's streets meet it (scene tiles and the pattern each should have, only
+    /// where it differs from the lot): asphalt, the lot's own lane dashes (in step with them), crosswalk stripes,
+    /// crossings and corners without dashes, sidewalks, a boulevard's strip, and no street where none runs. The
+    /// simulation leaves the tiles the player builds on alone.
     /// </summary>
     public IReadOnlyList<(int X, int Y, ushort Pattern)> StreetFixes()
     {
+        var current = new Dictionary<(int, int), ushort>();
+        foreach (var (x, y, pattern) in _lotFloors)
+            current[(x, y)] = pattern;
+
         // The lot's own lane dash of each direction (patterns 10 and 11 are the two directions, which way round
-        // depends on the lot); a crosswalk stripe across a street is the other direction's dash.
+        // depends on the lot), and where along its street a run of dashes starts (dashes are 3 tiles on, 3 off).
         ushort? DashOf(bool alongX)
         {
             var counts = new Dictionary<ushort, int>();
@@ -741,23 +746,78 @@ public sealed class NeighborhoodLayout
         ushort laneX = dashX ?? (ushort)(dashY == 10 ? 11 : 10);
         ushort laneY = dashY ?? (ushort)(laneX == 10 ? 11 : 10);
 
-        var fixes = new List<(int X, int Y, ushort Pattern)>();
-        foreach (var (x, y, current) in _lotFloors)
+        int? globalPhase = null;
+        var phases = new Dictionary<(bool, int), int>();
+        int? PhaseOf(bool alongX, int line)
         {
-            if (current is < Asphalt or > Sidewalk)
-                continue;
-            if (x < 1 || y < 1 || x > LotWidth - 2 || y > LotHeight - 2)
-                continue;
-            var cell = TileAtLot(x, y);
-            ushort? want = cell.Kind switch
+            if (phases.TryGetValue((alongX, line), out int known))
+                return known;
+            for (int t = 1; t < (alongX ? LotWidth : LotHeight) - 1; t++)
             {
-                Kind.Crosswalk => cell.AlongX ? laneY : laneX,
-                Kind.Crossing => Asphalt,
-                Kind.Road when cell.Dashless && current is 10 or 11 => Asphalt,
-                Kind.Sidewalk when MedianAt(x, y).In && current != Sidewalk => Sidewalk,
-                _ => null,
-            };
-            if (want is { } w && w != current)
+                var here = alongX ? (t, line) : (line, t);
+                var before = alongX ? (t - 1, line) : (line, t - 1);
+                if (current.GetValueOrDefault(here) is 10 or 11 && current.GetValueOrDefault(before) is not (10 or 11))
+                {
+                    int phase = ((t % 6) + 6) % 6;
+                    phases[(alongX, line)] = phase;
+                    return phase;
+                }
+            }
+            return null;
+        }
+        foreach (int lo in _lotRows)
+            globalPhase ??= PhaseOf(true, lo + RoadTiles / 2);
+        foreach (int lo in _lotColumns)
+            globalPhase ??= PhaseOf(false, lo + RoadTiles / 2);
+
+        bool InLotStreet(int x, int y)
+        {
+            int ring = 1 + _gap;
+            foreach (int lo in _lotRows)
+                if (y >= lo - ring && y <= lo + RoadTiles - 1 + ring)
+                    return true;
+            foreach (int lo in _lotColumns)
+                if (x >= lo - ring && x <= lo + RoadTiles - 1 + ring)
+                    return true;
+            return false;
+        }
+
+        var fixes = new List<(int X, int Y, ushort Pattern)>();
+        for (int x = 1; x <= LotWidth - 2; x++)
+        for (int y = 1; y <= LotHeight - 2; y++)
+        {
+            ushort now = current.GetValueOrDefault((x, y));
+            var cell = TileAtLot(x, y);
+            ushort? want;
+            switch (cell.Kind)
+            {
+                case Kind.Crosswalk:
+                    want = cell.AlongX ? laneY : laneX;
+                    break;
+                case Kind.Crossing:
+                    want = Asphalt;
+                    break;
+                case Kind.Road:
+                {
+                    want = Asphalt;
+                    if (!cell.Dashless && cell.Across == RoadTiles / 2)
+                    {
+                        int line = cell.AlongX ? y : x;
+                        int along = cell.AlongX ? x : y;
+                        if ((PhaseOf(cell.AlongX, line) ?? globalPhase) is int phase && (((along - phase) % 6) + 6) % 6 < 3)
+                            want = cell.AlongX ? laneX : laneY;
+                    }
+                    break;
+                }
+                case Kind.Sidewalk:
+                    want = Sidewalk;
+                    break;
+                default:
+                    // Old street left where the town's streets do not run (never the lot's own street).
+                    want = now is >= Asphalt and <= Sidewalk && !InLotStreet(x, y) ? (ushort)0 : null;
+                    break;
+            }
+            if (want is { } w && w != now)
                 fixes.Add((x + Origin, y + Origin, w));
         }
         return fixes;

@@ -33,6 +33,8 @@ internal sealed partial class LiveController
     private void UpdateNeighborLots()
     {
         InstallTownProvider();
+        if (!Ui.ShowsLot)
+            _streetFixesSent.Clear(); // a lot opened again comes from its file: its streets are fixed again
         if (NeighborLotsDisabled || !Ui.ShowsLot)
             return;
         Renderer.NeighborMinutes = TimePreviewMinutes[_timePreviewIndex] ?? Ui.ClockMinutes;

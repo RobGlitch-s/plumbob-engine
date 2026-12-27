@@ -1067,11 +1067,13 @@ internal sealed partial class SimulationServer
             }
             case "streetFloors":
             {
-                // The lot's own street and sidewalk tiles on its unbuildable border, set to meet the town's streets
-                // (crosswalks, crossings without lane dashes, a boulevard's strip): [[x, y, pattern], ...] in the
-                // scene's grid. Only street patterns (9-12) are touched, and only by other street patterns.
+                // The lot's unbuildable border repainted as the town's streets meet it (asphalt, lane dashes,
+                // crosswalks, sidewalks, grass where no street runs): [[x, y, pattern], ...] in the scene's grid.
+                // Patterns 0 (none) and 9-12 (street, dashes, sidewalk) only; the tiles the player builds on are
+                // never touched.
                 if (world is null || lot is null) { result = new { changed = 0 }; break; }
                 var streetFloors = global::SimsEngine.World.LotFloors.Read(lot, 1);
+                var streetLotTiles = global::SimsEngine.World.LotTiles.Read(lot);
                 int streetChanged = 0;
                 int gridSize = global::SimsEngine.World.LotGrid.Size;
                 if (request.TryGetProperty("tiles", out var streetTiles) && streetTiles.ValueKind == JsonValueKind.Array)
@@ -1080,9 +1082,10 @@ internal sealed partial class SimulationServer
                     {
                         if (t.ValueKind != JsonValueKind.Array || t.GetArrayLength() != 3) continue;
                         int sx = t[0].GetInt32(), sy = t[1].GetInt32(), sp = t[2].GetInt32();
-                        if (sx < 1 || sy < 1 || sx >= gridSize - 1 || sy >= gridSize - 1 || sp is < 9 or > 12) continue;
+                        if (sx < 1 || sy < 1 || sx >= gridSize - 1 || sy >= gridSize - 1 || sp is not (0 or (>= 9 and <= 12))) continue;
+                        if (!streetLotTiles.InsideLot(sx, sy) || streetLotTiles.Buildable(sx, sy, 1)) continue;
                         ushort current = streetFloors[sx, sy];
-                        if (current is < 9 or > 12 || current == sp) continue;
+                        if (current == sp) continue;
                         streetFloors[sx, sy] = (ushort)sp;
                         streetChanged++;
                     }
