@@ -1456,6 +1456,14 @@ public sealed class LotSurroundings
                             clean = Clean(run0 + pp);
                         if (!clean)
                             continue;
+                        // The six tiles must hold the lot's lane dash: a run of plain asphalt (a crossing or corner
+                        // the street fix cleared of dashes) would leave every street of the town without them.
+                        bool dashed = false;
+                        for (int pp = 0; pp < 6 && !dashed; pp++)
+                            dashed = tiles.TryGetValue(alongX ? (run0 + pp, band0 + NeighborhoodLayout.StreetWidth / 2) : (band0 + NeighborhoodLayout.StreetWidth / 2, run0 + pp), out var dm)
+                                && dm.Floor is { Pattern: not NeighborhoodLayout.Asphalt };
+                        if (!dashed)
+                            continue;
                         var pick = new LotScene.Mesh?[NeighborhoodLayout.StreetWidth, 6];
                         for (int kk = 0; kk < NeighborhoodLayout.StreetWidth; kk++)
                         for (int pp = 0; pp < 6; pp++)
