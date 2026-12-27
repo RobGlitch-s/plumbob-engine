@@ -238,7 +238,7 @@ internal sealed partial class LotThumbnailGenerator
                     (int Turns, Vector2 Offset, float ElevationOffset) placement;
                     if (layout is not null && neighbor.MapPosition is { } mapPosition)
                     {
-                        if (PlaceOnMap(layout, mapPosition, layout.LotWidth, layout.LotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds, neighborAllBands) is not { } onMap)
+                        if (PlaceOnMap(layout, mapPosition, layout.LotWidth, layout.LotHeight, activeStreet, neighborSize, neighborSize, neighborStreet, neighborBounds, neighborAllBands, neighbor.House) is not { } onMap)
                             return;
                         placement = onMap;
                     }
@@ -548,10 +548,11 @@ internal sealed partial class LotThumbnailGenerator
     // and moved across that street so the two lie on one line. Null when it would cover the active lot.
     internal static (int Turns, Vector2 Offset, float ElevationOffset)? PlaceOnMap(NeighborhoodLayout layout, Vector2 mapPosition,
         int lotWidth, int lotHeight, StreetBand? activeStreet, int neighborWidth, int neighborHeight, StreetBand? neighborStreet,
-        (int MinX, int MinY, int MaxX, int MaxY)? bounds, IReadOnlyList<StreetBand>? allBands = null)
+        (int MinX, int MinY, int MaxX, int MaxY)? bounds, IReadOnlyList<StreetBand>? allBands = null, int logHouse = -1)
     {
         Vector2 center = layout.MapToWorld(mapPosition);
         var near = layout.NearestStreet(center);
+        var firstNear = near;
         // A lot with one street of its own can still sit on a corner of the town: of the town streets round it,
         // its front is the one lying as far from its middle as its own street does (the nearest one can be the
         // street along its side).
@@ -661,6 +662,10 @@ internal sealed partial class LotThumbnailGenerator
             }
         }
 
+        if (logHouse >= 0)
+            AppLog.Info($"Neighbor lots: place house {logHouse} center {center} size {neighborWidth} bands [" +
+                string.Join("; ", (allBands ?? Array.Empty<StreetBand>()).Select(x => $"{x.Outward} c{x.Center}")) +
+                $"] main {(neighborStreet is { } m ? $"{m.Outward} c{m.Center}" : "none")} nearest {firstNear} chosen {near} turns {turns} offset {offset}");
         var buildRect = bounds is { } b ? TurnedRect(b.MinX, b.MinY, b.MaxX + 1, b.MaxY + 1) : lotRect;
         Vector2 min = buildRect.Min + offset;
         Vector2 max = buildRect.Max + offset;
