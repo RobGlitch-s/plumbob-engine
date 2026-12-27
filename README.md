@@ -31,7 +31,7 @@ Plumbob Engine is a free, new engine for *The Sims 1*. It keeps the original art
    | Windows, 64-bit | [Windows ZIP](https://github.com/testinglol/plumbob-engine/releases/latest/download/Plumbob-Engine-Windows-x64.zip) | **SimsSDL.exe** |
    | Linux, 64-bit | [Linux ZIP](https://github.com/testinglol/plumbob-engine/releases/latest/download/Plumbob-Engine-Linux-x64.zip) | `./SimsSDL` |
 
-2. **Choose your game folder** when asked. It is the one with `GameData` and `UIGraphics` inside, from *Complete Collection* or *Legacy Collection*, for example.
+2. **Choose your game folder** when asked. It is the one with `GameData` and `UIGraphics` inside, from *Complete Collection* or *Legacy Collection*, for example. If the game opens automatically, hold **Alt** (**Option** on Mac) while it starts to choose a different folder. On Steam, use **Manage → Browse local files** to find it.
 3. **Play.** Your neighborhoods are copied into a separate save folder, so the originals stay as they were.
 
 ## Features

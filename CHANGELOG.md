@@ -2,6 +2,12 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
+## Unreleased
+
+- Fixed vacationing Sims walking in from outside the lot when the shuttle dropped them near a pedestrian entrance.
+- Fixed the bus loading screen staying up after the household arrived in Old Town.
+- Editing a community lot from the neighborhood map now lets you save and asks whether to save before leaving.
+
 ## [0.9.26] - 2026-12-26
 
 ### Lighting and weather

@@ -2580,4 +2580,44 @@ public sealed class CasTravelE2ETests
         Assert.True(mort.Position.X >= 0 && mort.Position.Y >= 0,
             $"Expected Mortimer to spawn on Vacation Lot 40, but pos={mort.Position} stored={w.StoredSlotPersonId}");
     }
+
+    [InstalledTheory]
+    [InlineData(40, true)]
+    [InlineData(41, true)]
+    [InlineData(42, true)]
+    [InlineData(40)]
+    [InlineData(41)]
+    [InlineData(42)]
+    [InlineData(43)]
+    [InlineData(44)]
+    [InlineData(45)]
+    [InlineData(46)]
+    [InlineData(47)]
+    [InlineData(48)]
+    public void VacationArrival_DropsOffHouseholdSims(short destination, bool solo = false)
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5, destination), 5, destination);
+        if (solo) MoveFamily(profile.UserData, 5, 5, solo: true);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var home = server.World!;
+        var riders = home.WalkOrder.OfType<XPerson>().Where(IsHousehold).ToArray();
+        if (solo) Assert.Single(riders);
+        else Assert.True(riders.Length > 1);
+        home.RunGenericSimsCall11Native(riders[0], destination, 13, 0, 1);
+        server.BatchRun(1);
+        server.DrainEvents();
+        Assert.Equal(destination, server.State().GetProperty("house").GetInt16());
+
+        var away = server.World!;
+        for (int i = 0; i < 10; i++) server.BatchRun(30);
+        foreach (var rider in riders)
+        {
+            var sim = Assert.Single(away.WalkOrder.OfType<XPerson>(), p => p.TypeRecord?.Key == rider.TypeRecord!.Key);
+            Assert.True(sim.Position.X >= 0 && sim.Position.Y >= 0 && sim.Position.Height >= 1,
+                $"Lot {destination}: Sim {sim.Id} arrived at {sim.Position}");
+            Assert.Equal(0, sim[ObjectData.Hidden]);
+            Assert.False(away.OffLotTransit.IsEntityOutsideLotBounds(away, sim.Id));
+            Assert.True(server.HandleJson("selectSim", new { objectID = sim.Id }).GetProperty("ok").GetBoolean());
+        }
+    }
 }
