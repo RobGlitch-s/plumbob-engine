@@ -1232,7 +1232,9 @@ internal sealed partial class SimulationServer
             world.ReplaceSavedValuation(furnishingsValue, architectureValue);
         }
         var (withObjects, _) = world.WriteSavedLotObjectsTo(lot);
-        var saved = world.ToSavedLot(world.WriteSavedSimulationStateTo(withObjects));
+        // The live lot keeps the world grid (Open World); only the bytes written to disk are the lot alone.
+        var liveLot = world.WriteSavedSimulationStateTo(withObjects);
+        var saved = world.ToSavedLot(liveLot);
         var saveSpeed = speed > 0 ? speed : lastRunningSpeed;
         var savedSuspendedHome = suspendedHomeLot is { } suspendedHome
             ? new SavedSuspendedHomeLot(suspendedHome.HomeHouse, suspendedHome.HomeFamilyChunkId,
@@ -1313,7 +1315,7 @@ internal sealed partial class SimulationServer
 
         AtomicSaveCommitter.Commit(profile, stagedWrites, stagedDeletes);
 
-        lot = saved;
+        lot = liveLot;
         neighborhood = updatedNeighborhood;
         if (pendingCommittedVacFamily is { } cFamId)
             committedVacationState = (cFamId, pendingCommittedVacHouse);
