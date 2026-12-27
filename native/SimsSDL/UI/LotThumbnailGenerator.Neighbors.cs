@@ -537,10 +537,14 @@ internal sealed partial class LotThumbnailGenerator
         (int MinX, int MinY, int MaxX, int MaxY)? bounds, IReadOnlyList<StreetBand>? allBands = null)
     {
         Vector2 center = layout.MapToWorld(mapPosition);
-        // The lots of a town map all face the same way: each of the lot's own streets (one, or two on a corner)
-        // is put on the town street running the same way nearest to it, the lot unturned.
-        if (allBands is { Count: > 0 })
+        // A corner lot one of whose streets already faces the nearest town street stays unturned: each of its two
+        // streets is put on the town street running the same way nearest to it. Any other lot turns until its
+        // street faces the nearest town street, as before.
+        var nearFirst = layout.NearestStreet(center);
+        if (allBands is { Count: > 1 } && nearFirst is { } nf &&
+            allBands.Any(b => Vector2.Distance(b.Outward, nf.Facing) < 0.01f))
         {
+            neighborStreet = allBands.First(b => Vector2.Distance(b.Outward, nf.Facing) < 0.01f);
             var unturned = new Vector2(neighborWidth, neighborHeight);
             Vector2 placed = center - unturned * 0.5f;
             foreach (var band in allBands)
