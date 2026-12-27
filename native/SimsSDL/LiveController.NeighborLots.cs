@@ -78,7 +78,7 @@ internal sealed partial class LiveController
 
         if (_neighborLotsShown == key)
         {
-            UpdateNeighborDetail(key, scene);
+            UpdateNeighborDetail(key);
             return;
         }
         if (_neighborLotsBuilding == key)

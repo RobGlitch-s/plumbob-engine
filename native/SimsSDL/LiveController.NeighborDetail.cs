@@ -37,7 +37,7 @@ internal sealed partial class LiveController
 
     private static LotZoom DetailZoom(float scale) => scale >= 1.5f ? LotZoom.Near : scale >= 0.75f ? LotZoom.Medium : LotZoom.Far;
 
-    private void UpdateNeighborDetail(NeighborLotsKey key, LotScene scene)
+    private void UpdateNeighborDetail(NeighborLotsKey key)
     {
         if (_neighborDetail is { } old && old.Key != key)
         {
