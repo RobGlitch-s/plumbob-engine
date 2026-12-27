@@ -298,6 +298,7 @@ public sealed class NeighborhoodLayout
         ClipAtLot(asphalt);
         JoinLooseEnds();
         ConnectLotExits(asphalt);
+        SnapCorners();
     }
 
     // A street that stops near another street without meeting it (where the map bends round a corner, or where
@@ -632,8 +633,9 @@ public sealed class NeighborhoodLayout
             int along = r.AlongX ? tx : ty;
             if (across < r.Lo || across >= r.Lo + RoadTiles || along < r.From || along > r.To)
                 continue;
-            if (r.AlongX) onX ??= r;
-            else onY ??= r;
+            // A boulevard's carriageway wins over another street lying on the same tiles.
+            if (r.AlongX) onX = onX is null || (onX.Value.Boulevard == 0 && r.Boulevard != 0) ? r : onX;
+            else onY = onY is null || (onY.Value.Boulevard == 0 && r.Boulevard != 0) ? r : onY;
         }
 
         if (onX is not null && onY is not null)
@@ -646,11 +648,11 @@ public sealed class NeighborhoodLayout
             // straight across both carriageways and the strip between them.
             if (road.Boulevard != 0 && BoulevardEnds(road) is { } ends)
             {
-                bool onStripe = (ends.StartMeets && (along == ends.From + RoadTiles + 1 || along == ends.From + RoadTiles + 3)) ||
-                    (ends.EndMeets && (along == ends.To - RoadTiles - 1 || along == ends.To - RoadTiles - 3));
+                bool onStripe = (ends.StartMeets && (along == ends.From + RoadTiles || along == ends.From + RoadTiles + 2)) ||
+                    (ends.EndMeets && (along == ends.To - RoadTiles || along == ends.To - RoadTiles - 2));
                 if (onStripe)
                     return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
-                bool nearEnd = (ends.StartMeets && along <= ends.From + RoadTiles + 5) || (ends.EndMeets && along >= ends.To - RoadTiles - 5);
+                bool nearEnd = (ends.StartMeets && along <= ends.From + RoadTiles + 4) || (ends.EndMeets && along >= ends.To - RoadTiles - 4);
                 return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, nearEnd);
             }
             bool dashless = false;
@@ -661,10 +663,11 @@ public sealed class NeighborhoodLayout
             {
                 if (c.AlongX == road.AlongX || c.From > road.Lo + RoadTiles - 1 || c.To < road.Lo)
                     continue;
-                // Two crosswalk stripes on each side of a crossing, one and three tiles past it, as on a lot.
-                if (crosswalks && (along == c.Lo - 2 || along == c.Lo - 4 || along == c.Lo + RoadTiles + 1 || along == c.Lo + RoadTiles + 3))
+                // Two crosswalk stripes on each side of a crossing, either side of the sidewalk's line, as on a lot
+                // (its street on tiles 2-8, its sidewalk on 10, the stripes on 9 and 11).
+                if (crosswalks && (along == c.Lo - 1 || along == c.Lo - 3 || along == c.Lo + RoadTiles || along == c.Lo + RoadTiles + 2))
                     return new Paving(Kind.Crosswalk, road.AlongX, across - road.Lo, along, true);
-                if (along >= c.Lo - 6 && along <= c.Lo + RoadTiles + 5)
+                if (along >= c.Lo - 5 && along <= c.Lo + RoadTiles + 4)
                     dashless = true;
             }
             return new Paving(Kind.Road, road.AlongX, across - road.Lo, along, dashless);
@@ -709,6 +712,37 @@ public sealed class NeighborhoodLayout
         }
     }
 
+    // Where two streets turn a corner (each ends at the other, within a few tiles), both end flush with the other,
+    // so the corner square is shared and has no lane dashes, and each gets its crosswalk.
+    private void SnapCorners()
+    {
+        for (int i = 0; i < _roads.Count; i++)
+        {
+            for (int j = 0; j < _roads.Count; j++)
+            {
+                var r = _roads[i];
+                var c = _roads[j];
+                if (r.AlongX == c.AlongX)
+                    continue;
+                // r's end near c, and c's end near r.
+                bool rStart = Math.Abs(r.From - c.Lo) <= 8, rEnd = Math.Abs(r.To - (c.Lo + RoadTiles - 1)) <= 8;
+                bool cStart = Math.Abs(c.From - r.Lo) <= 8, cEnd = Math.Abs(c.To - (r.Lo + RoadTiles - 1)) <= 8;
+                if (!(rStart || rEnd) || !(cStart || cEnd))
+                    continue;
+                if (rStart)
+                    r = r with { From = c.Lo };
+                else
+                    r = r with { To = c.Lo + RoadTiles - 1 };
+                if (cStart)
+                    c = c with { From = r.Lo };
+                else
+                    c = c with { To = r.Lo + RoadTiles - 1 };
+                _roads[i] = r;
+                _roads[j] = c;
+            }
+        }
+    }
+
     // A boulevard's ends (shared by its two carriageways) and whether a crossing street meets each.
     private (int From, int To, bool StartMeets, bool EndMeets)? BoulevardEnds(Road road)
     {
@@ -736,12 +770,13 @@ public sealed class NeighborhoodLayout
                 continue;
             bool startMeets = Touches(a, start: true) || Touches(b, start: true);
             bool endMeets = Touches(a, start: false) || Touches(b, start: false);
-            int stripFrom = startMeets ? from + RoadTiles + 4 : from;
-            int stripTo = endMeets ? to - RoadTiles - 4 : to;
+            // The strip starts on the crosswalk's line (an island the crosswalk crosses, as lot 6 of the town
+            // paints it), its shrubs a little further on.
+            int stripFrom = startMeets ? from + RoadTiles + 1 : from;
+            int stripTo = endMeets ? to - RoadTiles - 1 : to;
             if (along >= stripFrom && along <= stripTo)
-                return (true, along == stripFrom || along == stripTo, false, null);
-            bool stripe = (startMeets && (along == from + RoadTiles + 1 || along == from + RoadTiles + 3)) ||
-                (endMeets && (along == to - RoadTiles - 1 || along == to - RoadTiles - 3));
+                return (true, along <= stripFrom + 2 || along >= stripTo - 2, false, null);
+            bool stripe = (startMeets && along == from + RoadTiles) || (endMeets && along == to - RoadTiles);
             return (false, false, true, stripe ? (a.AlongX, along) : null);
         }
         return (false, false, false, null);
