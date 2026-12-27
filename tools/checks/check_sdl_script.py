@@ -9,6 +9,8 @@ Flows:
   pie-first-frame  the first frame of a pie menu (before its head loads), then the head, for UI-42
   inventory     the Live panel's Inventory sub-panel: Gift button, sort buttons and item tiles for each sort
   house-panel   the Live panel's source-backed House size and square-foot readout
+  old-town-bus  take the phone bus to lot 71 and check the family appears after loading
+  old-town-save open lot 71 for editing and save from Options and on return to the map
   old-town-road take the shuttle to the Old Town pet shop and capture its street in two views
   pie-menu      open the household's control panel on load, click a Sim and show its pie menu
   plugin-panel  trust the example allowance pack, choose Allowance > Details on a child and open the plugin's panel
@@ -4447,6 +4449,45 @@ flows = {
         shot {shots}/pets-1-lot.png
         quit
     """,
+    "old-town-bus": """
+        autodismiss
+        waitfor lot 1400
+        waitfor quiet
+        clickobject phone
+        waitfor menu
+        choose Call Bus to Old Town
+        waitfor neighborhood 3000
+        waitfor quiet
+        control Open house 71
+        waitfor house 71 1800
+        waitfor lot 1200
+        shot {shots}/old-town-bus.png
+        quit
+    """,
+    "old-town-save": """
+        autodismiss
+        waitfor neighborhood 2000
+        waitfor quiet
+        control house 71
+        waitfor house 71 1800
+        wait 40
+        key f5
+        wait 20
+        autodismiss off
+        control Save
+        waitfor dialog 200
+        shot {shots}/old-town-save.png
+        autodismiss
+        waitfor nodialog 900
+        wait 100
+        autodismiss off
+        control Neighborhood
+        waitfor dialog 200
+        shot {shots}/old-town-leave.png
+        autodismiss
+        waitfor neighborhood 1800
+        quit
+    """,
     "old-town-road": """
         autodismiss
         waitfor lot 900
@@ -5100,7 +5141,7 @@ quit
     expected = [Path(line.split(maxsplit=1)[1]) for line in script.read_text().splitlines() if line.startswith("shot ")]
     before = {path: path.stat().st_mtime_ns for path in expected if path.exists()}
     started = time.time()
-    start = ["--neighborhood", "1"] if name in ("studio-music", "create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("fence-faces", "tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
+    start = ["--neighborhood", "1"] if name in ("studio-music", "create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "old-town-save", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("fence-faces", "tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
     if name == "sharp-faces-7":
         start = ["--house", "7"]
     if name == "neighborhood-picker-bitmap":
@@ -5286,6 +5327,10 @@ quit
         photos = [p for p in album.glob("Snapshot*.jpg") if not p.stem.endswith("_thumb")]
         if len(photos) != 1 or len(list(album.glob("Snapshot*_thumb.jpg"))) != 1:
             return "capture/delete did not leave exactly one photo and thumbnail"
+    if name == "old-town-save":
+        house = data / "runtime/profiles/player/UserData/Houses/House71.iff"
+        if not house.is_file() or house.stat().st_mtime < started:
+            return "the edited Old Town lot was not saved"
     if name == "map-switch":
         exports = list((data / "runtime/sessions").glob("neighborhood-*/neighborhood.json"))
         modes = sorted(json.loads(manifest.read_text())["mode"] for manifest in exports)

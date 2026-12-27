@@ -299,6 +299,11 @@ internal sealed partial class LiveController
         {
             _simlessBuildMode = value;
             Ui.LiveModeLocked = value;
+            if (value && LotSaveDisabled)
+            {
+                LotSaveDisabled = false;
+            }
+
             if (!value)
             {
                 _simlessResumeBuildMode = false;

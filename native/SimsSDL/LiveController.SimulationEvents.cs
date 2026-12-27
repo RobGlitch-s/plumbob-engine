@@ -504,6 +504,12 @@ internal sealed partial class LiveController
                         Ui.Loading = true;
                     }
 
+                    // A bus ride changes lots before the map selection response arrives.
+                    if (_pendingTravelSelection?.Destination == destination)
+                    {
+                        _pendingTravelSelection = null;
+                    }
+
                     _switchingLot = true;
                     _currentHouse = destination;
                     EmergencyBuyBuildLocked = false;
