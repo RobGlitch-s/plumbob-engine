@@ -548,7 +548,9 @@ internal sealed partial class LotThumbnailGenerator
                 bool normalIsX = band.Outward.X != 0f;
                 float bandLine = Along(placed, normalIsX) + band.Center;
                 Vector2 probe = normalIsX ? new Vector2(bandLine, center.Y) : new Vector2(center.X, bandLine);
-                if (layout.StreetLineNear(probe, normalIsX, 20f) is float streetLine)
+                // The lot's main street may sit a little off the map's line; a second street only a few tiles.
+                float reach = neighborStreet is { } main && main == band ? 20f : 8f;
+                if (layout.StreetLineNear(probe, normalIsX, reach) is float streetLine)
                     placed = normalIsX ? new Vector2(placed.X + streetLine - bandLine, placed.Y) : new Vector2(placed.X, placed.Y + streetLine - bandLine);
             }
             var flatBuild = bounds is { } fb
