@@ -678,7 +678,7 @@ internal sealed partial class LotThumbnailGenerator
         if (logHouse >= 0)
             AppLog.Info($"Neighbor lots: place house {logHouse} center {center} size {neighborWidth} bands [" +
                 string.Join("; ", (allBands ?? Array.Empty<StreetBand>()).Select(x => $"{x.Outward} c{x.Center}")) +
-                $"] main {(neighborStreet is { } m ? $"{m.Outward} c{m.Center}" : "none")} nearest {firstNear} chosen {near} turns {turns} offset {offset}");
+                $"] main {(neighborStreet is { } m ? $"{m.Outward} c{m.Center}" : "none")} nearest {firstNear} chosen {near} turns {turns} offset {offset} elevation {elevation}");
         var buildRect = bounds is { } b ? TurnedRect(b.MinX, b.MinY, b.MaxX + 1, b.MaxY + 1) : lotRect;
         Vector2 min = buildRect.Min + offset;
         Vector2 max = buildRect.Max + offset;
@@ -859,9 +859,9 @@ internal sealed partial class LotThumbnailGenerator
         for (int i = 0; i < depths.Length; i++)
             depths[i] = depths[i] == 0f ? 1f : (depths[i] - near) / (far - near) * (254f / 255f);
 
-        AppLog.Info($"Neighbor lots: house {job.House} picture {width}x{height} at scale {scale:0.##}, " +
+        AppLog.Info($"Neighbor lots: house {job.House} picture {width}x{height} at scale {scale:0.##}, elevation {job.Elevation:0.#} depth shift {job.DepthShift:0.####}, " +
             $"{translucent * 100.0 / Math.Max(1, width * height):0.#}% half-transparent pixels");
-        if (Environment.GetEnvironmentVariable("SIMS_DUMP_NEIGHBOR_LOTS") == "1")
+        if (Environment.GetEnvironmentVariable("SIMS_DUMP_NEIGHBOR_LOTS") == "1" || DumpNeighborPictures)
             DumpNeighborPicture(job.House, quality, cropped, width, height);
         return new NeighborLotImage(job.House, width, height, scale, cropped, depthBytes, projectedX, projectedY, near, far, job.Ground)
         {
@@ -894,6 +894,9 @@ internal sealed partial class LotThumbnailGenerator
     }
 
     // Saves the last picture of each neighbor next to the game's logs, to check what was drawn.
+    // Diagnostics: every lot picture is also written to logs/neighbor-lots (house, elevation, depth shift logged).
+    internal static bool DumpNeighborPictures = true;
+
     private static void DumpNeighborPicture(int house, int quality, byte[] premultiplied, int width, int height)
     {
         byte[] copy = (byte[])premultiplied.Clone();
