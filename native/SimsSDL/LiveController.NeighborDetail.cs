@@ -60,7 +60,7 @@ internal sealed partial class LiveController
             {
                 if (picture.GetAwaiter().GetResult() is { } image)
                 {
-                    Renderer.ReplaceNeighborLot(image);
+                    Renderer.ReplaceNeighborLot(Renderer.Scene is { } liftScene ? LiftForOpenWorld(liftScene, [image])[0] : image);
                     state.Detailed[job.House] = scale;
                 }
             }
@@ -105,7 +105,7 @@ internal sealed partial class LiveController
             foreach (int house in state.Detailed.Keys.Where(h => !wanted.Contains(h)).ToList())
             {
                 if (usual.FirstOrDefault(i => i.House == house) is { } image)
-                    Renderer.ReplaceNeighborLot(image);
+                    Renderer.ReplaceNeighborLot(Renderer.Scene is { } liftScene ? LiftForOpenWorld(liftScene, [image])[0] : image);
                 state.Detailed.Remove(house);
             }
         }
