@@ -1083,7 +1083,8 @@ internal sealed partial class SimulationServer
                         if (t.ValueKind != JsonValueKind.Array || t.GetArrayLength() != 3) continue;
                         int sx = t[0].GetInt32(), sy = t[1].GetInt32(), sp = t[2].GetInt32();
                         if (sx < 1 || sy < 1 || sx >= gridSize - 1 || sy >= gridSize - 1 || sp is not (0 or (>= 9 and <= 12))) continue;
-                        if (!streetLotTiles.InsideLot(sx, sy) || streetLotTiles.Buildable(sx, sy, 1)) continue;
+                        // A lot's street and sidewalk count as off the lot; only the ground the player builds on is kept.
+                        if (streetLotTiles.InsideLot(sx, sy) && streetLotTiles.Buildable(sx, sy, 1)) continue;
                         ushort current = streetFloors[sx, sy];
                         if (current == sp) continue;
                         streetFloors[sx, sy] = (ushort)sp;
@@ -1096,6 +1097,7 @@ internal sealed partial class SimulationServer
                     streetFloorsFixed = true;
                     Export();
                 }
+                Console.Error.WriteLine($"SimsSimulation: street fix changed {streetChanged} tiles of house {house}.");
                 result = new { changed = streetChanged };
                 break;
             }
