@@ -7,7 +7,7 @@ namespace SimsEngine.Tests;
 
 public sealed class Wave11SimAnticsAndRoutingTests
 {
-    private static RoomMap OpenOutdoorRoomMap(int width = LotGeometry.LotDimension, int height = LotGeometry.LotDimension)
+    private static RoomMap OpenOutdoorRoomMap(int width = LotGrid.FileSize, int height = LotGrid.FileSize)
     {
         var floor = new ChunkBuilder().S16(0).S16(0).S32(width).S32(height).S32(1).U32(0)
             .Raw(new byte[width * height]);
