@@ -24,7 +24,7 @@ internal sealed partial class SimulationServer
     }
 
     private long neighborSceneRevision = 2_000_000;
-    private const int NeighborSceneEveryTicks = 0;
+    private const int NeighborSceneEveryTicks = 30;
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
@@ -117,6 +117,7 @@ internal sealed partial class SimulationServer
             Lot = setup.Lot,
             LotPath = path,
         };
+        ExportNeighborScene(neighborWorlds[target]);
         int residents = neighbor.Objects.Values.OfType<XPerson>().Count();
         NeighborLog($"lot {target}: opened beside the open lot at {offsetX},{offsetY} in {started.ElapsedMilliseconds} ms " +
             $"({neighbor.Objects.Count} objects, {residents} Sims)");

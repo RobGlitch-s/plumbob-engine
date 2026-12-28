@@ -16,127 +16,80 @@ internal sealed partial class LiveController
     private string? _neighborSyncRequest;
     private string? _neighborRefusedLogged;
 
-    // Live scenes of the open neighbors (Open World): the newest scene each one sent, read on a worker thread,
-    // with what places it (its still picture's offset and turn). They are added to every scene of the open lot.
-    private sealed record LiveNeighborScene(int House, LotScene Scene, string PixelRoot, Vector2 Offset, int Turns, float Elevation);
-    private static readonly object s_liveNeighborLock = new();
-    private static Dictionary<int, LiveNeighborScene> s_liveNeighborScenes = [];
+    // Live layer of the open neighbors (Open World): each scene a neighbor sends is read on a worker thread, then
+    // drawn by a renderer of its own straight into textures that take the place of that lot's picture.
+    private LotRenderer? _liveNeighborRenderer;
+    private readonly Dictionary<int, string> _pendingNeighborScenes = [];
+    private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
+    private int _liveNeighborLayers;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
-        if (evt.JsonInt("house") is not int house || evt.JsonString("scene") is not { } scenePath ||
-            _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images) ||
-            images.FirstOrDefault(i => i.House == house) is not { } still)
+        if (evt.JsonInt("house") is int house && evt.JsonString("scene") is { } scenePath)
+            _pendingNeighborScenes[house] = scenePath;
+    }
+
+    private void PumpLiveNeighborLayers()
+    {
+        if (Renderer.Scene is not { } scene || scene.LotWidth is not int lotWidth || scene.LotHeight is not int lotHeight ||
+            _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images))
             return;
-        // Merging into the open lot's scene is off: its animation frames count the scene's pieces, so added
-        // pieces break them. The neighbor needs a layer of its own in the renderer (next step).
-        _ = Task.Run(() =>
+
+        if (_liveNeighborJob is { } inFlight)
         {
+            if (!inFlight.Job.IsCompleted)
+                return;
+            _liveNeighborJob = null;
             try
             {
-                var (scene, root) = LotScene.LoadMetadataWithRoot(scenePath);
-                lock (s_liveNeighborLock)
-                {
-                    var next = new Dictionary<int, LiveNeighborScene>(s_liveNeighborScenes)
-                    {
-                        [house] = new LiveNeighborScene(house, scene, root, still.Offset, still.Turns, still.Elevation),
-                    };
-                    s_liveNeighborScenes = next;
-                }
+                if (inFlight.Job.GetAwaiter().GetResult() is { } job && _loadedNeighborHouses.Contains(inFlight.House))
+                    DrawLiveNeighborLayer(scene, job);
             }
             catch (Exception ex)
             {
-                AppLog.Warn($"Open World: live scene of lot {house} unreadable: {ex.Message}");
+                AppLog.Warn($"Open World: live layer of lot {inFlight.House} failed: {ex.Message}");
             }
-        });
-    }
+        }
 
-    private static void ForgetLiveNeighbor(int house)
-    {
-        lock (s_liveNeighborLock)
+        foreach (var (house, scenePath) in _pendingNeighborScenes.ToList())
         {
-            if (!s_liveNeighborScenes.ContainsKey(house)) return;
-            var next = new Dictionary<int, LiveNeighborScene>(s_liveNeighborScenes);
-            next.Remove(house);
-            s_liveNeighborScenes = next;
+            _pendingNeighborScenes.Remove(house);
+            if (!_loadedNeighborHouses.Contains(house) || images.FirstOrDefault(i => i.House == house) is not { } still)
+                continue;
+            int camera = (int)scene.Camera;
+            _liveNeighborJob = (house, Task.Run(() => LotThumbnailGenerator.LiveNeighborJob(still, scenePath, camera, lotWidth, lotHeight)));
+            return;
         }
     }
 
-    // Adds each open neighbor's scene to a scene of the open lot: its pictures, textures and meshes moved to where
-    // the neighbor stands (the same placement as its still picture) and their depth moved with them.
-    private static LotScene MergeNeighborScenes(LotScene main, string mainRoot)
+    private void DrawLiveNeighborLayer(LotScene scene, LotThumbnailGenerator.NeighborLotJob job)
     {
-        Dictionary<int, LiveNeighborScene> live;
-        lock (s_liveNeighborLock) live = s_liveNeighborScenes;
-        if (live.Count == 0 || main.OriginX is not float mainOriginX || main.OriginY is not float mainOriginY ||
-            main.LotWidth is not int lotWidth || main.LotHeight is not int lotHeight)
-            return main;
-
-        var textures = new List<LotScene.Texture>(main.Textures);
-        var sprites = new List<LotScene.Sprite>(main.Sprites);
-        var meshes = main.Meshes is { } mainMeshes ? new List<LotScene.Mesh>(mainMeshes) : new List<LotScene.Mesh>();
-        float lift = OpenWorldLift(main);
-        foreach (var neighbor in live.Values)
+        _liveNeighborRenderer ??= new LotRenderer(Renderer.GPU)
         {
-            var n = neighbor.Scene;
-            if (neighbor.Turns != 0 || n.OriginX is not float nOriginX || n.OriginY is not float nOriginY) continue;
-            var camera = main.Camera;
-            int nWidth = n.LotWidth ?? 64, nHeight = n.LotHeight ?? 64;
-            Vector2 delta = camera.CameraPoint(neighbor.Offset, new Vector2(lotWidth, lotHeight)) -
-                camera.CameraPoint(Vector2.Zero, new Vector2(nWidth, nHeight));
-            var move = new Vector2(nOriginX - mainOriginX + (delta.X - delta.Y) * 32f,
-                nOriginY - mainOriginY + (delta.X + delta.Y) * 16f + neighbor.Elevation + lift);
-            float depthMove = -(delta.X + delta.Y) * 0.003f;
-            int b = textures.Count;
-            foreach (var t in n.Textures)
-            {
-                string full = Path.Combine(neighbor.PixelRoot, t.File);
-                textures.Add(t with { File = Path.GetRelativePath(mainRoot, full) });
-            }
-            LotScene.ZoomImage? Z(LotScene.ZoomImage? image) =>
-                image is null ? null : image with { Texture = image.Texture + b, DepthTexture = image.DepthTexture + b };
-            foreach (var s in n.Sprites)
-            {
-                sprites.Add(s with
-                {
-                    Texture = s.Texture + b,
-                    DepthTexture = s.DepthTexture + b,
-                    X = s.X + move.X,
-                    Y = s.Y + move.Y,
-                    Depth = s.Depth + depthMove,
-                    DepthNear = s.DepthNear + depthMove,
-                    DepthFar = s.DepthFar + depthMove,
-                    Near = Z(s.Near),
-                    Far = Z(s.Far),
-                    FloorShadow = Z(s.FloorShadow),
-                    FloorShadowNear = Z(s.FloorShadowNear),
-                    FloorShadowFar = Z(s.FloorShadowFar),
-                    Room = null,
-                    ObjectID = null,
-                });
-            }
-            if (n.Meshes is { } nMeshes)
-            {
-                foreach (var m in nMeshes)
-                {
-                    meshes.Add(m with
-                    {
-                        Texture = m.Texture + b,
-                        NearTexture = m.NearTexture + b,
-                        FarTexture = m.FarTexture + b,
-                        FloorShadow = Z(m.FloorShadow),
-                        FloorShadowNear = Z(m.FloorShadowNear),
-                        FloorShadowFar = Z(m.FloorShadowFar),
-                        Depth = m.Depth + depthMove,
-                        Vertices = m.Vertices.Select(v => v with { X = v.X + move.X, Y = v.Y + move.Y }).ToList(),
-                        Room = null,
-                        ObjectID = 0,
-                        Floor = null,
-                    });
-                }
-            }
-        }
-        return main with { Textures = textures, Sprites = sprites, Meshes = meshes };
+            LightingEnabled = true,
+            AmbientEnabled = false,
+            ShadowsEnabled = false,
+            LiveMode = true,
+            SuppressControlPanelInset = true,
+            AntiAliasedSprites = true,
+            TerrainDetail = 0,
+        };
+        float viewScale = Renderer.NeighborViewScale > 0f ? Renderer.NeighborViewScale : 1f;
+        float scale = DetailScale(viewScale, job.SceneWidth, job.SceneHeight);
+        var origin = new Vector2(4f, 4f);
+        _liveNeighborRenderer.InstallPreparedThumbnailScene(job.PreparedScene, job.ScenePath);
+        int wantW = Math.Clamp((int)MathF.Ceiling(job.SceneWidth * scale) + 8, 16, 4096);
+        int wantH = Math.Clamp((int)MathF.Ceiling(job.SceneHeight * scale) + 8, 16, 4096);
+        _liveNeighborRenderer.RenderLotLayer(wantW, wantH, origin, scale, DetailZoom(scale), out var color, out var depth);
+        // The texture's top-left pixel in the open lot's projected space, and its raw scene depth moved by the
+        // neighbor's place (the sprite shader reads near + t * (far - near) * 255/254).
+        float projectedX = job.ProjectedOffset.X - origin.X / scale;
+        float projectedY = job.ProjectedOffset.Y - origin.Y / scale + OpenWorldLift(scene);
+        float near = -job.DepthShift;
+        float far = near + 254f / 255f;
+        Renderer.ReplaceNeighborLotTextures(job.House, color, depth, color.Width, color.Height, scale, projectedX, projectedY, near, far);
+        if (++_liveNeighborLayers % 20 == 1)
+            AppLog.Info($"Open World: live layer of lot {job.House} drawn {color.Width}x{color.Height} at scale {scale:0.##}");
     }
 
     // How far up the open lot is drawn on an Open World grid (see LiftForOpenWorld), in scene units.
@@ -154,6 +107,7 @@ internal sealed partial class LiveController
 
     private void UpdateNeighborLoading()
     {
+        PumpLiveNeighborLayers();
         long now = Environment.TickCount64;
         if (now - _neighborLoadCheckAt < NeighborLoadCheckMs || _neighborSyncRequest is not null)
             return;
@@ -247,7 +201,11 @@ internal sealed partial class LiveController
         AppLog.Info($"Open World: neighbor lots loaded for real: [{string.Join(", ", loaded.OrderBy(h => h))}]");
         // A lot that closed goes back to its still picture; an open one is drawn by the scene itself.
         foreach (int closed in _loadedNeighborHouses.Where(h => !loaded.Contains(h)).ToList())
-            ForgetLiveNeighbor(closed);
+        {
+            _pendingNeighborScenes.Remove(closed);
+            if (images.FirstOrDefault(i => i.House == closed) is { } still)
+                Renderer.ReplaceNeighborLot(LiftForOpenWorld(scene, [still])[0]);
+        }
         _loadedNeighborHouses.Clear();
         _loadedNeighborHouses.UnionWith(loaded);
         // The still picture stays until the neighbor is drawn by a layer of its own.

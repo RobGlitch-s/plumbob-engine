@@ -99,6 +99,69 @@ public sealed partial class LotRenderer
         Retire(old.Depth);
     }
 
+    // Open World: a neighbor open beside the active lot is drawn from its live scene by another renderer straight
+    // into new textures (RenderLotLayer); they take the place of that lot's picture, and the old ones are retired.
+    internal void ReplaceNeighborLotTextures(int house, GPUTexture color, GPUTexture depth, int width, int height, float scale,
+        float projectedX, float projectedY, float depthNear, float depthFar)
+    {
+        int index = _neighborLots.FindIndex(n => n.House == house);
+        if (index < 0)
+        {
+            Retire(color);
+            Retire(depth);
+            return;
+        }
+        var old = _neighborLots[index];
+        _neighborLots[index] = new NeighborLotSprite(house, color, depth, width, height, scale, projectedX, projectedY, depthNear, depthFar);
+        Retire(old.Color);
+        Retire(old.Depth);
+    }
+
+    // Renders the installed scene into new color and depth textures (no read back): the live layer of an open
+    // neighbor. Depth is the scene's own depth (0 near, 1 cleared).
+    internal unsafe void RenderLotLayer(int minWidth, int minHeight, Vector2 origin, float renderScale, LotZoom zoom,
+        out GPUTexture color, out GPUTexture depth)
+    {
+        int width = (minWidth + 255) & ~255;
+        int height = (minHeight + 255) & ~255;
+        color = GPU.MakeTexture(width, height, GPUContext.ColorFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        depth = GPU.MakeTexture(width, height, GPUContext.DepthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        var canvas = new Vector2(width, height);
+        nint command = SDL_AcquireGPUCommandBuffer(GPU.Device);
+        if (command == nint.Zero)
+            throw new SDLError("SDL_AcquireGPUCommandBuffer");
+        var colorInfo = new SDL_GPUColorTargetInfo
+        {
+            texture = color.Handle,
+            clear_color = new SDL_FColor { r = 0f, g = 0f, b = 0f, a = 0f },
+            load_op = SDL_GPU_LOADOP_CLEAR,
+            store_op = SDL_GPU_STOREOP_STORE,
+        };
+        var depthInfo = new SDL_GPUDepthStencilTargetInfo
+        {
+            texture = depth.Handle,
+            clear_depth = 1f,
+            load_op = SDL_GPU_LOADOP_CLEAR,
+            store_op = SDL_GPU_STOREOP_STORE,
+            stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+            stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+        };
+        nint pass = SDL_BeginGPURenderPass(command, &colorInfo, 1, &depthInfo);
+        if (pass == 0)
+            throw new SDLError("SDL_BeginGPURenderPass");
+        try
+        {
+            EncodeLot(pass, command, canvas, SDL_GPU_SAMPLECOUNT_1, originOverride: origin, scaleOverride: renderScale,
+                zoomOverride: zoom, skipRoofs: false);
+        }
+        finally
+        {
+            SDL_EndGPURenderPass(pass);
+        }
+        if (!SDL_SubmitGPUCommandBuffer(command))
+            throw new SDLError("SDL_SubmitGPUCommandBuffer");
+    }
+
     internal void ClearNeighborLots()
     {
         foreach (var neighbor in _neighborLots)
