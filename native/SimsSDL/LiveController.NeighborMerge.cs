@@ -171,12 +171,17 @@ internal sealed partial class LiveController
                 textures.Add(t with { File = folder.Length == 0 ? t.File : folder + "/" + t.File.Replace('\\', '/') });
             added += n.Textures.Count;
 
+            // A sprite's zoom images and shadows stand where the sprite does (they move with it); a mesh's
+            // shadows stand on their own, so they move by themselves.
             LotScene.ZoomImage? Image(LotScene.ZoomImage? image) => image is null ? null : image with
             {
                 Texture = image.Texture + b,
                 DepthTexture = image.DepthTexture + b,
-                X = image.X + move.X,
-                Y = image.Y + move.Y,
+            };
+            LotScene.ZoomImage? Placed(LotScene.ZoomImage? image) => Image(image) is not { } moved ? null : moved with
+            {
+                X = moved.X + move.X,
+                Y = moved.Y + move.Y,
             };
             foreach (var s in n.Sprites)
             {
@@ -216,9 +221,9 @@ internal sealed partial class LiveController
                         Texture = m.Texture + b,
                         NearTexture = m.NearTexture + b,
                         FarTexture = m.FarTexture + b,
-                        FloorShadow = Image(m.FloorShadow),
-                        FloorShadowNear = Image(m.FloorShadowNear),
-                        FloorShadowFar = Image(m.FloorShadowFar),
+                        FloorShadow = Placed(m.FloorShadow),
+                        FloorShadowNear = Placed(m.FloorShadowNear),
+                        FloorShadowFar = Placed(m.FloorShadowFar),
                         Depth = m.Depth + orderMove,
                         Vertices = vertices,
                         Room = null,
