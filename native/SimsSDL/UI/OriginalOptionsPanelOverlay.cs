@@ -2413,11 +2413,11 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => -1,
         13 => -1,
         14 => -1,
-        16 => -1,
         15 => -1,
         16 => -1,
         17 => -1,
         18 => -1,
+        19 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
@@ -2438,11 +2438,11 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => "Sharp Text",
         13 => "Fullscreen",
         14 => "Smooth Edges",
-        16 => "Weekend Holidays",
         15 => "Neighbor Lots",
         16 => "Free Camera",
         17 => "Open World",
         18 => "Fix Lot Streets",
+        19 => "Weekend Holidays",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
 
