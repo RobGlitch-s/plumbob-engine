@@ -461,7 +461,7 @@ public sealed class Wave12DaemonSaveAndUndoTests
     }
 
     [InstalledFact]
-    public void BuildModeObjects_BuyMoveSellUndoRedo_TerrainStrokeCoalescing_AndBuyModeClearsStack()
+    public void BuildModeObjects_BuyMoveSellUndoRedo_TerrainStrokeCoalescing_AndSharedBuyModeHistory()
     {
         var gameDir = LocateGameDirectory();
         if (gameDir is null ||
@@ -736,42 +736,57 @@ public sealed class Wave12DaemonSaveAndUndoTests
             Assert.True(uTerResp.GetProperty("result").GetProperty("applied").GetBoolean());
             Assert.Equal(budgetBeforeTerrain, uTerResp.GetProperty("result").GetProperty("budget").GetInt32());
 
-            var buyCandidates = reg.Entries
-                .Where(e => e.Definition[ObjdField.Disabled] == 0 &&
-                            e.Definition[ObjdField.RoomSort] != 0 &&
-                            e.Definition[ObjdField.BuildModeType] == 0 &&
-                            e.Definition[ObjdField.MasterId] == 0 &&
-                            ObjectCatalog.TryGetEntry(e, 1, out var cat) && cat is { Price: > 0 and <= 500 })
-                .OrderBy(e => e.Definition[ObjdField.Price])
-                .ToList();
-            Assert.NotEmpty(buyCandidates);
-            var buyPlaced = false;
-            foreach (var buyCandidate in buyCandidates)
+            JsonElement Edit(string op, object? args = null)
             {
-                if (!server.Handle(JsonSerializer.Serialize(new
-                {
-                    id = $"buyChair_{buyCandidate.Guid}",
-                    op = "buyObject",
-                    guid = buyCandidate.Guid,
-                    x = (wx + 3) * 16 + 8,
-                    y = (wy + 1) * 16 + 8,
-                    level = 1,
-                    direction = 1,
-                }))) continue;
-                var buyChairResp = ResponseFor(DrainEvents(outputStream, writer), $"buyChair_{buyCandidate.Guid}");
-                if (buyChairResp.GetProperty("ok").GetBoolean())
-                {
-                    buyPlaced = true;
-                    break;
-                }
+                var request = JsonSerializer.SerializeToNode(args ?? new { })!.AsObject();
+                request["id"] = op;
+                request["op"] = op;
+                Assert.True(server.Handle(request.ToJsonString()));
+                var response = ResponseFor(DrainEvents(outputStream, writer), op);
+                Assert.True(response.GetProperty("ok").GetBoolean(), response.ToString());
+                var result = response.GetProperty("result");
+                if (op is "undo" or "redo") Assert.True(result.GetProperty("applied").GetBoolean(), result.ToString());
+                return result;
             }
-            Assert.True(buyPlaced);
 
-            Assert.True(server.Handle("""{"id":"uCleared","op":"undo"}"""));
-            var uClearedResp = ResponseFor(DrainEvents(outputStream, writer), "uCleared");
-            Assert.False(uClearedResp.GetProperty("result").GetProperty("applied").GetBoolean());
-            Assert.False(uClearedResp.GetProperty("result").GetProperty("canUndo").GetBoolean());
-            Assert.False(uClearedResp.GetProperty("result").GetProperty("canRedo").GetBoolean());
+            const uint chairGuid = 0x25b82d98;
+            int x = (wx + 3) * 16 + 8, y = (wy + 1) * 16 + 8;
+            var expenses = world.SavedSimulationState!.BudgetDays[0].Values.ToArray();
+            var purchase = Edit("buyObject", new { guid = chairGuid, x, y, level = 1, direction = 1 });
+            var chairId = purchase.GetProperty("objectID").GetInt16();
+            var chair = world.ObjectById(chairId)!;
+            var paid = budget.ReadFamilyBudget();
+            Assert.True(paid < budgetBeforeTerrain);
+            Assert.False(Edit("moveObject", new { objectID = chairId, x = x - 16, y, level = 1, direction = 4 })
+                .GetProperty("canRedo").GetBoolean());
+            var moved = chair.Position;
+            chair[ObjectData.CurrentValue] = 40;
+            chair[ObjectData.RepairState] = 1;
+            var sale = Edit("sellObject", new { objectID = chairId });
+            Assert.Equal(20, sale.GetProperty("refund").GetInt32());
+            Assert.Null(world.ObjectById(chairId));
+
+            Assert.Equal(paid, Edit("undo").GetProperty("budget").GetInt32());
+            var restored = Assert.Single(world.WalkOrder, o => o.TypeRecord?.Key == chairGuid && o.Position == moved);
+            Assert.Equal(2, restored[ObjectData.Direction]);
+            Assert.Equal(40, restored[ObjectData.CurrentValue]);
+            Assert.Equal(20, world.ObjectSaleValue(restored));
+            Edit("undo");
+            Assert.Equal(new ObjectPosition(x, y, 1), restored.Position);
+            Assert.Equal(0, restored[ObjectData.Direction]);
+            var undoPurchase = Edit("undo");
+            Assert.True(undoPurchase.GetProperty("canUndo").GetBoolean());
+            Assert.True(undoPurchase.GetProperty("canRedo").GetBoolean());
+            Assert.Equal(budgetBeforeTerrain, budget.ReadFamilyBudget());
+            Assert.Equal(expenses, world.SavedSimulationState.BudgetDays[0].Values);
+            Assert.Null(world.ObjectById(restored.Id));
+
+            Edit("redo");
+            Edit("redo");
+            Assert.Contains(world.WalkOrder, o => o.TypeRecord?.Key == chairGuid && o.Position == moved);
+            Assert.False(Edit("redo").GetProperty("canRedo").GetBoolean());
+            Assert.DoesNotContain(world.WalkOrder, o => o.TypeRecord?.Key == chairGuid && o.Position == moved);
+            Assert.Equal(paid + 20, budget.ReadFamilyBudget());
         }
         finally
         {

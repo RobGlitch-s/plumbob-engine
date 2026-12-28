@@ -76,13 +76,26 @@ public sealed class FarArchive
             var offset = reader.U32();
             var nameLength = reader.U32();
             if (nameLength > (uint)reader.Remaining) throw reader.Error($"entry {index} name length {nameLength} runs past the manifest");
-            var name = ResourceReader.Latin1(reader.Bytes((int)nameLength));
+            var name = NormalizeEntryName(ResourceReader.Latin1(reader.Bytes((int)nameLength)));
             if (size != storedSize) throw reader.Error($"entry {name} has two different sizes ({size}, {storedSize})");
             if (offset > (ulong)fileLength || size > (ulong)fileLength - offset)
                 throw reader.Error($"entry {name} ({offset}+{size}) is outside the file");
             entries.Add(new Entry(name, (int)offset, (int)size));
         }
         return entries;
+    }
+
+    public static string NormalizeEntryName(string name)
+    {
+        // Some FAR tools stored the creator's Windows source path instead of the filename.
+        if (name.Length < 3 || !char.IsAsciiLetter(name[0]) || name[1] != ':' || name[2] is not ('\\' or '/'))
+            return name;
+
+        var parts = name[3..].Split(['\\', '/']);
+        foreach (var part in parts)
+            if (part is "" or "." or ".." || part.Contains(':') || part.Contains('\0'))
+                return name;
+        return parts[^1];
     }
 
     private static byte[] ReadExact(SafeFileHandle handle, long offset, int length)

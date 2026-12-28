@@ -19,6 +19,7 @@ public sealed partial class SeasonsPlugin
 
     private Weather WeatherAt(int day)
     {
+        if (!WeatherEnabled) return new(0, 0, 0, 0);
         if (weatherOverride is { } kind) return kind switch
         {
             "clear" => new(0, 0, 0, 0),
@@ -175,6 +176,7 @@ public sealed partial class SeasonsPlugin
 
     private float SnowPack(int day, float hour)
     {
+        if (!WeatherEnabled) return 0f;
         var currentTime = day * 24 + hour;
         if (weatherOverride is { } kind)
         {
@@ -210,6 +212,7 @@ public sealed partial class SeasonsPlugin
     // Interpolates smoothly from zero at midsummer to one at midwinter to modulate daylight duration.
     private float Winterness(float dayTime)
     {
+        if (!SeasonsEnabled && !FollowingExternal) return 0f;
         var year = 4f * DaysPerSeason;
         return (1 - MathF.Cos(2 * MathF.PI * (dayTime - DaysPerSeason / 2f) / year)) / 2;
     }

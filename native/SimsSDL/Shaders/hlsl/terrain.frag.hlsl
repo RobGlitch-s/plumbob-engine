@@ -1,11 +1,12 @@
-static float2 inDetail;
+static float gl_FragDepth;
+static float4 inDetail;
 static float2 inCoordinate;
-static float inGrass;
-static float4 inLight;
 static float4 inDark;
+static float4 inColor;
+static float4 inLight;
+static float inGrass;
 static float4 color;
 static float4 inTint;
-static float4 inColor;
 
 struct SPIRV_Cross_Input
 {
@@ -15,12 +16,13 @@ struct SPIRV_Cross_Input
     float4 inDark : TEXCOORD3;
     float4 inTint : TEXCOORD4;
     float inGrass : TEXCOORD5;
-    nointerpolation float2 inDetail : TEXCOORD6;
+    nointerpolation float4 inDetail : TEXCOORD6;
 };
 
 struct SPIRV_Cross_Output
 {
     float4 color : SV_Target0;
+    float gl_FragDepth : SV_Depth;
 };
 
 uint hash(int2 _point, uint salt)
@@ -46,60 +48,74 @@ void frag_main()
     float2 artCoord = (inCoordinate * float(1 << zoom)) * 0.25f;
     int2 pixel = int2(floor(artCoord));
     float2 fw = fwidth(artCoord);
-    float ditherWeight = 1.0f - smoothstep(0.949999988079071044921875f, 1.85000002384185791015625f, max(fw.x, fw.y));
-    int column = pixel.x & 3;
-    float _144;
-    if ((pixel.y & 1) == 0)
+    gl_FragDepth = 1.0f;
+    float depthSlope = clamp(ddy(inDark.w) / ddy(inCoordinate.y), -0.0005000000237487256526947021484375f, 0.0f);
+    float2 edgeRate = max((-ddy(inColor.xy)) / ddy(inCoordinate.y).xx, 9.9999997473787516355514526367188e-06f.xx);
+    float2 edge = inColor.xy / edgeRate;
+    float _165;
+    if (inLight.w < 0.0f)
     {
-        float _149;
-        if (column == 1)
-        {
-            _149 = -8.0f;
-        }
-        else
-        {
-            _149 = (column == 3) ? (-6.0f) : 0.0f;
-        }
-        _144 = _149;
+        _165 = min(edge.x, edge.y);
     }
     else
     {
-        float _163;
+        _165 = 0.0f;
+    }
+    float lawnDistance = _165;
+    float ditherWeight = 1.0f - smoothstep(0.949999988079071044921875f, 1.85000002384185791015625f, max(fw.x, fw.y));
+    int column = pixel.x & 3;
+    float _195;
+    if ((pixel.y & 1) == 0)
+    {
+        float _200;
+        if (column == 1)
+        {
+            _200 = -8.0f;
+        }
+        else
+        {
+            _200 = (column == 3) ? (-6.0f) : 0.0f;
+        }
+        _195 = _200;
+    }
+    else
+    {
+        float _213;
         if (column == 0)
         {
-            _163 = -6.0f;
+            _213 = -6.0f;
         }
         else
         {
-            _163 = (column == 2) ? (-8.0f) : 0.0f;
+            _213 = (column == 2) ? (-8.0f) : 0.0f;
         }
-        _144 = _163;
+        _195 = _213;
     }
-    float shade = _144 * ditherWeight;
+    float shade = _195 * ditherWeight;
     if (detail > 0)
     {
-        float value = floor((inGrass * 255.0f) + 0.5f) - 128.0f;
+        float value = 127.0f - floor((inGrass * 255.0f) + 0.5f);
         float low = (detail == 1) ? 300.0f : 500.0f;
         float high = (detail == 1) ? 800.0f : 1200.0f;
-        float _204;
+        float _254;
         if (value >= 85.0f)
         {
-            _204 = high;
+            _254 = high;
         }
         else
         {
-            float _212;
+            float _262;
             if (value <= (-73.0f))
             {
-                _212 = low;
+                _262 = low;
             }
             else
             {
-                _212 = floor(low + (((high - low) * (value + 73.0f)) / 158.0f));
+                _262 = floor(low + (((high - low) * (value + 73.0f)) / 158.0f));
             }
-            _204 = _212;
+            _254 = _262;
         }
-        float count = _204;
+        float count = _254;
         if (zoom == 1)
         {
             count = floor(count / 4.0f);
@@ -107,9 +123,10 @@ void frag_main()
         float tile = float(16 << zoom);
         float coverage = 1.0f - exp((-count) / ((tile * tile) * 0.25f));
         int tallest = (zoom == 3) ? 4 : 1;
-        int _295;
-        float _332;
-        for (int below = 0; below < tallest; below++)
+        int _310 = tallest - 1;
+        int _346;
+        float _383;
+        for (int below = _310; below >= 0; below--)
         {
             int2 start = pixel + int2(0, below);
             int2 param = start;
@@ -123,13 +140,13 @@ void frag_main()
             uint random = hash(param_2, param_3);
             if (tallest > 1)
             {
-                _295 = tallest - int(random % uint(tallest / 2));
+                _346 = tallest - int(random % uint(tallest / 2));
             }
             else
             {
-                _295 = tallest;
+                _346 = tallest;
             }
-            int height = _295;
+            int height = _346;
             if (value <= (-73.0f))
             {
                 height = max(1, (height - 1));
@@ -141,13 +158,24 @@ void frag_main()
             uint spread = (random >> uint(8)) % 31u;
             if (((random >> uint(16)) & 1u) == 1u)
             {
-                _332 = 30.0f - float(spread);
+                _383 = 30.0f - float(spread);
             }
             else
             {
-                _332 = 30.0f + float(spread);
+                _383 = 30.0f + float(spread);
             }
-            shade = _332;
+            shade = _383;
+            if ((zoom == 3) && (value > (-73.0f)))
+            {
+                shade = clamp((shade + 12.0f) - ((20.0f * float(below)) / float(height - 1)), 0.0f, 60.0f);
+                float rise = (float(below) + 0.5f) * 0.5f;
+                float rootDistance = (float(start.y + 1) - artCoord.y) * 0.5f;
+                if ((inDark.w < 0.999000012874603271484375f) && (rootDistance >= lawnDistance))
+                {
+                    float bladeDepth = inDark.w + (rise * (depthSlope - 6.1237245972733944654464721679688e-05f));
+                    gl_FragDepth = lerp(inDetail.z, inDetail.w, clamp(bladeDepth, 0.0f, 1.0f));
+                }
+            }
             break;
         }
     }
@@ -160,13 +188,14 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
 {
     inDetail = stage_input.inDetail;
     inCoordinate = stage_input.inCoordinate;
-    inGrass = stage_input.inGrass;
-    inLight = stage_input.inLight;
     inDark = stage_input.inDark;
-    inTint = stage_input.inTint;
     inColor = stage_input.inColor;
+    inLight = stage_input.inLight;
+    inGrass = stage_input.inGrass;
+    inTint = stage_input.inTint;
     frag_main();
     SPIRV_Cross_Output stage_output;
+    stage_output.gl_FragDepth = gl_FragDepth;
     stage_output.color = color;
     return stage_output;
 }

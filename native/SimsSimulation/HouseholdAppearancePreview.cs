@@ -35,13 +35,20 @@ internal static class HouseholdAppearancePreview
         internal sealed record MeshEntry(int Texture, int ObjectID, float Depth, PreviewVertex[] Vertices, int Layer);
     }
 
-    internal static XPerson CreatePreviewPerson(string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, PluginCreationAge? extraAge = null)
+    internal static XPerson CreatePreviewPerson(string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, AgeCreation? ages = null)
     {
-        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, skin, extraAge);
+        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, skin, ages);
         var body = catalog.Bodies.SingleOrDefault(choice => string.Equals(choice.Id, bodyChoice, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException("Selected clothing is not available for this Sim's gender, age and skin");
         var head = catalog.Heads.SingleOrDefault(choice => string.Equals(choice.Id, headChoice, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException("Selected head is not available for this Sim's gender, age and skin");
+
+        AvatarSceneGeometry.YouthOutfit? toddlerOutfit = null;
+        if (age == "toddler")
+        {
+            toddlerOutfit = ages!.Outfit(body.Texture);
+            body = HouseholdAppearance.Catalog(game, registry, gender, "child", skin).Bodies[0];
+        }
 
         var headPipe = head.Id.IndexOf('|');
         var headItem = headPipe >= 0 ? head.Id[..headPipe] : head.Id;
@@ -51,7 +58,7 @@ internal static class HouseholdAppearancePreview
         var bodyItem = bodyPipe >= 0 ? body.Id[..bodyPipe] : body.Id;
         var bodyTexture = body.Texture;
 
-        var child = age == "child";
+        var child = age is "child" or "toddler";
         var code = child ? 'u' : gender.Length > 0 && (gender[0] == 'm' || gender[0] == 'M') ? 'm' : 'f';
         var handTexture = "huao" + skin;
 
@@ -72,13 +79,17 @@ internal static class HouseholdAppearancePreview
         };
         person[PersonData.PersonAge] = (short)(child ? 9 : 27);
         person[ObjectData.Direction] = 3;
+        if (toddlerOutfit != null)
+        {
+            AvatarSceneGeometry.DressYouth(person, YouthStage.Toddler, toddlerOutfit);
+            person.LooksUp = true;
+        }
         return person;
     }
 
-    internal static object Export(string session, string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, bool portrait = false, PluginCreationAge? extraAge = null)
+    internal static object Export(string session, string game, ObjectRegistry registry, string gender, string age, string skin, string headChoice, string bodyChoice, bool portrait = false, AgeCreation? ages = null)
     {
-        var person = CreatePreviewPerson(game, registry, gender, age, skin, headChoice, bodyChoice, extraAge);
-        var child = age == "child";
+        var person = CreatePreviewPerson(game, registry, gender, age, skin, headChoice, bodyChoice, ages);
         var geometry = AvatarSceneGeometry.For(game, registry);
         if (portrait)
         {
@@ -89,10 +100,12 @@ internal static class HouseholdAppearancePreview
         if (nativeParts.Count == 0 || nativeParts.Sum(part => part.Vertices.Length) > 250_000)
             throw new InvalidDataException("The selected Sim appearance produced invalid preview geometry");
 
-        return Write(session, nativeParts, child);
+        return Write(session, nativeParts, age switch { "toddler" => ToddlerHeight, "child" => ChildHeight, _ => AdultHeight });
     }
 
-    internal static object Write(string session, IReadOnlyList<AvatarSceneGeometry.Part> parts, bool child = false)
+    private const float ToddlerHeight = .54f, ChildHeight = .72f, AdultHeight = .94f;
+
+    internal static object Write(string session, IReadOnlyList<AvatarSceneGeometry.Part> parts, float maxHeight = AdultHeight)
     {
         var minX = parts.SelectMany(part => part.Vertices).Min(vertex => vertex.X);
         var maxX = parts.SelectMany(part => part.Vertices).Max(vertex => vertex.X);
@@ -102,7 +115,6 @@ internal static class HouseholdAppearancePreview
         var rangeY = maxY - minY;
         if (!float.IsFinite(rangeX) || !float.IsFinite(rangeY) || rangeX <= 0 || rangeY <= 0)
             throw new InvalidDataException("The selected Sim appearance has invalid preview bounds");
-        var maxHeight = child ? 0.72f : 0.94f;
         var scale = MathF.Min(0.88f / rangeX, maxHeight / rangeY);
         var centerX = (minX + maxX) / 2;
         var minV = float.PositiveInfinity;

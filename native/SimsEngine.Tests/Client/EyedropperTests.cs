@@ -19,6 +19,36 @@ public sealed class EyedropperTests
         Assert.Equal(2, Offset(new(999, null)));
     }
 
+    [Fact]
+    public void FloorBrushSelectionPicksAndPreviewsOnlyVisibleStairTreads()
+    {
+        static LotScene.MeshVertex At(int x, int y, float u, float v) => new(x, y, 0.4f, u, v, 0, 1, 0);
+        var steps = new LotScene.Mesh(0, 0, 1, [At(1, 2, 0.5f, 0), At(11, 2, 1, 0.5f), At(1, 8, 0, 0.5f)], layer: 0, unlit: true)
+        {
+            Raised = true, Treads = new(4, 5, 0, 731),
+        };
+        var next = steps with { Treads = new(4, 6, 0, 0), Vertices = steps.Vertices.Select(v => v with { X = v.X + 12 }).ToArray() };
+        var scene = new LotScene
+        {
+            SchemaVersion = 1, House = 1, Width = 32, Height = 32, Limitations = [],
+            Textures = [new("solid", 1, 1, "rgba")], Sprites = [],
+            Meshes = [steps, next, steps with { Treads = new(4, 7, 1, 731, 2.6f), Vertices = steps.Vertices.Select(v => v with { Y = v.Y + 12 }).ToArray() }],
+        };
+        var picker = new ScenePicker(scene, new byte[][] { [0, 0, 0, 255] });
+        Assert.Equal(new GroundTile(4, 5), picker.StepsAt(new(3, 3), LotZoom.Near));
+        Assert.Equal<ushort?>(731, picker.Hit(new(3, 3), LotZoom.Near)?.Floor);
+        Assert.Equal(new GroundTile(4, 6), picker.StepsAt(new(15, 3), LotZoom.Far));
+        Assert.Null(picker.StepsAt(new(10, 7), LotZoom.Near));
+        var wallpaper = picker.Hit(new(3, 15), LotZoom.Near);
+        Assert.Equal<ushort?>(731, wallpaper?.Wall);
+        Assert.Null(wallpaper?.Floor);
+        var selection = FloorBrushSelection.Create(FloorBrushRectangle.Create(4, 5, 4, 5)!, 0, roomFill: true, treads: true)!;
+        var preview = selection.TexturedGeometry(scene);
+        Assert.Equal(6, preview.Count);
+        Assert.Equal((1f, 2f, new Vector2(0.5f, 0)), (preview[0].Vertex.X, preview[0].Vertex.Y, preview[0].UV));
+        Assert.Equal(13f, preview[3].Vertex.X);
+    }
+
     [Theory]
     [InlineData(LotZoom.Far)]
     [InlineData(LotZoom.Medium)]

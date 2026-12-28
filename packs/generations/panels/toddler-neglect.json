@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "toddler-neglect",
+  "title": "SimCity Social Services",
+  "titleBinding": "title",
+  "frame": { "x": 210, "y": 190, "width": 380, "height": 200 },
+  "centerShown": true,
+  "elements": [
+    { "id": "text", "kind": "label", "frame": { "x": 26, "y": 44, "width": 328, "height": 104 }, "binding": "text" }
+  ]
+}

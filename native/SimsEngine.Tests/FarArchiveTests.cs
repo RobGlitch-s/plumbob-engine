@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using SimsEngine.Formats;
+using SimsSDL.Core;
 
 namespace SimsEngine.Tests;
 
@@ -72,6 +73,47 @@ public class FarArchiveTests
         var archive = new FarArchive(Archive(("Outdoors\\sim_amb.fsc", [9])), "test.far");
         Assert.Equal("Outdoors\\sim_amb.fsc", archive.Find("outdoors/sim_amb.FSC")?.Name);
         Assert.Null(archive.Find("missing.fsc"));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\Creator\Desktop\Sitters\dd_npc_sitters.iff")]
+    [InlineData("d:/My Downloads/Sitters/dd_npc_sitters.iff")]
+    public void WindowsSourcePathsAreIndexedByFilenameOnly(string source)
+    {
+        var bytes = Archive((source, [7, 8]), (@"Nested\Other.iff", [9]));
+        var engine = new FarArchive(bytes, "sitters.far");
+        var client = new FARArchive(bytes);
+        const string file = "dd_npc_sitters.iff";
+        Assert.Equal(file, client.Entries[file].Name);
+        Assert.Equal(file, engine.Find(file)?.Name);
+        Assert.Equal([7, 8], client.Read(file));
+        Assert.Equal([9], client.Read("nested/other.iff"));
+        Assert.Throws<ContentError>(() => client.Read(source));
+        Assert.Null(engine.Find(source));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Mods\..\Other.iff")]
+    [InlineData(@"C:\Mods\.\Other.iff")]
+    [InlineData(@"C:\Mods\\Other.iff")]
+    [InlineData(@"C:\Mods\")]
+    [InlineData(@"C:\Mods\Other.iff:stream")]
+    [InlineData("C:/Bad\0Name/Other.iff")]
+    [InlineData(@"C:Other.iff")]
+    [InlineData(@"\\host\share\Other.iff")]
+    [InlineData("/tmp/Other.iff")]
+    [InlineData("../Other.iff")]
+    public void InvalidManifestPathsAreStillRejected(string name)
+    {
+        Assert.Throws<ContentError>(() => new FARArchive(Archive((name, [1]))));
+    }
+
+    [Fact]
+    public void WindowsSourcePathCannotShadowAnExistingEntry()
+    {
+        var bytes = Archive(("Other.iff", [1]), (@"C:\Mods\OTHER.iff", [2]));
+        var error = Assert.Throws<ContentError>(() => new FARArchive(bytes));
+        Assert.Contains("Duplicate FAR entry", error.Message);
     }
 
     [Fact]

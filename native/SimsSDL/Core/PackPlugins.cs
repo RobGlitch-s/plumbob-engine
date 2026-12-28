@@ -112,7 +112,8 @@ public sealed record PackOptionsItemDeclaration(
     [property: JsonPropertyName("choices"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PackOptionsChoiceDeclaration>? Choices = null,
     [property: JsonPropertyName("popupTitle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PopupTitle = null,
     [property: JsonPropertyName("popupBody"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PopupBody = null,
-    [property: JsonPropertyName("popupAsset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PopupAsset = null);
+    [property: JsonPropertyName("popupAsset"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PopupAsset = null,
+    [property: JsonPropertyName("enablesLighting"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool EnablesLighting = false);
 
 public sealed record PackOptionsPageDeclaration(
     [property: JsonRequired, JsonPropertyName("category")] string Category,

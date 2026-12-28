@@ -918,6 +918,20 @@ public sealed partial class SimulationWorld
 
     public Func<XPerson, float>? NeedsDecayRate { get; set; }
 
+    private const float ToddlerFloor = -97, SoggyDiaper = -80;
+
+    private static void HoldToddlerNeeds(XPerson toddler)
+    {
+        Hold(Motive.Hunger);
+        if (toddler.PottyLessons < 3) Hold(Motive.Bladder);
+
+        void Hold(Motive need)
+        {
+            if (toddler.Motives[(int)need] < ToddlerFloor)
+                toddler.Motives[(int)need] = toddler.SavedPersonValues7CC[(int)need] = ToddlerFloor;
+        }
+    }
+
     private void ApplyPersonPostUpdate(XPerson person, int tickCounter)
     {
         if (unchecked(person.MotiveDecayLastTickCounter + 60) <= tickCounter)
@@ -925,8 +939,11 @@ public sealed partial class SimulationWorld
             person.MotiveDecayLastTickCounter = tickCounter;
             if (MotivesEnabled && person[PersonData.MotivesStatic] == 0 && person[ObjectData.Hidden] == 0)
                 PersonMotiveDecayTuning?.Apply(person, Clock.Hour, NeedsDecayRate?.Invoke(person) ?? 1f);
+            if (person.Youth == YouthStage.Toddler && person.PottyLessons < 3 && person[Motive.Bladder] < SoggyDiaper)
+                ToddlerCarry.Add(person, Motive.Hygiene, -1);
         }
         if (MotivesEnabled) UpdatePersonRoomMotive(person);
+        if (person.Youth == YouthStage.Toddler) HoldToddlerNeeds(person);
         person[PersonData.TickCounter] = unchecked((short)(person[PersonData.TickCounter] + 1));
         if (MotivesEnabled) person.ApplyMotiveChanges();
         ProcessPersonMoneyOverhead(person);

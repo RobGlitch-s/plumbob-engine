@@ -50,6 +50,7 @@ internal sealed class HitAudioRuntime : IDisposable
         public float Pan { get; set; }
         public float PitchScale { get; set; } = 1.0f;
         public float SourceRateScale { get; init; } = 1.0f;
+        public float YouthPitch { get; init; } = 1f;
         public float HitPitchScale { get; set; } = 1.0f;
         public ushort AmbienceGroupId { get; init; }
         public bool PausedBySimulation { get; set; }
@@ -134,7 +135,7 @@ internal sealed class HitAudioRuntime : IDisposable
         if (activeVoices.Count >= MaxVoices)
         {
             var victim = activeVoices.Values
-                .OrderBy(v => v.Group.Equals("MUSIC", StringComparison.OrdinalIgnoreCase) && v.OwnerId <= 0 ? 2 :
+                .OrderBy(v => v.IsPlaylist || v.Group.Equals("MUSIC", StringComparison.OrdinalIgnoreCase) && v.OwnerId <= 0 ? 2 :
                               (v.IsLoop || v.Name.StartsWith("ui_", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
                 .ThenBy(v => v.StartTime)
                 .FirstOrDefault();
@@ -289,7 +290,8 @@ internal sealed class HitAudioRuntime : IDisposable
         }
     }
 
-    private readonly Dictionary<short, (string LastEvent, int LastVariation, DateTime LastTime)> speakerVoiceHistory = new();
+    internal TimeProvider VoiceClock { get; init; } = TimeProvider.System;
+    private readonly Dictionary<short, (string Event, int Variation, long Timestamp)> mockVoiceHistory = new();
     private readonly Dictionary<short, char> speakerDemographics = new();
 
     public void SetSpeakerDemographic(short speakerId, char voiceCode)
@@ -412,13 +414,7 @@ internal sealed class HitAudioRuntime : IDisposable
                 }
 
                 if (StartHitTrackLocked(hotTrack, name, ownerID, trackOwner, trackPositional && pan, trackPositional && zoom, voiceTypeOverride, fromSimulation: true))
-                {
-                    if (isVox)
-                    {
-                        speakerVoiceHistory[ownerID] = (name, 1, now);
-                    }
                     return true;
-                }
                 if (isVox) return false;
             }
 
@@ -426,23 +422,18 @@ internal sealed class HitAudioRuntime : IDisposable
             if (isVox)
             {
                 var voiceCode = voiceTypeOverride ?? speakerDemographics.GetValueOrDefault(ownerID, 'm');
-                int? variation = soundBank.IsMock ? 1 : null;
-
-                if (speakerVoiceHistory.TryGetValue(ownerID, out var history))
+                if (soundBank.IsMock)
                 {
-                    if (history.LastEvent.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                        (now - history.LastTime).TotalSeconds < 3.0)
-                    {
-                        if (soundBank.IsMock)
-                            variation = history.LastVariation == 1 ? 2 : 1;
-                    }
+                    var timestamp = VoiceClock.GetTimestamp();
+                    var repeat = mockVoiceHistory.TryGetValue(ownerID, out var previous) &&
+                        previous.Event.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                        VoiceClock.GetElapsedTime(previous.Timestamp, timestamp) < TimeSpan.FromSeconds(3);
+                    var variation = repeat && previous.Variation == 1 ? 2 : 1;
+                    res = soundBank.ResolveVoice(name, voiceCode, variation);
+                    if (res is not null) mockVoiceHistory[ownerID] = (name, variation, timestamp);
                 }
-
-                res = soundBank.ResolveVoice(name, voiceCode, variation);
-                if (res != null)
-                {
-                    speakerVoiceHistory[ownerID] = (name, variation ?? 1, now);
-                }
+                else
+                    res = soundBank.ResolveVoice(name, voiceCode);
             }
             else
             {
@@ -1015,7 +1006,7 @@ internal sealed class HitAudioRuntime : IDisposable
                         StopVoice(vid, killHitThread: !stationVoice.ManagedByHitVm);
                         if (stationVoice.ManagedByHitVm && hitVm != null)
                         {
-                            hitVm.OnVoiceEnded(vid);
+                            hitVm.OnVoiceEnded(vid, skipRequested: true);
                             var ctx = pendingThreadContext.TryGetValue(stationVoice.HitThreadId, out var saved)
                                 ? saved
                                 : (stationVoice.OwnerId, stationVoice.Spatial, stationVoice.Zoom, stationVoice.FromSimulation);
@@ -1143,7 +1134,7 @@ internal sealed class HitAudioRuntime : IDisposable
                         res.Group,
                         res.Duration,
                         res.IsLoop,
-                        isPlaylist: false,
+                        isPlaylist: soundBank.GetEventMapping(start.EventName)?.Action == HitEventAction.TurnOnTv,
                         effectiveOwner,
                         isPositional && ctx.Spatial,
                         isPositional && ctx.Zoom,
@@ -1170,7 +1161,7 @@ internal sealed class HitAudioRuntime : IDisposable
                         voice.BaseScale = Math.Clamp(upd.Gain, 0f, 1f);
                         voice.Pan = Math.Clamp(upd.Pan, -1f, 1f);
                         voice.HitPitchScale = upd.PitchScale;
-                        voice.PitchScale = Math.Clamp(HitPlaybackPitch(upd.PitchScale, voice.SourceRateScale), 0.0625f, 4f);
+                        voice.PitchScale = Math.Clamp(HitPlaybackPitch(upd.PitchScale, voice.SourceRateScale) * voice.YouthPitch, 0.0625f, 4f);
                         voice.Volume = Math.Clamp(volumes.GetValueOrDefault(voice.Group, 0.8f) * voice.BaseScale, 0f, 1f);
                         EmitVoiceUpdateLocked(voice);
                     }
@@ -1205,7 +1196,7 @@ internal sealed class HitAudioRuntime : IDisposable
                                 res.Group,
                                 res.Duration,
                                 res.IsLoop,
-                                isPlaylist: false,
+                                isPlaylist: oldVoice.IsPlaylist,
                                 ctx.OwnerId,
                                 ctx.Spatial,
                                 ctx.Zoom,
@@ -1283,9 +1274,19 @@ internal sealed class HitAudioRuntime : IDisposable
         var pauseForSimulation = musicModeActive && group.Equals("AMBIENCE", StringComparison.OrdinalIgnoreCase) ||
             simulationPaused &&
             ShouldPauseForSimulation(name, group, isModeMusic, owner, sourceOwner, fromSimulation);
+        var youthPitch = fromSimulation && group == "VOX" && !isLoop && !isPlaylist && owner > 0 &&
+            sourceOwner is > 0 and <= short.MaxValue &&
+            lastWorld?.ObjectById((short)sourceOwner) is XPerson { Youth: not YouthStage.Child } youth &&
+            PersonAgeCategory.IsChild(youth) && soundBank.IsDemographicVoxEvent(name)
+                ? youth.Youth == YouthStage.Toddler ? 1.105f : .905f
+                : 1f;
+        if (fromSimulation && name.StartsWith("vox_baby_", StringComparison.Ordinal) && sourceOwner is > 0 and <= short.MaxValue &&
+            lastWorld?.ObjectById((short)sourceOwner) is XPerson { Youth: YouthStage.Toddler })
+            youthPitch = .93f + Random.Shared.NextSingle() * .15f;
         var voice = new VoiceInstance
         {
             VoiceId = id,
+            YouthPitch = youthPitch,
             Name = name,
             File = file,
             Group = group,
@@ -1303,7 +1304,7 @@ internal sealed class HitAudioRuntime : IDisposable
             Volume = Math.Clamp(master * effectiveBaseScale, 0f, 1f),
             BaseScale = effectiveBaseScale,
             Pan = Math.Clamp(pan, -1f, 1f),
-            PitchScale = Math.Clamp(pitchScale, 0.0625f, 4f),
+            PitchScale = Math.Clamp(pitchScale * youthPitch, 0.0625f, 4f),
             SourceRateScale = sourceRateScale,
             HitPitchScale = hitPitchScale,
             PausedBySimulation = pauseForSimulation,
@@ -1337,6 +1338,7 @@ internal sealed class HitAudioRuntime : IDisposable
         {
             type = "audio",
             command = "play",
+            cue = name,
             voice = id,
             file = voice.File,
             duration = voice.Duration,
@@ -1369,6 +1371,7 @@ internal sealed class HitAudioRuntime : IDisposable
             type = "audio",
             command = "update",
             voice = voice.VoiceId,
+            cue = voice.Name,
             file = voice.File,
             duration = voice.Duration,
             group = voice.Group,

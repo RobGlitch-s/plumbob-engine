@@ -173,14 +173,7 @@ public sealed partial class LotRenderer
             float widthSpan = key == 0 && _previewTurntableActive && preview.MaxTurntableSpan > 0f
                 ? preview.MaxTurntableSpan
                 : (float)preview.Bounds.Width;
-            float height = rect.W;
-            if (key == 0 && _previewTurntableActive && preview.PreviewScale > 0f)
-            {
-                const float standardHeight = 220f / 255f;
-                const float standardScale = 0.94f / 80f;
-                height *= Math.Clamp(standardHeight * standardScale / preview.PreviewScale, standardHeight, 1f);
-            }
-            float scale = MathF.Min(rect.Z / MathF.Max(widthSpan, 0.001f), height);
+            float scale = MathF.Min(rect.Z / MathF.Max(widthSpan, 0.001f), rect.W);
             drawRect = new Vector4(rect.X + rect.Z * 0.5f - scale * 0.5f, rect.Y + rect.W - scale, scale, scale);
             if (key == 0 && _previewTurntableActive)
             {
@@ -835,6 +828,7 @@ public sealed partial class LotRenderer
             return true;
         }
 
+        bool bladeDepth = !skipTerrainAndRoads && !scene.ViewingBasement && TerrainDetail > 0 && zoom >= LotZoom.Near;
         void DrawGround()
         {
         if (!shadowDepthOnly && !skipTerrainAndRoads)
@@ -854,7 +848,7 @@ public sealed partial class LotRenderer
                     Tint = scene.ViewingBasement && t == 0 ? outsideTint * new Vector4(0.5f, 0.3f, 0.45f, 1f) : outsideTint,
                     UvRect = new Vector4(TerrainDetail, (float)zoom, 0f, 0f),
                 };
-                Bind(GPUContext.Program.Terrain, GPUContext.DepthMode.Flat);
+                Bind(GPUContext.Program.Terrain, bladeDepth && tBuf == _terrainBuffer ? GPUContext.DepthMode.Mesh : GPUContext.DepthMode.Flat);
                 if (BindVertices(tBuf))
                 {
                     Push(in transform);
@@ -1032,7 +1026,9 @@ public sealed partial class LotRenderer
             {
                 return;
             }
-            GPUTexture colorTex = colorList[texture];
+            bool finishPreview = !useWallPaint && sprite.ObjectID is { } target && _finishParts.Contains(target)
+                && _finishTextures.ContainsKey(texture);
+            GPUTexture colorTex = finishPreview ? _finishTextures[texture] : colorList[texture];
             if (colorTex.Format == SDL_GPU_TEXTUREFORMAT_R8_UNORM)
             {
                 return;
@@ -1074,7 +1070,7 @@ public sealed partial class LotRenderer
                 };
                 if (passMode == SpritePassMode.EdgeFringe)
                 {
-                    if (depthMode == GPUContext.DepthMode.MeshEdge &&
+                    if (!finishPreview && depthMode == GPUContext.DepthMode.MeshEdge &&
                         QueueAtlasSprite(colorTex, depthTex, screenRect, sprite.Flip, spriteTint, depthInterval, GPUContext.DepthMode.Mesh, fringe: true))
                     {
                         return;
@@ -1083,7 +1079,7 @@ public sealed partial class LotRenderer
                     DrawDepthSprite(GPUContext.DepthMode.Mesh, depthInterval);
                     DrawDepthSprite(depthMode, depthInterval with { Z = 1.985f });
                 }
-                else if (!QueueAtlasSprite(colorTex, depthTex, screenRect, sprite.Flip, spriteTint, depthInterval, depthMode, fringe: false))
+                else if (finishPreview || !QueueAtlasSprite(colorTex, depthTex, screenRect, sprite.Flip, spriteTint, depthInterval, depthMode, fringe: false))
                 {
                     DrawDepthSprite(depthMode, depthInterval);
                 }
@@ -1486,6 +1482,8 @@ public sealed partial class LotRenderer
 
                         depthMode = shadowBackLayer ? GPUContext.DepthMode.MeshDepthBack : GPUContext.DepthMode.MeshDepthPrepass;
                     }
+                    if (bladeDepth && !buriedPhase && IsLawnBorderFloor(mesh))
+                        depthMode = GPUContext.DepthMode.MeshEdge;
                     int meshTexIdx = mesh.TextureFor(assetZoom);
                     if ((uint)meshTexIdx >= (uint)_sceneTextures.Count)
                     {

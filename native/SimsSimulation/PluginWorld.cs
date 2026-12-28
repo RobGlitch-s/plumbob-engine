@@ -23,12 +23,190 @@ internal sealed partial class PluginWorld(
     Func<byte>? language = null,
     Func<XPerson, bool, IReadOnlyList<string>?, bool, bool>? growUp = null,
     Func<XPerson, PluginNewLook, bool, bool>? changeLook = null,
-    Func<uint, (string File, int Columns, int Rows)?>? portraitFile = null) : IPluginSimulation, PluginHost.IPluginWorld
+    Func<uint, (string File, int Columns, int Rows)?>? portraitFile = null,
+    Action<XPerson, Action<XPerson>>? youthBirthday = null) : IPluginSimulation, PluginHost.IPluginWorld
 {
     public (string File, int Columns, int Rows)? PortraitFile(uint simGuid) => portraitFile?.Invoke(simGuid);
 
     public short SelectedSimId => world() is null ? (short)0 : selectedSim?.Invoke() ?? 0;
     public int LanguageCode => language?.Invoke() ?? 1;
+
+    private readonly Dictionary<uint, short> youthIds = [];
+
+    internal YouthStage LiveYouth(uint guid) =>
+        youthIds.TryGetValue(guid, out var id) && world()?.ObjectById(id) is XPerson person &&
+        unchecked((uint)(person.TypeRecord?.Key ?? 0)) == guid && PersonAgeCategory.IsChild(person)
+            ? person.Youth : YouthStage.Child;
+
+    public IReadOnlyList<PluginToddlerPair> CarriedToddlers => world()?.WalkOrder.OfType<XPerson>()
+        .Where(sim => sim.ToddlerCarry?.Actor == sim)
+        .Select(sim => new PluginToddlerPair(sim.Id, sim.ToddlerCarry!.Child.Id, sim.ToddlerCarry.Attached && sim.ToddlerCarry.Child.Crib?.Inside != true) { CanPlay = sim.ToddlerCarry.CanPlay }).ToArray() ?? [];
+
+    public (int Lessons, bool Rhyme) ToddlerSkills(short child, int lessons, bool rhyme)
+    {
+        var sim = HouseholdSim(child);
+        if (sim.Youth != YouthStage.Toddler) return (lessons, rhyme);
+        sim.PottyLessons = Math.Max(sim.PottyLessons, Math.Clamp(lessons, 0, 3));
+        sim.KnowsRhyme |= rhyme;
+        return (sim.PottyLessons, sim.KnowsRhyme);
+    }
+
+    public bool TookLesson(short child, PluginToddlerAction lesson) =>
+        HouseholdSim(child).ToddlerLessons.Contains(Enum.Parse<ToddlerAction>(lesson.ToString()));
+
+    public bool CanHuggle(short actor, short partner) => !AwayLot && !SimlessBuildMode &&
+        ToddlerHug.Available(World, HouseholdSim(actor), HouseholdSim(partner));
+
+    public bool TryHuggle(short actor, short partner, string title) =>
+        !string.IsNullOrWhiteSpace(title) && title.Length <= 64 && !title.Any(char.IsControl) && CanHuggle(actor, partner) &&
+        ToddlerHug.Begin(World, HouseholdSim(actor), HouseholdSim(partner), title);
+
+    public bool TryReadToToddler(short reader, short child, short shelf, PluginInteraction read, string title, string listen)
+    {
+        if (AwayLot || SimlessBuildMode || string.IsNullOrWhiteSpace(listen) || listen.Length > 64 || listen.Any(char.IsControl))
+            return false;
+        var adult = HouseholdSim(reader);
+        var toddler = HouseholdSim(child);
+        if (!ToddlerStory.CanRead(adult, toddler) || QueueNamedInteraction(reader, shelf, read, title) is not { } sequence) return false;
+        toddler.Story = adult.Story = new ToddlerStory(adult, toddler, sequence, listen);
+        return true;
+    }
+
+    public int ToddlerSteps(short child, int lessons)
+    {
+        var sim = HouseholdSim(child);
+        return sim.Youth != YouthStage.Toddler ? lessons : sim.WagonLessons = Math.Max(sim.WagonLessons, Math.Clamp(lessons, 0, ToddlerPlay.LessonsToWalk));
+    }
+
+    public bool TryToddlerPlay(short child, PluginToddlerPlay play, string title, short target, short partner)
+    {
+        if (AwayLot || SimlessBuildMode || !Enum.IsDefined(play) || string.IsNullOrWhiteSpace(title) || title.Length > 64 || title.Any(char.IsControl)) return false;
+        var item = target == 0 ? null : World.ObjectById(target);
+        return (target == 0 || item != null) && ToddlerPlay.Begin(World, HouseholdSim(child), Enum.Parse<ToddlerPlayKind>(play.ToString()), title,
+            item as XPerson ?? (partner == 0 ? null : HouseholdSim(partner)), item is XPerson ? null : item);
+    }
+
+    public bool CanToddlerPlay(short child, PluginToddlerPlay play, short target, short partner) =>
+        !AwayLot && !SimlessBuildMode && Enum.IsDefined(play) && World.ObjectById(target) is { } item && item is not XPerson &&
+        ToddlerPlay.Possible(World, HouseholdSim(child), Enum.Parse<ToddlerPlayKind>(play.ToString()), partner == 0 ? null : HouseholdSim(partner), item);
+
+    public IReadOnlyList<PluginToddlerToy> ToddlerToys => world()?.WalkOrder.OfType<XPerson>()
+        .Where(sim => sim.Play is { Playing: true, Item: not null } play && play.Child == sim)
+        .Select(sim => new PluginToddlerToy(sim.Play!.Item!.Id, sim.Id, Enum.Parse<PluginToddlerPlay>(sim.Play.Kind.ToString()),
+            sim.Play.Item[ObjectData.Graphic], sim.Play.Placed, sim.Play.Moving)).ToArray() ?? [];
+
+    public PluginToddlerPlay? ToddlerPlaying(short child) =>
+        HouseholdSim(child).Play is { } play ? Enum.Parse<PluginToddlerPlay>(play.Kind.ToString()) : null;
+
+    public bool TryTakeAwayToddler(short child, string title) => !AwayLot && !SimlessBuildMode &&
+        !string.IsNullOrWhiteSpace(title) && title.Length <= 64 && ToddlerRemoval.Begin(World, HouseholdSim(child), title);
+
+    public IReadOnlyList<PluginCrib> Cribs => world()?.WalkOrder.OfType<XPerson>()
+        .Where(sim => sim.Crib != null)
+        .Select(sim => new PluginCrib(sim.Crib!.Id, sim.Id, sim.ToddlerCarry != null, sim.Crib.Sleeping, sim.Crib.Calling)).ToArray() ?? [];
+
+    public bool TryUseCrib(short child, short crib, short caregiver, string title, PluginCribAction action, string sleepTitle) =>
+        !AwayLot && !SimlessBuildMode && !string.IsNullOrWhiteSpace(title) && title.Length <= 64 && !title.Any(char.IsControl) &&
+        Enum.IsDefined(action) && !string.IsNullOrWhiteSpace(sleepTitle) && sleepTitle.Length <= 64 && !sleepTitle.Any(char.IsControl) &&
+        World.ObjectById(crib) is { } bed && bed is not XPerson &&
+        ToddlerCrib.Use(World, bed, action == PluginCribAction.Restore ? HouseholdSim(child) : Settle(HouseholdSim(child)), caregiver == 0 ? null : HouseholdSim(caregiver), title,
+            Enum.Parse<CribAction>(action.ToString()), sleepTitle);
+
+    public bool TryUseNursery(short child, short item, short caregiver, string title, short fridge, int price)
+    {
+        if (AwayLot || SimlessBuildMode || string.IsNullOrWhiteSpace(title) || title.Length > 64 || title.Any(char.IsControl) || price < 0 ||
+            World.ObjectById(item) is not { } place || place is XPerson) return false;
+        var larder = fridge == 0 ? null : World.ObjectById(fridge);
+        return ToddlerCrib.Tend(World, place, Settle(HouseholdSim(child)), HouseholdSim(caregiver), title,
+            larder is XPerson ? null : larder, () => price == 0 || TryCharge(price));
+    }
+
+    private XPerson Settle(XPerson toddler)
+    {
+        toddler.Play?.Interrupt(World);
+        return toddler;
+    }
+
+    public bool TryUsePottyChair(short child, short chair, short caregiver, string title)
+    {
+        if (AwayLot || SimlessBuildMode || string.IsNullOrWhiteSpace(title) || title.Length > 64 ||
+            World.ObjectById(chair) is not { } item || item is XPerson || item.NurseryOccupied(World)) return false;
+        var toddler = Settle(HouseholdSim(child));
+        if (caregiver == 0) return ToddlerCarry.UsePotty(World, toddler, title, item);
+        var pair = new ToddlerCarry(HouseholdSim(caregiver), toddler) { Title = title };
+        return pair.StartCare(World, ToddlerAction.Potty, item);
+    }
+
+    public bool TryUsePotty(short child, string title) => !AwayLot && !SimlessBuildMode &&
+        !string.IsNullOrWhiteSpace(title) && title.Length <= 64 && ToddlerCarry.UsePotty(World, HouseholdSim(child), title);
+
+    public bool TryTendToddler(short actor, short child, PluginToddlerAction action, string title)
+    {
+        if (AwayLot || SimlessBuildMode || !Enum.IsDefined(action)) return false;
+        var adult = HouseholdSim(actor);
+        var toddler = Settle(HouseholdSim(child));
+        var pair = adult.ToddlerCarry ?? new ToddlerCarry(adult, toddler);
+        if (pair.Actor != adult || pair.Child != toddler || string.IsNullOrWhiteSpace(title) || title.Length > 64 ||
+            !pair.StartCare(World, Enum.Parse<ToddlerAction>(action.ToString()))) return false;
+        pair.Title = title;
+        return true;
+    }
+
+    public bool TryCarryToddler(short actor, short child, bool putDown = false, bool restore = false)
+    {
+        if (AwayLot || SimlessBuildMode) return false;
+        var adult = HouseholdSim(actor);
+        var toddler = Settle(HouseholdSim(child));
+        if (!putDown) return new ToddlerCarry(adult, toddler).Begin(World, restore);
+        if (adult.ToddlerCarry is not { } pair || pair.Child != toddler || toddler.Crib != null) return false;
+        pair.PutDown();
+        return true;
+    }
+
+    public void SetToddlerWalking(short simId, bool learned)
+    {
+        var person = HouseholdSim(simId);
+        if (person.Youth != YouthStage.Toddler) return;
+        var movement = person.Crawl ??= new ToddlerCrawl();
+        movement.Learned = learned;
+        person.WalkingPace = learned ? 1.05f : .45f;
+    }
+
+    public void SetYouthStage(short simId, PluginYouthStage stage, AvatarSceneGeometry.YouthOutfit? outfit, bool celebrate)
+    {
+        var person = HouseholdSim(simId);
+        if (!PersonAgeCategory.IsChild(person)) return;
+        if (stage == PluginYouthStage.Toddler && person.ToddlerClips == null && registry() is { GameRoot: { } root } catalog)
+        {
+            var clips = AvatarAnimations.GetCatalog(root, catalog);
+            person.ToddlerClips = clips.GetValueOrDefault;
+        }
+        else if (stage != PluginYouthStage.Toddler) person.ToddlerClips = null;
+        var youth = stage switch
+        {
+            PluginYouthStage.Toddler => YouthStage.Toddler,
+            PluginYouthStage.Teen => YouthStage.Teen,
+            PluginYouthStage.Child => YouthStage.Child,
+            _ => throw new ArgumentOutOfRangeException(nameof(stage))
+        };
+        if (person.PendingYouth == youth) return;
+        if (person.Youth == youth && person.PendingYouth == null && AvatarSceneGeometry.WearingYouth(person, outfit)) return;
+        var guid = unchecked((uint)(person.TypeRecord?.Key ?? 0));
+        if (youth != YouthStage.Child) youthIds[guid] = simId;
+        person.PendingYouth = null;
+        if (!celebrate || youthBirthday is null)
+        {
+            AvatarSceneGeometry.DressYouth(person, youth, outfit);
+            return;
+        }
+        person.PendingYouth = youth;
+        youthBirthday(person, sim =>
+        {
+            if (sim.PendingYouth != youth) return;
+            sim.PendingYouth = null;
+            AvatarSceneGeometry.DressYouth(sim, youth, outfit);
+        });
+    }
 
     public bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation)
     {
@@ -89,7 +267,7 @@ internal sealed partial class PluginWorld(
     public PluginExternalSeasons? ExternalSeasons => world() is { FanSeasons: { } seasons } current
         && seasons.State(current) is var state
             ? new PluginExternalSeasons(Ours(state.Season), (int)state.Weather, state.Intensity, state.SnowCover,
-                state.LeafCover, state.FollowsSeasons)
+                state.LeafCover, state.FollowsSeasons) { WeatherGain = seasons.Options.WeatherVolume / 10f }
             : null;
     public PluginExternalCalendar? ExternalCalendar => world() is { FanSeasons: { } seasons } current
         && FanSeasonsCalendar.Read(current, seasons.Options) is var c
@@ -238,7 +416,7 @@ internal sealed partial class PluginWorld(
             Outside = currentWorld.RoomIsOutside(roomId),
             Sheltered = shelter is { } s ? s.IsSheltered(item.Position) : Sheltered(item),
             RoomId = roomId,
-            UseCount = useCount,
+            UseCount = item.NurseryOccupied(currentWorld) ? (short)1 : useCount,
             DirtyLevel = dirtyLevel,
             RepairState = repairState,
             Category = item[ObjectData.Category] != 0 ? item[ObjectData.Category] : root[ObjectData.Category],
@@ -265,6 +443,8 @@ internal sealed partial class PluginWorld(
             WashHandsValue = Math.Max(item[ObjectData.WashHandsValue], root[ObjectData.WashHandsValue]),
             PrimaryAttribute = root.Attributes.Length > 0 ? root.Attributes[0] : (item.Attributes.Length > 0 ? item.Attributes[0] : (short)0),
             AttributeCount = item.Attributes.Length,
+            Direction = item[ObjectData.Direction],
+            ContainerId = item[ObjectData.ContainerId],
             IsPerson = item is XPerson,
             IsPlant = IsPlant(item),
         };
@@ -432,14 +612,32 @@ internal sealed partial class PluginWorld(
         return World.CancelInteractionAction(sim, current.Sequence);
     }
 
-    internal bool TryRegisterBalloonIcon(int spriteId, byte[] coverage)
+    internal bool TryRegisterBalloonIcon(int spriteId, byte[] coverage, bool flashes = false)
     {
         if (world() is not { GlobalSprites: { } sprites } current || spriteId is < 1000 or > short.MaxValue ||
             coverage is not { Length: 48 * 32 } || sprites.Find(ResourceType.Palt, 9) is not { } palette) return false;
         var id = (ushort)spriteId;
-        var data = BalloonIcon.Encode(coverage, Palette.Read(sprites, palette).Colors);
+        var data = BalloonIcon.Encode(coverage, Palette.Read(sprites, palette).Colors, flashes);
         if (sprites.Find(ResourceType.Spr1, id) is { } existing) return existing.Data.Span.SequenceEqual(data);
         current.GlobalSprites = sprites.WithAddedChunk(ResourceType.Spr1, id, data);
+        return true;
+    }
+
+    internal bool TryRegisterToddlerThought(PluginToddlerThought thought, int spriteId, byte[] coverage)
+    {
+        if (!Enum.IsDefined(thought) || world() is not { } current || !TryRegisterBalloonIcon(spriteId, coverage, true)) return false;
+        current.ToddlerThoughts[(ToddlerThought)thought] = ((short)spriteId, 2);
+        return true;
+    }
+
+    public bool TryShowToddlerNeed(short simId, int durationTicks = 90)
+    {
+        if (world() is not { } current || Persons().FirstOrDefault(p => p.Id == simId) is not { Youth: YouthStage.Toddler, RuntimeSlots.Count: > 0 } toddler ||
+            toddler.RuntimeSlots[0] is var slot && slot.ReadWord(0x10) != 0 && slot.ReadWord(0x34) >= 2 ||
+            !ToddlerThoughts.Show(current, toddler, slot, true)) return false;
+        slot.WriteWord(0x34, 1);
+        slot.ActivateForTicks(Math.Clamp(durationTicks, 15, 240));
+        current.DisplayRefreshRequested = true;
         return true;
     }
 
@@ -451,6 +649,10 @@ internal sealed partial class PluginWorld(
         bool crossedOut = false,
         int durationTicks = 90) =>
         ShowBalloon(simId, style, targetObjectId, spriteId, crossedOut, durationTicks, null);
+
+    public bool TryShowSimMemory(short simId, uint simGuid, int durationTicks = 90) =>
+        simGuid != 0 && registry()?.Find(simGuid)?.Definition[ObjdField.Type] == XPerson.PersonType &&
+        ShowBalloon(simId, PluginBalloonStyle.Thought, null, null, false, durationTicks, unchecked((int)simGuid));
 
     private bool ShowBalloon(short simId, PluginBalloonStyle style, short? targetObjectId,
         int? spriteId, bool crossedOut, int durationTicks, int? selector)
@@ -499,6 +701,7 @@ internal sealed partial class PluginWorld(
 
         if (spriteId is { } sprId and > 0 and <= ushort.MaxValue)
         {
+            if (person.Youth == YouthStage.Toddler && ToddlerThoughts.IsNeed(sprId)) return TryShowToddlerNeed(simId, durationTicks);
             var spritesFile = currentWorld.GlobalSprites;
             var chunk = spritesFile?.Find(ResourceType.Spr1, (ushort)sprId);
             if (chunk is null) return false;
@@ -549,6 +752,7 @@ internal sealed partial class PluginWorld(
     private PluginSimCareer? DescribeCareer(XPerson person, int cachedFamilyFriends)
     {
         if (person[PersonData.PersonType] is < 0 or > 1 || person[PersonData.Gender] >= 2) return null;
+        if (person.Youth == YouthStage.Toddler && PersonAgeCategory.IsChild(person)) return null;
         var isSchool = PersonAgeCategory.IsChild(person);
         var jobType = person[PersonData.JobType];
         var level = person[PersonData.JobPromotionLevel];
@@ -669,7 +873,7 @@ internal sealed partial class PluginWorld(
                     Asleep: person.Motives[(int)Motive.SleepState] < 0,
                     AtWorkOrSchool: person[PersonData.IsPersonAtWorkSchool] != 0 || person[PersonData.JobData] != 0,
                     Priority: Math.Max(person[PersonData.Priority], person.ActivePriority),
-                    NonInterruptible: person[PersonData.NonInterruptible] != 0,
+                    NonInterruptible: person.Huggle != null || person.Play != null || person[PersonData.NonInterruptible] != 0,
                     RouteResult: person[PersonData.RouteResult],
                     Neat: person[PersonData.NeatQuietPersonality],
                     Outgoing: person[PersonData.OutgoingFriendlyPersonality],
@@ -688,6 +892,8 @@ internal sealed partial class PluginWorld(
                     CurrentAction: active,
                     ActionQueue: queue)
                 {
+                    EverydayClothes = person[PersonData.CurrentOutfit] == 0 && person.PresentationCharacter == null,
+                    YouthStage = isChild ? (PluginYouthStage)person.Youth : PluginYouthStage.Child,
                     Gender = (short)(gender & 1),
                     FemalePreference = person[PersonData.FemalePreferenceHotDate],
                     MalePreference = person[PersonData.MalePreferenceHotDate],

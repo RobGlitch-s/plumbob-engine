@@ -16,7 +16,7 @@ public sealed class OriginalHouseholdCreationOverlay
         public string Bio = "";
         public bool Female;
         public string Age = "adult";
-        public bool Child => Age == "child";
+        public bool Child => Age is "child" or "toddler";
         public string Skin = "med";
         public string BodyType = "fit";
         public int HeadIndex;
@@ -651,7 +651,7 @@ public sealed class OriginalHouseholdCreationOverlay
             for (int index = 0; index < _members.Count; index++)
             {
                 Draft member = _members[index];
-                string age = member.Age == _extraAge?.Key ? _extraAge.Label : member.Child ? _strings.Sim(1, "Child") : _strings.Sim(0, "Adult");
+                string age = member.Age == "toddler" ? _extraAge!.ToddlerLabel! : member.Age == _extraAge?.Key ? _extraAge.Label : member.Child ? _strings.Sim(1, "Child") : _strings.Sim(0, "Adult");
                 string selected = index == _selectedMember ? "✓ " : "";
                 items.Add(($"{selected}{member.Name} · {age}", Scaled(MemberSlot(index))));
             }
@@ -680,7 +680,7 @@ public sealed class OriginalHouseholdCreationOverlay
                 : _strings.Sim(25, "Bio for %s").Replace("%s", _draft.Name, StringComparison.Ordinal);
         }
 
-        return key == _extraAge?.Key ? _extraAge.Label : _strings.Control(key);
+        return key == "toddler" ? _extraAge!.ToddlerLabel! : key == _extraAge?.Key ? _extraAge.Label : _strings.Control(key);
     }
 
     public static CGRect MemberSlot(int index)
@@ -774,7 +774,7 @@ public sealed class OriginalHouseholdCreationOverlay
         return accept;
     }
 
-    private bool IsAge(string key) => key is "adult" or "child" || key == _extraAge?.Key;
+    private bool IsAge(string key) => key is "adult" or "child" || key == _extraAge?.Key || key == "toddler" && _extraAge?.ToddlerLabel != null;
 
     private int SimButtonFrame(string key)
     {

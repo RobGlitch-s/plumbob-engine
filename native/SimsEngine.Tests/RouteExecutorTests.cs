@@ -78,6 +78,64 @@ public sealed class RouteExecutorTests
         return new BehaviorScope(file, file, null);
     }
 
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    [InlineData(8, true)]
+    public void OffGridApproachRequiresClearanceAlongTheEntirePath(int gap, bool fits)
+    {
+        var (context, _, _) = PrimitiveTestWorld.Create(stackObject: 2);
+        var world = context.World;
+        world.Host = null;
+        world.LotRoomMaps[1] = OpenRoom();
+        GoToRoutingSlotPrimitiveTests.AddWalkClips(world);
+        var sim = (XPerson)context.Me;
+        sim.TypeRecord = new TypeRecord(1);
+        sim[ObjectData.AllowedHeightFlags] = 1;
+        sim[ObjectData.PlacementFlags] = 0x0801;
+        world.PlaceObject(sim, new ObjectPosition(55, 81, 1));
+        short id = 10;
+        XObject Solid(int x, int y)
+        {
+            var item = world.Add(new XObject(id++, PrimitiveTestWorld.Definition(0)));
+            world.PlaceObject(item, new ObjectPosition(x, y, 1));
+            return item;
+        }
+        var target = Solid(194, 109);
+        for (var x = 102; x <= 134; x += 16)
+        {
+            for (var y = 98; y >= 0; y -= 16) Solid(x, y);
+            for (var y = 114 + gap; y < 256; y += 16) Solid(x, y);
+        }
+        var slot = new RoutingSlotRequest { X = -16, Standing = 1 };
+        var goal = RouteExecutor.SelectDestination(world, sim, target, slot);
+        Assert.NotNull(goal);
+        Assert.Equal(new ObjectPosition(178, 109, 1), goal.Value.Position);
+        Assert.Equal(fits, RouteExecutor.TryPath(world, sim, goal.Value.Position, target, out var path, out _));
+        if (!fits) return;
+        Assert.Equal((178, 109), (path[^1].X, path[^1].Y));
+        foreach (var (a, b) in path.Zip(path.Skip(1)))
+        {
+            for (var i = 0; i <= 256; i++)
+            {
+                var x = a.X + (b.X - a.X) * i / 256d;
+                var y = a.Y + (b.Y - a.Y) * i / 256d;
+                if (x > 91 && x < 145) Assert.InRange(y, 109d, 103d + gap);
+            }
+        }
+
+        var result = RouteExecutor.Start(world, sim, context.Frame, target, slot, null);
+        for (var tick = 0; tick < 500 && result == PrimitiveResult.Stop; tick++)
+        {
+            world.TickAvatarAnimations(sim);
+            if (sim.AnimatorRootX is > 91 and < 145)
+                Assert.InRange(sim.AnimatorRootY!.Value, 109f, 103f + gap);
+            result = RouteExecutor.Continue(world, sim, context.Frame, null);
+        }
+        Assert.Equal(PrimitiveResult.True, result);
+        Assert.Equal(goal.Value.Position, sim.Position);
+    }
+
     [Fact]
     public void AskPeopleOnRouteToMoveRequiresSittingZeroAndUsesRequesterPriority()
     {

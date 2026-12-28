@@ -40,6 +40,9 @@ public sealed partial class OriginalOptionsPanelOverlay
         [JsonPropertyName("needsDecayPercent")]
         public int NeedsDecayPercent { get; set; } = NeedsDecay.Normal;
 
+        [JsonPropertyName("weekendHolidays")]
+        public bool? WeekendHolidays { get; set; }
+
         [JsonPropertyName("freeWill")]
         public bool FreeWill { get; set; } = true;
 
@@ -173,7 +176,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         SharpText,
         Fullscreen,
         SmoothEdges,
-        NeighborLots
+        NeighborLots,
+        WeekendHolidays
     }
 
     private abstract record PopupTopic
@@ -209,7 +213,8 @@ public sealed partial class OriginalOptionsPanelOverlay
         string PackId,
         string PanelId,
         string Key,
-        string Action);
+        string? Action,
+        bool EnableLighting = false);
 
     public static readonly CGPoint SubpanelOrigin = new(220, 50);
 
@@ -603,7 +608,7 @@ public sealed partial class OriginalOptionsPanelOverlay
             ? _strings.OptionString(option.StringIndex(), option.FallbackLabel())
             : option.FallbackLabel();
         static double PlayWidth(PlayOption option) =>
-            (option.IsColumnA() ? ResetTutorialX - SecondPlayColumnX : SecondPlayColumnX - FirstPlayColumnX) - PlayLabelInset - 2;
+            option == PlayOption.WeekendHolidays ? 220 : (option.IsColumnA() ? ResetTutorialX - SecondPlayColumnX : SecondPlayColumnX - FirstPlayColumnX) - PlayLabelInset - 2;
         var playFont = AllPlayOptions.Any(o => o.Page() == Page.Play && _labelFont.TextWidth(UiText.T(Caption(o))) + 6 > PlayWidth(o))
             ? _levelFont : _labelFont;
         foreach (var option in AllPlayOptions)
@@ -621,7 +626,13 @@ public sealed partial class OriginalOptionsPanelOverlay
             _playHoverLabels[option] = Label((255, 255, 255));
 
             var topic = new PopupTopic.OptionTopic(option);
-            if (option == PlayOption.SharpText)
+            if (option == PlayOption.WeekendHolidays)
+            {
+                const string body = "Sims get every sixth and seventh day off. Children stay home from school and working Sims get holiday pay. Neighbors have the day off, too.";
+                _playAbout[option] = body;
+                _slidePopups[topic] = MakePopupText(topic, "About Weekend Holidays", body, option.PopupAsset());
+            }
+            else if (option == PlayOption.SharpText)
             {
                 _playAbout[option] = sharpTextBody;
                 _slidePopups[topic] = MakePopupText(topic, sharpTextTitle, sharpTextBody, option.PopupAsset());
@@ -708,12 +719,15 @@ public sealed partial class OriginalOptionsPanelOverlay
         _playPluginPages.Clear();
         _pluginPopupAbout.Clear();
 
+        var externalSeasons = content.Packs.Ordered.Any(FanSeasonsSettings.Applies);
         foreach (var pack in content.Packs.Ordered)
         {
             if (FanSeasonsSettings.OptionsPages(pack) is not { Count: > 0 } pages)
                 continue;
             foreach (var page in pages)
             {
+                if (externalSeasons && pack.Manifest.Id == "local.seasons" && page.PanelId == "season-settings")
+                    continue;
                 if (page.Items is not { Count: > 0 })
                     continue;
 
@@ -1079,6 +1093,9 @@ public sealed partial class OriginalOptionsPanelOverlay
     private bool PluginFlag(PluginOptionsSubpage page, string key, string defaultValue) =>
         !string.Equals(PluginValue(page, key, defaultValue), "off", StringComparison.OrdinalIgnoreCase);
 
+    private bool PluginCheckboxChecked(PluginOptionsSubpage page, PackOptionsItemDeclaration item) =>
+        (!item.EnablesLighting || _playOptions.Lighting) && PluginFlag(page, item.Key, item.DefaultValue);
+
     private bool IsHostConditionSatisfied(string? hostCondition) => hostCondition switch
     {
         null or "" => true,
@@ -1179,13 +1196,13 @@ public sealed partial class OriginalOptionsPanelOverlay
         {
             double blockY = stepperCount == 1
                 ? panelTop + 33.0
-                : panelTop + 23.0 + stepperOrdinal * 36.0;
+                : panelTop + 17.0 + stepperOrdinal * 39.0;
             double xStart = SubpanelOrigin.X + 418.0;
             const double totalW = 150.0;
             const double h = 18.0;
             double titleX = xStart + Math.Floor((totalW - titleW) / 2.0);
             var titleRect = new CGRect(titleX, blockY, titleW, titleH);
-            double stepY = blockY + titleH + 4.0;
+            double stepY = blockY + (stepperCount == 1 ? titleH + 4.0 : 20.0);
             var minus = new CGRect(xStart, stepY, 16, h);
             var val = new CGRect(xStart + 18, stepY, 114, h);
             var plus = new CGRect(xStart + 134, stepY, 16, h);
@@ -1296,7 +1313,9 @@ public sealed partial class OriginalOptionsPanelOverlay
                 {
                     if (!enabled)
                         return (null, item.Key, 0);
-                    return (new PluginOptionHit(page.PackId, page.PanelId, item.Key, item.Action), item.Key, 0);
+                    bool enableLighting = item.EnablesLighting && !_playOptions.Lighting;
+                    var action = enableLighting && PluginFlag(page, item.Key, item.DefaultValue) ? null : item.Action;
+                    return (new PluginOptionHit(page.PackId, page.PanelId, item.Key, action, enableLighting), item.Key, 0);
                 }
             }
         }
@@ -1505,12 +1524,18 @@ public sealed partial class OriginalOptionsPanelOverlay
         if (CurrentPage == Page.Graphics)
             return option.GraphicsBuiltinSubpage() == GraphicsSubpage;
         if (CurrentPage == Page.Play)
-            return PlaySubpage == 0;
+            return option == PlayOption.WeekendHolidays ? NeedsPage : PlaySubpage == 0;
         return false;
     }
 
     private (double BoxX, double LabelX, double BoxY, double LabelY, double BoxSize) BuiltinOptionPlacement(PlayOption option)
     {
+        if (option == PlayOption.WeekendHolidays)
+        {
+            var size = _playLabels[option].Size;
+            var left = Math.Floor(405 - (size.Width + PlayLabelInset) / 2);
+            return (left, left + PlayLabelInset, 76, 76 + Math.Floor((18 - size.Height) / 2), 18);
+        }
         if (option.Page() == Page.Graphics)
         {
             int row = option.Row();
@@ -1786,7 +1811,7 @@ public sealed partial class OriginalOptionsPanelOverlay
                 {
                     var rect = PluginCheckboxRect(item, chkOrd++, checkboxCount, hasSteppers, top);
                     if (!enabled) continue;
-                    bool isOn = PluginFlag(activePage, item.Key, item.DefaultValue);
+                    bool isOn = PluginCheckboxChecked(activePage, item);
                     result.Add((item.Label + (isOn ? ", on" : ", off"), rect));
                 }
             }
@@ -2034,7 +2059,7 @@ public sealed partial class OriginalOptionsPanelOverlay
                 }
                 else
                 {
-                    bool isOn = PluginFlag(pluginPage, item.Key, item.DefaultValue);
+                    bool isOn = PluginCheckboxChecked(pluginPage, item);
                     var (boxX, labelX, boxY, labelY, rowH) = PluginCheckboxPlacement(chkOrd++, checkboxCount, hasSteppers);
                     var chkSprite = rowH < 19.0 ? checkboxImg18 : checkboxImg20;
                     double drawBoxW = rowH < 19.0 ? 18.0 : 20.0;
@@ -2275,7 +2300,7 @@ public static class OriginalOptionsPanelOverlayExtensions
     public static bool IsImplemented(this OriginalOptionsPanelOverlay.DetailSetting _) => true;
 
     public static OriginalOptionsPanelOverlay.Page Page(this OriginalOptionsPanelOverlay.PlayOption option) =>
-        (int)option < 8 ? OriginalOptionsPanelOverlay.Page.Play : OriginalOptionsPanelOverlay.Page.Graphics;
+        (int)option < 8 || option == OriginalOptionsPanelOverlay.PlayOption.WeekendHolidays ? OriginalOptionsPanelOverlay.Page.Play : OriginalOptionsPanelOverlay.Page.Graphics;
 
     public static int GraphicsBuiltinSubpage(this OriginalOptionsPanelOverlay.PlayOption option) => option switch
     {
@@ -2323,6 +2348,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => -1,
         13 => -1,
         14 => -1,
+        16 => -1,
         15 => -1,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
@@ -2344,6 +2370,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         12 => "Sharp Text",
         13 => "Fullscreen",
         14 => "Smooth Edges",
+        16 => "Weekend Holidays",
         15 => "Neighbor Lots",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
@@ -2365,6 +2392,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => "UIGraphics/CPanel/PopupOptAntiAlias.bmp",
+        OriginalOptionsPanelOverlay.PlayOption.WeekendHolidays => "UIGraphics/CPanel/PopupOptFreeWill.bmp",
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => "UIGraphics/CPanel/PopupOptTransUI.bmp",
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
@@ -2390,6 +2418,7 @@ public static class OriginalOptionsPanelOverlayExtensions
         OriginalOptionsPanelOverlay.PlayOption.SharpText => options.SharpText,
         OriginalOptionsPanelOverlay.PlayOption.Fullscreen => options.Fullscreen,
         OriginalOptionsPanelOverlay.PlayOption.SmoothEdges => options.SmoothEdges,
+        OriginalOptionsPanelOverlay.PlayOption.WeekendHolidays => options.WeekendHolidays == true,
         OriginalOptionsPanelOverlay.PlayOption.NeighborLots => options.NeighborLots,
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, null)
     };
@@ -2445,6 +2474,9 @@ public static class OriginalOptionsPanelOverlayExtensions
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.SmoothEdges:
                 copy.SmoothEdges = !copy.SmoothEdges;
+                break;
+            case OriginalOptionsPanelOverlay.PlayOption.WeekendHolidays:
+                copy.WeekendHolidays = copy.WeekendHolidays != true;
                 break;
             case OriginalOptionsPanelOverlay.PlayOption.NeighborLots:
                 copy.NeighborLots = !copy.NeighborLots;

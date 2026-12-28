@@ -462,9 +462,9 @@ internal static class ObjectCatalog
         return definition;
     }
 
-    internal static object? CatalogPreview(ObjectEntry item, string session)
+    internal static object? CatalogPreview(ObjectEntry item, string session, UInt128 paint = default)
     {
-        var rendered = RenderedPreview(item);
+        var rendered = RenderObjectFitting(item, 160, 119, fixedZoom: 3, paint: paint);
         return rendered is null ? CatalogIcon(item, session) : StoreImage(rendered, 1, session);
     }
 
@@ -550,7 +550,6 @@ internal static class ObjectCatalog
 
     private static byte[]? RenderedCatalogIcon(ObjectEntry item) => RenderObjectFitting(item, 37, 37, fixedZoom: 3, twoStateCatalogSheet: true);
 
-    private static byte[]? RenderedPreview(ObjectEntry item) => RenderObjectFitting(item, 160, 119, fixedZoom: 3);
 
     internal static byte[]? RenderedDialogPreview(ObjectEntry item) => RenderObjectFitting(item, 127, 97, fixedZoom: null);
 
@@ -592,32 +591,32 @@ internal static class ObjectCatalog
     internal static (int Width, int Height, byte[] Canvas)? RenderPlant(ObjectEntry item, int variant)
     {
         var (parts, _, index) = ObjectParts(item);
-        return RenderObjectZoom(item.File, parts, (variant & 3) * 2, index, 2);
+        return RenderObjectZoom(item, parts, (variant & 3) * 2, index, 2);
     }
 
     internal static (int Width, int Height, byte[] Canvas)? RenderWallObject(ObjectEntry item)
     {
         var (parts, directionIndex, masterGraphicIndex) = ObjectParts(item);
         return Enumerable.Range(1, 3)
-            .Select(zoom => RenderObjectZoom(item.File, parts, directionIndex, masterGraphicIndex, zoom))
+            .Select(zoom => RenderObjectZoom(item, parts, directionIndex, masterGraphicIndex, zoom))
             .Where(art => art is not null)
             .MaxBy(art => art!.Value.Width);
     }
 
-    private static byte[]? RenderObjectFitting(ObjectEntry item, int maxWidth, int maxHeight, int? fixedZoom, bool twoStateCatalogSheet = false)
+    private static byte[]? RenderObjectFitting(ObjectEntry item, int maxWidth, int maxHeight, int? fixedZoom, bool twoStateCatalogSheet = false, UInt128 paint = default)
     {
         var (parts, directionIndex, masterGraphicIndex) = ObjectParts(item);
 
         (int Width, int Height, byte[] Canvas)? chosen = null;
         if (fixedZoom is { } z)
         {
-            chosen = RenderObjectZoom(item.File, parts, directionIndex, masterGraphicIndex, z);
+            chosen = RenderObjectZoom(item, parts, directionIndex, masterGraphicIndex, z, paint);
         }
         if (chosen is null)
         {
             for (var zoom = 3; zoom >= 1; zoom--)
             {
-                var candidate = RenderObjectZoom(item.File, parts, directionIndex, masterGraphicIndex, zoom);
+                var candidate = RenderObjectZoom(item, parts, directionIndex, masterGraphicIndex, zoom, paint);
                 if (candidate is null) continue;
                 chosen = candidate;
                 if ((maxWidth - candidate.Value.Width) / 2 > 2 && (maxHeight - candidate.Value.Height) / 2 > 2) break;
@@ -638,7 +637,7 @@ internal static class ObjectCatalog
                 var localX = (highlighted ? x - maxWidth : x) - padX;
                 var localY = y - padY;
                 if (localX < 0 || localX >= outWidth || localY < 0 || localY >= outHeight)
-                    return ((byte)255, (byte)0, (byte)255, (byte)255);
+                    return default;
                 var bg = highlighted ? ((byte)152, (byte)196, (byte)208) : ((byte)104, (byte)164, (byte)184);
                 return DownsampleBlended(canvas, widthOut, heightOut,
                     localX / (float)outWidth, localY / (float)outHeight, 1f / outWidth, 1f / outHeight, bg);
@@ -661,8 +660,9 @@ internal static class ObjectCatalog
     }
 
     private static (int Width, int Height, byte[] Canvas)? RenderObjectZoom(
-        IffFile file, IReadOnlyList<(Objd Def, int Rx, int Ry)> parts, int directionIndex, short masterGraphicIndex, int zoom)
+        ObjectEntry item, IReadOnlyList<(Objd Def, int Rx, int Ry)> parts, int directionIndex, short masterGraphicIndex, int zoom, UInt128 paint = default)
     {
+        var file = item.File;
         var groups = new List<(IffChunk Group, int Rx, int Ry)>();
         foreach (var (def, rx, ry) in parts)
         {
@@ -686,11 +686,12 @@ internal static class ObjectCatalog
             if (groupChunk is null) continue;
             groups.Add((groupChunk, rx, ry));
         }
-        return RenderGroups(file, groups, directionIndex, zoom, false);
+        return RenderGroups(file, groups, directionIndex, zoom, false, paint == 0 ? null : SceneExporter.FinishPalette(item), paint);
     }
 
     internal static (int Width, int Height, byte[] Canvas)? RenderGroups(
-        IffFile file, IReadOnlyList<(IffChunk Group, int Rx, int Ry)> groups, int directionIndex, int zoom, bool strict)
+        IffFile file, IReadOnlyList<(IffChunk Group, int Rx, int Ry)> groups, int directionIndex, int zoom, bool strict,
+        Lazy<MaterialFinish.Palette>? palette = null, UInt128 paint = default)
     {
         var thumbnailDirectionMask = 1 << directionIndex;
         var layers = new List<IconLayer>();
@@ -749,6 +750,8 @@ internal static class ObjectCatalog
                 }
                 catch (ResourceFormatException) when (!strict) { continue; }
                 if (width is < 1 or > 2048 || height is < 1 or > 2048 || rgba.Length != width * height * 4) continue;
+                if (palette is not null)
+                    rgba = new MaterialFinish(rgba, width, depth, palette, sprite.SpriteId, 0).Render(paint);
                 var x = -sprite.Offset2 / 16f;
                 var y = -sprite.Offset3 / 16f;
                 // DGRP sprite.X/Y already anchor parts relative to tile bottom-center; omit SPR2 frame origins to avoid double-offsetting.
@@ -799,15 +802,13 @@ internal static class ObjectCatalog
     private static byte[] Colorize(IffFile file, int paletteId, int width, int height,
         Func<int, byte> alpha, Func<int, byte> colorIndex)
     {
-        var id = paletteId is > 0 and < 1000 ? (ushort)paletteId : (ushort)0;
-        var paletteChunk = file.Find(ResourceType.Palt, id) ?? file.OfType(ResourceType.Palt).FirstOrDefault();
-        if (paletteChunk is null) return [];
-        var colors = Palette.Read(file, paletteChunk).Colors;
+        var colors = SceneExporter.PaletteFor(file, paletteId);
+        if (colors is null) return [];
         var output = new byte[width * height * 4];
         for (var pixel = 0; pixel < width * height; pixel++)
         {
             var a = alpha(pixel); var index = colorIndex(pixel);
-            if (a == 0 || index >= colors.Count) continue;
+            if (a == 0 || index >= colors.Length) continue;
             var color = colors[index]; var at = pixel * 4;
             output[at] = color.Red; output[at + 1] = color.Green; output[at + 2] = color.Blue; output[at + 3] = a;
         }
@@ -890,7 +891,7 @@ internal static class ObjectCatalog
             b += canvas[at + 2] * a;
             alphaSum += a;
         }
-        if (alphaSum == 0 || total == 0) return ((byte)255, (byte)0, (byte)255, (byte)255);
+        if (alphaSum == 0 || total == 0) return default;
         var maxAlpha = total * 255;
         var bgAlpha = maxAlpha - alphaSum;
         return (

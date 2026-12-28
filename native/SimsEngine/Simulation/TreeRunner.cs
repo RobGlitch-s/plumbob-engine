@@ -107,6 +107,7 @@ public static class TreeRunner
             world.TransientSliceSounds.Clear();
         }
         bool stopped;
+        stack.RestDepth = owner is XPerson { DoorDepth: { } depth } ? depth : 0;
         try
         {
             stopped = stack.Run();
@@ -208,6 +209,21 @@ public static class TreeRunner
         {
             var opcode = unchecked((ushort)treeId);
             world.NotePlacementMutation();
+            if (opcode == 8238 && (world.WeekendHolidays || world.FanSeasons is not null) && world.NeighborHasDayOff(caller))
+            {
+                result = false;
+                return true;
+            }
+            if (opcode is 4106 or 4115 or 4117 or 4125 or 4127 && world.WeekendSchedule(caller, me, opcode) is bool schedule)
+            {
+                result = schedule;
+                return true;
+            }
+            if (opcode is >= 4096 and < 8192 && world.FanSeasons?.TryShortSeasonCall(me, caller, treeId, parameters) == true)
+            {
+                result = true;
+                return true;
+            }
             if (opcode is >= 256 and < 4096 && world.GlobalSubroutineInterceptor is { } interceptor &&
                 interceptor(opcode, me, caller.StackObject, parameters?.ToArray()) is bool overridden)
             {

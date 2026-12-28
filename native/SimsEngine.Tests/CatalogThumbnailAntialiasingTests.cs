@@ -1,11 +1,68 @@
 using System.Buffers.Binary;
+using System.Text.Json;
 using SimsEngine.Content;
+using SimsEngine.Formats;
 using SimsSDL.Core;
+using SimsSimulation;
 
 namespace SimsEngine.Tests;
 
 public class CatalogThumbnailAntialiasingTests
 {
+    private static byte[] PaletteBytes(byte red, byte green, byte blue) =>
+        new ChunkBuilder().U32(1).U32(1).U32(0).U32(0).Raw([red, green, blue]).ToArray();
+
+    private static byte[] SpriteWithTransparentBorder(ushort palette) =>
+        new ChunkBuilder().U32(1000).U32(1).U32(palette).U32(16)
+            .U16(3).U16(1).U32(1).U16(palette).U16(255).S16(0).S16(0)
+            .U16(0).U16(0x6001).U16(0xC001).U8(0).U8(0).U16(0xA000).ToArray();
+
+    [Fact]
+    public void ObjectPreviewUsesTheSpritesHighPaletteIdEvenWhenPaletteZeroExists()
+    {
+        var group = new ChunkBuilder().S16(20004).U32(1).U32(1).U32(3).U32(1)
+            .U32(128).U32(0).S32(0).S32(0).F32(0).U32(0).F32(0).F32(0);
+        var file = new IffFile(ChunkBuilder.File(
+            ("PALT", 0, PaletteBytes(160, 90, 30)),
+            ("PALT", 1000, PaletteBytes(45, 120, 35)),
+            ("SPR2", 128, SpriteWithTransparentBorder(1000)),
+            ("DGRP", 100, group.ToArray())), "shrub.iff");
+
+        var preview = ObjectCatalog.RenderGroups(file, [(file.Find(ResourceType.Dgrp, 100)!, 0, 0)], 0, 3, true);
+
+        Assert.NotNull(preview);
+        Assert.Equal([0, 0, 0, 0, 45, 120, 35, 255, 0, 0, 0, 0], preview.Value.Canvas);
+    }
+
+    [Fact]
+    public void CarpetPreviewAndBothThumbnailStatesKeepPinkPixelsAndTransparentBorders()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var data = root.CreateSubdirectory("GameData");
+            var floors = data.CreateSubdirectory("Floors");
+            File.WriteAllBytes(Path.Combine(data.FullName, "Build.iff"), new ChunkBuilder().S16(-3).S16(0).FileBytes("STR#", 0x82));
+            File.WriteAllBytes(Path.Combine(floors.FullName, "pink.flr"), ChunkBuilder.File(
+                ("PALT", 0, PaletteBytes(210, 56, 190)), ("SPR2", 513, SpriteWithTransparentBorder(0))));
+
+            var page = JsonSerializer.SerializeToElement(FloorCatalogPage.Page(root.FullName, 1, 0, 10, root.FullName));
+            var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+            foreach (var field in new[] { "icon", "preview" })
+            {
+                var name = item.GetProperty(field).GetProperty("file").GetString()!;
+                var bitmap = new SimsBitmap(File.ReadAllBytes(Path.Combine(root.FullName, name)));
+                var pixels = SpritePixels.PremultipliedSRGB(bitmap.Rgba, removeMagenta: !bitmap.HasAlpha);
+                var visible = Enumerable.Range(0, pixels.Length / 4).Where(i => pixels[i * 4 + 3] != 0);
+                Assert.Equal(field == "icon" ? [18 * 74 + 18, 18 * 74 + 55] : new[] { 1 }, visible);
+            }
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     private static byte[] Make32BitBmp(int width, int height, (byte R, byte G, byte B, byte A)[] pixels)
     {
         var data = new byte[54 + width * height * 4];

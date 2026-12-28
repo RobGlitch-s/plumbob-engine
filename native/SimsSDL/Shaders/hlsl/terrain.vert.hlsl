@@ -25,7 +25,7 @@ static float4 outLight;
 static float4 outDark;
 static float4 outTint;
 static float outGrass;
-static float2 outDetail;
+static float4 outDetail;
 
 struct SPIRV_Cross_Input
 {
@@ -40,7 +40,7 @@ struct SPIRV_Cross_Output
     float4 outDark : TEXCOORD3;
     float4 outTint : TEXCOORD4;
     float outGrass : TEXCOORD5;
-    nointerpolation float2 outDetail : TEXCOORD6;
+    nointerpolation float4 outDetail : TEXCOORD6;
     float4 gl_Position : SV_Position;
 };
 
@@ -63,15 +63,22 @@ void vert_main()
     vertex.color = _63.color;
     vertex.dark = _63.dark;
     float2 param = quad_rect.xy + (vertex.position * quad_rect.zw);
-    float param_1 = 0.0f;
+    float param_1 = 1.0f;
     gl_Position = canvasPosition(param, param_1);
     outColor = vertex.color * quad_tint;
     outCoordinate = vertex.position;
     outLight = vertex.color;
     outDark = vertex.dark;
+    if (vertex.color.w < 0.0f)
+    {
+        float2 _126 = (-float2(vertex.color.w, vertex.dark.w)) - 1.0f.xx;
+        outColor.x = _126.x;
+        outColor.y = _126.y;
+        outDark.w = vertex.grass.y;
+    }
     outTint = quad_tint;
     outGrass = vertex.grass.x;
-    outDetail = quad_uvRect.xy;
+    outDetail = float4(quad_uvRect.xy, 0.999599993228912353515625f, 0.99989998340606689453125f);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

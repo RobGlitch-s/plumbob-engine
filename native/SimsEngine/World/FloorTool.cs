@@ -23,6 +23,21 @@ public sealed class FloorTool(SimulationWorld world, LotFloors floors, FloorCata
         return changed;
     }
 
+    public int CoverSteps(LotFoundation foundation, int x, int y, int endX, int endY, ushort pattern, bool whole)
+    {
+        if (floors.Level != 1 || pattern >= 65534) return 0;
+        var targets = LotFoundation.StepTargets(x, y, endX, endY, whole, foundation.StepFacing)
+            .Where(t => tiles?.InsideLot(t.X, t.Y) != false && foundation.TreadFloor(t.X, t.Y) != pattern).ToList();
+        var cost = targets.Sum(t => pattern == 0 ? Refund(foundation.TreadFloor(t.X, t.Y)) : catalog.Price(pattern));
+        InsufficientFunds = !Affordable(cost);
+        if (InsufficientFunds) return 0;
+        foreach (var (tx, ty) in targets) foundation.SetTreadCovering(tx, ty, new(pattern));
+        Pending += cost;
+        return targets.Count;
+    }
+
+    private int Refund(ushort pattern) => unchecked((int)(-0.5 - catalog.Price(pattern) * RefundFactor));
+
     public int Fill(RoomMap rooms, int x, int y, int pattern, int half = 0)
     {
         if ((uint)x >= LotFloors.Size || (uint)y >= LotFloors.Size) return 0;
@@ -116,7 +131,7 @@ public sealed class FloorTool(SimulationWorld world, LotFloors floors, FloorCata
         int cost;
         if (pattern == 0)
         {
-            cost = unchecked((int)(-0.5 - catalog.Price(existing) * RefundFactor));
+            cost = Refund(existing);
             if (!Affordable(cost)) return Refuse();
             InsufficientFunds = false;
             var level = floors.Level > 1;

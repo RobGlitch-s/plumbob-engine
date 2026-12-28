@@ -851,6 +851,71 @@ public sealed class DiagonalWallTests
     }
 
     [InstalledFact]
+    public void TwoTileWindowRepairsAnUnrelatedPanelMaskAndPreviewsBothDiagonalTiles()
+    {
+        var game = E2EHarness.RequireGameDir(5);
+        var registry = ObjectRegistry.Scan(game);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5);
+        using var session = new ServerSession(profile, 5);
+        var commands = new Commands(session);
+        commands.Run("mode", new { mode = "build" });
+        commands.Run("view", new { editing = true });
+        commands.Run("walls", new { mode = "up" });
+        var world = session.World!;
+        world.FamilyBudget!.AlterFamilyBudget(0, -50000);
+        commands.Run("architecture", new { command = "WALL_LINE", x = 21, y = 38, x2 = 23, y2 = 36, level = 1, style = 1 });
+        commands.Run("scene");
+        var target = new { guid = 0x14ae1e58u, x = 22 * 16 + 8, y = 36 * 16 + 8, level = 1, direction = 16 };
+        var preview = commands.Run("previewObject", target);
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+        var opening = preview.GetProperty("wallPreview").GetProperty("scene");
+        Assert.Equal(2, opening.GetProperty("sprites").GetArrayLength());
+        var id = commands.Run("buyObject", target).GetProperty("objectID").GetInt16();
+        var parts = world.MultiTileMembers(world.ObjectById(id)!);
+        Assert.Equal(4, parts.Count);
+        foreach (var part in parts)
+        {
+            var entry = registry.Find(unchecked((uint)part.TypeRecord!.Key))!;
+            var original = new SceneExporter.WallStyleArt(entry.File, entry.Definition.Fields[81], 0);
+            Assert.Equal(original, SceneExporter.WindowMask(world, part, entry, original));
+            var wrong = original with { SpriteBase = 270 };
+            var repaired = SceneExporter.WindowMask(world, part, entry, wrong);
+            Assert.True(repaired.MirrorMask, entry.Guid.ToString("x8"));
+            Assert.Equal(original.SpriteBase == 250 ? 240 : 250, repaired.SpriteBase);
+        }
+    }
+
+    [InstalledFact]
+    public void FullLengthCutoutStopsAtTheShortWindowSillOnBothFaces()
+    {
+        var registry = ObjectRegistry.Scan(E2EHarness.RequireGameDir(5));
+        foreach (var (guid, reverse) in new[] { (0x51f8a92du, false), (0x5199b1bau, true) })
+        {
+            var entry = Assert.IsType<ObjectEntry>(registry.Find(guid));
+            Assert.Equal(0, SceneExporter.WindowSill(entry, reverse, entry.Definition.Fields[81]));
+            var sill = SceneExporter.WindowSill(entry, reverse, 350);
+            Assert.InRange(sill, 145, 151);
+            foreach (var face in new[] { 0, 1 })
+            foreach (var zoom in new[] { 0, 1, 2 })
+            {
+                var scale = 4 >> zoom;
+                var mask = Sprite.Read(entry.File, entry.File.Find(ResourceType.Spr1, (ushort)(350 + zoom))!).Frames[face];
+                for (var x = 20 / scale; x < 44 / scale; x++)
+                {
+                    var slope = (face == 0 ? mask.Width - 1 - x : x) / 2;
+                    var glass = 120 / scale + slope;
+                    var wall = 172 / scale + slope;
+                    Assert.False(mask.Opaque[wall * mask.Width + x]);
+                    Assert.False(SceneExporter.BelowWindowSill(sill, face, zoom, x, glass));
+                    Assert.True(SceneExporter.BelowWindowSill(sill, face, zoom, x, wall));
+                }
+            }
+        }
+        var tall = Assert.IsType<ObjectEntry>(registry.Find(0x6e908be7));
+        Assert.Equal(0, SceneExporter.WindowSill(tall, true, 350));
+    }
+
+    [InstalledFact]
     public void SingleHungWindowKeepsTheWallOutsideItsProjectedJambsAtEveryZoom()
     {
         var registry = ObjectRegistry.Scan(E2EHarness.RequireGameDir(5));
@@ -949,8 +1014,19 @@ public sealed class DiagonalWallTests
             Run("architecture", steps);
             Assert.False(session.World.LotFoundation!.HasDiagonalSteps(X(21), 36));
             Run("architecture", steps with { command = "FOUNDATION_STEPS" });
+            var floor = Run("architecture", new { command = "FLOOR_RECT", x = X(21), y = 36, x2 = 0, y2 = 0, level = 1, treads = true, pattern = 5 });
+            Assert.Equal(1, floor.GetProperty("changed").GetInt32());
+            Assert.Equal(5, session.World.LotFoundation!.TreadFloor(X(21), 36));
+            Run("undo");
+            Assert.Equal(0, session.World.LotFoundation!.TreadFloor(X(21), 36));
+            Run("redo");
+            Assert.Equal(5, session.World.LotFoundation!.TreadFloor(X(21), 36));
+            var paper = Run("architecture", new { command = "FOUNDATION_PAINT", x = X(21), y = 36, x2 = 0, y2 = 0, level = 1,
+                side = SimsEngine.World.LotFoundation.TreadsSide, pattern = 7 });
+            Assert.Equal(1, paper.GetProperty("changed").GetInt32());
             Run("save", new { slot = "door", lot = true });
             Run("load", new { slot = "door" });
+            Assert.Equal(new SimsEngine.World.LotFoundation.TreadCovering(7, true), session.World!.LotFoundation!.Covering(X(21), 36));
             Assert.True(session.World!.LotFoundation!.HasDiagonalSteps(X(21), 36));
         }
         Run("view", new { editing = false });
@@ -1045,6 +1121,31 @@ public sealed class DiagonalWallTests
         Walk(28, 33, throughDoor: true);
         world.PlaceObject(sim, new ObjectPosition(26 * 16 + 3, 31 * 16 + 3, 1));
         Walk(24, 29);
+    }
+
+    [InstalledFact]
+    public void StarryNightsAndMonticelloKeepDistinctOpeningsDespiteSharingMask250()
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5), 5);
+        using var session = new ServerSession(profile, 5);
+        var commands = new Commands(session);
+        commands.Run("mode", new { mode = "build" });
+        commands.Run("view", new { editing = true });
+        commands.Run("walls", new { mode = "up" });
+        session.World!.FamilyBudget!.AlterFamilyBudget(0, -50000);
+        commands.Run("architecture", new { command = "WALL_LINE", x = 18, y = 36, x2 = 26, y2 = 36, level = 1, style = 1 });
+
+        commands.Run("buyObject", new { guid = 0x14ae1e58u, x = 20 * 16 + 8, y = 35 * 16 + 8, level = 1, direction = 1 });
+        commands.Run("buyObject", new { guid = 0x5199e127u, x = 24 * 16 + 8, y = 35 * 16 + 8, level = 1, direction = 1 });
+        using var scene = session.ReadLatestScene();
+        var textures = scene.RootElement.GetProperty("textures");
+        var masks = scene.RootElement.GetProperty("sprites").EnumerateArray()
+            .Where(sprite => sprite.TryGetProperty("wall", out var wall) && wall.ValueKind == JsonValueKind.Object &&
+                wall.GetProperty("x").GetInt32() is >= 20 and <= 24 && wall.GetProperty("y").GetInt32() is 35 or 36)
+            .Select(sprite => textures[sprite.GetProperty("texture").GetInt32()].GetProperty("file").GetString()!)
+            .Where(file => file.Contains("-obj250-")).ToArray();
+        Assert.Equal(2, masks.Length);
+        Assert.NotEqual(masks[0], masks[1]);
     }
 
     [InstalledTheory]

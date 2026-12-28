@@ -18,6 +18,7 @@ CORE_PIPELINE_PAIRS = [
     ("spriteAtlas.vert", "spriteDepthAtlas.frag"),
     ("sprite.vert", "censor.frag"),
     ("terrain.vert", "terrain.frag"),
+    ("terrain.vert", "grassDepthReset.frag"),
     ("terrain.vert", "placement.frag"),
     ("avatar.vert", "avatar.frag"),
     ("avatar.vert", "surface.frag"),

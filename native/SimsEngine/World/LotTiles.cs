@@ -27,6 +27,29 @@ public sealed class LotTiles
         return new LotTiles(list);
     }
 
+    internal short? PaddedLotSize()
+    {
+        if (grids[0] is not { } ground) return null;
+        const int stride = LotWalls.Size;
+        bool Active(int x, int y) => (ground.Element(x, y)[0] & ~0x20) != 0;
+
+        int size = 0;
+        while (size < stride && Active(size, 0)) size++;
+        if (size < 4 || size == stride) return null;
+
+        for (int x = 0; x < stride; x++)
+        for (int y = 0; y < stride; y++)
+        {
+            if (x >= size || y >= size)
+            {
+                if (Active(x, y)) return null;
+            }
+            else if ((x == 0 || y == 0 || x == size - 1 || y == size - 1) && !Active(x, y))
+                return null;
+        }
+        return (short)size;
+    }
+
     public bool InsideLot(int x, int y) => grids[0] is not { } ground || (ground.Element(x, y)[0] & 0x20) == 0;
 
     public bool Buildable(int x, int y, int level) =>

@@ -1609,6 +1609,23 @@ public sealed class GraphicsUiE2ETests
             var jsonScene = LotScene.FromJson(InMemorySessionAssets.ReadAllBytes(scenePath));
             jsonScene.Validate();
 
+            var width = scene.LotWidth!.Value;
+            var camera = new SimLotCamera(rot, width, scene.LotHeight!.Value);
+            var terrain = scene.TerrainVertices!;
+            var lawn = Enumerable.Range(0, terrain.Count / 6).First(i =>
+                terrain[i * 6].GrassDepth < 1f && terrain[i * 6].Y != terrain[i * 6 + 1].Y);
+            var corner = terrain[lawn * 6];
+            var projected = camera.Project(lawn % width, lawn / width);
+            float elevation = projected.Y - scene.OriginY!.Value - corner.Y;
+            Assert.Equal(camera.Depth(lawn % width, lawn / width, elevation / 40f), corner.GrassDepth, 6);
+            Assert.Equal(corner.GrassDepth, jsonScene.TerrainVertices![lawn * 6].GrassDepth);
+            foreach (var mesh in scene.Meshes!)
+            {
+                if (mesh.Floor is not { Level: 1 } floor) continue;
+                int start = (floor.Y * width + floor.X) * 6;
+                for (int i = 0; i < 6; i++) Assert.Equal(1f, terrain[start + i].GrassDepth);
+            }
+
             var firstAvatarMesh = scene.Meshes!.First(m => m.ObjectID > 0 && m.Floor is null && m.Roof is null);
             avatarPositionsByOrientation.Add((
                 firstAvatarMesh.Vertices.Min(v => v.X),
@@ -1750,6 +1767,7 @@ public sealed class GraphicsUiE2ETests
             var (snowScene, _) = LotScene.Load(s40.LatestScenePath());
             AssertScene3DGeometryIntegrity(snowScene, expectRoofs: false, expectAvatars: false, expectFloors: true, expectWater: false);
             Assert.Contains(snowScene.TerrainVertices!, v => v.R >= 200 && v.B >= 230);
+            Assert.All(snowScene.TerrainVertices!, v => Assert.Equal(1f, v.GrassDepth));
         }
     }
 

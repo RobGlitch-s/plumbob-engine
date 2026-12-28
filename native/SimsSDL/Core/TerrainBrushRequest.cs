@@ -39,6 +39,9 @@ public enum ConstructionHistoryAction
 
 public static class ConstructionHistoryActionExtensions
 {
+    public static bool Available(this ConstructionHistoryAction action, GameplayPanelState? state) =>
+        action == ConstructionHistoryAction.Undo ? state?.CanUndo == true : state?.CanRedo == true;
+
     public static string RawValue(this ConstructionHistoryAction action) => action switch
     {
         ConstructionHistoryAction.Undo => "undo",
@@ -73,9 +76,9 @@ public sealed record ArchitectureCommandRequest(
 
 public static class TerrainHeightDrag
 {
-    public const double SceneUnitsPerHeightLevel = 0.75;
+    public const double SceneUnitsPerHeightLevel = 7.5;
 
-    public static short Delta(double startY, double endY, double viewportScale, TerrainBrushMode mode)
+    public static short Delta(double startY, double endY, double viewportScale, TerrainBrushMode mode, bool invert = false)
     {
         if (!double.IsFinite(startY) || !double.IsFinite(endY) ||
             !double.IsFinite(viewportScale) || viewportScale <= 0)
@@ -84,7 +87,7 @@ public static class TerrainHeightDrag
         }
 
         double heightLevels = Math.Round(
-            (startY - endY) / (viewportScale * SceneUnitsPerHeightLevel),
+            Math.Abs(startY - endY) / (viewportScale * SceneUnitsPerHeightLevel),
             MidpointRounding.AwayFromZero);
         if (!double.IsFinite(heightLevels))
         {
@@ -98,14 +101,13 @@ public static class TerrainHeightDrag
             _ => throw new ContentError("Height delta is only valid for raise or lower gestures"),
         };
 
-        return (short)Math.Min(short.MaxValue, Math.Max(short.MinValue, heightLevels * direction));
+        return (short)Math.Min(short.MaxValue, Math.Max(short.MinValue, heightLevels * (invert ? -direction : direction)));
     }
 }
 
 public sealed class TerrainBrushGesture
 {
     private readonly List<GroundTile> _samples = [];
-    private readonly HashSet<GroundTile> _visited = [];
     private int _flushedGrassCount;
 
     public GroundTile? Start { get; private set; }
@@ -118,8 +120,6 @@ public sealed class TerrainBrushGesture
         End = tile;
         _samples.Clear();
         _samples.Add(tile);
-        _visited.Clear();
-        _visited.Add(tile);
         _flushedGrassCount = 0;
     }
 
@@ -145,11 +145,7 @@ public sealed class TerrainBrushGesture
         List<GroundTile> points = Rasterize(previous, tile);
         for (int i = 1; i < points.Count; i++)
         {
-            GroundTile point = points[i];
-            if (_visited.Add(point))
-            {
-                _samples.Add(point);
-            }
+            _samples.Add(points[i]);
         }
     }
 
@@ -161,6 +157,7 @@ public sealed class TerrainBrushGesture
         }
 
         List<GroundTile> pending = _samples.GetRange(_flushedGrassCount, _samples.Count - _flushedGrassCount);
+        if (_samples.Count > 1) _samples.RemoveRange(0, _samples.Count - 1);
         _flushedGrassCount = _samples.Count;
         return pending;
     }
@@ -170,7 +167,6 @@ public sealed class TerrainBrushGesture
         Start = null;
         End = null;
         _samples.Clear();
-        _visited.Clear();
         _flushedGrassCount = 0;
     }
 
@@ -215,7 +211,6 @@ public sealed class TerrainBrushGesture
         Start = null;
         End = null;
         _samples.Clear();
-        _visited.Clear();
         _flushedGrassCount = 0;
 
         if (mode == TerrainBrushMode.Grass && flushedGrassCount > 0)
@@ -298,10 +293,9 @@ public static class TerrainBrushRequest
 
             case TerrainBrushMode.Grass:
                 IReadOnlyList<GroundTile> points = samples.Count == 0 ? new[] { start } : samples;
-                if (scene.LotWidth is not { } width || scene.LotHeight is not { } height ||
-                    points.Count > width * height)
+                if (points.Count > 4096)
                 {
-                    throw new ContentError("Terrain stroke exceeds the lot tile count");
+                    throw new ContentError("Terrain stroke exceeds the batch limit");
                 }
 
                 var requests = new List<ArchitectureCommandRequest>(points.Count);

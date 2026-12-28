@@ -36,14 +36,29 @@ public static class SetBalloonHeadlinePrimitive
             }
             if (operand[3] == TypeBalloonTable)
             {
+                if (operand[2] == 0 && Unthinkable(world, owner, me.ObjectTableEntry(frame.StackObject))) return PrimitiveResult.True;
                 if (!TryGetHostlessTypeSelectorKey(world, me, frame, word0, operand[2], out var typeKey))
                     return PrimitiveResult.True;
-                slot.SetSelectorSprite(typeKey);
+                if (operand[6] == 0 && owner is XPerson { CurrentActionRecord.Owner.TypeRecord: { } target } &&
+                    world.ObjectThoughts.TryGetValue(unchecked((uint)target.Key), out var thought) &&
+                    MasterTypeKey(world, target, out var actionKey) && actionKey == typeKey)
+                {
+                    if (thought.Id == 0) return PrimitiveResult.True;
+                    slot.SetRendererSprite(thought.Id, thought.Frames, false, 0, 0, false);
+                    flags &= ~0x200;
+                }
+                else slot.SetSelectorSprite(typeKey);
             }
             else
             {
                 var icon = operand[2] + ((flags & 0x1000) != 0 ? me.Temporaries[0] : 0);
                 var spriteId = IconGroupSpriteIds.GetSpriteId(operand[3], icon);
+                if (owner is XPerson { Youth: YouthStage.Toddler } toddler && ToddlerThoughts.IsNeed(spriteId))
+                {
+                    if (!ToddlerThoughts.Show(world, toddler, slot)) return PrimitiveResult.True;
+                    Activate();
+                    return PrimitiveResult.True;
+                }
                 var file = world.GlobalSprites;
                 var chunk = spriteId == 0 ? null : file?.Find(ResourceType.Spr1, (ushort)spriteId);
                 if (chunk is null) return PrimitiveResult.True;
@@ -64,13 +79,18 @@ public static class SetBalloonHeadlinePrimitive
                 slot.WriteWord(0x30, (flags & 0x200) != 0 ? IconGroupSpriteIds.GetSpriteId(LabelTable, LabelIndex) : 0);
                 slot.WriteWord(0x38, (flags & 0x100) != 0 ? 1 : 0);
             }
-            if (value == Permanent) slot.ActivateForTicks(-1);
-            else if ((flags & 0x800) != 0) slot.ActivateForLoops(value);
-            else slot.ActivateForTicks(value);
-            world.DisplayRefreshRequested = true;
-            if (owner.ClockManagerIndex > 0)
-                world.ClockManager.SetWaitTicksAt(owner.ClockManagerIndex, ClearIdleWaitTicks);
+            Activate();
             return PrimitiveResult.True;
+
+            void Activate()
+            {
+                if (value == Permanent) slot.ActivateForTicks(-1);
+                else if ((flags & 0x800) != 0) slot.ActivateForLoops(value);
+                else slot.ActivateForTicks(value);
+                world.DisplayRefreshRequested = true;
+                if (owner.ClockManagerIndex > 0)
+                    world.ClockManager.SetWaitTicksAt(owner.ClockManagerIndex, ClearIdleWaitTicks);
+            }
         }
         if (!host.HasBalloonEntries(owner)) return PrimitiveResult.True;
         if (!host.ClaimBalloon(owner, priority)) return PrimitiveResult.True;
@@ -95,6 +115,10 @@ public static class SetBalloonHeadlinePrimitive
         host.NotifyObjectTable(owner);
         return PrimitiveResult.True;
     }
+
+    private static bool Unthinkable(SimulationWorld world, XObject owner, XObject? subject) =>
+        owner is XPerson { Youth: YouthStage.Toddler } toddler && subject is not (null or XPerson) &&
+        !YouthInteractions.ToddlerCanUse(toddler, subject, -1);
 
     private static bool TryGetHostlessTypeSelectorKey(SimulationWorld world, XObject me, StackFrame frame, short word0,
         byte selector, out int typeKey)

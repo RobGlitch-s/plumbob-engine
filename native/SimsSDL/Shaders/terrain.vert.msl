@@ -43,7 +43,7 @@ struct main0_out
     float4 outDark [[user(locn3)]];
     float4 outTint [[user(locn4)]];
     float outGrass [[user(locn5)]];
-    float2 outDetail [[user(locn6)]];
+    float4 outDetail [[user(locn6)]];
     float4 gl_Position [[position]];
 };
 
@@ -63,14 +63,21 @@ vertex main0_out main0(constant Quad& quad [[buffer(0)]], const device Vertices&
     vertex0.color = _56.vertices[int(gl_VertexIndex)].color;
     vertex0.dark = _56.vertices[int(gl_VertexIndex)].dark;
     float2 param = quad.rect.xy + (vertex0.position * quad.rect.zw);
-    float param_1 = 0.0;
+    float param_1 = 1.0;
     out.gl_Position = canvasPosition(param, param_1, quad);
     out.outColor = vertex0.color * quad.tint;
     out.outCoordinate = vertex0.position;
     out.outLight = vertex0.color;
     out.outDark = vertex0.dark;
+    if (vertex0.color.w < 0.0)
+    {
+        float2 _126 = (-float2(vertex0.color.w, vertex0.dark.w)) - float2(1.0);
+        out.outColor.x = _126.x;
+        out.outColor.y = _126.y;
+        out.outDark.w = vertex0.grass.y;
+    }
     out.outTint = quad.tint;
     out.outGrass = vertex0.grass.x;
-    out.outDetail = quad.uvRect.xy;
+    out.outDetail = float4(quad.uvRect.xy, 0.999599993228912353515625, 0.99989998340606689453125);
     return out;
 }

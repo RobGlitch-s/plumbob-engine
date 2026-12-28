@@ -24,7 +24,7 @@ internal static class PerformanceScenes
     private static readonly HashSet<string> Carried = new(StringComparer.OrdinalIgnoreCase) { "sound", "footstep", "lefthand", "righthand" };
 
     internal sealed record Beat(string Clip, double From = 0, double? To = null, double Speed = 1, double Blend = .3,
-        bool Loop = false, bool Mute = false, string? Voice = null, Prop[]? Props = null, Reach[]? Reaches = null, bool After = false);
+        bool Loop = false, bool Mute = false, string? Voice = null, Prop[]? Props = null, Reach[]? Reaches = null, bool After = false, string? Hold = null, bool Legs = false, double Stride = 0, double Travel = 0, bool Back = false, string? Cue = null, float Lean = 0, float Nod = 0, double VoiceAt = 0);
 
     internal sealed record Prop(string Name, double From, double To);
 
@@ -129,7 +129,9 @@ internal static class PerformanceScenes
                     foreach (var hand in new[] { "lefthand", "righthand" })
                         if (beat.Reaches is not null || HeldAt(clips[i], hand, beat.From * 1000) is not { } held) events.Add(new((int)starts[i], [new(hand, "0")]));
                         else events.Add(new((int)starts[i], [new(hand, held)]));
-                    if (beat.Voice is { Length: > 0 } voice) events.Add(new((int)starts[i] + 1, [new("sound", voice)]));
+                    if (beat.Travel != 0) events.Add(new((int)starts[i], [new("travel", FormattableString.Invariant($"{starts[i + 1] - starts[i]:0.###}:{beat.Travel:0.#####}"))]));
+                    if (beat.Cue is { Length: > 0 } cue) events.Add(new((int)starts[i], [new("cue", cue)]));
+                    if (beat.Voice is { Length: > 0 } voice) events.Add(new((int)(starts[i] + beat.VoiceAt * 1000) + 1, [new("sound", voice)]));
                     foreach (var prop in beat.Props ?? [])
                     {
                         events.Add(new(At(prop.From), [new("dress", prop.Name)]));
@@ -146,7 +148,7 @@ internal static class PerformanceScenes
                         for (var at = (double)item.Time; at < beat.From * 1000 + (starts[i + 1] - starts[i]) * beat.Speed; at += length)
                         {
                             if (at >= beat.From * 1000)
-                                events.Add(new((int)(starts[i] + (at - beat.From * 1000) / beat.Speed), carried));
+                                events.Add(new((int)(beat.Back ? starts[i + 1] - (at - beat.From * 1000) / beat.Speed : starts[i] + (at - beat.From * 1000) / beat.Speed), carried));
                             if (!beat.Loop) break;
                         }
                     }
@@ -199,14 +201,82 @@ internal static class PerformanceScenes
         var opening = Pose.Sample(skeleton, host.Animation, host.Curves.Value, 0, rest).ToArray();
         var closing = Pose.Sample(skeleton, host.Animation, host.Curves.Value, host.Animation.PlaybackFrameCount - 1, rest).ToArray();
 
-        IReadOnlyList<BonePose> Sample(int beat, double time)
+        var planted = beats.Any(beat => beat.Hold is not null);
+        var hips = rest.Single(bone => bone.Name == "PELVIS").WorldTranslation.Y;
+        string Rests(IReadOnlyList<BonePose> pose) => pose.Single(bone => bone.Name == "PELVIS").WorldTranslation.Y < hips * .5f ? "seat" : "feet";
+        var (start, finish) = (Rests(opening), Rests(closing));
+        if (planted && start == "seat") opening = Raw(0, 0).ToArray();
+        var shifts = new Vector3[beats.Length + 1];
+        var lower = Enumerable.Range(0, bones.Count).Where(bone => bones[bone].Name is "ROOT" or "PELVIS" ||
+            bones[bone].Name.Contains("LEG") || bones[bone].Name.Contains("FOOT") || bones[bone].Name.Contains("TOE")).ToArray();
+        var planting = new BonePose[beats.Length][];
+        if (planted)
+        {
+            shifts[0] = Level(Contact(opening, start) - Contact(Raw(0, 0), start));
+            for (var i = 1; i < beats.Length; i++)
+            {
+                var before = Sample(i - 1, starts[i]);
+                shifts[i] = beats[i].Hold is { } hold ? Level(Contact(before, hold) - Contact(Raw(i, starts[i]), hold)) : shifts[i - 1];
+                planting[i] = beats[i - 1].Legs ? planting[i - 1] : before;
+            }
+            shifts[^1] = Level(Contact(closing, finish) + Moved(duration) - Contact(Sample(beats.Length - 1, duration), finish));
+            Shift(closing, Moved(duration));
+        }
+
+        Vector3 Moved(double time) => new(0, 0, (float)beats.Select((beat, i) =>
+            beat.Travel / AvatarSceneGeometry.FloorScale * Math.Clamp((time - starts[i]) / (starts[i + 1] - starts[i]), 0, 1)).Sum());
+
+        static void Shift(BonePose[] pose, Vector3 by)
+        {
+            for (var bone = 0; bone < pose.Length; bone++)
+                pose[bone] = pose[bone] with
+                {
+                    LocalTranslation = pose[bone].LocalTranslation + (bone == 0 ? by : Vector3.Zero),
+                    WorldTranslation = pose[bone].WorldTranslation + by
+                };
+        }
+
+        static Vector3 Level(Vector3 value) => value with { Y = 0 };
+
+        Vector3 Contact(IReadOnlyList<BonePose> pose, string hold)
+        {
+            var spots = hold switch { "seat" => ["PELVIS"], "knees" => (string[])["L_LEG1", "R_LEG1"], "left" => ["L_FOOT"], "right" => ["R_FOOT"], _ => (string[])["L_FOOT", "R_FOOT"] };
+            var sum = Vector3.Zero;
+            foreach (var bone in pose) if (spots.Contains(bone.Name)) sum += bone.WorldTranslation;
+            return hold is not ("knees" or "seat") ? (sum / spots.Length) with { Y = 0 } : sum / spots.Length;
+        }
+
+        BonePose[] Sample(int beat, double time)
+        {
+            var pose = Raw(beat, time).ToArray();
+            if (!planted) return pose;
+            var settling = Array.FindLastIndex(beats, item => item.Stride != 0) is >= 0 and var walk ? walk : beats.Length - 1;
+            var settle = beat < settling ? 0 : beat > settling ? 1 : Smooth(Math.Clamp((time - starts[beat]) / (starts[beat + 1] - starts[beat]), 0, 1));
+            var shift = shifts[beat] + settle * shifts[^1] +
+                new Vector3(0, 0, (float)((time - starts[beat]) / 1000 * beats[beat].Speed * beats[beat].Stride * (beats[beat].Back ? -1 : 1)));
+            if (beats[beat].Legs)
+            {
+                foreach (var bone in lower) pose[bone] = planting[beat][bone];
+                return Pose.Sample(skeleton, standing.Animation, standing.Curves.Value, 0, pose, 0f).ToArray();
+            }
+            Shift(pose, shift);
+            return pose;
+        }
+
+        IReadOnlyList<BonePose> Raw(int beat, double time)
         {
             var (clip, plan) = (clips[beat], beats[beat]);
             var length = clip.Animation.Floats[0];
-            var at = plan.From * 1000 + (time - starts[beat]) * plan.Speed;
+            var at = plan.From * 1000 + (plan.Back ? starts[beat + 1] - time : time - starts[beat]) * plan.Speed;
             var count = clip.Animation.PlaybackFrameCount;
             var position = plan.Loop ? (at % length + length) % length / length * count : Math.Clamp(at / length, 0, 1) * (count - 1);
-            return Pose.Sample(skeleton, clip.Animation, clip.Curves.Value, position, rest, loop: plan.Loop);
+            var pose = Pose.Sample(skeleton, clip.Animation, clip.Curves.Value, position, rest, loop: plan.Loop);
+            if (plan.Lean == 0 && plan.Nod == 0) return pose;
+            var bent = pose.ToArray();
+            for (var bone = 0; bone < bent.Length; bone++)
+                if (bent[bone].Name is "SPINE" or "NECK")
+                    bent[bone] = bent[bone] with { LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, bent[bone].Name == "SPINE" ? plan.Lean : plan.Nod - .4f * plan.Lean) * bent[bone].LocalRotation };
+            return Pose.Sample(skeleton, standing.Animation, standing.Curves.Value, 0, bent, 0f).ToArray();
         }
 
         static float Smooth(double amount) => (float)(amount * amount * (3 - 2 * amount));
@@ -214,8 +284,9 @@ internal static class PerformanceScenes
         float Sole(IReadOnlyList<BonePose> pose) => soles.Min(sole =>
             pose[sole.Bone].WorldTranslation.Y + Vector3.Transform(sole.Offset, pose[sole.Bone].WorldRotation).Y);
 
-        void Mix(BonePose[] pose, IReadOnlyList<BonePose> next, float amount, int slot)
+        void Mix(BonePose[] pose, IReadOnlyList<BonePose> next, float amount, int slot, string? hold = null)
         {
+            var spot = hold is null || !planted ? Vector3.Zero : Vector3.Lerp(Contact(pose, hold), Contact(next, hold), amount);
             var ground = float.Lerp(Sole(pose), Sole(next), amount);
             for (var bone = 0; bone < pose.Length; bone++)
                 pose[bone] = pose[bone] with
@@ -226,11 +297,16 @@ internal static class PerformanceScenes
             Stand();
             pose[0] = pose[0] with { LocalTranslation = pose[0].LocalTranslation + new Vector3(0, ground - Sole(pose), 0) };
             Stand();
+            if (hold is null || !planted) return;
+            pose[0] = pose[0] with { LocalTranslation = pose[0].LocalTranslation + spot - Contact(pose, hold) };
+            Stand();
+            pose[0] = pose[0] with { LocalTranslation = pose[0].LocalTranslation + new Vector3(0, Math.Max(0, ground - Sole(pose)), 0) };
+            Stand();
 
             void Stand() => Pose.Sample(skeleton, standing.Animation, standing.Curves.Value, 0, pose.ToArray(), 0f).ToArray().CopyTo(pose, 0);
         }
 
-        void Place(BonePose[] pose, Reach reach, double time)
+        void Place(BonePose[] pose, Reach reach, double time, Vector3 moved)
         {
             var path = reach.Path;
             var weight = Smooth(Math.Clamp(Math.Min((time - path[0].At) / reach.In + 1, (path[^1].At - time) / reach.Out + 1), 0, 1));
@@ -240,22 +316,24 @@ internal static class PerformanceScenes
             var along = to.At > from.At ? Smooth(Math.Clamp((time - from.At) / (to.At - from.At), 0, 1)) : 0;
             var side = reach.Hand[..1].ToUpperInvariant();
             int Bone(string name) => Array.FindIndex(pose, bone => bone.Name == side + "_" + name);
-            var (shoulder, elbow, wrist) = (Bone("ARM1"), Bone("ARM2"), Bone("HAND"));
+            var foot = reach.Hand.EndsWith("foot", StringComparison.OrdinalIgnoreCase);
+            var (shoulder, elbow, wrist) = foot ? (Bone("LEG"), Bone("LEG1"), Bone("FOOT")) : (Bone("ARM1"), Bone("ARM2"), Bone("HAND"));
             var start = pose[shoulder].WorldTranslation;
             var upper = Vector3.Distance(start, pose[elbow].WorldTranslation);
             var lower = Vector3.Distance(pose[elbow].WorldTranslation, pose[wrist].WorldTranslation);
-            var target = Vector3.Lerp(pose[wrist].WorldTranslation, Vector3.Lerp(Point(from.Wrist), Point(to.Wrist), along), weight);
+            var target = Vector3.Lerp(pose[wrist].WorldTranslation, Vector3.Lerp(Point(from.Wrist), Point(to.Wrist), along) + moved, weight);
             var length = Math.Clamp(Vector3.Distance(start, target), Math.Abs(upper - lower) + .05f, (upper + lower) * .995f);
             var direction = Vector3.Normalize(target - start);
             target = start + direction * length;
             var middle = (upper * upper - lower * lower + length * length) / (2 * length);
-            var bend = Vector3.Lerp(pose[elbow].WorldTranslation - start, new Vector3(side == "R" ? .7f : -.7f, -.7f, -.1f), weight);
+            var bend = Vector3.Lerp(pose[elbow].WorldTranslation - start, foot ? new Vector3(0, direction.Z, -direction.Y) : new Vector3(side == "R" ? .7f : -.7f, -.7f, -.1f), weight);
             bend = Vector3.Normalize(bend - direction * Vector3.Dot(bend, direction));
             var joint = start + direction * middle + bend * MathF.Sqrt(Math.Max(0, upper * upper - middle * middle));
-            var palm = Quaternion.Slerp(pose[wrist].WorldRotation, Quaternion.Slerp(Facing(from), Facing(to), along), weight);
+            var turned = foot ? default : Quaternion.Slerp(pose[wrist].WorldRotation, Quaternion.Slerp(Facing(from), Facing(to), along), weight);
             Aim(shoulder, elbow, joint);
+            if (foot) Aim(elbow, wrist, pose[elbow].WorldTranslation + Vector3.UnitZ);
             Aim(elbow, wrist, target);
-            Turned(wrist, palm);
+            if (!foot) Turned(wrist, turned);
 
             static Vector3 Point(float[] value) => new(value[0], value[1], value[2]);
 
@@ -295,12 +373,13 @@ internal static class PerformanceScenes
                 var span = beats[i].Blend * 1000;
                 var amount = span <= 0 ? 1f : (float)Math.Clamp((time - starts[i]) / span + .5, 0, 1);
                 amount = Smooth(amount);
-                Mix(pose, Sample(i, time), amount, i);
+                Mix(pose, Sample(i, time), amount, i, beats[i].Hold);
             }
             for (var i = 0; i < beats.Length; i++)
-                foreach (var reach in beats[i].Reaches ?? []) Place(pose, reach, (time - starts[i]) / 1000);
-            if (time < EaseIn) Mix(pose, opening, Smooth(1 - time / EaseIn), 0);
-            if (time > duration - EaseOut) Mix(pose, closing, Smooth(1 - (duration - time) / EaseOut), beats.Length);
+                foreach (var reach in beats[i].Reaches ?? []) Place(pose, reach, (time - starts[i]) / 1000, Moved(time));
+            if (time < EaseIn) Mix(pose, opening, Smooth(1 - time / EaseIn), 0, start);
+            if (time > duration - EaseOut) Mix(pose, closing, Smooth(1 - (duration - time) / EaseOut), beats.Length, finish);
+            Shift(pose, -Moved(time));
             for (var bone = 0; bone < pose.Length; bone++)
             {
                 var rotation = Quaternion.Normalize(pose[bone].LocalRotation);

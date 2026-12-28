@@ -81,6 +81,15 @@ internal sealed class SimAppearanceTransitionService(string gameRoot, ObjectRegi
         return true;
     }
 
+    internal void BeginYouthBirthday(SimulationWorld world, XPerson person, Action<XPerson> dress)
+    {
+        QueueLifeStage(world, person, new PendingStage(ChildSpin, true, (_, sim) =>
+        {
+            dress(sim);
+            return false;
+        }, CurrentAnimation(person, true)));
+    }
+
     internal bool BeginChangeLook(SimulationWorld world, XPerson person, PluginNewLook look, bool afterAnimation = false)
     {
         if (!PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) || PersonAgeCategory.IsPet(person) ||

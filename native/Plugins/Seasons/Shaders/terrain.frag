@@ -1,14 +1,11 @@
 #version 450
-// Seasons HD botanical terrain shader: preserves Sims 1's exact per-vertex inLight / inDark hill-shaded ramps
-// and continuous inGrass wear/soil map while replacing the 1999 4x2 checkerboard dither and 1px static dots
-// with sub-pixel anti-aliased, upward-growing tapered grass blades in back-to-front painter's order.
 layout(location = 0) in vec4 inColor;
 layout(location = 1) in vec2 inCoordinate;
 layout(location = 2) in vec4 inLight;
 layout(location = 3) in vec4 inDark;
 layout(location = 4) in vec4 inTint;
 layout(location = 5) in float inGrass;
-layout(location = 6) flat in vec2 inDetail;
+layout(location = 6) flat in vec4 inDetail;
 layout(location = 0) out vec4 color;
 
 uint hash(ivec2 point, uint salt) {
@@ -29,9 +26,10 @@ vec3 toLinear(vec3 c) {
 
 void main() {
     int detail = int(inDetail.x + 0.5);
+    int zoom = clamp(int(inDetail.y + 0.5), 1, 3);
+    gl_FragDepth = 1.0;
 
-    // Continuous grass growth/wear from Sims 1's vertex grass attribute (no quantization steps or hard seams).
-    float value = inGrass * 255.0 - 128.0;
+    float value = 127.0 - inGrass * 255.0;
     float growth = clamp((value + 73.0) / 158.0, 0.0, 1.0);
 
     // Keep Sims 1's exact hill lighting and soil-to-grass vertex harmony, with only a subtle clean green lift
@@ -46,91 +44,73 @@ void main() {
         return;
     }
 
-    float maxDensity = detail == 1 ? 0.74 : 0.95;
-    float minDensity = detail == 1 ? 0.24 : 0.36;
-    float density = mix(minDensity, maxDensity, growth);
-
-    // World-locked blade root grid in scene units (~1.56x1.36 Retina px at Medium zoom, ~3.12x2.72 px at Near).
-    const vec2 CELL = vec2(0.78, 0.68);
-    vec2 p = inCoordinate / CELL;
+    float count = detail == 1 ? mix(300.0, 800.0, growth) : mix(500.0, 1200.0, growth);
+    float density = count / 1024.0;
+    float cell = zoom == 1 ? 2.0 : 1.0;
+    vec2 p = inCoordinate / cell;
     vec2 fw = fwidth(p);
+    float depthSlope = clamp(dFdy(inDark.a) / dFdy(inCoordinate.y), -0.0005, 0.0);
+    vec2 edgeRate = max(-dFdy(inColor.xy) / dFdy(inCoordinate.y), vec2(0.00001));
+    vec2 edge = inColor.xy / edgeRate;
+    float lawnDistance = inLight.a < 0.0 ? min(edge.x, edge.y) : 0.0;
 
-    // Fine mineral/thatch ground bed beneath blades (smooth, zero 4x2 checkerboard dither).
     ivec2 grainCell = ivec2(floor(inCoordinate * 1.5));
     float fineGrain = (rand01(grainCell, 91u) - 0.5) * 0.045;
-    float bedShade = 0.15 * density + fineGrain;
+    float bedShade = 0.12 * density + fineGrain;
     vec3 turfSrgb = clamp(mix(lightCol, darkCol, bedShade), 0.0, 1.0);
 
-    // Smooth LOD: full crisp sub-pixel blades at Near & Medium zoom, cross-fading cleanly at Far zoom to avoid shimmer.
-    float bladeLod = 1.0 - smoothstep(0.88, 1.55, fw.x);
+    float bladeLod = 1.0 - smoothstep(0.7, 1.4, fw.x);
     float granLod = 1.0 - smoothstep(0.85, 1.75, max(fw.x, fw.y));
     float snowOrSand = smoothstep(0.24, 0.34, inLight.b) * smoothstep(0.10, 0.20, inDark.b);
     float bareSoil = smoothstep(0.16, 0.23, (inLight.r - inLight.g) / max(inLight.r, 0.05))
                    * smoothstep(0.05, 0.15, inLight.r - inLight.b);
     float granularTerrain = max(snowOrSand, bareSoil);
     if (granularTerrain < 0.99) {
-        if (bladeLod > 0.01) {
+        float grain = rand01(ivec2(floor(p)), 17u);
+        float coverage = 1.0 - exp(-density);
+        float fleck = grain < coverage ? rand01(ivec2(floor(p)), 18u) * 0.47 : fineGrain;
+        vec3 shortGrass = mix(turfSrgb, mix(lightCol, darkCol, fleck), 0.68);
+        if (zoom < 3) {
+            turfSrgb = shortGrass;
+        } else {
             int baseX = int(floor(p.x));
-            float aa = max(fw.x * 0.48, 0.085);
-            float flow = 0.20 * sin(inCoordinate.x * 0.085 + 0.75 * sin(inCoordinate.y * 0.105));
-            int bladesPerRoot = detail >= 2 ? 2 : 1;
-
-            // Per-column vertical phase stagger prevents CELL.y row alignment from aliasing into horizontal bands at 1x DPI.
-            float colShifts[3];
-            int colBaseY[3];
-            for (int i = 0; i < 3; i++) {
-                int rcx = baseX + (i - 1);
-                float shift = rand01(ivec2(rcx, 0), 73u);
-                colShifts[i] = shift;
-                colBaseY[i] = int(floor(p.y + shift));
-            }
-
-            for (int dy = 0; dy <= 3; dy++) {
-                for (int i = 0; i < 3; i++) {
-                    ivec2 rc = ivec2(baseX + (i - 1), colBaseY[i] + dy);
-                    float colShift = colShifts[i];
-                    for (int b = 0; b < 2; b++) {
-                        if (b >= bladesPerRoot) break;
+            float aa = max(fw.x * 0.48, 0.07);
+            float flow = 0.13 * sin(p.x * 0.085 + 0.75 * sin(p.y * 0.105));
+            float second = detail == 2 ? density * 0.30 * growth : 0.0;
+            float closestRise = 0.0;
+            for (int i = -1; i <= 1; i++) {
+                int column = baseX + i;
+                float shift = rand01(ivec2(column, 0), 73u);
+                int row = int(floor(p.y + shift));
+                for (int dy = 0; dy <= 2; dy++) {
+                    ivec2 rc = ivec2(column, row + dy);
+                    for (int b = 0; b < detail; b++) {
                         uint salt = uint(b) * 37u;
-                        float spawnThresh = b == 0 ? density : density * growth * 0.82;
-                        if (rand01(rc, 1u + salt) >= spawnThresh) continue;
-
-                        vec2 root = vec2(
-                            float(rc.x) + rand01(rc, 2u + salt),
-                            float(rc.y) + rand01(rc, 3u + salt) - colShift);
-                        float rise = root.y - p.y;
-                        if (rise <= 0.0) continue;
-
-                        float h = mix(1.75, 3.45, rand01(rc, 4u + salt)) * mix(0.68, 1.04, growth) * (b == 0 ? 1.0 : 0.78);
+                        if (rand01(rc, 1u + salt) >= (b == 0 ? density - second : second)) continue;
+                        float rise = float(rc.y) + rand01(rc, 3u + salt) - shift - p.y;
+                        float h = mix(1.5, 2.0, rand01(rc, 4u + salt)) * mix(0.72, 1.0, smoothstep(0.0, 0.45, growth));
+                        if (rise <= 0.0 || rise >= h) continue;
                         float t = rise / h;
-                        if (t >= 1.0) continue;
-
-                        float lean = (rand01(rc, 5u + salt) - 0.5) * 0.62 + flow;
-                        float spineX = root.x + lean * t * t;
-                        float halfW = mix(0.35, 0.055, pow(t, 0.75));
-                        float dist = abs(p.x - spineX);
-                        float cov = (1.0 - smoothstep(halfW - aa, halfW + aa, dist)) * bladeLod;
+                        float lean = (rand01(rc, 5u + salt) - 0.5) * 0.36 + flow;
+                        float spineX = float(rc.x) + rand01(rc, 2u + salt) + lean * t * t;
+                        float halfW = mix(0.34, 0.10, t * t);
+                        float cov = 1.0 - smoothstep(halfW - aa, halfW + aa, abs(p.x - spineX));
                         if (cov <= 0.005) continue;
-
-                        // Crisp blade-to-blade tone variation + dark root AO + sunlit pointed tip, all in Sims 1's ramp.
-                        float bladeTone = rand01(rc, 6u + salt);
-                        float shade = mix(0.05, 0.44, bladeTone);
-                        shade += 0.22 * (1.0 - smoothstep(0.0, 0.42, t));
-                        shade -= 0.14 * smoothstep(0.58, 1.0, t);
-                        vec3 bladeCol = clamp(mix(lightCol, darkCol, shade), 0.0, 1.0);
-                        turfSrgb = mix(turfSrgb, bladeCol, cov);
+                        float shade = mix(0.06, 0.43, rand01(rc, 6u + salt)) + 0.14 - 0.26 * t;
+                        turfSrgb = mix(turfSrgb, mix(lightCol, darkCol, shade), cov);
+                        if (cov * bladeLod * (1.0 - granularTerrain) > 0.5 && rise > closestRise)
+                            closestRise = rise;
                     }
                 }
             }
-        } else {
-            // Far zoom: clean anti-aliased fine turf micro-texture in the exact Sims 1 ramp (zero dither, zero clouds).
-            ivec2 farCell = ivec2(floor(inCoordinate * 0.65));
-            float farTex = mix(0.04, 0.34, rand01(farCell, 17u)) * density;
-            turfSrgb = clamp(mix(lightCol, darkCol, farTex), 0.0, 1.0);
+            turfSrgb = mix(shortGrass, turfSrgb, bladeLod);
+            if (closestRise > 0.125 && closestRise >= lawnDistance && inDark.a < 0.999) {
+                float bladeDepth = inDark.a + closestRise * (depthSlope - 0.003 * 0.81649658 / 40.0);
+                gl_FragDepth = mix(inDetail.z, inDetail.w, clamp(bladeDepth, 0.0, 1.0));
+            }
         }
     }
     if (granularTerrain > 0.01) {
-        // Soft mineral / snow grain in Sims 1's exact light/dark ramp (no vertical grass blades or noisy static).
         ivec2 gPix = ivec2(floor(inCoordinate * 2.0));
         ivec2 gCoarse = ivec2(floor(inCoordinate * 1.0));
         float g1 = rand01(gPix, 131u);

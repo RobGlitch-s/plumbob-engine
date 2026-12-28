@@ -57,7 +57,15 @@ public sealed class DoorPickupTests
         Assert.Equal(groundHeight, PreviewHeight(), 2);
         Run("architecture", new { command = "WALL_LINE", x = 23, y = 35, x2 = 23, y2 = 33, level = 1, style = 1 });
         var move = new { objectID = door.Id, x = 23 * 16 + 8, y = 34 * 16 + 8, level = 1, direction = 4 };
-        Assert.True(Run("previewObject", move).GetProperty("valid").GetBoolean());
+        Run("walls", new { mode = "up" });
+        Run("scene");
+        var preview = Run("previewObject", move);
+        Assert.True(preview.GetProperty("valid").GetBoolean());
+        var opening = preview.GetProperty("wallPreview").GetProperty("scene");
+        Assert.Single(opening.GetProperty("sprites").EnumerateArray());
+        var blocked = Run("previewObject", move with { x = 20 * 16 + 8, y = 37 * 16 + 8 });
+        Assert.False(blocked.GetProperty("valid").GetBoolean());
+        Assert.False(blocked.TryGetProperty("wallPreview", out var hole) && hole.ValueKind == JsonValueKind.Object);
         Assert.False(session.HandleJson("moveObject", move with { x = 20 * 16 + 8, y = 37 * 16 + 8 }).GetProperty("ok").GetBoolean());
         Assert.Same(approach, visitor.NativeRoute);
         Run("moveObject", move);

@@ -145,7 +145,7 @@ public sealed class HouseholdCreationRequest : IEquatable<HouseholdCreationReque
                 Encoding.UTF8.GetByteCount(Bio) > 2048 ||
                 ContainsControlRune(Bio, allowNewline: true) ||
                 !IsValidCode(Code) ||
-                (Age is not null && (!PluginCreationAge.IsKey(Age) || Code[1] != 'a')) ||
+                (Age is not null && (!PluginCreationAge.IsKey(Age) || Code[1] != (Age == "toddler" ? 'c' : 'a'))) ||
                 Skin is not ("lgt" or "med" or "drk") ||
                 !IsValidChoice(HeadChoice) ||
                 !IsValidChoice(BodyChoice) ||
@@ -748,6 +748,6 @@ public sealed class HouseholdAppearancePreview
 
         return texture.Width > 0 && texture.Height > 0 &&
                texture.Width <= 4096 && texture.Height <= 4096 &&
-               texture.Encoding is "bmp" or "tga";
+               texture.Encoding is "bmp" or "tga" or "rgba";
     }
 }

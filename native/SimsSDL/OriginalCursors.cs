@@ -102,6 +102,13 @@ public sealed class OriginalCursors
     {
         if (!_spriteCache.TryGetValue(name, out CursorSprite? cached))
         {
+            if (name.StartsWith("Recolour", StringComparison.Ordinal) && int.TryParse(name.AsSpan(8), out int rgb) &&
+                (rgb == 0 || SimsSimulation.FinishPalette.Index(rgb) >= 0))
+            {
+                sprite = EyedropperOverlay.Cursor(RecolourOverlay.Glyph, rgb == 0 ? 0xffffff : rgb);
+                _spriteCache[name] = sprite;
+                return true;
+            }
             byte[]? data = ReadCursorBytes(name);
             cached = data is not null && DecodeRgba(data, out int w, out int h, out int hx, out int hy) is { } rgba
                 ? new CursorSprite(w, h, hx, hy, rgba)

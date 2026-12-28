@@ -54,6 +54,8 @@ The original controls all work. These are the ones worth knowing.
 | :-- | :-- |
 | Preview the lot in daylight, at sunset or at night | Click the clock or press `L` |
 | Copy an object or finish | Press `E` or click the eyedropper. Hold the mouse button to preview the name and price, then release to select |
+| Recolour a furnishing | Click **Recolour** in Buy Mode, choose a color and click a surface. Hold `Shift` for the whole item |
+| Undo or redo in Buy and Build | `Ctrl+Z` or `Ctrl+Shift+Z` (`Command` on Mac) |
 | Rotate a held object | `R` |
 | Place a held object off the grid | Hold `Alt` (`Option` on Mac) |
 | Sell a held object | `Delete` or `Backspace` |
@@ -63,6 +65,16 @@ The original controls all work. These are the ones worth knowing.
 | Clear several roofs, or fill in a basement | Hold `Ctrl` and drag |
 
 Doors, windows, wall-mounted items and stairs always stay on the grid. Wide fixtures on a diagonal need a continuous stretch of wall.
+
+### Furniture finishes
+
+Point at an item in the Buy Mode catalog. If the card shows swatches, move over them to preview the finishes and click one to buy that version. To change something already in the room, use **Recolour**. Point at the fabric or frame to preview the color before you click. Choose the eraser and click the object to restore its original finish.
+
+## Raising a toddler
+
+Enable **Generations** under **Mods & Custom Content** on the map. Add a toddler to a family with an adult, or let a baby grow into one. Open **Options → Play** and choose a lifespan under **Aging** when you want the family to grow older.
+
+Select a grown-up and click the toddler to offer a bottle, change a diaper or teach them to walk. Select the toddler to ask for attention or play with a toy. Find nursery furniture under **Buy → Miscellaneous**. If a toddler goes hungry, look for a warning from Social Services and feed them before the social worker arrives.
 
 ## Catalog search
 

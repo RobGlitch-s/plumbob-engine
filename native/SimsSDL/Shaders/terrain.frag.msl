@@ -8,16 +8,18 @@ using namespace metal;
 struct main0_out
 {
     float4 color [[color(0)]];
+    float gl_FragDepth [[depth(any)]];
 };
 
 struct main0_in
 {
+    float4 inColor [[user(locn0)]];
     float2 inCoordinate [[user(locn1)]];
     float4 inLight [[user(locn2)]];
     float4 inDark [[user(locn3)]];
     float4 inTint [[user(locn4)]];
     float inGrass [[user(locn5)]];
-    float2 inDetail [[user(locn6), flat]];
+    float4 inDetail [[user(locn6), flat]];
 };
 
 static inline __attribute__((always_inline))
@@ -46,60 +48,74 @@ fragment main0_out main0(main0_in in [[stage_in]])
     float2 artCoord = (in.inCoordinate * float(1 << zoom)) * 0.25;
     int2 pixel = int2(floor(artCoord));
     float2 fw = fwidth(artCoord);
-    float ditherWeight = 1.0 - smoothstep(0.949999988079071044921875, 1.85000002384185791015625, fast::max(fw.x, fw.y));
-    int column = pixel.x & 3;
-    float _144;
-    if ((pixel.y & 1) == 0)
+    out.gl_FragDepth = 1.0;
+    float depthSlope = fast::clamp(dfdy(in.inDark.w) / dfdy(in.inCoordinate.y), -0.0005000000237487256526947021484375, 0.0);
+    float2 edgeRate = fast::max((-dfdy(in.inColor.xy)) / float2(dfdy(in.inCoordinate.y)), float2(9.9999997473787516355514526367188e-06));
+    float2 edge = in.inColor.xy / edgeRate;
+    float _165;
+    if (in.inLight.w < 0.0)
     {
-        float _149;
-        if (column == 1)
-        {
-            _149 = -8.0;
-        }
-        else
-        {
-            _149 = (column == 3) ? (-6.0) : 0.0;
-        }
-        _144 = _149;
+        _165 = fast::min(edge.x, edge.y);
     }
     else
     {
-        float _163;
+        _165 = 0.0;
+    }
+    float lawnDistance = _165;
+    float ditherWeight = 1.0 - smoothstep(0.949999988079071044921875, 1.85000002384185791015625, fast::max(fw.x, fw.y));
+    int column = pixel.x & 3;
+    float _195;
+    if ((pixel.y & 1) == 0)
+    {
+        float _200;
+        if (column == 1)
+        {
+            _200 = -8.0;
+        }
+        else
+        {
+            _200 = (column == 3) ? (-6.0) : 0.0;
+        }
+        _195 = _200;
+    }
+    else
+    {
+        float _213;
         if (column == 0)
         {
-            _163 = -6.0;
+            _213 = -6.0;
         }
         else
         {
-            _163 = (column == 2) ? (-8.0) : 0.0;
+            _213 = (column == 2) ? (-8.0) : 0.0;
         }
-        _144 = _163;
+        _195 = _213;
     }
-    float shade = _144 * ditherWeight;
+    float shade = _195 * ditherWeight;
     if (detail > 0)
     {
-        float value = floor((in.inGrass * 255.0) + 0.5) - 128.0;
+        float value = 127.0 - floor((in.inGrass * 255.0) + 0.5);
         float low = (detail == 1) ? 300.0 : 500.0;
         float high = (detail == 1) ? 800.0 : 1200.0;
-        float _204;
+        float _254;
         if (value >= 85.0)
         {
-            _204 = high;
+            _254 = high;
         }
         else
         {
-            float _212;
+            float _262;
             if (value <= (-73.0))
             {
-                _212 = low;
+                _262 = low;
             }
             else
             {
-                _212 = floor(low + (((high - low) * (value + 73.0)) / 158.0));
+                _262 = floor(low + (((high - low) * (value + 73.0)) / 158.0));
             }
-            _204 = _212;
+            _254 = _262;
         }
-        float count = _204;
+        float count = _254;
         if (zoom == 1)
         {
             count = floor(count / 4.0);
@@ -107,9 +123,10 @@ fragment main0_out main0(main0_in in [[stage_in]])
         float tile = float(16 << zoom);
         float coverage = 1.0 - exp((-count) / ((tile * tile) * 0.25));
         int tallest = (zoom == 3) ? 4 : 1;
-        int _295;
-        float _332;
-        for (int below = 0; below < tallest; below++)
+        int _310 = tallest - 1;
+        int _346;
+        float _383;
+        for (int below = _310; below >= 0; below--)
         {
             int2 start = pixel + int2(0, below);
             int2 param = start;
@@ -123,13 +140,13 @@ fragment main0_out main0(main0_in in [[stage_in]])
             uint random = hash(param_2, param_3);
             if (tallest > 1)
             {
-                _295 = tallest - int(random % uint(tallest / 2));
+                _346 = tallest - int(random % uint(tallest / 2));
             }
             else
             {
-                _295 = tallest;
+                _346 = tallest;
             }
-            int height = _295;
+            int height = _346;
             if (value <= (-73.0))
             {
                 height = max(1, (height - 1));
@@ -141,13 +158,24 @@ fragment main0_out main0(main0_in in [[stage_in]])
             uint spread = (random >> uint(8)) % 31u;
             if (((random >> uint(16)) & 1u) == 1u)
             {
-                _332 = 30.0 - float(spread);
+                _383 = 30.0 - float(spread);
             }
             else
             {
-                _332 = 30.0 + float(spread);
+                _383 = 30.0 + float(spread);
             }
-            shade = _332;
+            shade = _383;
+            if ((zoom == 3) && (value > (-73.0)))
+            {
+                shade = fast::clamp((shade + 12.0) - ((20.0 * float(below)) / float(height - 1)), 0.0, 60.0);
+                float rise = (float(below) + 0.5) * 0.5;
+                float rootDistance = (float(start.y + 1) - artCoord.y) * 0.5;
+                if ((in.inDark.w < 0.999000012874603271484375) && (rootDistance >= lawnDistance))
+                {
+                    float bladeDepth = in.inDark.w + (rise * (depthSlope - 6.1237245972733944654464721679688e-05));
+                    out.gl_FragDepth = mix(in.inDetail.z, in.inDetail.w, fast::clamp(bladeDepth, 0.0, 1.0));
+                }
+            }
             break;
         }
     }

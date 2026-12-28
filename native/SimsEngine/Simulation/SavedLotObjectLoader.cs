@@ -93,6 +93,8 @@ public static class SavedLotObjectLoader
         // Applies global constants prior to room map initialization so score and lighting calculations
         // receive valid configuration values.
         world.LotTileFlags = SimsEngine.World.LotTiles.Read(lot);
+        if (world[SimulationGlobal.LotSize] == 0 && world.LotTileFlags.PaddedLotSize() is short size)
+            world[SimulationGlobal.LotSize] = size;
         world.LotTerrain = lot.Find(ResourceType.Parse("Arry"), 0) is not null
             ? SimsEngine.World.LotTerrain.Read(lot)
             : null;
@@ -105,6 +107,7 @@ public static class SavedLotObjectLoader
         world.PlacementPreviewFactory = guid => CreateInstance(world, unchecked((uint)guid), registry, library, language, registerSavedType: false);
         world.BuildCursorFactory = guid => CreateInstance(world, unchecked((uint)guid), registry, library, language, registerSavedType: false, toolObject: true);
         world.PlacementPreviewGroupFactory = guid => CreateObjectGroup(world, unchecked((uint)guid), registry, library, language, registerSavedType: false);
+        world.ReadRecolours(lot);
         world.OffLotTransit.CaptureBaseline(world);
         return world;
     }
@@ -210,12 +213,14 @@ public static class SavedLotObjectLoader
                 objectClass.Value, scope);
         var alternativeType = registry.FindAlternativeType(entry);
         var functionEntries = SafeFunctionEntries(entry);
+        var animator = ReadAnimatorBody(entry, language);
         instance.TypeRecord = new TypeRecord(unchecked((int)guid))
         {
             ObjectType = unchecked((short)entry.Definition[ObjdField.Type]),
             SubIndex = unchecked((short)entry.Definition[ObjdField.SubIndex]),
             ObjectVersion = unchecked((short)entry.Definition[ObjdField.ObjectVersion]),
-            AnimatorBodyStringMode = AnimatorBodyStringMode(entry, language),
+            AnimatorBodyStringMode = animator.Mode,
+            HasAdultSkeleton = animator.Adult,
             FootprintMask = entry.Definition[ObjdField.FootprintMask],
             Name = entry.Chunk.Label,
             CatalogName = SafeCatalogString(entry, 0, language),
@@ -235,6 +240,8 @@ public static class SavedLotObjectLoader
         {
             person.SavedCharacter = DefaultPersonCharacter(entry, language);
             person.AnimatorBodyStringMode = instance.TypeRecord.AnimatorBodyStringMode ?? 0;
+            if (person.AnimatorBodyStringMode is >= 2 and <= 5)
+                person[PersonData.Gender] = person.AnimatorBodyStringMode;
         }
         return instance;
     }
@@ -263,19 +270,20 @@ public static class SavedLotObjectLoader
         catch (Exception ex) when (ex is ResourceFormatException or NotSupportedException) { return null; }
     }
 
-    internal static short? AnimatorBodyStringMode(ObjectEntry entry, byte language)
+    private static (short? Mode, bool Adult) ReadAnimatorBody(ObjectEntry entry, byte language)
     {
         var id = entry.Definition[ObjdField.BodyStringsId];
-        if (id == 0 || entry.File.Find(ResourceType.Str, id) is not { } chunk) return null;
+        if (id == 0 || entry.File.Find(ResourceType.Str, id) is not { } chunk) return default;
         try
         {
             var strings = StringTable.Read(entry.File, chunk).ForLanguage(entry.BodyStringLanguage(language));
-            return (strings.Count > 12 ? MapAnimatorBodyString13(strings[12]) : null)
+            var mode = (strings.Count > 12 ? MapAnimatorBodyString13(strings[12]) : null)
                 ?? (strings.Count > 13 ? MapAnimatorBodyString13(strings[13]) : null);
+            return (mode, strings.Count > 0 && strings[0].Trim().Equals("adult", StringComparison.OrdinalIgnoreCase));
         }
         catch (ResourceFormatException)
         {
-            return null;
+            return default;
         }
     }
 
@@ -589,12 +597,14 @@ public static class SavedLotObjectLoader
             if (treeTableId != 0 && !entry.HasNoMasterInteractionTable)
                 interactionTable = SafeFindInteractionTable(entry, resourceScope, language, alternativeType);
             var functionEntries = SafeFunctionEntries(entry);
+            var animator = ReadAnimatorBody(entry, language);
             instance.TypeRecord = new TypeRecord(unchecked((int)savedType.Guid))
             {
                 ObjectType = unchecked((short)entry.Definition[ObjdField.Type]),
                 SubIndex = unchecked((short)entry.Definition[ObjdField.SubIndex]),
                 ObjectVersion = unchecked((short)entry.Definition[ObjdField.ObjectVersion]),
-                AnimatorBodyStringMode = AnimatorBodyStringMode(entry, language),
+                AnimatorBodyStringMode = animator.Mode,
+                HasAdultSkeleton = animator.Adult,
                 FootprintMask = entry.Definition[ObjdField.FootprintMask],
                 Name = entry.Chunk.Label,
                 CatalogName = SafeCatalogString(entry, 0, language),
@@ -630,6 +640,8 @@ public static class SavedLotObjectLoader
                     person.AnimatorBodyStringMode = (short)(2 + (genderFlags & 1));
                 else if ((genderFlags & 4) != 0 && person.AnimatorBodyStringMode is < 4 or > 5)
                     person.AnimatorBodyStringMode = (short)(4 + (genderFlags & 1));
+                else if ((genderFlags & 6) == 0 && person.AnimatorBodyStringMode is >= 2 and <= 5)
+                    person[PersonData.Gender] = (short)((ushort)genderFlags | (person.AnimatorBodyStringMode & 6));
                 person.SavedPersonActionStorageCount = personState.Count0xAF0;
                 person.SavedCurrentAction = personState.First;
                 person.SavedQueuedAction = personState.Second;

@@ -10,7 +10,7 @@ internal sealed partial class LiveController
     private ScenePicker.HitResult? _sampleTarget;
     private (string Id, ScenePicker.HitResult Target)? _pendingSample;
     private readonly Dictionary<ScenePicker.HitResult, CatalogSample?> _samples = [];
-    private (string Id, CatalogSample Item)? _samplePage;
+    private (string Id, CatalogSample Item, int Finish)? _samplePage;
 
     private bool CanSample => (Ui.BuyMode || Ui.BuildMode) && Ui.ShowsLot && !Ui.ShowsDisposePanel
         && !BuyBuildLocked && !HasBlockingDialog && !Ui.HelpVisible && !Ui.Camera.Visible && !Ui.Album.Visible
@@ -161,9 +161,9 @@ internal sealed partial class LiveController
         ChooseCatalogSample(sample);
     }
 
-    private void ChooseCatalogSample(CatalogSample sample)
+    private void ChooseCatalogSample(CatalogSample sample, int? finish = null)
     {
-        DismissMenu();
+        DismissMenu(keepFinishes: finish.HasValue);
         if (sample.Guid is not null && sample.Category < 8)
         {
             PlayUISound("ui_click");
@@ -192,7 +192,7 @@ internal sealed partial class LiveController
             }
         }
         if ((Ui.BuyMode ? _pendingCatalog : _pendingBuildCatalog) is { } id)
-            _samplePage = (id, sample);
+            _samplePage = (id, sample, finish ?? 0);
     }
 
     private void SelectSample(string id)
@@ -203,6 +203,7 @@ internal sealed partial class LiveController
         if (page.Item.Guid is uint guid && Ui.ChooseCatalogObject(guid))
         {
             Ui.Buy.Selection.SetDirection(page.Item.Direction);
+            Ui.Buy.Selection.ChooseFinish(page.Finish);
         }
         else if (page.Item.Pattern is ushort pattern && Ui.BuildMode)
         {

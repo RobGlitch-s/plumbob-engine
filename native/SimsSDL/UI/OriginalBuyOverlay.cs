@@ -86,6 +86,20 @@ public sealed class OriginalBuyOverlay
     public int FunctionSubsort { get; private set; } = 7;
 
     public BuySelection Selection { get; } = new();
+    internal CatalogFinishes? Finishes { get; set; }
+
+    internal OriginalGameplayOverlay.Part? FinishIcon(uint guid) =>
+        Selection.Target is { IsCatalog: true, Finish: > 0 } target && target.CatalogGuid == guid &&
+        Finishes?.Guid == guid ? Finishes.Preview(target.Finish) : null;
+
+    internal CGRect? TileFor(CGSize canvas, uint guid)
+    {
+        if (Page is not { } page) return null;
+        int count = Math.Min(page.Items.Count, OriginalBuyLayout.Capacity(canvas, DisplayedPluginViewCount));
+        for (int i = 0; i < count; i++)
+            if (page.Items[i].Guid == guid) return OriginalBuyLayout.Thumbnail(i, canvas, DisplayedPluginViewCount);
+        return null;
+    }
 
     public uint? Selected =>
         Selection.Target is { IsCatalog: true } target ? target.CatalogGuid : null;
@@ -973,7 +987,7 @@ public sealed class OriginalBuyOverlay
             var preview = index < _previews.Count ? _previews[index] : null;
             var icon = index < _icons.Count ? _icons[index] : null;
             return (
-                new OriginalCatalogPopup.Item(item.Name, item.Price, item.Description, item.Ratings ?? []),
+                new OriginalCatalogPopup.Item(item.Name, item.Price, item.Description, item.Ratings ?? []) { BuyGuid = item.Guid },
                 OriginalBuildOverlay.Icon(preview ?? icon, preview is null ? item.Icon : item.Preview, _unknown),
                 thumbRect.MidX);
         }
@@ -1144,6 +1158,7 @@ public sealed class OriginalBuyOverlay
                     && item.Preview is not null
                     ? OriginalBuildOverlay.Icon(hdPreview, item.Preview, _unknown)
                     : IconAt(index, item.Icon, highlighted: chosen || hovered);
+                if (chosen && FinishIcon(item.Guid) is { } alternate) thumbPart = alternate;
                 parts.Add(OriginalBuildOverlay.Fit(thumbPart, rect));
 
                 if (hovered && PriceTooltip(item.Price, budget is { } b && item.Price > b) is { } tip)

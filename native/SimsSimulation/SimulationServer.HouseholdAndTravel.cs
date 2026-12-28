@@ -480,7 +480,7 @@ internal sealed partial class SimulationServer
                 (code.Length >= 2 && char.ToLowerInvariant(code[1]) == 'c') ||
                 code.StartsWith("child", StringComparison.OrdinalIgnoreCase) || age == "child";
             var extraAge = age is "" or "adult" or "child" ? null
-                : !isChild && plugins?.CreationAge is { } offer && offer.Key == age ? offer
+                : plugins?.AgeCreation is { } offer && (isChild ? age == "toddler" && offer.Looks.ToddlerOutfits.Length > 0 : offer.Looks.Key == age) ? offer
                 : throw new ArgumentException("No pack offers this age.");
             var isFemale = (code.Length >= 1 && char.ToLowerInvariant(code[0]) == 'f') ||
                 (string.IsNullOrEmpty(code) && m.TryGetProperty("gender", out var gProp) && gProp.ValueKind == JsonValueKind.String &&
@@ -628,7 +628,6 @@ internal sealed partial class SimulationServer
             } while (newGuid == 0 || !existingGuids.Add(newGuid));
 
             memberGuids.Add(newGuid);
-            if (member.ExtraAge != null) createdSims.Add(new(newGuid, member.Name, member.Female));
 
             var objdChunk = templateIff.Find(ResourceType.Parse("OBJD"), 128)
                 ?? throw new InvalidDataException("Template person has no OBJD #128 chunk.");
@@ -643,14 +642,24 @@ internal sealed partial class SimulationServer
             var strChunk = templateIff.Find(ResourceType.Parse("STR#"), 200);
             var strTable = strChunk is not null ? StringTable.Read(templateIff, strChunk) : null;
             var genderCode = isFemale ? "f" : "m";
-            var ageCode = member.ExtraAge?.Key ?? (isChild ? "child" : "adult");
+            var ageCode = member.ExtraAge == null ? (isChild ? "child" : "adult") : isChild ? "toddler" : member.ExtraAge.Looks.Key;
             var extraCatalog = member.ExtraAge is { } offered ? HouseholdAppearance.Catalog(game, registry, genderCode, ageCode, member.Skin, offered) : null;
             if (extraCatalog != null &&
                 (member.HeadChoice is { } head && !extraCatalog.Heads.Any(choice => choice.Id.Equals(head, StringComparison.OrdinalIgnoreCase)) ||
                  member.BodyChoice is { } body && !extraCatalog.Bodies.Any(choice => choice.Id.Equals(body, StringComparison.OrdinalIgnoreCase))))
                 throw new ArgumentException("Selected appearance is not available for this age.");
+            var savedBody = member.BodyChoice;
+            var savedCatalog = extraCatalog;
+            if (ageCode == "toddler")
+            {
+                savedCatalog = HouseholdAppearance.Catalog(game, registry, genderCode, "child", member.Skin);
+                savedBody = savedCatalog.Bodies[newGuid % savedCatalog.Bodies.Length].Id;
+            }
+            if (extraCatalog != null)
+                createdSims.Add(new(newGuid, member.Name, isFemale) { ToddlerOutfit =
+                    ageCode == "toddler" ? HouseholdAppearance.ToddlerOutfit(extraCatalog, member.BodyChoice) : null });
             var strBytes = HouseholdAppearance.BuildCharacterBodyStrings(strTable, game, registry, isChild, isFemale,
-                member.BodyChoice, member.HeadChoice, member.Skin, extraCatalog);
+                savedBody, member.HeadChoice ?? extraCatalog?.Heads[0].Id, member.Skin, savedCatalog);
 
             var newCharIff = templateIff.WithChunkDataResized(ResourceType.Parse("OBJD"), 128, objdBytes);
             newCharIff = newCharIff.WithAddedOrReplacedChunk(ResourceType.Ctss, 2000, ctssBytes);
@@ -1081,6 +1090,7 @@ internal sealed partial class SimulationServer
     {
         SharpPortraits = sharpPortraits,
         HeadMeshes = entry => PortraitHeadMeshes(entry)?.Meshes,
+        LiveYouth = guid => pluginWorld?.LiveYouth(guid) ?? YouthStage.Child,
     };
 
     private (List<AvatarSceneGeometry.PosedHeadMesh> Meshes, XPerson? Live)? PortraitHeadMeshes(ObjectEntry entry)

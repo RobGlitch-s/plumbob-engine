@@ -10,7 +10,7 @@ internal sealed record SimAge(short ObjectId, uint Guid, string Name, bool Child
 
 internal sealed record GrownUp(int Sequence, string Text);
 
-internal sealed record ClientState(short SelectedSimId, SimAge[] Sims, GrownUp? GrownUp, string? Tooltip);
+internal sealed record ClientState(short SelectedSimId, SimAge[] Sims, GrownUp? GrownUp, string? Tooltip, int Neglect = 0);
 
 public sealed partial class GenerationsPlugin
 {
@@ -24,7 +24,7 @@ public sealed partial class GenerationsPlugin
         {
             var person = people[sim.Guid];
             return sim.Child
-                ? new SimAge(sim.ObjectId, sim.Guid, sim.Name, true, false, person.Days, 0, span.ChildDays, aging)
+                ? new SimAge(sim.ObjectId, sim.Guid, sim.Name, true, false, person.Days, StageStart(person, span), StageEnd(person, span), aging)
                 : person.Elder
                     ? new SimAge(sim.ObjectId, sim.Guid, sim.Name, false, true, person.Days, span.ElderStart,
                         span.ChildDays + span.AdultDays + person.ExtraDays, aging)
@@ -36,7 +36,7 @@ public sealed partial class GenerationsPlugin
             grownUpText is null ? null : new GrownUp(grownUpSequence, grownUpText),
             shown is null
                 ? null
-                : $"{shown.Name}\n{AgeLabel(people[shown.Guid])}{(aging ? "\n" + Words.Next(shown.Child, shown.Elder, shown.StageEnd - shown.Days) : "")}");
+                : $"{shown.Name}\n{AgeLabel(people[shown.Guid])}{(aging ? "\n" + NextBirthday(people[shown.Guid], shown.StageEnd - shown.Days) : "")}", neglectSequence);
         var json = JsonSerializer.Serialize(state);
         if (json == lastPublished) return;
         lastPublished = json;

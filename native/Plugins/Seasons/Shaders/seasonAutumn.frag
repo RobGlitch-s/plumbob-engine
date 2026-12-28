@@ -13,6 +13,7 @@ layout(set = 2, binding = 7) uniform sampler2D simMap;
 layout(set = 2, binding = 8) uniform sampler2D spriteMap;
 layout(set = 2, binding = 9) uniform sampler2D outFloraMap;
 layout(set = 2, binding = 10) uniform sampler2D surMask;
+layout(set = 2, binding = 11) uniform sampler2D builtSurfaceMap;
 #include "ambientUniforms.glsl"
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 lift;
@@ -582,7 +583,10 @@ void main() {
     bool hasSpriteLayer = textureSize(spriteMap, 0).x > 4;
     vec4 sp = hasSpriteLayer ? texelFetch(spriteMap, ip, 0) : vec4(0.0);
     float folAct = 0.0;
-    if (!ground) {
+    bool wall = int(texelFetch(builtSurfaceMap, ip, 0).a * 4.0 + 0.5) == 2;
+    if (ground && !wall) {
+        result = applyAutumnGround(src, here, lot, lotPixelScale, amount, outdoor, skyExposed, mapped, hasLiveFloraMap, false);
+    } else if (!wall) {
         float autGroundAlt = mapped ? groundAt(pixel) : -1.0e5;
         float autFallbackBase = autGroundAlt > -1.0e4
             ? lotPoint(centre.xy, autGroundAlt / DEPTH_UNIT, true, ambient.frame.xy).z
@@ -607,18 +611,15 @@ void main() {
                     B_aut = applyAutumnGround(B, hereG, gLot, gPixelScale, amount, gOutdoor, gSkyExposed, mapped, hasLiveFloraMap, true);
                 }
             }
-            result = sp.a * F_aut + (1.0 - sp.a) * B_aut;
+            result = src + sp.a * (F_aut - F) + (1.0 - sp.a) * (B_aut - B);
         } else {
-            vec3 F = (hasSpriteLayer && sp.a >= 0.99) ? clamp(unlitOutdoor(sp.rgb) / sp.a, vec3(0.0), maxUnlitOutdoor()) : src;
-            result = applyAutumnFoliage(F, here, autFallbackBase, lot, amount, outdoor, sim, mapped, hasLiveFloraMap, folAct);
+            result = applyAutumnFoliage(src, here, autFallbackBase, lot, amount, outdoor, sim, mapped, hasLiveFloraMap, folAct);
         }
         if (!sim && folAct > 0.01) {
             lift = vec4(clamp(folAct, 0.0, 1.0), 0.0, 0.0, 0.0);
         }
-    } else {
-        result = applyAutumnGround(src, here, lot, lotPixelScale, amount, outdoor, skyExposed, mapped, hasLiveFloraMap, false);
     }
-    if (frost > 0.02 && skyExposed > 0.001 && !sim && (ground || green > 0.05)) {
+    if (frost > 0.02 && skyExposed > 0.001 && !sim && !wall && (ground || green > 0.05)) {
         float rime = smoothstep(0.38, 0.84, valueNoise(lot * 6.0) * 0.55 + valueNoise(lot * 19.0 + 7.1) * 0.45);
         float mask = ground ? (1.0 - 0.85 * pavedAt(here.xy)) : green;
         vec3 frostTint = srgbToLinear(vec3(0.78, 0.86, 0.95)) * clamp(lum / 0.12, 0.35, 1.25);

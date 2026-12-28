@@ -2,7 +2,30 @@
 
 All notable changes to **Plumbob Engine** are documented in this file.
 
-## Unreleased
+## [0.10.0] - 2026-12-28
+
+### A new look for the house
+
+- Pick a finish in the Buy Mode catalog before you place an item. Point at a swatch to see how it looks.
+- Use **Recolour** to change furniture you already own. Choose from 224 colors and point at the part you want to paint. Give a bed a new quilt while keeping the wood frame, or hold Shift to paint the whole piece. The eraser brings back the original finish.
+- Undo and redo purchases, sales and color changes in Buy Mode. Use the curved arrows or press Ctrl+Z and Ctrl+Shift+Z. On Mac, use Command.
+- Cover the tops of foundation steps with flooring or wallpaper and choose a different finish for the risers.
+
+### Toddlers in Generations
+
+- Choose **Toddler** in Create a Sim or watch a baby leave the bassinet as a toddler. Generations is optional. Turn on Aging to let toddlers grow into schoolchildren.
+- Pick up a toddler, read together, play peekaboo or teach them their first words. Toddlers crawl until they learn to walk. Three good trips behind the Red Express Push Wagon also do the trick.
+- Furnish the nursery with a crib, high chair, bath, potty chair, shape sorter, push wagon, block wagon and baby gym. Toddlers remember what they’ve learned when you save.
+- Watch their thought bubbles for clues. With Free Will on, grown-ups can help with meals and diaper changes. If a toddler goes hungry for half a day, Social Services sends a warning. After a full day, a social worker takes them away.
+
+### Around the neighborhood
+
+- Cats and dogs can find their food and get to a freshly filled bowl. Canceling play at a pet pen frees both the Sim and the pet.
+- Pets no longer count as pupils when the school bus checks who needs a ride. Turn on **Weekend Holidays** for two days off school and work every week.
+- Adjust Seasons, Weather, Seasonal Festivals and Autumn Leaves separately. Turning on Enhanced Lighting also switches on the lighting it needs.
+- Fixed window cutouts and sills, grass showing through paved edges, and fallen leaves appearing on walls.
+- Televisions and stereos resume where they belong when you reopen a house. The buzz of flies fades as you move away.
+- Free Will remembers changes made before you open a house. Fixed missing lot boundaries on older community lots.
 
 - Fixed vacationing Sims walking in from outside the lot when the shuttle dropped them near a pedestrian entrance.
 - Fixed the bus loading screen staying up after the household arrived in Old Town.

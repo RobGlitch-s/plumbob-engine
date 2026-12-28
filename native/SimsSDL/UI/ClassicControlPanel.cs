@@ -154,9 +154,16 @@ internal sealed class ClassicControlPanel
             new PanelIcon(bounds).Place(layout, forward ? "next" : "previous", forward ? "Next" : "Previous",
                 "UIGraphics/cpanel/Buttons/" + (forward ? "ScrollRight" : previousAsset) + ".bmp");
         }
-        var bar = CatalogSearchOverlay.BarRect(layout.Size);
+        var bar = CatalogSearchOverlay.BarRect(layout.Size, _mode == Mode.Buy);
         layout.Place(PlumbobUI.Image("toolbar", "plumbob:toolbar", (int)bar.Width, (int)bar.Height), bar);
+        foreach (var action in CatalogSearchOverlay.HistoryActions)
+        {
+            var name = action.ToString();
+            new PanelIcon(CatalogSearchOverlay.HistoryIcon(layout.Size, action))
+                .Place(layout, action.RawValue(), name, "UIGraphics/cpanel/Buttons/" + name + ".bmp");
+        }
         layout.Place(PlumbobUI.SearchField("search", "Search catalog"), CatalogSearchOverlay.Field(layout.Size));
+        if (_mode == Mode.Buy) new PanelIcon(RecolourOverlay.Brush(layout.Size)).Place(layout, "recolour", "Recolour", "plumbob:recolour");
         new PanelIcon(CatalogSearchOverlay.Dropper(layout.Size)).Place(layout, "eyedropper", "Eyedropper", "plumbob:eyedropper");
     }
 

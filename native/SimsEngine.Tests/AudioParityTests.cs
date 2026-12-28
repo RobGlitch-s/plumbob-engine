@@ -9,6 +9,35 @@ public class AudioParityTests
     private static string? LocateGameDirectory() => TestGameLocator.Locate();
 
     [InstalledFact]
+    public void GoodbyeVoicesFollowEachSpeaker()
+    {
+        var gameDir = E2E.E2EHarness.RequireGameDir();
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var events = new List<object>();
+            using var audio = new HitAudioRuntime(temp.FullName, temp.FullName, events.Add, gameDir);
+            short owner = 0;
+            foreach (var cue in new[] { "vox_greet_shaker", "vox_greet_shakee" })
+            {
+                foreach (var voice in "mfk")
+                {
+                    events.Clear();
+                    Assert.True(audio.PlayForSimulationObject(cue, ++owner, true, true, voice));
+                    var play = Assert.Single(events, e => e.GetType().GetProperty("command")?.GetValue(e)?.ToString() == "play");
+                    var file = play.GetType().GetProperty("file")?.GetValue(play)?.ToString();
+                    Assert.Matches($@"{voice}\d+(_\d+)?$", Path.GetFileNameWithoutExtension(file));
+                    audio.RemoveOwner(owner);
+                }
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [InstalledFact]
     public void NativeSoundBank_ResolvesVoicePatchesByDemographic()
     {
         var gameDir = SimsEngine.Tests.E2E.E2EHarness.RequireGameDir();
@@ -329,54 +358,43 @@ public class AudioParityTests
         }
     }
 
+    private sealed class VoiceClock : TimeProvider
+    {
+        public override long TimestampFrequency => 1000;
+        public long Milliseconds { get; set; }
+        public override long GetTimestamp() => Milliseconds;
+    }
+
     [Fact]
     public void NativeAudio_MRUDuplicateVoiceSuppression_RapidFireAndTimeout()
     {
+        var clock = new VoiceClock();
         var messages = new List<object>();
-        var tempDir = Path.Combine(Path.GetTempPath(), $"sims-voice-timing-{Guid.NewGuid():N}");
+        var temp = Directory.CreateTempSubdirectory("plumbob-voice-");
         try
         {
-            using var audio = new HitAudioRuntime(tempDir, "test", msg =>
+            using var audio = new HitAudioRuntime(temp.FullName, "test", messages.Add) { VoiceClock = clock };
+            string Play(long elapsed, short owner = 42)
             {
-                if (msg is not null) messages.Add(msg);
-            });
-
-            var p1 = audio.PlayForSimulationObject("vox_talk_neutral", ownerID: 42, pan: false, zoom: false, voiceTypeOverride: 'm');
-            Assert.True(p1);
-            Assert.Single(messages);
-
-            Thread.Sleep(100);
-            var p2 = audio.PlayForSimulationObject("vox_talk_neutral", ownerID: 42, pan: false, zoom: false, voiceTypeOverride: 'm');
-            if (p2)
-            {
-                Assert.Equal(2, messages.Count);
-                var f1 = messages[0].GetType().GetProperty("file")?.GetValue(messages[0])?.ToString();
-                var f2 = messages[1].GetType().GetProperty("file")?.GetValue(messages[1])?.ToString();
-                Assert.NotEqual(f1, f2);
+                clock.Milliseconds += elapsed;
+                messages.Clear();
+                Assert.True(audio.PlayForSimulationObject("vox_talk_neutral", owner, false, false, 'm'));
+                var message = Assert.Single(messages);
+                return Assert.IsType<string>(message.GetType().GetProperty("file")?.GetValue(message));
             }
 
-            Thread.Sleep(900);
-            var p3 = audio.PlayForSimulationObject("vox_talk_neutral", ownerID: 42, pan: false, zoom: false, voiceTypeOverride: 'm');
-            if (p3)
-            {
-                var fLast = messages.Last().GetType().GetProperty("file")?.GetValue(messages.Last())?.ToString();
-                Assert.NotNull(fLast);
-            }
-
-            Thread.Sleep(3150);
-
-            var prevCount = messages.Count;
-            var pAfterTimeout = audio.PlayForSimulationObject("vox_talk_neutral", ownerID: 42, pan: false, zoom: false, voiceTypeOverride: 'm');
-            Assert.True(pAfterTimeout);
-            Assert.Equal(prevCount + 1, messages.Count);
-
-            var fTimeout = messages.Last().GetType().GetProperty("file")?.GetValue(messages.Last())?.ToString();
-            var fInitial = messages[0].GetType().GetProperty("file")?.GetValue(messages[0])?.ToString();
-            Assert.Equal(fInitial, fTimeout);
+            var first = Play(0);
+            var second = Play(100);
+            Assert.NotEqual(first, second);
+            Assert.Equal(first, Play(900));
+            Assert.Equal(first, Play(0, owner: 43));
+            Assert.Equal(second, Play(2999));
+            Assert.Equal(first, Play(1));
+            Assert.Equal(first, Play(3000));
         }
         finally
         {
-            try { Directory.Delete(tempDir, true); } catch { }
+            temp.Delete(true);
         }
     }
 

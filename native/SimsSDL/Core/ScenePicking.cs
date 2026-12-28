@@ -267,6 +267,7 @@ public sealed class ScenePicker
     private readonly IReadOnlyList<SceneDrawItem> _items;
     private readonly IReadOnlyList<Vector4> _meshBounds;
     private readonly int[] _wallSpriteIndices;
+    private readonly List<Vector4> _stepBounds = [];
     private readonly Dictionary<int, (float LeftTop, float LeftBottom, float RightTop, float RightBottom)?> _wallSpanCache = new();
 
     public static Vector4[] ComputeMeshBounds(IReadOnlyList<LotScene.Mesh> meshes)
@@ -342,6 +343,9 @@ public sealed class ScenePicker
         {
             if (item.IsSprite && _scene.Sprites[item.Index].Wall is not null)
                 wallIndices.Add(item.Index);
+            if (item.IsMesh && item.Index < _meshBounds.Count && _scene.Meshes?[item.Index] is { } mesh &&
+                (mesh.Treads is not null || mesh.FoundationSide is [_, _, >= SimsEngine.World.LotFoundation.StepsSide]))
+                _stepBounds.Add(_meshBounds[item.Index]);
         }
         _wallSpriteIndices = wallIndices.ToArray();
     }
@@ -447,7 +451,19 @@ public sealed class ScenePicker
     }
 
     internal readonly record struct HitResult(int ObjectID = 0, ushort? Floor = null, ushort? Wall = null,
-        ushort? Style = null, (int X, int Y, int Side)? FoundationSide = null);
+        ushort? Style = null, (int X, int Y, int Side)? FoundationSide = null, GroundTile? Treads = null);
+
+    public GroundTile? StepsAt(Vector2 point, LotZoom zoom)
+    {
+        foreach (var bounds in _stepBounds)
+        {
+            if (point.X < bounds.X || point.Y < bounds.Y || point.X > bounds.Z || point.Y > bounds.W) continue;
+            var hit = Hit(point, zoom);
+            return hit?.FoundationSide is { Side: >= SimsEngine.World.LotFoundation.StepsSide } side
+                ? new GroundTile(side.X, side.Y) : hit?.Treads;
+        }
+        return null;
+    }
 
     public (int X, int Y, int Side)? FoundationSideAt(Vector2 point, LotZoom zoom = LotZoom.Medium) =>
         Hit(point, zoom) is { FoundationSide: { } side } ? side : null;
@@ -524,8 +540,11 @@ public sealed class ScenePicker
         return bestSolidWall ?? bestFallbackWall;
     }
 
-    internal HitResult? Hit(Vector2 point, LotZoom zoom)
+    internal HitResult? Hit(Vector2 point, LotZoom zoom) => Hit(point, zoom, out _);
+
+    internal HitResult? Hit(Vector2 point, LotZoom zoom, out (int Texture, Vector2 Uv)? sample)
     {
+        sample = null;
         if (!float.IsFinite(point.X) || !float.IsFinite(point.Y)
             || point.X < 0f || point.Y < 0f
             || point.X >= _scene.Width || point.Y >= _scene.Height)
@@ -589,6 +608,7 @@ public sealed class ScenePicker
                 {
                     int id = sprite.ObjectID ?? 0;
                     visibleHit = id == 0 ? null : new HitResult(id);
+                    sample = (colorTexture, uv);
                 }
             }
             else
@@ -634,7 +654,11 @@ public sealed class ScenePicker
 
                     if (usesDepth)
                         storedDepth = depth;
+                    sample = null;
                     visibleHit = mesh.FoundationSide is [var sideX, var sideY, var sideEdge] ? new HitResult(FoundationSide: (sideX, sideY, sideEdge))
+                        : mesh.Treads is { } steps ? new HitResult(
+                            Floor: steps.WallHeight <= 0 && steps.Pattern != 0 ? steps.Pattern : null,
+                            Wall: steps.WallHeight > 0 ? steps.Pattern : null, Treads: new GroundTile(steps.X, steps.Y))
                         : mesh.Floor is { } floor ? new HitResult(Floor: floor.Pattern)
                         : mesh.ObjectID == 0 ? null : new HitResult(mesh.ObjectID);
                 }

@@ -493,6 +493,7 @@ internal static class AvatarAnimations
                              propName.Equals("censor", StringComparison.OrdinalIgnoreCase) ||
                              propName.Equals("dress", StringComparison.OrdinalIgnoreCase) ||
                              propName.Equals("undress", StringComparison.OrdinalIgnoreCase) ||
+                             propName.Equals("travel", StringComparison.OrdinalIgnoreCase) || propName.Equals("cue", StringComparison.OrdinalIgnoreCase) ||
                              propName.Equals("anchor", StringComparison.OrdinalIgnoreCase))
                     {
                         var cue = property.Value.Trim();

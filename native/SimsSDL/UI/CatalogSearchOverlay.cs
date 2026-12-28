@@ -3,10 +3,18 @@ using Part = SimsSDL.UI.OriginalGameplayOverlay.Part;
 
 namespace SimsSDL.UI;
 
-internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
+internal sealed class CatalogSearchOverlay(GameContent content, UIDevice device, SimsBitmapFont font)
 {
     private const int FieldWidth = 168;
-    internal const int Width = 56 + FieldWidth + 32, Height = 38;
+    private const int TutorialMargin = 50;
+    private const int HistorySpan = 64;
+    private const int HistoryWidth = 30, HistoryHeight = 24;
+    private const int IconWidth = 22, IconHeight = 18;
+    internal const int Width = HistorySpan + 56 + FieldWidth + 32, Height = 38;
+    internal static readonly ConstructionHistoryAction[] HistoryActions = Enum.GetValues<ConstructionHistoryAction>();
+    private readonly Image[] _historyIcons = HistoryActions.Select(action =>
+        HistoryStrip(content, device, action, SimsBitmapFont.SharpTextEnabled)).ToArray();
+    public ConstructionHistoryAction? PressedHistory { get; set; }
     private static readonly (string Token, string Pack)[] Packs = PackFilters().ToArray();
     private static readonly string[] Categories = ["Seating", "Surfaces", "Plumbing", "Electronics", "Appliances", "Decorative",
         "Misc.", "Lighting", "Doors", "Windows", "Stairs", "Plants", "Fireplaces", "Fences", "Water"];
@@ -14,7 +22,8 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
     private readonly ClassicUi _ui = new(device, font);
     private readonly SingleLineEditor _editor = new(font, device, 80);
     private readonly Image _bar = Toolbar();
-    internal static Image Toolbar() => SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderToolbar(Width, Height));
+    private readonly Image _buyBar = Toolbar(buy: true);
+    internal static Image Toolbar(bool buy = false) => SimsVectorUiKit.ToOverlayImage(SimsVectorUiKit.RenderToolbar(BarWidth(buy), Height));
     internal sealed record SearchImages(GameplayPanelState.Image? Icon, GameplayPanelState.Image? Preview);
     private readonly LruCache<CatalogSample, (Image? Icon, Image? Preview, SearchImages? Specs)> _icons = new(192);
     private CatalogSample[] _requested = [];
@@ -35,11 +44,44 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
     public string? Pending { get; set; }
     public bool NeedsIndex => _items is null && Pending is null;
     public CatalogSample? Selection => _matches.Length == 0 ? null : _matches[_selected];
-    internal static CGRect BarRect(CGSize canvas) => new(canvas.Width - 34 - Width, canvas.Height - 100 - Height, Width, Height + 2);
-    public static CGRect Field(CGSize canvas) => new(BarRect(canvas).X + 56, BarRect(canvas).MidY - 13, FieldWidth, 26);
+    private static int BarWidth(bool buy) => Width + (buy ? RecolourOverlay.Extension : 0);
+    internal static CGRect BarRect(CGSize canvas, bool buy = false) =>
+        new(canvas.Width - TutorialMargin - BarWidth(buy), canvas.Height - 100 - Height, BarWidth(buy), Height + 2);
+    public static CGRect Field(CGSize canvas) => new(BarRect(canvas).X + HistorySpan + 56, BarRect(canvas).MidY - 13, FieldWidth, 26);
     public static CGRect Clear(CGSize canvas) => ClassicUi.SearchClear(Field(canvas));
-    public static CGRect Dropper(CGSize canvas) => new(BarRect(canvas).X + 26, BarRect(canvas).MidY - EyedropperOverlay.ButtonSize / 2,
+    public static CGRect Dropper(CGSize canvas) => new(BarRect(canvas).X + HistorySpan + 26, BarRect(canvas).MidY - EyedropperOverlay.ButtonSize / 2,
         EyedropperOverlay.ButtonSize, EyedropperOverlay.ButtonSize);
+
+    internal static CGRect HistoryRect(CGSize canvas, ConstructionHistoryAction action)
+    {
+        var dropper = Dropper(canvas);
+        int columns = action == ConstructionHistoryAction.Undo ? 2 : 1;
+        return new(dropper.MidX - (columns + 0.5) * HistoryWidth, dropper.MidY - HistoryHeight / 2, HistoryWidth, HistoryHeight);
+    }
+
+    internal static CGRect HistoryIcon(CGSize canvas, ConstructionHistoryAction action) =>
+        HistoryRect(canvas, action).InsetBy((HistoryWidth - IconWidth) / 2, (HistoryHeight - IconHeight) / 2);
+
+    internal static Image HistoryStrip(GameContent content, UIDevice device, ConstructionHistoryAction action, bool sharp)
+    {
+        if (sharp)
+            return SimsVectorUiKit.ToOverlayImage(SvgIconRenderer.RenderStateStrip(
+                "CPanel.Build." + action.RawValue(), SvgIconRenderer.IconTheme.OptionsButton, IconWidth, IconHeight, fitInset1x: 2.5f));
+
+        var bmp = new SimsBitmap(content.Read($"UIGraphics/cpanel/Buttons/{action}.bmp"));
+        // The original stacked arrows sit one row above and below the centre of their strips.
+        int stride = bmp.Width * 4;
+        bool undo = action == ConstructionHistoryAction.Undo;
+        Buffer.BlockCopy(bmp.Rgba, undo ? 0 : stride, bmp.Rgba, undo ? stride : 0, bmp.Rgba.Length - stride);
+        return OriginalGameplayOverlay.CreateImage(device, bmp.Width, bmp.Height, bmp.Rgba, magenta: true);
+    }
+
+    internal static ConstructionHistoryAction? HistoryAt(CGPoint point, CGSize canvas)
+    {
+        foreach (var action in HistoryActions)
+            if (HistoryRect(canvas, action).Contains(point)) return action;
+        return null;
+    }
 
     public void Press(CGPoint point, CGSize canvas, bool extend, bool building = false)
     {
@@ -256,8 +298,16 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
             icon = buy.ThumbnailIcon(images.Preview ?? images.Icon,
                 images.Preview is null ? images.Specs?.Icon : images.Specs?.Preview, false);
         }
-        return (new(item.Name, item.Price, item.Description, ratings, item.Kind == "floor", item.Pack), icon,
+        return (new(item.Name, item.Price, item.Description, ratings, item.Kind == "floor", item.Pack) { BuyGuid = item.Category < 8 ? item.Guid : null }, icon,
             grid.Thumbnail(index - First(grid)).MidX);
+    }
+
+    internal CGRect? TileFor(CatalogGrid grid, uint guid)
+    {
+        int first = First(grid);
+        for (int i = 0; i < VisibleCount(grid); i++)
+            if (_matches[first + i].Guid == guid) return grid.Thumbnail(i);
+        return null;
     }
 
     public IEnumerable<(string Label, CGRect Rect)> Controls(CatalogGrid grid)
@@ -303,12 +353,20 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
         _requested = [];
     }
 
-    public void Draw(List<Part> parts, CatalogGrid grid, OriginalBuyOverlay buy, OriginalBuildOverlay build, bool building, int? budget)
+    public void Draw(List<Part> parts, CatalogGrid grid, OriginalBuyOverlay buy, OriginalBuildOverlay build, bool building, GameplayPanelState? state, bool recolouring = false)
     {
+        var budget = state?.Budget;
         var canvas = grid.Canvas;
-        parts.Add(new(_bar, BarRect(canvas)));
+        parts.Add(new(building ? _bar : _buyBar, BarRect(canvas, !building)));
+        foreach (var action in HistoryActions)
+        {
+            var bounds = HistoryRect(canvas, action);
+            bool hovered = Pointer is { } cursor && bounds.Contains(cursor) && !Dragging;
+            parts.Add(ClassicUi.Icon(_historyIcons[(int)action], HistoryIcon(canvas, action), hovered && PressedHistory is null,
+                hovered && PressedHistory == action, disabled: !action.Available(state)));
+        }
         _ui.DrawSearch(parts, Field(canvas), Query, "Search catalog", Focused ? _editor : null, Pointer, showClear: ShowingResults);
-        if (!ShowingResults) return;
+        if (recolouring || !ShowingResults) return;
         if (_matches.Length == 0)
         {
             string text = Pending != null ? "Searching..." : _items == null ? "Catalog unavailable" : "No matches";
@@ -329,7 +387,9 @@ internal sealed class CatalogSearchOverlay(UIDevice device, SimsBitmapFont font)
             else
             {
                 parts.Add(ClassicUi.Icon(buy.ActiveFrame, rect, hover, selected));
-                if (_icons.TryGetValue(item, out var icon))
+                if (selected && item.Guid is uint guid && buy.FinishIcon(guid) is { } finish)
+                    parts.Add(OriginalBuildOverlay.Fit(finish, rect));
+                else if (_icons.TryGetValue(item, out var icon))
                     parts.Add(OriginalBuildOverlay.Fit(buy.ThumbnailIcon(icon.Icon, icon.Specs?.Icon, hover || selected), rect));
             }
             if (hover && buy.PriceTooltip(item.Price, item.Price > budget) is { } price)

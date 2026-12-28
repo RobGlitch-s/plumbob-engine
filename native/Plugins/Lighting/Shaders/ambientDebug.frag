@@ -18,7 +18,7 @@ layout(set = 2, binding = 2) uniform sampler2D heightMap;
 layout(set = 2, binding = 3) uniform sampler2D indoorMap;
 layout(set = 2, binding = 4) uniform sampler2D footMap;
 layout(set = 2, binding = 6) uniform sampler2D overheadMap;
-layout(set = 2, binding = 5) uniform sampler2D liftMap;  // where the season pass found the snow's surface
+layout(set = 2, binding = 5) uniform sampler2D seasonalSurface;
 layout(set = 2, binding = 7) uniform sampler2D worldDepthMap;
 layout(set = 2, binding = 8) uniform sampler2D worldBackDepthMap;
 layout(set = 2, binding = 9) uniform sampler2D voxelMap;
@@ -1558,7 +1558,8 @@ void main() {
     bool builtMeshFace = centre.w > 0.25 && centre.w < 0.75 && int(texelFetch(builtSurfaceMap, ivec2(pixel), 0).a * 4.0 + 0.5) == 2;
     if (centre.w > 0.75) { color = vec4(0.5, 0.5, 0.5, 1.0); return; }
     float scale = ambient.view.z;
-    vec4 lift = textureSize(liftMap, 0).x > 1 ? texelFetch(liftMap, fullPx, 0) : vec4(0.0);
+    vec4 lift = ambient.drift.y <= 0.0 && textureSize(seasonalSurface, 0).x > 1
+        ? texelFetch(seasonalSurface, fullPx, 0) : vec4(0.0);
     bool onSnow = lift.z > 0.5;
     float closedCentreDepth = builtMeshFace
         ? texelFetch(groundMap, fullPx, 0).r - 0.003 * ambient.view.w
@@ -1976,7 +1977,7 @@ void main() {
     vec2 horizN = length(nLot.xy) > 0.15 ? normalize(nLot.xy) : vec2(0.0);
 
     float gableWall = 0.0;
-    if (worldSpaceAO && !onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && ambient.sunLot.w > 0.0 && riseHere > 102.0 && onActiveLot(here.xy) && indoors(here) < 0.20) {
+    if (worldSpaceAO && !onSnow && hasVertGrad && archWallMatch < 0.99 && centre.w < 0.25 && onFlatFloor < 0.5 && onDynamicSim < 0.5 && roofSnow < 0.5 && ambient.sunLot.w > 0.0 && riseHere > 102.0 && indoors(here) < 0.20) {
         float upAbs = abs(nUp);
         if (upAbs < 0.32 && length(nLot.xy) > 0.5) {
             gableWall = smoothstep(102.0, 112.0, riseHere) * (1.0 - smoothstep(0.18, 0.32, upAbs)) * (1.0 - archWallMatch);
@@ -2144,8 +2145,7 @@ void main() {
             float facing = isFire
                 ? clamp(dot(lampNormal, direction) * 0.65 + 0.35, 0.0, 1.0)
                 : clamp(dot(lampNormal, direction) * 0.72 + 0.28, 0.0, 1.0);
-            float indoorFill = onDynamicSim * inside * (isFire ? 0.25 : 0.55);
-            facing = mix(facing, 1.0, max(nearBulb, indoorFill));
+            facing = mix(facing, 1.0, nearBulb);
             float rawContrib = strength * flicker * falloff * facing;
             if (rawContrib < 0.0012) continue;
             if (ambient.extent.z < 0.5 && rawContrib * (isFire ? fireGainEst : ambient.lamp.z) < 0.0005) continue;

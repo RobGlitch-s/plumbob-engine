@@ -2,6 +2,8 @@ using System.Numerics;
 
 namespace SimsNative.Plugins;
 
+public enum PluginYouthStage { Child, Toddler, Teen }
+
 /// <summary>Versions of the gameplay plugin contract that the native simulation host accepts.</summary>
 public static class PluginApi
 {
@@ -81,6 +83,7 @@ public interface ISimsPlugin
     bool AreRelatives(uint firstGuid, uint secondGuid) => false;
 
     /// <summary>API version 8: an age this pack adds to Create a Sim, or null. Only the first pack that has one is asked.</summary>
+    void OnToddlerDressed(uint guid, int outfit) { }
     PluginCreationAge? CreationAge => null;
 
     /// <summary>
@@ -235,6 +238,9 @@ public partial interface IPluginContext
     /// </summary>
     bool TryRetire(short simId) => throw new NotSupportedException("Retiring needs API 7");
 
+    void SetToddlerWalking(short simId, bool learned) { }
+    void SetYouthStage(short simId, PluginYouthStage stage, string? outfit, bool celebrate = false) { }
+    bool TryRegisterToddlerThought(PluginToddlerThought thought, int spriteId, byte[] coverage48x32) => false;
     bool TryRegisterBalloonIcon(int spriteId, byte[] coverage48x32) => false;
 
     bool RegisterObjectSound(uint guid, string source, string cue, params string[] resources) => false;
@@ -358,6 +364,8 @@ public sealed record PluginObject(short ObjectId, uint Guid, string Name, int X,
     public short PrimaryAttribute { get; init; }
     /// <summary>Number of runtime attribute slots on this object.</summary>
     public int AttributeCount { get; init; }
+    public short Direction { get; init; }
+    public short ContainerId { get; init; }
     /// <summary>True when this object is a Sim or pet actor rather than a furnishing/architectural object.</summary>
     public bool IsPerson { get; init; }
     /// <summary>True for Build Mode plants and Buy Mode decorative plants, including each part of a multi-tile plant. Older hosts report false.</summary>
@@ -435,7 +443,10 @@ public sealed record PluginAutonomyChoice(short SimId, bool Household, short Obj
 /// ground covers run from 0 to 1. <paramref name="FollowsSeasons"/> is false on lots whose ground never changes.
 /// </summary>
 public sealed record PluginExternalSeasons(int Season, int Weather, float Intensity, float SnowCover, float LeafCover,
-    bool FollowsSeasons);
+    bool FollowsSeasons)
+{
+    public float WeatherGain { get; init; } = 1f;
+}
 
 /// <summary>
 /// The installed seasons expansion's calendar for the loaded lot. Seasons use the numbering of
@@ -759,6 +770,8 @@ public sealed record PluginSimProfile(
     PluginQueuedAction? CurrentAction,
     IReadOnlyList<PluginQueuedAction> ActionQueue)
 {
+    public bool EverydayClothes { get; init; }
+    public PluginYouthStage YouthStage { get; init; }
     /// <summary>API version 6: Sim gender flag (0 male, 1 female).</summary>
     public short Gender { get; init; }
     /// <summary>API version 6: romantic preference toward female Sims (PersonData 75).</summary>

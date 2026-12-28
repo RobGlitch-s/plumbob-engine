@@ -86,7 +86,7 @@ internal sealed class InputScript
 
     private static readonly HashSet<string> AllowedHoldKeys = new(StringComparer.Ordinal)
     {
-        "ctrl", "shift", "alt", "none"
+        "ctrl", "cmd", "shift", "alt", "none"
     };
 
     private readonly List<(int Number, string[] Words)> _lines;
@@ -485,7 +485,7 @@ internal sealed class InputScript
                     var keys = new HashSet<string>(words.Skip(1).Select(static w => w.ToLowerInvariant()), StringComparer.Ordinal);
                     if (keys.Count == 0 || !keys.IsSubsetOf(AllowedHoldKeys))
                     {
-                        Fail($"line {number}: hold needs ctrl, shift, alt or none", live);
+                        Fail($"line {number}: hold needs ctrl, cmd, shift, alt or none", live);
                         return new Action.None();
                     }
                     keys.Remove("none");
@@ -770,7 +770,7 @@ internal sealed class InputScript
                     Click(choosePoint, live);
                     return new Action.None();
 
-                case "control":
+                case "control" or "presscontrol":
                 {
                     string needle = argument.ToLowerInvariant();
                     if (needle.Length == 0 || FindControlContains(live.ScriptControls, needle) is not { } control)
@@ -778,7 +778,13 @@ internal sealed class InputScript
                         Fail($"line {number}: no control {argument}", live);
                         return new Action.None();
                     }
-                    Click(new CGPoint(control.Rect.MidX, control.Rect.MidY), live);
+                    var point = new CGPoint(control.Rect.MidX, control.Rect.MidY);
+                    if (words[0] == "presscontrol")
+                    {
+                        live.Hover(point, live.ScriptCanvas);
+                        Press(point, live);
+                    }
+                    else Click(point, live);
                     return new Action.None();
                 }
 
@@ -1159,14 +1165,14 @@ internal sealed class InputScript
             return;
         }
 
-        if (words.Length > 3 && words[1] == "walked")
+        if (words.Length > 3 && words[1] is "walked" or "departed")
         {
             if (!TryParseDouble(words[2], out _) || !TryParseDouble(words[3], out _))
             {
-                Fail($"line {number}: walked needs x y", live);
+                Fail($"line {number}: {words[1]} needs x y", live);
                 return;
             }
-            SetCondition($"walked {words[2]} {words[3]}", ParseTimeoutFrames(words, 4, 900));
+            SetCondition($"{words[1]} {words[2]} {words[3]}", ParseTimeoutFrames(words, 4, 900));
             return;
         }
 
@@ -1277,7 +1283,12 @@ internal sealed class InputScript
                 new LiveController.Key.Function(int.Parse(argument.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture)),
             _ => new LiveController.Key.Character(argument.ToLowerInvariant())
         };
-        _ = live.HandleKeyDown(key);
+        ushort modifiers = 0;
+        if (_held.Contains("ctrl")) modifiers |= SDL_KMOD_CTRL;
+        if (_held.Contains("cmd")) modifiers |= SDL_KMOD_GUI;
+        if (_held.Contains("shift")) modifiers |= SDL_KMOD_SHIFT;
+        if (_held.Contains("alt")) modifiers |= SDL_KMOD_ALT;
+        _ = live.HandleKeyDown(key, modifiers);
     }
 
     private void SendDeleteModifiedKey(LiveController.Key key, LiveController live)
@@ -1460,7 +1471,7 @@ internal sealed class InputScript
             return false;
         }
 
-        if (name.StartsWith("walked ", StringComparison.Ordinal))
+        if (name.StartsWith("walked ", StringComparison.Ordinal) || name.StartsWith("departed ", StringComparison.Ordinal))
         {
             string[] parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length != 3 ||
@@ -1470,7 +1481,8 @@ internal sealed class InputScript
             {
                 return false;
             }
-            return Math.Abs(position.X - targetX) < 0.25 && Math.Abs(position.Y - targetY) < 0.25;
+            var atPoint = Math.Abs(position.X - targetX) < 0.25 && Math.Abs(position.Y - targetY) < 0.25;
+            return parts[0] == "walked" ? atPoint : !atPoint;
         }
 
         if (name.StartsWith("tilecontents ", StringComparison.Ordinal))

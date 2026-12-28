@@ -18,6 +18,7 @@ public sealed class DxilShaderLinkageTests
         (GPUContext.Program.SpriteDepthBatch, "spriteBatch.vert", "spriteDepth.frag"),
         (GPUContext.Program.Censor, "sprite.vert", "censor.frag"),
         (GPUContext.Program.Terrain, "terrain.vert", "terrain.frag"),
+        (GPUContext.Program.GrassDepthReset, "terrain.vert", "grassDepthReset.frag"),
         (GPUContext.Program.Placement, "terrain.vert", "placement.frag"),
         (GPUContext.Program.Avatar, "avatar.vert", "avatar.frag"),
         (GPUContext.Program.Surface, "avatar.vert", "surface.frag"),

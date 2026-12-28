@@ -30,12 +30,13 @@ internal sealed partial class SimulationServer
         var context = new InteractionBehaviorRuntimeContext();
         WardrobeSuitService.PopulateContextFromEntry(registry, entry, language, context, false);
         var gender = sim[PersonData.Gender] == 1 ? "f" : "m";
-        var age = PersonAgeCategory.IsChild(sim) ? "child" : "adult";
+        var ages = PersonAgeCategory.IsChild(sim) && sim.Youth == YouthStage.Toddler && sim.PendingYouth == null ? plugins?.AgeCreation : null;
+        var age = ages != null ? "toddler" : PersonAgeCategory.IsChild(sim) ? "child" : "adult";
         var skin = context.StringAt(15)?.ToLowerInvariant() switch { "med" => "med", "drk" => "drk", _ => "lgt" };
         var traits = EditorTraits.Select(field => (int)sim[field]).ToArray();
         if (update is not { } request)
         {
-            var choices = HouseholdAppearance.Catalog(game, registry, gender, age, skin);
+            var choices = HouseholdAppearance.Catalog(game, registry, gender, age, skin, ages);
             int Index(AppearanceChoice[] options, int slot)
             {
                 var suit = context.StringAt(slot) ?? "";
@@ -47,7 +48,9 @@ internal sealed partial class SimulationServer
                 applied = true, code = "edit_char", objectID = sim.Id, guid = entry.Guid,
                 gender, age, skin, name = world.SimDisplayName(sim), bio = values[1].ReplaceLineEndings("\n"),
                 personality = traits, zodiac = (int)sim[PersonData.Zodiac],
-                headIndex = Index(choices.Heads, 3), bodyIndex = Index(choices.Bodies, 2)
+                headIndex = Index(choices.Heads, 3),
+                bodyIndex = ages == null ? Index(choices.Bodies, 2) : Array.FindIndex(ages.Looks.ToddlerOutfits,
+                    outfit => AvatarSceneGeometry.WearingYouth(sim, ages.Outfit(outfit)))
             };
         }
 
@@ -62,7 +65,7 @@ internal sealed partial class SimulationServer
             (!traits.SequenceEqual(personality) && (personality.Any(p => p is < 0 or > 1000 || p % 100 != 0) || personality.Sum() > 2500)))
             throw new ArgumentException("Invalid name, biography or personality.");
         var newSkin = member.GetProperty("skin").GetString()!;
-        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, newSkin);
+        var catalog = HouseholdAppearance.Catalog(game, registry, gender, age, newSkin, ages);
         void SetChoice(int slot, string key, AppearanceChoice[] options)
         {
             var id = member.GetProperty(key).GetString();
@@ -70,7 +73,25 @@ internal sealed partial class SimulationServer
             var choice = options.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException("Invalid appearance.");
             context.SetString(slot, choice.Replacement);
         }
-        SetChoice(2, "bodyChoice", catalog.Bodies);
+        int? toddlerOutfit = null;
+        if (ages == null) SetChoice(2, "bodyChoice", catalog.Bodies);
+        else
+        {
+            if (member.GetProperty("bodyChoice").GetString() is { } worn)
+            {
+                toddlerOutfit = HouseholdAppearance.ToddlerOutfit(catalog, worn);
+                if (toddlerOutfit < 0) throw new ArgumentException("Invalid appearance.");
+            }
+            if (skin != newSkin)
+            {
+                var saved = context.StringAt(2) ?? "";
+                var texture = saved[(saved.LastIndexOf('=') + 1)..].Trim().Replace("chd" + skin, "chd" + newSkin, StringComparison.OrdinalIgnoreCase);
+                var bodies = HouseholdAppearance.Catalog(game, registry, gender, "child", newSkin).Bodies;
+                var body = bodies.FirstOrDefault(choice => choice.Texture.Equals(texture, StringComparison.OrdinalIgnoreCase)) ??
+                    bodies[entry.Guid % bodies.Length];
+                context.SetString(2, body.Replacement);
+            }
+        }
         SetChoice(3, "headChoice", catalog.Heads);
         context.SetString(15, newSkin);
         values[0] = name;
@@ -88,6 +109,7 @@ internal sealed partial class SimulationServer
                 z.TryGetInt16(out short sign) && sign is >= 1 and <= 12 ? sign : Neighborhoods.ComputeExportZodiac(neighbor.PersonData) ?? 1;
             neighbor.PersonData[(int)PersonData.Zodiac] = sim[PersonData.Zodiac] = (short)zodiac;
         }
+        if (toddlerOutfit is { } clothes) plugins!.DressToddler(sim, entry.Guid, clothes);
         world.SavePersonRecord(sim);
         saveDirty = true;
         Export();

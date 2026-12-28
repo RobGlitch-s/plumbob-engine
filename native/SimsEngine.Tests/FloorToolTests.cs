@@ -42,6 +42,39 @@ public sealed class FloorToolTests
     }
 
     [Fact]
+    public void CoveringStepsPricesOnlyChangedTreadsAndLeavesGroundAndSidesAlone()
+    {
+        var (lot, catalog) = CreateSetup();
+        var floors = LotFloors.Read(lot, 1);
+        floors[10, 10] = 2;
+        var foundation = LotFoundation.Empty();
+        foundation.SetSteps(10, 10, 0);
+        foundation.SetSteps(10, 11, 0);
+        foundation.SetSteps(10, 12, 1);
+        foundation.SetSidePattern(10, 10, 0, 7);
+        var budget = new Budget(35);
+        var tool = new FloorTool(new SimulationWorld(), floors, catalog, budget, tiles: LotTiles.Read(lot));
+
+        Assert.Equal(1, tool.CoverSteps(foundation, 10, 10, 10, 10, 1, false));
+        Assert.Equal(10, tool.Commit());
+        Assert.Equal(0, tool.CoverSteps(foundation, 10, 10, 10, 10, 2, true));
+        Assert.True(tool.InsufficientFunds);
+        Assert.Equal(1, foundation.TreadFloor(10, 10));
+        Assert.Equal(0, foundation.TreadFloor(10, 11));
+        Assert.Equal(1, tool.CoverSteps(foundation, 10, 10, 10, 10, 1, true));
+        Assert.False(tool.InsufficientFunds);
+        Assert.Equal(10, tool.Commit());
+        Assert.Equal(0, foundation.TreadFloor(10, 12));
+        Assert.Equal(0, tool.CoverSteps(foundation, 10, 10, 10, 10, 1, true));
+        Assert.Equal(2, tool.CoverSteps(foundation, 10, 11, 9, 9, 0, false));
+        Assert.Equal(-16, tool.Commit());
+        Assert.Equal(31, budget.Funds);
+        Assert.Equal(0, foundation.TreadFloor(10, 10));
+        Assert.Equal(2, floors[10, 10]);
+        Assert.Equal(7, foundation.SidePattern(10, 10, 0));
+    }
+
+    [Fact]
     public void PaintingReplacingAndErasingFlatTilesChargesAndRefundsCorrectly()
     {
         var (lot, catalog) = CreateSetup();

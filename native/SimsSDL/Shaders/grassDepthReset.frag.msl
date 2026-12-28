@@ -1,0 +1,36 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct main0_out
+{
+    float gl_FragDepth [[depth(any)]];
+};
+
+struct main0_in
+{
+    float4 inDetail [[user(locn6), flat]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> drawnDepth [[texture(0)]], sampler drawnDepthSmplr [[sampler(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float depth = drawnDepth.read(uint2(int2(gl_FragCoord.xy)), 0).x;
+    bool _36 = depth < in.inDetail.z;
+    bool _45;
+    if (!_36)
+    {
+        _45 = depth > in.inDetail.w;
+    }
+    else
+    {
+        _45 = _36;
+    }
+    if (_45)
+    {
+        discard_fragment();
+    }
+    out.gl_FragDepth = 1.0;
+    return out;
+}

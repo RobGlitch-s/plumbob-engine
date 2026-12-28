@@ -338,7 +338,7 @@ internal sealed partial class LiveController
         public sealed record Character(string Value) : Key;
     }
 
-    public bool HandleKeyDown(Key key)
+    public bool HandleKeyDown(Key key, ushort modifiers = 0)
     {
         if (Ui.OptionsMode && Ui.OptionsPanel.LanguageMenuOpen && !HasBlockingDialog)
         {
@@ -394,7 +394,18 @@ internal sealed partial class LiveController
 
         if (Ui.PluginPanel is { } form && !Ui.SoundOptions.IsVisible && !Ui.CheatConsole.Visible &&
             form.EditKey(key, IsShiftHeld(), IsCtrlHeld() || (SDL_GetModState() & SDL_KMOD_GUI) != 0)) return true;
-        if (CanSample && !Ui.CheatConsole.Visible && CatalogSearchKey(key)) return true;
+        if (CanSample && !Ui.CheatConsole.Visible)
+        {
+            if (!Ui.CatalogSearch.Focused && key is Key.Character { Value: "z" or "y" } shortcut
+                && (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0 && (modifiers & SDL_KMOD_ALT) == 0)
+            {
+                if (!PrimaryGesture)
+                    ApplyConstructionHistory(shortcut.Value == "y" || (modifiers & SDL_KMOD_SHIFT) != 0
+                        ? ConstructionHistoryAction.Redo : ConstructionHistoryAction.Undo);
+                return true;
+            }
+            if (CatalogSearchKey(key)) return true;
+        }
 
         if (key is Key.Character { Value: "c" } && IsCheatShortcutHeld())
         {
@@ -536,7 +547,7 @@ internal sealed partial class LiveController
 
             case Key.Escape:
             {
-                bool hasMenuOrSelection = Ui.Eyedropper.Active || _samplePage is not null || Ui.PieMenu is not null
+                bool hasMenuOrSelection = Ui.Recolour.Active || Ui.Eyedropper.Active || _samplePage is not null || Ui.PieMenu is not null
                     || Ui.Buy.Selection.Target is not null
                     || Ui.Build.Selected is not null
                     || Ui.Build.SelectedObjectGUID is not null;
@@ -741,7 +752,7 @@ internal sealed partial class LiveController
                 PlayUISound("ui_object_rotate");
                 if (Pointer is { } rotatePointer)
                 {
-                    UpdatePlacement(rotatePointer);
+                    UpdatePlacement(rotatePointer, rotate: true);
                 }
                 break;
 
@@ -769,7 +780,7 @@ internal sealed partial class LiveController
                 PlayUISound("ui_object_rotate");
                 if (Pointer is { } stepRotatePointer)
                 {
-                    UpdatePlacement(stepRotatePointer);
+                    UpdatePlacement(stepRotatePointer, rotate: true);
                 }
                 break;
             }
@@ -1470,6 +1481,9 @@ internal sealed partial class LiveController
             foreach (var (panelId, values) in packPanels)
             {
                 Ui.OptionsPanel.UpdatePluginPageValues(packId, panelId, values);
+                if (packId == "local.seasons" && panelId == "season-settings" && _fanSeasons is { } fan &&
+                    fan.ImportLocalOptions(values))
+                    ApplyFanSeasonsOptions(fan);
             }
         }
         foreach (var strip in Ui.HudStrips) Refresh(strip);

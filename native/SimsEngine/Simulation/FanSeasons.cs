@@ -2,7 +2,8 @@ using SimsEngine.Content;
 
 namespace SimsEngine.Simulation;
 
-public sealed record FanSeasonsOptions(bool Seasons = true, bool Weather = true, int SeasonLength = 7, bool Holidays = true)
+public sealed record FanSeasonsOptions(bool Seasons = true, bool Weather = true, int SeasonLength = 7, bool Holidays = true,
+    bool AutumnLeaves = true, int WeatherVolume = 10)
 {
     public static FanSeasonsOptions Default { get; } = new();
 
@@ -10,7 +11,7 @@ public sealed record FanSeasonsOptions(bool Seasons = true, bool Weather = true,
 
     public int Flags => (Weather ? 0 : 1) | (Seasons ? 0 : 4) | (Holidays ? 0 : 8);
 
-    public static int SnapSeasonLength(int days) => Math.Clamp((days + 3) / 7 * 7, 7, 42);
+    public static int SnapSeasonLength(int days) => days == 3 ? 3 : (Math.Clamp(days, 7, 42) + 3) / 7 * 7;
 }
 
 public enum FanSeason : short { Summer, Autumn, Winter, Spring }
@@ -75,6 +76,25 @@ public sealed class FanSeasons
     public FanSeasonsOptions Options { get; set; }
     public bool Winterwear { get; private set; }
     public bool Rainwear { get; private set; }
+
+    internal bool TryShortSeasonCall(XObject controller, StackFrame caller, short treeId, short[]? parameters)
+    {
+        if (Options.SeasonLength != 3 || controller.TypeRecord?.Key != unchecked((int)ControllerGuid) ||
+            caller.Table is not BehaviorScope scope) return false;
+        switch (scope.Private.Find(Formats.ResourceType.Bhav, (ushort)treeId)?.Label)
+        {
+            case "option_season_len":
+                controller.Temporaries[0] = 3;
+                return true;
+            case "is_weekend":
+                var args = parameters ?? controller.Temporaries;
+                if (args.Length < 2 || args[1] != 3) return false;
+                controller.Temporaries[0] = (short)(FanSeasonsCalendar.IsWeekend(args[0], 3) ? 1 : 0);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     public static bool IsInstalled(ObjectRegistry? registry) =>
         registry is not null && registry.Entries.Any(entry => entry.Guid == ControllerGuid);
@@ -145,7 +165,7 @@ public sealed class FanSeasons
         var follows = house > 0 && IsSeasonalHouse(house);
         var weather = PublishedWeather(world, out var intensity);
         return new FanSeasonsState(follows ? Season(world) : FanSeason.Summer, weather, intensity,
-            IsSnowIsland(house) ? 1f : _snow, _leaf, follows);
+            IsSnowIsland(house) ? 1f : _snow, Options.AutumnLeaves ? _leaf : 0f, follows);
     }
 
     public bool ControllerActive(SimulationWorld world)
@@ -178,7 +198,7 @@ public sealed class FanSeasons
     private FanWeather CurrentWeather(SimulationWorld world, out float intensity)
     {
         intensity = 0f;
-        if (!Options.Seasons || !ControllerActive(world)) return FanWeather.Clear;
+        if (!Options.Seasons || !Options.Weather || !ControllerActive(world)) return FanWeather.Clear;
         int kind = world.Globals[WeatherGlobal];
         if (kind is < 0 or > 3) return FanWeather.Clear;
         if (kind == 0) return FanWeather.Clear;
@@ -190,7 +210,7 @@ public sealed class FanSeasons
     {
         int kind = world.Globals[WeatherGlobal];
         intensity = Math.Clamp((int)world.Globals[WeatherIntensityGlobal], 0, 100) / 100f;
-        if (!Options.Seasons || kind is <= 0 or > 3 || intensity <= 0f)
+        if (!Options.Seasons || !Options.Weather || kind is <= 0 or > 3 || intensity <= 0f)
         {
             intensity = 0f;
             return FanWeather.Clear;

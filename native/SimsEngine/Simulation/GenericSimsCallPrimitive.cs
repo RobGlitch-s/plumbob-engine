@@ -903,7 +903,7 @@ public static class GenericSimsCallPrimitive
         return true;
     }
 
-    private static bool RemoveFromFamily(SimulationWorld world, NeighborState neighbor)
+    internal static bool RemoveFromFamily(SimulationWorld world, NeighborState neighbor)
     {
         var familyNumber = neighbor.PersonData[(int)PersonData.FamilyNumber];
         if (familyNumber == 0) return false;
