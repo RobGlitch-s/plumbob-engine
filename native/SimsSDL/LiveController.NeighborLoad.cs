@@ -23,7 +23,7 @@ internal sealed partial class LiveController
     private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
     private int _liveNeighborLayers;
     private readonly HashSet<int> _dumpedLiveLayers = [];
-    private const bool LiveLayerDepthTest = true;
+    private static readonly bool LiveLayerDepthTest = true;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
