@@ -154,8 +154,9 @@ public sealed class NeighborhoodLayout
             {
                 if (s_current is { } current && current.House == house && current.Neighborhood == town.Neighborhood &&
                     current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table &&
-                    current.MapStamp == lines.Stamp && current.Origin == origin && current.StreetTiles == streetTiles)
-                    return current;
+                    current.MapStamp == lines.Stamp && current.Origin == origin &&
+                    (current.StreetTiles == streetTiles || streetTiles < current.StreetTiles))
+                    return current; // a scene of the same lot with fewer of its streets (another floor, a picture) keeps the lot's
             }
 
             // On an Open World grid the lot is the middle of the scene: work in its own tiles.

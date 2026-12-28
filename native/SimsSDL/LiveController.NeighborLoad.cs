@@ -85,7 +85,8 @@ internal sealed partial class LiveController
         // neighbor's place (the sprite shader reads near + t * (far - near) * 255/254).
         float projectedX = job.ProjectedOffset.X - origin.X / scale;
         float projectedY = job.ProjectedOffset.Y - origin.Y / scale + OpenWorldLift(scene);
-        float near = -job.DepthShift;
+        // A hair nearer than the town's ground round the open lot, so the neighbor's floors (at ground level) show.
+        float near = -job.DepthShift - 0.002f;
         float far = near + 254f / 255f;
         Renderer.ReplaceNeighborLotTextures(job.House, color, depth, color.Width, color.Height, scale, projectedX, projectedY, near, far);
         if (++_liveNeighborLayers % 20 == 1)
