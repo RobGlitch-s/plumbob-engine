@@ -154,12 +154,21 @@ internal sealed partial class LiveController
         foreach (var neighbor in attached.Values.Where(n => n.MainHouse == main.House).OrderBy(n => n.House))
         {
             var n = neighbor.Scene;
+            // The open lot's pictures are read only from under its own folder, so a neighbor's are named from there.
+            string folder = Path.GetRelativePath(mainRoot, neighbor.PixelRoot).Replace('\\', '/');
+            if (folder == ".")
+                folder = "";
+            if (Path.IsPathRooted(folder) || folder.Split('/').Any(part => part is ".." or "." || part.Contains(':')))
+            {
+                AppLog.Warn($"Open World: neighbor {neighbor.House} pictures are outside the open lot's folder ({neighbor.PixelRoot}); left as a picture");
+                continue;
+            }
             var move = neighbor.ProjectedOffset - new Vector2(mainOriginX, mainOriginY) + new Vector2(0f, lift);
             float depthMove = neighbor.DepthMove;
             float orderMove = neighbor.OrderMove;
             int b = textures.Count;
             foreach (var t in n.Textures)
-                textures.Add(t with { File = Path.Combine(neighbor.PixelRoot, t.File) });
+                textures.Add(t with { File = folder.Length == 0 ? t.File : folder + "/" + t.File.Replace('\\', '/') });
             added += n.Textures.Count;
 
             LotScene.ZoomImage? Image(LotScene.ZoomImage? image) => image is null ? null : image with
