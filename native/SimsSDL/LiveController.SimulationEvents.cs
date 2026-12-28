@@ -444,6 +444,11 @@ internal sealed partial class LiveController
                 PresentLocalFeedback(visitTitle, visitMessage);
             }
 
+            if (type == "openWorldVisitAsk")
+            {
+                AskOpenWorldVisit(evt);
+            }
+
             if (type == "busTravelMap")
             {
                 OpenBusTravelMap(evt.JsonInt("mode") ?? 1);
@@ -462,7 +467,14 @@ internal sealed partial class LiveController
                 int jobType = evt.JsonInt("jobType") ?? (selectedLotSim?.JobType ?? 0);
                 _awaitingLotSwitchChange = true;
                 _switchingLot = true;
-                if (destination is int dest
+                bool seamless = evt.JsonBool("seamless") == true;
+                if (seamless)
+                {
+                    // Walked there in the open world: the lot keeps showing until the next one is ready.
+                    Ui.TravelLoadScreen = null;
+                    Ui.Loading = false;
+                }
+                else if (destination is int dest
                     && OriginalTravelLoadScreenExtensions.Select(
                         fromHouse,
                         dest,
@@ -486,6 +498,7 @@ internal sealed partial class LiveController
             if (type == "lotChanged")
             {
                 Ui.CatalogSearch.Reset();
+                DetachAllNeighbors();
                 int? previousHouse = _currentHouse;
                 if (evt.JsonInt("house") is int destination)
                 {

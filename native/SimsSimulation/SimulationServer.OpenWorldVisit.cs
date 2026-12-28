@@ -1,0 +1,285 @@
+using System.Text.Json;
+using SimsEngine.Simulation;
+using SimsEngine.World;
+
+namespace SimsSimulation;
+
+// Open World visits on foot. Clicking the ground of a neighbor lot that can be visited (a family at home to open
+// the door, or a community lot) offers "Visit Lot"; the player picks who goes (the clicked Sim or the whole
+// family), the Sims walk there over the open lot's enlarged ground, and once the first of them steps on the
+// neighbor's ground the visit starts the way every other visit does, only without a loading screen: the
+// neighbor becomes the open lot and home is drawn around it like any other neighbor. During the visit, the
+// ground of home offers "Go Home" and the visitors walk back.
+internal sealed partial class SimulationServer
+{
+    private const string OpenWorldVisitEntryPrefix = "owvisit:";
+    private const string OpenWorldGoHomeEntry = "owhome";
+    // How long the first walker may stand still away from the neighbor before the walk is given up (about 5 s).
+    private const int OpenWorldWalkStuckTicks = 150;
+    private const int OpenWorldWalkMaxTicks = 20_000;
+
+    // Every neighbor the client last named: its ground in the open lot's tiles.
+    private readonly Dictionary<short, (int MinX, int MinY, int MaxX, int MaxY)> neighborFootprints = [];
+
+    private sealed class OpenWorldWalk
+    {
+        public required short House { get; init; }
+        public required short LeaderId { get; init; }
+        public required bool Whole { get; init; }
+        public required bool GoingHome { get; init; }
+        public required (int MinX, int MinY, int MaxX, int MaxY) Footprint { get; init; }
+        public int Ticks;
+        public int StillTicks;
+        public (int X, int Y) LastPosition = (-1, -1);
+    }
+
+    private OpenWorldWalk? openWorldWalk;
+    private bool seamlessTravel;
+
+    private void RememberNeighborFootprints(IEnumerable<(short House, int MinX, int MinY, int MaxX, int MaxY)> lots)
+    {
+        neighborFootprints.Clear();
+        foreach (var (lotHouse, minX, minY, maxX, maxY) in lots)
+            neighborFootprints[lotHouse] = (minX, minY, maxX, maxY);
+    }
+
+    private static bool InFootprint((int MinX, int MinY, int MaxX, int MaxY) f, int x, int y, int margin = 0) =>
+        x >= f.MinX - margin && x <= f.MaxX + margin && y >= f.MinY - margin && y <= f.MaxY + margin;
+
+    private bool IsOpenWorldHomeHouse(short target) =>
+        IsVisitingAnotherHome && suspendedHomeLot is { } suspended && suspended.HomeHouse == target;
+
+    // The neighbor lot under this ground tile that the open lot's household can walk to now (or home, while visiting).
+    private short? OpenWorldVisitHouseAt(int tileX, int tileY, out string lotName)
+    {
+        lotName = "";
+        if (world is null || LotGrid.Origin <= 0 || editingView || openWorldWalk is not null) return null;
+        var userData = Neighborhoods.UserData(profile);
+        foreach (var (target, footprint) in neighborFootprints)
+        {
+            if (target == house || !InFootprint(footprint, tileX, tileY)) continue;
+            if (IsOpenWorldHomeHouse(target))
+            {
+                if (!IsVisitingNeighborHome) return null;
+                lotName = "Home";
+                return target;
+            }
+            if (!CanStartVisitFromHome(out _)) return null;
+            var home = VisitableHomes(userData).FirstOrDefault(h => h.House == target);
+            if (home.House == target && !string.IsNullOrEmpty(home.Name))
+            {
+                lotName = home.Name;
+                return target;
+            }
+            if (target is > 0 and <= 80 && Neighborhoods.IsCommunityLot(userData, target) &&
+                File.Exists(Path.Combine(userData, "Houses", $"House{target:D2}.iff")))
+            {
+                lotName = $"Lot {target}";
+                return target;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private IEnumerable<object> OpenWorldGroundMenuEntries(XPerson actor, ObjectPosition position)
+    {
+        if (!IsHouseholdPerson(actor) || !IsControllableHuman(actor) ||
+            OpenWorldVisitHouseAt(position.X >> 4, position.Y >> 4, out _) is not short target)
+            return [];
+        return IsOpenWorldHomeHouse(target)
+            ? [VisitMenuEntry("Go Home", OpenWorldGoHomeEntry)]
+            : [VisitMenuEntry("Visit Lot", $"{OpenWorldVisitEntryPrefix}{target}")];
+    }
+
+    // The ground entry was picked: going home starts walking now; a visit asks who goes first.
+    private object ChooseOpenWorldGroundEntry(XPerson actor, string entry, ObjectPosition position)
+    {
+        if (!IsHouseholdPerson(actor) || !IsControllableHuman(actor))
+            throw new InvalidOperationException("Only household Sims can travel.");
+        if (OpenWorldVisitHouseAt(position.X >> 4, position.Y >> 4, out var lotName) is not short target)
+            throw new InvalidOperationException("That lot cannot be visited right now.");
+        if (entry == OpenWorldGoHomeEntry && IsOpenWorldHomeHouse(target))
+        {
+            StartOpenWorldWalk(actor, target, whole: true, position);
+            return State();
+        }
+        if (entry != $"{OpenWorldVisitEntryPrefix}{target}")
+            throw new ArgumentException("That travel option is not available here.");
+        Write(new
+        {
+            type = "openWorldVisitAsk",
+            house = (int)target,
+            x = position.X,
+            y = position.Y,
+            level = (int)position.Height,
+            sim = world!.SimDisplayName(actor),
+            lot = lotName,
+        });
+        return State();
+    }
+
+    // Answer to "who goes": the selected Sim alone or the whole family walks to the clicked ground.
+    private object OpenWorldVisitCommand(JsonElement request)
+    {
+        var target = request.GetProperty("house").GetInt16();
+        int x = request.GetProperty("x").GetInt32(), y = request.GetProperty("y").GetInt32();
+        int level = request.TryGetProperty("level", out var levelValue) && levelValue.TryGetInt32(out var parsed) ? parsed : 1;
+        bool whole = request.TryGetProperty("whole", out var wholeValue) && wholeValue.ValueKind == JsonValueKind.True;
+        var actor = SelectedPerson();
+        if (!IsHouseholdPerson(actor) || !IsControllableHuman(actor))
+            throw new InvalidOperationException("Only household Sims can travel.");
+        var position = new ObjectPosition(x, y, level);
+        if (OpenWorldVisitHouseAt(x >> 4, y >> 4, out _) != target || IsOpenWorldHomeHouse(target))
+            throw new InvalidOperationException("That lot cannot be visited right now.");
+        StartOpenWorldWalk(actor, target, whole, position);
+        return State();
+    }
+
+    private void StartOpenWorldWalk(XPerson actor, short target, bool whole, ObjectPosition position)
+    {
+        var current = world ?? throw new InvalidOperationException("There is no lot open.");
+        var footprint = neighborFootprints[target];
+        bool goingHome = IsOpenWorldHomeHouse(target);
+        var walkers = new List<XPerson> { actor };
+        if (whole)
+            walkers.AddRange(current.WalkOrder.OfType<XPerson>().Where(p => !ReferenceEquals(p, actor) &&
+                IsHouseholdPerson(p) && IsControllableHuman(p) && p.Position.X >= 0 && p.Position.Y >= 0 && p[ObjectData.Hidden] == 0));
+        int index = 0;
+        bool leaderWalks = false;
+        foreach (var walker in walkers)
+        {
+            // The others stand around the clicked spot, a tile apart, so they do not fight over one tile.
+            int dx = (index % 3) - 1, dy = index / 3;
+            var spot = new ObjectPosition(position.X + dx * 16, position.Y + dy * 16, position.Height);
+            bool queued = QueueGoHere(current, walker, spot) || (index > 0 && QueueGoHere(current, walker, position));
+            if (index == 0) leaderWalks = queued;
+            index++;
+        }
+        openWorldWalk = new OpenWorldWalk
+        {
+            House = target,
+            LeaderId = actor.Id,
+            Whole = whole,
+            GoingHome = goingHome,
+            Footprint = footprint,
+        };
+        NeighborLog($"lot {target}: {(goingHome ? "going home" : "visit")} on foot, {walkers.Count} Sim(s), walking {leaderWalks}");
+        if (!leaderWalks)
+            FinishOpenWorldWalk();
+    }
+
+    private static bool QueueGoHere(SimulationWorld current, XPerson person, ObjectPosition spot)
+    {
+        int dim = current.ActiveLotDimension;
+        if (spot.X < 16 || spot.Y < 16 || spot.X >= (dim - 1) * 16 || spot.Y >= (dim - 1) * 16) return false;
+        if (current.ObjectFactory?.Invoke(0x7c4) is not { } target) return false;
+        bool kept = false;
+        try
+        {
+            current.Add(target);
+            current.InitializeCreatedObject(target);
+            current.SetObjectPosition(target, spot);
+            var choices = InteractionMenus.Read(current, person, target);
+            var choice = choices.FirstOrDefault(c => c.ActionText == "Go Here") ?? choices.FirstOrDefault();
+            if (choice is null) return false;
+            kept = current.EnqueueInteractionAction(person, choice);
+            return kept;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        finally
+        {
+            if (!kept) current.Remove(target.Id);
+        }
+    }
+
+    // Once a simulation tick: the visit starts when the first walker reaches the neighbor's ground.
+    private bool OpenWorldVisitTick()
+    {
+        if (openWorldWalk is not { } walk || world is not { } current) return false;
+        if (current.ObjectById(walk.LeaderId) is not XPerson leader)
+        {
+            openWorldWalk = null;
+            return false;
+        }
+        walk.Ticks++;
+        var tile = (leader.Position.X >> 4, leader.Position.Y >> 4);
+        if (tile == walk.LastPosition) walk.StillTicks++;
+        else walk.StillTicks = 0;
+        walk.LastPosition = tile;
+
+        bool arrived = InFootprint(walk.Footprint, tile.Item1, tile.Item2);
+        // Stopped beside the lot (its edge, a fence): close enough.
+        bool stoppedNear = walk.StillTicks > OpenWorldWalkStuckTicks && InFootprint(walk.Footprint, tile.Item1, tile.Item2, margin: 6);
+        if (arrived || stoppedNear)
+            return FinishOpenWorldWalk();
+        if (walk.StillTicks > OpenWorldWalkStuckTicks || walk.Ticks > OpenWorldWalkMaxTicks)
+        {
+            NeighborLog($"lot {walk.House}: the walk there was given up at {tile.Item1},{tile.Item2}");
+            openWorldWalk = null;
+            Write(new { type = "visitNotice", title = "Unable To Visit Lot", message = "Your Sim could not find a way there." });
+        }
+        return false;
+    }
+
+    private bool FinishOpenWorldWalk()
+    {
+        if (openWorldWalk is not { } walk || world is not { } current) return false;
+        openWorldWalk = null;
+        if (current.ObjectById(walk.LeaderId) is not XPerson leader) return false;
+        seamlessTravel = true;
+        try
+        {
+            // The neighbors stand around this lot; around the next one other lots will.
+            UnloadAllNeighborLots();
+            if (walk.GoingHome)
+            {
+                StartHouseholdTravel(leader, -1, wholeGroup: true);
+            }
+            else
+            {
+                int leaderKey = leader.TypeRecord?.Key ?? 0;
+                StartHouseholdTravel(leader, walk.House, wholeGroup: walk.Whole);
+                if (walk.Whole) PlaceArrivingHousehold();
+                else PlaceArrivingVisitor(leaderKey);
+            }
+            NeighborLog($"lot {walk.House}: arrived on foot, the lot is open now");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            NeighborLog($"lot {walk.House}: the visit could not start: {ex.Message}");
+            Write(new { type = "visitNotice", title = "Unable To Visit Lot", message = ex.Message });
+            return false;
+        }
+        finally
+        {
+            seamlessTravel = false;
+        }
+    }
+
+    // Home, drawn around the visited lot, lives on but is only looked at: the visitors are not in it, and what
+    // happens there is not kept (home opens again as it was left when the visitors come back).
+    private void PrepareHomeAsNeighbor(short target, SimulationWorld neighbor)
+    {
+        if (!IsOpenWorldHomeHouse(target) || world is not { } current) return;
+        var away = current.WalkOrder.OfType<XPerson>().Where(IsHouseholdPerson)
+            .Select(p => p.TypeRecord?.Key ?? 0).Where(key => key != 0).ToHashSet();
+        foreach (var person in neighbor.WalkOrder.OfType<XPerson>().ToArray())
+        {
+            if (!away.Contains(person.TypeRecord?.Key ?? 0)) continue;
+            try
+            {
+                if (!neighbor.Remove(person.Id))
+                    person[ObjectData.Hidden] = 1;
+            }
+            catch (Exception)
+            {
+                person[ObjectData.Hidden] = 1;
+            }
+        }
+    }
+}

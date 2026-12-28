@@ -561,6 +561,8 @@ internal sealed partial class SimulationServer
                             });
                         }
                     }
+                    foreach (var visitEntry in OpenWorldGroundMenuEntries(actor, position))
+                        choices.Add(visitEntry);
                     result = choices.ToArray();
                 }
                 finally { world!.Remove(target.Id); }
@@ -569,6 +571,17 @@ internal sealed partial class SimulationServer
             case "groundInteract":
             {
                 var actor = SelectedPerson();
+                if (request.TryGetProperty("plugin", out var openWorldPack) && openWorldPack.ValueKind == JsonValueKind.String &&
+                    openWorldPack.GetString() == VisitMenuPack)
+                {
+                    var (visitPos, visitTarget) = GroundPreview(request, persistent: false);
+                    try
+                    {
+                        result = ChooseOpenWorldGroundEntry(actor, request.GetProperty("entry").GetString() ?? "", visitPos);
+                    }
+                    finally { world!.Remove(visitTarget.Id); }
+                    break;
+                }
                 if (request.TryGetProperty("plugin", out var groundPack) && groundPack.ValueKind == JsonValueKind.String)
                 {
                     if (!IsHouseholdPerson(actor)) throw new InvalidOperationException("Plugin menu entries are for household Sims");
@@ -842,6 +855,9 @@ internal sealed partial class SimulationServer
                 break;
             case "busTravel":
                 result = BusTravel(request);
+                break;
+            case "openWorldVisit":
+                result = OpenWorldVisitCommand(request);
                 break;
             case "lightingPreview":
                 result = LightingPreview(request);

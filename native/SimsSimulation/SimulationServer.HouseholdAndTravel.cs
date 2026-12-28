@@ -1530,7 +1530,9 @@ internal sealed partial class SimulationServer
             destinationStateClass,
             lotTransitInfo,
             fameScore,
-            jobType
+            jobType,
+            // Walked there in the open world: no loading screen.
+            seamless = seamlessTravel,
         });
 
         foreach (var person in sourceWorld.WalkOrder.OfType<XPerson>())

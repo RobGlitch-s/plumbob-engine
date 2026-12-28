@@ -588,6 +588,9 @@
     "View lighting: night": "Luz da visualização: noite",
     "Visit...": "Visitar...",
     "Go Home": "Ir para Casa",
+    "Visit Lot": "Visitar Lote",
+    "Whole Family": "Todos da família",
+    "Your Sim could not find a way there.": "Seu Sim não encontrou um caminho até lá.",
     "That lot cannot be visited right now.": "Não é possível visitar esse lote agora.",
     "The trip could not be started.": "Não foi possível começar a viagem.",
     "This Sim is not visiting a neighbor.": "Este Sim não está visitando um vizinho.",
@@ -893,6 +896,18 @@
     {
       "match": "^House (\\d+)$",
       "replace": "Casa $1"
+    },
+    {
+      "match": "^Lot (\\d+)$",
+      "replace": "Lote $1"
+    },
+    {
+      "match": "^Only (.+)$",
+      "replace": "Somente $1"
+    },
+    {
+      "match": "^Who is going to visit (.+)\\?$",
+      "replace": "Quem vai visitar $1?"
     }
   ]
 }

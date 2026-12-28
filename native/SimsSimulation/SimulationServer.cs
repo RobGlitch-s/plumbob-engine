@@ -1641,6 +1641,7 @@ internal sealed partial class SimulationServer
             var control = new SimulationClockControl(1, 1, 1);
             world.AdvanceSimulationTick(control, 0, world.Clock.Ticks);
             TickNeighborWorlds();
+            if (OpenWorldVisitTick()) return true;
             if (world.PendingLotSwitch is { } pendingLotSwitch)
             {
                 world.PendingLotSwitch = null;

@@ -21,6 +21,8 @@ internal sealed partial class SimulationServer
         public required string LotPath { get; init; }
         public long Ticks;
         public string? LastScene;
+        // Home seen during a visit: lived in, but never kept (see PrepareHomeAsNeighbor).
+        public bool ViewOnly { get; init; }
     }
 
     private long neighborSceneRevision = 2_000_000;
@@ -65,6 +67,7 @@ internal sealed partial class SimulationServer
             foreach (var entry in lotsValue.EnumerateArray())
                 candidates[entry.GetProperty("house").GetInt16()] = (entry.GetProperty("offsetX").GetInt32(), entry.GetProperty("offsetY").GetInt32(),
                     entry.GetProperty("minX").GetInt32(), entry.GetProperty("minY").GetInt32(), entry.GetProperty("maxX").GetInt32(), entry.GetProperty("maxY").GetInt32());
+        RememberNeighborFootprints(candidates.Select(c => (c.Key, c.Value.MinX, c.Value.MinY, c.Value.MaxX, c.Value.MaxY)));
 
         var wanted = new HashSet<short>();
         if (focus > 0 && candidates.ContainsKey((short)focus)) wanted.Add((short)focus);
@@ -120,6 +123,12 @@ internal sealed partial class SimulationServer
                 autonomyForced: true, existingRegistry: registry, configureGrid: false);
         }
         var neighbor = setup.World;
+        bool viewOnly = IsOpenWorldHomeHouse(target);
+        if (viewOnly)
+        {
+            using (LotGrid.UseFileGrid())
+                PrepareHomeAsNeighbor(target, neighbor);
+        }
         // One clock for the town: the neighbor's hour is the open lot's.
         neighbor.Clock.Restore(current.Clock.Hour, current.Clock.Minute, 0);
         neighborWorlds[target] = new NeighborWorld
@@ -130,6 +139,7 @@ internal sealed partial class SimulationServer
             World = neighbor,
             Lot = setup.Lot,
             LotPath = path,
+            ViewOnly = viewOnly,
         };
         ExportNeighborScene(neighborWorlds[target]);
         foreach (var person in neighbor.Objects.Values.OfType<XPerson>())
@@ -214,7 +224,8 @@ internal sealed partial class SimulationServer
         if (!neighborWorlds.Remove(target, out var neighbor)) return false;
         try
         {
-            pendingNeighborLots[target] = (neighbor.LotPath, CaptureNeighborLot(neighbor));
+            if (!neighbor.ViewOnly)
+                pendingNeighborLots[target] = (neighbor.LotPath, CaptureNeighborLot(neighbor));
         }
         catch (Exception ex)
         {
@@ -271,6 +282,7 @@ internal sealed partial class SimulationServer
         var lots = new List<(short, string, byte[])>();
         foreach (var neighbor in neighborWorlds.Values)
         {
+            if (neighbor.ViewOnly) continue;
             try
             {
                 pendingNeighborLots[neighbor.House] = (neighbor.LotPath, CaptureNeighborLot(neighbor));
