@@ -859,6 +859,12 @@ public sealed record LotScene
     [JsonPropertyName("viewLevel")]
     public int? ViewLevel { get; init; }
 
+    // Open World: textures of open neighbor lots added after this lot's own (see LiveController.MergeNeighbors).
+    // The simulation's animation frames know only the lot's own textures; the renderer moves their new ones
+    // past these.
+    [JsonIgnore]
+    public int AttachedTextureCount { get; init; }
+
     // Projection origin offset subtracted from scene coordinates (used to align SoundSource positions).
     [JsonPropertyName("originX")]
     public float? OriginX { get; init; }

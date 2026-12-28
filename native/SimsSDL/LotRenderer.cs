@@ -1092,9 +1092,27 @@ public sealed partial class LotRenderer : IDisposable
     // (see LiveController.MergeNeighborScenes). Called on the loading thread.
     internal static Func<LotScene, string, LotScene>? SceneMerger { get; set; }
 
+    // The open lot's last scene as read, before any neighbor was added: the scene is put together again from it
+    // when an open neighbor changes, without reading it again (its file may already be gone).
+    private static (string Path, LotScene Scene, string PixelRoot)? s_lastOwnScene;
+    private static readonly object s_lastOwnSceneLock = new();
+
+    // Set while the open lot's scene is put together again with its neighbors: that path is not read again.
+    internal static volatile string? RemergeOwnScenePath;
+
     private static (LotScene Scene, string PixelRoot) LoadMergedScene(string path)
     {
-        var loaded = LotScene.LoadMetadataWithRoot(path);
+        (LotScene Scene, string PixelRoot) loaded;
+        (string Path, LotScene Scene, string PixelRoot)? cached;
+        lock (s_lastOwnSceneLock) cached = s_lastOwnScene;
+        if (cached is { } last && last.Path == path && RemergeOwnScenePath == path)
+            loaded = (last.Scene, last.PixelRoot);
+        else
+        {
+            loaded = LotScene.LoadMetadataWithRoot(path);
+            if (!loaded.Scene.LotThumbnail)
+                lock (s_lastOwnSceneLock) s_lastOwnScene = (path, loaded.Scene, loaded.PixelRoot);
+        }
         if (SceneMerger is { } merger && !loaded.Scene.LotThumbnail)
         {
             try
@@ -2489,6 +2507,10 @@ public sealed partial class LotRenderer : IDisposable
         }
 
         LotScene previousScene = Scene;
+        // Open neighbor lots drawn in the scene keep their textures after the lot's own: the frame's new ones move
+        // past them.
+        if (previousScene.AttachedTextureCount is > 0 and var attached)
+            frame = frame.WithAttachedTextures(BaseTextureCount - attached, attached);
         int keepCount = frame.TextureStart;
         if (keepCount < 0 || keepCount > _sceneTextures.Count || (BaseTextureCount > 0 && keepCount != BaseTextureCount))
         {

@@ -1077,6 +1077,7 @@ internal sealed partial class LiveController
             if (evt.JsonString("scene") is { } scene)
             {
                 long revision = evt.JsonInt64("revision") ?? 0;
+                OwnSceneArrived(scene, revision);
                 _latestQueuedSceneRevision = Math.Max(_latestQueuedSceneRevision, revision);
                 _highestReceivedSceneRevision = Math.Max(_highestReceivedSceneRevision, revision);
                 if (evt.JsonInt64("cutawayBase") is long cutawayBase && Renderer.TryApplyCutawayDelta(scene, cutawayBase, revision))

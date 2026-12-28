@@ -121,7 +121,7 @@ internal sealed partial class LiveController
 
     private void UpdateNeighborLoading()
     {
-        PumpLiveNeighborLayers();
+        PumpAttachedNeighbors();
         long now = Environment.TickCount64;
         if (now - _neighborLoadCheckAt < NeighborLoadCheckMs || _neighborSyncRequest is not null)
             return;
@@ -217,6 +217,7 @@ internal sealed partial class LiveController
         foreach (int closed in _loadedNeighborHouses.Where(h => !loaded.Contains(h)).ToList())
         {
             _pendingNeighborScenes.Remove(closed);
+            DetachNeighbor(closed);
             if (images.FirstOrDefault(i => i.House == closed) is { } still)
                 Renderer.ReplaceNeighborLot(LiftForOpenWorld(scene, [still])[0]);
         }

@@ -756,6 +756,20 @@ internal sealed partial class LotThumbnailGenerator
     // Main thread only: renders one prepared neighbor and builds its color and depth images.
     // Open World: a neighbor lot open beside the active one sends pictures of its live world (see the server's
     // "neighborScene"); each is placed exactly as that lot's still picture was.
+    // Where a neighbor's scene goes in the open lot's: how far its projected points move, and the sum of the tile
+    // steps between the two corners (what its depth and draw order move by).
+    internal static (Vector2 ProjectedDelta, float TileSum) NeighborPlacement(NeighborLotImage still, int cameraOrientation,
+        int lotWidth, int lotHeight, int neighborWidth, int neighborHeight)
+    {
+        int neighborOrientation = (cameraOrientation + still.Turns) % 4;
+        var camera = Enum.IsDefined(typeof(LotCamera), cameraOrientation) ? (LotCamera)cameraOrientation : LotCamera.TopLeft;
+        var neighborCamera = (LotCamera)neighborOrientation;
+        Vector2 delta = camera.CameraPoint(still.Offset, new Vector2(lotWidth, lotHeight)) -
+            neighborCamera.CameraPoint(Vector2.Zero, new Vector2(neighborWidth, neighborHeight));
+        var projectedDelta = new Vector2((delta.X - delta.Y) * 32f, (delta.X + delta.Y) * 16f + still.Elevation);
+        return (projectedDelta, delta.X + delta.Y);
+    }
+
     internal static NeighborLotJob? LiveNeighborJob(NeighborLotImage still, string scenePath, int cameraOrientation, int lotWidth, int lotHeight)
     {
         (object prepared, LotScene scene) = LotRenderer.PrepareSceneForThumbnail(scenePath);

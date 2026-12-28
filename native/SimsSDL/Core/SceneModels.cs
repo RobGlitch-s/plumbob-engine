@@ -447,6 +447,47 @@ public sealed record SceneAnimation
     public static SceneAnimation FromJson(ReadOnlySpan<byte> utf8Json) =>
         JsonSerializer.Deserialize<SceneAnimation>(utf8Json) ?? throw new ContentError("Scene animation JSON decoded to null");
 
+    /// <summary>
+    /// The frame as it reads on a scene with <paramref name="attached"/> more textures after the lot's own
+    /// <paramref name="ownTextures"/> (open neighbor lots drawn in the scene): its new textures come after those.
+    /// </summary>
+    public SceneAnimation WithAttachedTextures(int ownTextures, int attached)
+    {
+        if (attached <= 0 || TextureStart != ownTextures) return this;
+        int Move(int index) => index >= ownTextures ? index + attached : index;
+        int? MoveOptional(int? index) => index is int i ? Move(i) : null;
+        LotScene.ZoomImage? MoveImage(LotScene.ZoomImage? image) =>
+            image is null ? null : image with { Texture = Move(image.Texture), DepthTexture = MoveOptional(image.DepthTexture) };
+        var sprites = new LotScene.Sprite[Sprites.Count];
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            var s = Sprites[i];
+            sprites[i] = s with
+            {
+                Texture = Move(s.Texture),
+                DepthTexture = MoveOptional(s.DepthTexture),
+                Near = MoveImage(s.Near),
+                Far = MoveImage(s.Far),
+                FloorShadow = MoveImage(s.FloorShadow),
+                FloorShadowNear = MoveImage(s.FloorShadowNear),
+                FloorShadowFar = MoveImage(s.FloorShadowFar),
+            };
+        }
+        var meshes = new Mesh[Meshes.Count];
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            var m = Meshes[i];
+            meshes[i] = m with
+            {
+                Texture = Move(m.Texture),
+                FloorShadow = MoveImage(m.FloorShadow),
+                FloorShadowNear = MoveImage(m.FloorShadowNear),
+                FloorShadowFar = MoveImage(m.FloorShadowFar),
+            };
+        }
+        return this with { TextureStart = TextureStart + attached, Sprites = sprites, Meshes = meshes };
+    }
+
     public LotScene Applying(LotScene scene, long revision, long after)
     {
         var retainedSprites = scene.Sprites.Where(s => (s.ObjectID ?? 0) == 0).ToList();
