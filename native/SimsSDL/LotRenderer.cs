@@ -1398,7 +1398,7 @@ public sealed partial class LotRenderer : IDisposable
                 {
                     var decoded = LoadMergedScene(path);
                     Task<SimsSDL.Core.LotSurroundings>? surroundings =
-                        surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene))
+                        surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene) || MissingStreets(decoded.Scene))
                             ? Task.Run(() => new SimsSDL.Core.LotSurroundings(decoded.Scene, surroundingsMargin))
                             : null;
                     prepared = PrepareScene(decoded, path, cachedSpecs, deferMasks, gpu);
@@ -1495,6 +1495,22 @@ public sealed partial class LotRenderer : IDisposable
         }
 
         return false;
+    }
+
+    // The first scene of a lot can come before its street tiles do: the scenery built from it has no streets
+    // round the lot. Once a scene with street tiles arrives, the scenery is built again.
+    private bool MissingStreets(LotScene next) =>
+        _surroundingsMargin > 0 && _surroundingsRoads.Count == 0 && StreetFloorCount(next) > _builtStreetTiles;
+    private int _builtStreetTiles;
+
+    internal static int StreetFloorCount(LotScene scene)
+    {
+        int count = 0;
+        if (scene.Meshes is { } meshes)
+            foreach (var mesh in meshes)
+                if ((mesh.Level ?? 1) == 1 && mesh.Floor is { Half: 0, Pattern: >= 9 and <= 12 })
+                    count++;
+        return count;
     }
 
     private static bool CanReuseSurroundings(LotScene previous, LotScene next)
@@ -1850,6 +1866,7 @@ public sealed partial class LotRenderer : IDisposable
             && _terrainBuffer is not null
             && previousScene is not null
             && CanReuseSurroundings(previousScene, loaded.Scene)
+            && !MissingStreets(loaded.Scene)
             && TryRemapSurroundingsTextures(previousScene, fileMap, out var remappedRoads, out var remappedDecorations))
         {
             if (!ReadOnlyListSequenceEqual(previousScene.TerrainVertices, loaded.Scene.TerrainVertices))

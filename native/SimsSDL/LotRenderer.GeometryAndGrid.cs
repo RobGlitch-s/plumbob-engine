@@ -394,10 +394,11 @@ public sealed partial class LotRenderer
             }
         });
         _surroundingsMargin = margin;
+        _builtStreetTiles = StreetFloorCount(scene);
         _surroundingsGeneration++;
         _groundDepthCacheKey = default;
         AppLog.Info($"Surroundings: built for house {scene.House} camera {scene.Camera} lot {scene.LotWidth}x{scene.LotHeight} " +
-            $"margin {margin} roads {_surroundingsRoads.Count} terrain {surroundings.Terrain.Count} " +
+            $"margin {margin} roads {_surroundingsRoads.Count} street tiles {StreetFloorCount(scene)} meshes {scene.Meshes?.Count ?? 0} terrain {surroundings.Terrain.Count} " +
             $"layout gen {SimsSDL.Core.NeighborhoodLayout.Generation} built gen {SimsSDL.Core.LotSurroundings.LastBuiltGeneration}");
     }
 
