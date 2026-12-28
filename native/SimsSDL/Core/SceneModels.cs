@@ -587,6 +587,9 @@ public sealed record AudioEvent
     [JsonPropertyName("voice")]
     public long? Voice { get; init; }
 
+    [JsonPropertyName("cue")]
+    public string? Cue { get; init; }
+
     [JsonPropertyName("file")]
     public string? File { get; init; }
 
@@ -663,6 +666,14 @@ public sealed record AudioEvent
 
 public static class PositionalSound
 {
+    internal static float FlyGain(Vector2 sceneOffset, float zoomFactor)
+    {
+        float close = Math.Clamp(zoomFactor - LotZoom.Medium.Factor(), 0f, 1f);
+        float tiles = (sceneOffset / new Vector2(32f, 16f)).Length() / MathF.Sqrt(2f);
+        float proximity = Math.Clamp((5f - tiles) / 4f, 0f, 1f);
+        return 0.25f * close * proximity;
+    }
+
     public static float FloorGain(int sourceLevel, int viewedLevel)
     {
         if (sourceLevel == viewedLevel)

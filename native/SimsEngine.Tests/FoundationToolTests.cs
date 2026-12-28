@@ -48,16 +48,22 @@ public sealed class FoundationToolTests
         var foundation = LotFoundation.Empty();
         foundation.SetHalfFoundation(1, 1, half);
         foundation.SetDiagonalSteps(1, 1, true);
+        foundation.SetTreadCovering(1, 1, new(321));
         var camera = new LotCamera(orientation, 3, 3);
         var meshes = new List<SceneExporter.Mesh>();
         SceneExporter.EmitFoundations(foundation, camera, 3, (_, _) => 0,
-            new SceneExporter.FoundationTop(1, null, null), (_, _) => new SceneExporter.FoundationSide(2, 3),
+            pattern => pattern == 321 ? new SceneExporter.FoundationTop(3, 4, 5) : new SceneExporter.FoundationTop(1, null, null), (_, _) => new SceneExporter.FoundationSide(2, 3),
             (_, _) => RoomMap.NoRoom,
             (x, y) => LotFoundation.InHalf(half, x % 16 / 16f, y % 16 / 16f) ? 7 : 0,
             (_, _) => true, (_, _, direction) => direction == -1, meshes, []);
 
         var slab = Assert.Single(meshes, mesh => mesh.FoundationTop != null);
-        var treads = Assert.Single(meshes, mesh => mesh.Texture == 1 && mesh.FoundationTop == null);
+        var treads = Assert.Single(meshes, mesh => mesh.Treads != null);
+        Assert.Equal(1, slab.Texture);
+        Assert.Equal(3, treads.Texture);
+        Assert.Equal(4, treads.NearTexture);
+        Assert.Equal(5, treads.FarTexture);
+        Assert.Equal(321, treads.Treads!.Value.Pattern);
         var face = Assert.Single(meshes, mesh => mesh.FoundationSide is [1, 1, < LotFoundation.StepsSide]);
         Assert.Equal(7, slab.Room);
         Assert.Equal(0, treads.Room);
@@ -66,6 +72,26 @@ public sealed class FoundationToolTests
         var edge = treads.Vertices.Where(v => v.Y == lip.Y).ToArray();
         Assert.Equal(2, edge.Select(v => v.X).Distinct().Count());
         Assert.All(edge, v => Assert.Equal(lip.Z, v.Z, 6));
+
+        foundation.SetTreadCovering(1, 1, new(321, true));
+        meshes.Clear();
+        SceneExporter.EmitFoundations(foundation, camera, 3, (_, _) => 0,
+            _ => new SceneExporter.FoundationTop(1, null, null),
+            (id, _) => new SceneExporter.FoundationSide(id == 321 ? 8 : 2, 2.6f),
+            (_, _) => 0, (_, _) => 0, (_, _) => true, (_, _, _) => false, meshes, []);
+        var paper = Assert.Single(meshes, mesh => mesh.Treads != null);
+        Assert.Equal(8, paper.Texture);
+        Assert.Null(paper.NearTexture);
+        Assert.Equal(treads.Vertices.Length, paper.Vertices.Length);
+        for (int i = 0; i < paper.Vertices.Length; i++)
+        {
+            var v = paper.Vertices[i];
+            Assert.InRange(v.U, -0.00001f, 1.00001f);
+            Assert.InRange(v.V, 0f, 1f);
+            var original = paper.Treads!.Value.FloorUv(v.U, v.V);
+            Assert.Equal(treads.Vertices[i].U, original.U, 5);
+            Assert.Equal(treads.Vertices[i].V, original.V, 5);
+        }
     }
 
     [Theory]
@@ -221,6 +247,35 @@ public sealed class FoundationToolTests
     }
 
     [Fact]
+    public void WallpaperOnTreadsIsIndependentOfTheRisersAndOfFloorIds()
+    {
+        var lot = CreateLot();
+        var (tool, foundation, _, _, budget) = CreateTool(lot);
+        Assert.True(tool.Rectangle(10, 10, 11, 10, false).Applied);
+        Assert.True(tool.Steps(10, 11, 11, 11, false).Applied);
+        foundation.SetTreadCovering(10, 11, new(321));
+        Assert.False(tool.PaintSide(10, 11, LotFoundation.TreadsSide, 0, false, 0).Applied);
+        Assert.Equal(321, foundation.TreadFloor(10, 11));
+        var funds = budget.Funds;
+        Assert.False(tool.PaintSide(10, 11, LotFoundation.TreadsSide, 321, true, funds).Applied);
+        var painted = tool.PaintSide(10, 11, LotFoundation.TreadsSide, 321, true, 6);
+        Assert.Equal(2, painted.Changed);
+        Assert.Equal(12, painted.Charge);
+        Assert.Equal(funds - 12, budget.Funds);
+        Assert.False(tool.PaintSide(10, 11, LotFoundation.TreadsSide, 321, true, 6).Applied);
+        Assert.True(tool.PaintSide(10, 11, LotFoundation.StepsSide + 3, 7, false, 2).Applied);
+        var saved = LotFoundation.Read(foundation.WriteTo(lot));
+        Assert.Equal(7, saved.SidePattern(10, 11, LotFoundation.StepsSide + 3));
+        Assert.Equal(new LotFoundation.TreadCovering(321, true), saved.Covering(10, 11));
+        Assert.Equal(saved.Covering(10, 11), saved.Covering(11, 11));
+        Assert.Equal(0, saved.TreadFloor(10, 11));
+        Assert.True(tool.PaintSide(10, 11, LotFoundation.TreadsSide, 0, true, 0).Applied);
+        Assert.Equal(default, foundation.Covering(10, 11));
+        Assert.Equal(default, foundation.Covering(11, 11));
+        Assert.Equal(7, foundation.Pattern(10, 11));
+    }
+
+    [Fact]
     public void WallpaperPaintsStepsFromAnyOfTheirFaces()
     {
         var lot = CreateLot();
@@ -324,6 +379,32 @@ public sealed class FoundationToolTests
         Assert.True(foundation.EdgeBlocked(12, 10, 12, 11));
         Assert.False(foundation.EdgeBlocked(12, 10, 13, 10));
         Assert.False(foundation.EdgeBlocked(20, 20, 21, 20));
+    }
+
+    [Fact]
+    public void TreadCoveringsSurviveTurnsAndSavesAndDisappearWithTheSteps()
+    {
+        var lot = CreateLot();
+        var foundation = LotFoundation.Empty();
+        foundation.SetSteps(10, 11, 1);
+        foundation.SetHalfFoundation(20, 20, 2);
+        foundation.SetDiagonalSteps(20, 20, true);
+        var original = foundation.WriteTo(lot);
+        foundation = LotFoundation.Read(original);
+        Assert.Equal(0, foundation.TreadFloor(10, 11));
+        foundation.SetTreadCovering(10, 11, new(23));
+        foundation.SetTreadCovering(20, 20, new(512));
+        foundation.SetSteps(10, 11, 2);
+        var saved = LotFoundation.Read(foundation.Clone().WriteTo(lot));
+        Assert.Equal(23, saved.TreadFloor(10, 11));
+        Assert.Equal(512, saved.TreadFloor(20, 20));
+        saved.SetSteps(10, 11, -1);
+        saved.SetDiagonalSteps(20, 20, false);
+        saved.SetSteps(10, 11, 1);
+        saved.SetDiagonalSteps(20, 20, true);
+        Assert.Equal(0, saved.TreadFloor(10, 11));
+        Assert.Equal(0, saved.TreadFloor(20, 20));
+        Assert.Equal(512, foundation.TreadFloor(20, 20));
     }
 
     [Fact]

@@ -352,6 +352,9 @@ public sealed class PlumbobUiTests
                 {
                     Assert.Equal(CatalogSearchOverlay.Field(canvas), Bounds("search"));
                     Assert.Equal(CatalogSearchOverlay.Dropper(canvas), Bounds("eyedropper"));
+                    if (id == "buy") Assert.Equal(RecolourOverlay.Brush(canvas), Bounds("recolour"));
+                    Assert.Equal(CatalogSearchOverlay.HistoryIcon(canvas, ConstructionHistoryAction.Undo), Bounds("undo"));
+                    Assert.Equal(CatalogSearchOverlay.HistoryIcon(canvas, ConstructionHistoryAction.Redo), Bounds("redo"));
                     var grid = id == "buy" ? OriginalBuyLayout.Grid(canvas) : OriginalBuildLayout.Grid(canvas);
                     for (int i = 0; i < grid.Capacity; i++) Assert.Equal(grid.Thumbnail(i), Bounds("tile" + i));
                 }
@@ -368,8 +371,6 @@ public sealed class PlumbobUiTests
                     }
                     CheckRow(108, "tool.terrain", "tool.water", "tool.wall", "tool.wallpaper", "tool.stairs", "tool.fireplace", "tool.hand");
                     CheckRow(158, "tool.tree", "tool.floor", "tool.door", "tool.window", "tool.roof");
-                    Assert.Equal(242, Bounds("undo").MidX);
-                    Assert.Equal(Bounds("undo").MidX, Bounds("redo").MidX);
                     Assert.True(Bounds("previous").MinX - Bounds("tool.hand").MaxX >= 18);
                     Assert.Equal(33, Bounds("tile0").MinX - Bounds("tool.hand").MaxX);
                     var foundation = Bounds("foundation");
@@ -3014,7 +3015,7 @@ public sealed class PlumbobUiTests
     {
         var content = new GameContent(E2E.E2EHarness.RequireGameDir());
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_08.ffn"));
-        var search = new CatalogSearchOverlay(new(), font);
+        var search = new CatalogSearchOverlay(content, new(), font);
         var canvas = new CGSize(800, 600);
         var grid = CatalogSearchOverlay.Grid(canvas);
         Assert.True(grid.Capacity > OriginalBuyLayout.Capacity(canvas));
@@ -3054,7 +3055,7 @@ public sealed class PlumbobUiTests
     {
         var content = new GameContent(E2E.E2EHarness.RequireGameDir());
         var font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_08.ffn"));
-        var search = new CatalogSearchOverlay(new(), font);
+        var search = new CatalogSearchOverlay(content, new(), font);
         var canvas = new CGSize(800, 600);
         var field = ClassicUi.SearchText(CatalogSearchOverlay.Field(canvas));
         search.Press(field.Origin, canvas, false);

@@ -159,6 +159,22 @@ public static class FindBestInteractionPrimitive
         if (lot.Paused || (lot.LotKey == 0 && ReferenceEquals(lot.ActivePerson, person))) return Finish(PrimitiveResult.False);
 
         var visitor = person.SelectionWord5CC != 0;
+        var householdPet = !visitor && PersonAgeCategory.IsPet(person);
+        var hungryPet = householdPet && person[Motive.Hunger] < -40;
+        bool LeaveLastServing(XObject bowl) => world.WalkOrder.Any(item =>
+            item is XPerson other && other != person && other[PersonData.IsGhost] == 0 && PersonAgeCategory.IsPet(other) &&
+            (other.CurrentActionRecord?.Owner == bowl ||
+             other[PersonData.FamilyNumber] == person[PersonData.FamilyNumber] &&
+             person[Motive.Hunger] > -70 && other[Motive.Hunger] <= -70));
+        var needsLitter = householdPet && (person[PersonData.Gender] & 4) != 0 && person[Motive.Bladder] < -40;
+        var needsRefill = !visitor && !householdPet && PersonAgeCategory.IsAdult(person[PersonData.PersonAge]) &&
+            person[Motive.Hunger] > -70 && person[Motive.Energy] > -70 && person[Motive.Bladder] > -70 &&
+            world.WalkOrder.Any(item => item is XPerson pet && pet.SelectionWord5CC == 0 &&
+                PersonAgeCategory.IsPet(pet) && pet[PersonData.IsGhost] == 0 && pet[Motive.Hunger] < 0) &&
+            !world.WalkOrder.Any(item => InteractionMenus.IsPetFoodBowl(item) && item.Attributes[3] > 0);
+        bool UrgentPetTarget(XObject item) =>
+            (hungryPet || needsRefill) && InteractionMenus.IsPetFoodBowl(item) ||
+            needsLitter && item.TypeRecord?.Key == unchecked((int)0xbedd7b26);
         var state = context.World.EffectiveStateValue(person);
         var motives = AutonomyMotiveCatalog.All;
         var baseline = Baseline(world, person, motives);
@@ -183,9 +199,12 @@ public static class FindBestInteractionPrimitive
             if (inTransit && rawCandidate.TypeRecord?.AutonomyAlternativeTypeFlag is 4 or 5) continue;
             if (ReferenceEquals(rawCandidate, person) && person[PersonData.Gender] < 2) continue;
             if (!ConsideredForScore(context.World, rawCandidate, classFlag)) continue;
+            if (householdPet && InteractionMenus.IsPetFoodBowl(rawCandidate) &&
+                rawCandidate.Attributes[3] == 1 && LeaveLastServing(rawCandidate)) continue;
 
             var distance = (float)GetDistanceToPrimitive.DistanceBetween(person, rawCandidate);
-            if (!FacingAllows(facing, rawCandidate, distance, tuning)) continue;
+            if (!FacingAllows(facing, rawCandidate, distance, tuning) &&
+                !UrgentPetTarget(rawCandidate)) continue;
 
             var candidate = ResolveInteractionLead(context.World, rawCandidate);
             if (!evaluatedCandidates.Add(candidate.Id)) continue;
@@ -201,9 +220,8 @@ public static class FindBestInteractionPrimitive
             List<bool>? joinFlags = null;
             if (candidate.TypeRecord?.Interactions is { } interactionTable)
             {
-                var personAge = person[PersonData.PersonAge];
                 var personGender = person[PersonData.Gender];
-                var isChild = personAge > 0 && personAge <= 17;
+                var isChild = person[PersonData.PersonAge] is > 0 and <= 17 && (personGender & 6) == 0;
                 var isDog = (personGender & 2) != 0;
                 var isCat = (personGender & 4) != 0;
                 var isVisitor = person.SelectionWord5CC != 0;
@@ -323,6 +341,8 @@ public static class FindBestInteractionPrimitive
         }
 
         var scored = new List<ScoredInteraction>();
+        ScoredInteraction? urgent = null;
+        var nearest = float.PositiveInfinity;
         List<AutonomyCandidateSnapshot>? directorCandidates = directsAutonomy ? [] : null;
         foreach (var (candidate, distance, records, targetIds, joinFlags) in candidateRecords)
         {
@@ -355,6 +375,13 @@ public static class FindBestInteractionPrimitive
                 {
                     if (captureDiagnostics) zeroAdvertisementRecords++;
                     continue;
+                }
+                if (hungryPet && InteractionMenus.IsPetFoodBowl(candidate))
+                {
+                    // The cheap and premium bowls scale relief by inverse loyalty and playfulness respectively.
+                    ref var food = ref record.Advertisement[(int)Motive.Hunger];
+                    if (food is { Kind: 2 or 7, Scale: > 0 })
+                        food = food with { Kind = 0 };
                 }
                 var advertised = AdvertisementMean(world, person, motives, record.Advertisement);
                 if (advertised == 0 && !directsAutonomy)
@@ -411,6 +438,8 @@ public static class FindBestInteractionPrimitive
                     blockedByHost,
                     EvaluateMotiveDeltas(person, record.Advertisement)));
 
+                if (needsRefill && record.Action == 0 && InteractionMenus.IsPetFoodBowl(candidate) && !blockedByHost)
+                    score = Math.Max(score, 1f);
                 if (advertised == 0 || score <= 0f)
                     continue;
 
@@ -434,6 +463,11 @@ public static class FindBestInteractionPrimitive
                         maximumScoreMotives = record.Advertisement;
                     }
                 }
+                if (UrgentPetTarget(candidate) && (!needsRefill || record.Action == 0) && distance < nearest)
+                {
+                    urgent = new ScoredInteraction(targetObjectId, record.Action, score, true, scored.Count);
+                    nearest = distance;
+                }
                 if (threshold <= score)
                 {
                     if (captureDiagnostics) scoredRecords++;
@@ -441,6 +475,13 @@ public static class FindBestInteractionPrimitive
                 }
                 else if (captureDiagnostics) belowThresholdRecords++;
             }
+        }
+
+        if (urgent is { } care)
+        {
+            person.InteractionActionWord72 = care.Action;
+            context.Frame.StackObject = care.Candidate;
+            return Finish(PrimitiveResult.True, care.Candidate, care.Action);
         }
 
         if (directorCandidates is { Count: > 0 } && world.AutonomyHost is { } directorHost)

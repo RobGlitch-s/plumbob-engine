@@ -77,6 +77,7 @@ public sealed partial class GenerationsPlugin
 
     public void OnClientCommand(string command, string? payload)
     {
+        if (command == NeglectPanel) ShowNeglect();
         if (command != ShowTreeCommand) return;
         var lot = context.Simulation;
         var selected = lot.AllSims.FirstOrDefault(sim => sim.ObjectId == lot.SelectedSimId && sim.Household);
@@ -147,12 +148,4 @@ public sealed partial class GenerationsPlugin
 
     private string Describe(Person person) =>
         $"{person.Name}\n{(person.Dead ? Words.DiedAt(person.Days) : AgeLabel(person))}";
-
-    private string AgeLabel(Person person)
-    {
-        var words = Words;
-        var stage = person.Child ? words.Child : person.Elder ? words.Elder : words.Adult;
-        return !Aging ? stage : words.Age.Replace("{stage}", stage)
-            .Replace("{days}", words.Count(person.Days));
-    }
 }

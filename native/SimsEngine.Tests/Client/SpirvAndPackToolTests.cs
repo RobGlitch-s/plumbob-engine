@@ -24,6 +24,7 @@ public sealed class SpirvAndPackToolTests
             ["floorDepth.frag.spv"] = (1, 1, 0, 0),
             ["fullscreen.vert.spv"] = (0, 0, 0, 0),
             ["ghost.frag.spv"] = (1, 1, 0, 0),
+            ["grassDepthReset.frag.spv"] = (1, 1, 0, 0),
             ["groundDepth.vert.spv"] = (0, 0, 1, 1),
             ["heightScatter.vert.spv"] = (0, 1, 0, 1),
             ["highlightSprite.frag.spv"] = (1, 4, 0, 0),

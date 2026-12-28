@@ -99,7 +99,7 @@ internal static partial class SceneExporter
         int spriteVariant,
         List<Texture> textures,
         Dictionary<string, byte[]> files,
-        Dictionary<(uint Guid, int SpriteId, int Frame), int> spriteTextures,
+        Dictionary<SpriteTextureKey, int> spriteTextures,
         Dictionary<(uint Guid, int SpriteId, int Frame), int> spriteDepthTextures,
         Func<int?, int, int, int, float, float, float, ZoomImage?> floorShadowAt)
     {
@@ -153,7 +153,7 @@ internal static partial class SceneExporter
         {
             bool doubleAlpha = (part.Flags & 0x10) != 0;
             int spriteKey = part.SpriteId | (doubleAlpha ? 0x1000000 : 0) | (stageTag << 25);
-            var key = (partGuid, spriteKey, part.Frame);
+            var key = new SpriteTextureKey(partGuid, spriteKey, part.Frame);
             if (spriteTextures.TryGetValue(key, out int cached))
                 return cached;
             byte[]? bytes = overrideRgba ?? GetPartRgbaBytes(partEntry.File, part, frame, legacy, width, height, paletteId);

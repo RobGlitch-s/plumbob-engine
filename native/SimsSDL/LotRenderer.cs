@@ -707,6 +707,7 @@ public sealed partial class LotRenderer : IDisposable
             return;
         }
 
+        ClearFinishPreview();
         _disposed = true;
         var all = new HashSet<IDisposable>(ReferenceEqualityComparer.Instance);
         while (_retiredGpu.TryDequeue(out var entry))
@@ -2764,6 +2765,21 @@ public sealed partial class LotRenderer : IDisposable
         _picker = built;
         _pickerDirty = false;
         return built;
+    }
+
+    internal (string File, int Pixel)? RecolourSample(Vector2 point, Vector2 canvas, int id)
+    {
+        if (Scene is not { } scene || PickScenePoint(point, canvas) is not { } location ||
+            EnsurePicker() is not { } picker || Viewport(canvas) is not { } viewport) return null;
+        var zoom = AssetZoomForScale(viewport.Scale, EffectiveVisualZoom);
+        if (picker.Hit(location, zoom, out var sample)?.ObjectID != id &&
+            (zoom == EffectiveVisualZoom || picker.Hit(location, EffectiveVisualZoom, out sample)?.ObjectID != id))
+            return null;
+        if (sample is not { } hit) return null;
+        var image = scene.Textures[hit.Texture];
+        int x = Math.Min(image.Width - 1, (int)(hit.Uv.X * image.Width));
+        int y = Math.Min(image.Height - 1, (int)(hit.Uv.Y * image.Height));
+        return (image.File, y * image.Width + x);
     }
 
     internal ScenePicker.HitResult? SampleAt(Vector2 point, Vector2 canvas) =>

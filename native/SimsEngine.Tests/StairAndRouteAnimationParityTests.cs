@@ -314,7 +314,7 @@ public sealed class StairAndRouteAnimationParityTests
                 var gy = (startTileY + stepY * radius) * 16 + (stepY < 0 ? 12 : stepY > 0 ? 4 : 8);
                 var candidate = new ObjectPosition(gx, gy, 1);
                 if (world.CanPlaceObject(sim, candidate, null) &&
-                    RouteExecutor.TryPath(world, sim, candidate, sim, out _, out _, directPositionRequest: true))
+                    RouteExecutor.TryPath(world, sim, candidate, sim, out _, out _))
                 {
                     subTileGoal = candidate;
                     break;
@@ -333,7 +333,7 @@ public sealed class StairAndRouteAnimationParityTests
         sim.AnimatorRootX = sim.Position.X;
         sim.AnimatorRootY = sim.Position.Y;
 
-        Assert.True(RouteExecutor.TryPath(world, sim, goal, sim, out var plannedPath, out _, directPositionRequest: true));
+        Assert.True(RouteExecutor.TryPath(world, sim, goal, sim, out var plannedPath, out _));
         Assert.True(plannedPath.Count >= 2);
         var penultimate = plannedPath[^2];
         var finalStepDx = goal.X - penultimate.X;

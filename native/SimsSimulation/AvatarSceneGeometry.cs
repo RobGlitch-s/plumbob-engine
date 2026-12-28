@@ -264,6 +264,10 @@ internal sealed partial class AvatarSceneGeometry
         public Vector3? HeadFakeRegistration;
         public Vector3? AvatarRootPosition;
         public float? AvatarRootDirection;
+        public Skeleton? CarrierRig;
+        public (ToddlerCarry Owner, int Tick, float Alpha, Vector3 Seat, float Turn, Vector3 Chest)? Cradle;
+        public Vector3? ToyPalm;
+        public Vector3? Mouth;
         public CensorBounds? Censor;
         public (long Updates, float RootX, float RootY, float RootDirection, int Level, int ControlState) LastTickRoot;
         public (long Updates, float RootX, float RootY, float RootDirection, int Level, int ControlState) PrevTickRoot;
@@ -320,6 +324,13 @@ internal sealed partial class AvatarSceneGeometry
         IReadOnlyList<uint>? heldPropGuids = null, bool poseOnly = false, SceneExporter.VertexArena? vertexArena = null, bool portrait = false, bool worldSpace = false,
         bool onSteps = false, Func<Skeleton, IReadOnlyList<BonePose>>? studioPose = null)
     {
+        if (headMeshes == null && person.ToddlerCarry is { Frame: > 26 } lift && lift.Child == person &&
+            TryStateFor(lift.Actor)?.CarrierRig == null)
+            Build(lift.Actor, level, cameraOrientation, elevation, camera, subTickAlpha: subTickAlpha,
+                updates: updates, careerHost: careerHost, poseOnly: true);
+        var youth = PersonAgeCategory.IsChild(person) ? person.Youth : YouthStage.Child;
+        var youthHead = youth != YouthStage.Child && person.PresentationCharacter == null &&
+            YouthClothing.TryGetValue(person, out var clothing) ? clothing.Head : null;
         var character = person.PresentationCharacter ?? person.SavedCharacter;
         if (character is null)
         {
@@ -332,6 +343,7 @@ internal sealed partial class AvatarSceneGeometry
             : character.Parts.Concat(Enumerable.Repeat(("NONE", ""), 5 - character.Parts.Count)).ToArray();
 
         var (bodyPair, leftHandPair, rightHandPair, headPair) = ResolveEffectiveParts(person, effectiveParts, careerHost);
+        youthHead = youthHead?.ForAppearance(NormalizeAppearance(headPair.Item1.Trim()));
         var selected = new List<(string Name, string? Texture, string? TextureFilter, string SavedName, int Role)>();
         const int RoleBody = 0;
         const int RoleHand = 1;
@@ -350,7 +362,9 @@ internal sealed partial class AvatarSceneGeometry
             if (portrait && normalizedExtra.StartsWith("birthdaycake-", StringComparison.OrdinalIgnoreCase)) continue;
             if (normalizedExtra.Length > 0 && !normalizedExtra.Equals("NONE", StringComparison.OrdinalIgnoreCase) &&
                 seenExtraParts.Add(normalizedExtra))
+            {
                 AddPair(extraPart, RoleExtra);
+            }
         }
         if (extraPartStart == 0 && appearances.Count > 0)
         {
@@ -369,6 +383,7 @@ internal sealed partial class AvatarSceneGeometry
 
         var resolved = new List<(string Name, AppearanceSource source, (Binding Binding, Mesh Mesh, TextureSource Texture)[] bindings, bool IsExtraPart)>();
         var bodySuppliesHead = false;
+        var headTexture = selected.LastOrDefault(item => item.Role == RoleHead).Texture;
         for (var selectedIndex = 0; selectedIndex < selected.Count; selectedIndex++)
         {
             var isExtraPart = selectedIndex >= extraPartStart;
@@ -408,8 +423,23 @@ internal sealed partial class AvatarSceneGeometry
             }
             var bindingsList = new List<(Binding Binding, Mesh Mesh, TextureSource Texture)>(source.Appearance.Bindings.Count);
             var hasSkullSkin = source.Appearance.Bindings.Any(binding => binding.Mesh.Contains(SkullSkin, StringComparison.OrdinalIgnoreCase));
+            var familyHead = item.Role == RoleHead && youthHead is { Painted: null } &&
+                source.Appearance.Bindings.Any(binding => binding.Mesh.Equals(youthHead.Shape.Base, StringComparison.OrdinalIgnoreCase));
             foreach (var binding in source.Appearance.Bindings)
             {
+                if (familyHead && !binding.Mesh.Equals(youthHead!.Shape.Base, StringComparison.OrdinalIgnoreCase)) continue;
+                if (youthHead?.Painted != null && item.Role == RoleHead)
+                {
+                    bindingsList.Add((binding with { Bone = "HEAD", Mesh = "HEAD-HEAD-" + youthHead.Shape.Base },
+                        YouthModel(youthHead), YouthTexture(person, youthHead, headTexture)));
+                    break;
+                }
+                if (youth != YouthStage.Child && item.Role == RoleBody && person[PersonData.CurrentOutfit] == 0 &&
+                    person.PresentationCharacter == null && YouthClothing.TryGetValue(person, out var outfit))
+                {
+                    bindingsList.Add((binding, YouthModel(outfit), YouthTexture(person, outfit, headTexture)));
+                    break;
+                }
                 Mesh mesh;
                 try { mesh = ReadMesh(source.Path, binding.Mesh); }
                 catch (InvalidDataException) when (isExtraPart) { continue; }
@@ -418,6 +448,7 @@ internal sealed partial class AvatarSceneGeometry
                      (item.Role == RoleHead && item.TextureFilter.Equals("BODY", StringComparison.OrdinalIgnoreCase) &&
                       (!hasSkullSkin || binding.Mesh.Contains(SkullSkin, StringComparison.OrdinalIgnoreCase))));
                 var requestedTexture = useOverride ? item.Texture! : mesh.Texture;
+                if (item.Role == RoleHand && youth != YouthStage.Child) requestedTexture = YouthHand(requestedTexture, YouthSkin(person, headTexture));
                 TextureSource texture;
                 try { texture = ReadTexture(requestedTexture); }
                 catch (InvalidDataException) when (useOverride)
@@ -428,6 +459,11 @@ internal sealed partial class AvatarSceneGeometry
                 catch (InvalidDataException) when (isExtraPart)
                 {
                     texture = FallbackWhiteTexture;
+                }
+                if (familyHead)
+                {
+                    mesh = YouthModel(youthHead!, youthHead!.Shape.Faces?.ContainsKey(texture.Sha1Hex) == true);
+                    texture = ToddlerFace(texture, youthHead!.Shape.Faces);
                 }
                 bindingsList.Add((binding, mesh, texture));
             }
@@ -474,6 +510,10 @@ internal sealed partial class AvatarSceneGeometry
             skeleton = SelectSkeleton(bodySource, coreRequiredBones, person);
         }
         var skeletonInfo = GetSkeletonInfo(skeleton);
+        if (headMeshes is null && person.ToddlerCarry is { Frame: > 26 } pair && pair.Child == person &&
+            TryStateFor(pair.Actor) is { CarrierRig: { } carrierRig } parent &&
+            (parent.Cradle is not { } last || last.Owner != pair || last.Tick != pair.Actor.AnimatorMilliseconds || last.Alpha != subTickAlpha))
+            MovingPose(pair.Actor, carrierRig, subTickAlpha, elevation);
         var pose = headMeshes != null ? Pose.BindPose(skeleton) :
             studioPose?.Invoke(skeleton) ??
             MovingPose(person, skeleton, subTickAlpha, elevation);
@@ -487,6 +527,8 @@ internal sealed partial class AvatarSceneGeometry
             matrix.M41 = bone.WorldTranslation.X;
             matrix.M42 = bone.WorldTranslation.Y;
             matrix.M43 = bone.WorldTranslation.Z;
+            if (headMeshes == null && youth == YouthStage.Toddler)
+                matrix = Matrix4x4.CreateScale(ToddlerBoneSize(bone.Name)) * matrix;
             boneMatrices[b] = matrix;
         }
 
@@ -523,7 +565,8 @@ internal sealed partial class AvatarSceneGeometry
         }
         if (skullMeshes is { Count: 0 }) skullMeshes = headBindings;
         var scale = person.AnimatorBodyScale;
-        var rootTransform = facingMatrix * Matrix4x4.CreateScale(scale / 3f) *
+        var size = headMeshes is null ? YouthSize(youth) : Vector3.One;
+        var rootTransform = Matrix4x4.CreateScale(size) * facingMatrix * Matrix4x4.CreateScale(scale / 3f) *
                            Matrix4x4.CreateTranslation(AvatarCoordinates.RootTranslation(tileX, tileY, altitude));
         Posed?.Invoke(person, skeleton, pose, rootTransform);
         var bodyStrings = ReadBodyStrings(person);
@@ -542,9 +585,16 @@ internal sealed partial class AvatarSceneGeometry
                 // Override bind-pose neck tilt (e.g. quadrupeds) to upright camera-facing pose with 10-degree isometric pitch.
                 var uprightHead = Matrix4x4.CreateRotationZ(MathF.PI * 0.5f) * Matrix4x4.CreateRotationX(10f * MathF.PI / 180f);
                 uprightHead.M41 = headBone.WorldTranslation.X;
-                uprightHead.M42 = headBone.WorldTranslation.Y;
+                uprightHead.M42 = headBone.WorldTranslation.Y - (youth == YouthStage.Toddler ? .025f : 0);
                 uprightHead.M43 = headBone.WorldTranslation.Z;
                 boneMatrices[headIndex] = uprightHead;
+            }
+            if (youth != YouthStage.Child)
+            {
+                var factor = youth == YouthStage.Toddler
+                    ? headMeshes == null ? Vector3.One : new Vector3(.86f, .92f, .98f)
+                    : headMeshes == null ? new Vector3(.98f, .92f, .95f) : new Vector3(1.02f, .96f, .96f);
+                boneMatrices[headIndex] = Matrix4x4.CreateScale(factor) * boneMatrices[headIndex];
             }
             var personState = StateFor(person);
             var headRoot = Vector3.Transform(headBone.WorldTranslation, rootTransform);
@@ -653,14 +703,20 @@ internal sealed partial class AvatarSceneGeometry
                 }
             }
             var skateScale = scale / 3f;
-            var paperBone = -1;
+            var heldBone = -1;
             var originalHand = default(Matrix4x4);
             if (isExtraPart && person.AnimationPlayback?.FloorPickup is { Guid: Newspaper } &&
                 appearance.StartsWith("suit-newsclosed", StringComparison.OrdinalIgnoreCase) && meshBoneToSkeleton.Length == 1)
             {
-                paperBone = meshBoneToSkeleton[0];
-                originalHand = boneMatrices[paperBone];
-                boneMatrices[paperBone] = PaperAlignment(person, rootDirection, subTickAlpha) * originalHand;
+                heldBone = meshBoneToSkeleton[0];
+                originalHand = boneMatrices[heldBone];
+                boneMatrices[heldBone] = PaperAlignment(person, rootDirection, subTickAlpha) * originalHand;
+            }
+            if (isExtraPart && appearance.StartsWith("suit-babybottle", StringComparison.OrdinalIgnoreCase) && meshBoneToSkeleton.Length == 1)
+            {
+                heldBone = meshBoneToSkeleton[0];
+                originalHand = boneMatrices[heldBone];
+                boneMatrices[heldBone] = BottleSize(person) * originalHand;
             }
             for (var vertexIndex = 0; vertexIndex < vertexCount; vertexIndex++)
             {
@@ -718,7 +774,7 @@ internal sealed partial class AvatarSceneGeometry
                     uv.X, uv.Y, cameraNormal.X, cameraNormal.Y, cameraNormal.Z);
             }
 
-            if (paperBone >= 0) boneMatrices[paperBone] = originalHand;
+            if (heldBone >= 0) boneMatrices[heldBone] = originalHand;
             if (posed is not null)
             {
                 var framesHead = skullMeshes is null || skullMeshes.Contains(mesh);
@@ -835,6 +891,16 @@ internal sealed partial class AvatarSceneGeometry
         }
         if (hasSkates)
             AddSkateParts(person, parts, skateFootPositions!, tileX, tileY, altitude, camera, vertexArena);
+        if (headMeshes is null && youth == YouthStage.Toddler && head is { } face && hand is { } right && leftHand is { } left)
+            AddToddlerProp(person, face, right, left, rootTransform, camera, worldSpace, parts, vertexArena, subTickAlpha);
+        if (headMeshes is null && person.ToddlerCarry is { Child.Crib.HoldingMeal: true } serving && serving.Actor == person && hand is { } bowlHand)
+            AddMeal(person, bowlHand, rootTransform, camera, worldSpace, parts, vertexArena);
+        if (headMeshes is null && person.Play is { } sorting && sorting.Child == person)
+            AddHeldShape(sorting, rootTransform, camera, worldSpace, parts, vertexArena, subTickAlpha);
+        if (headMeshes is null && person.Crib is { Kind: CribKind.HighChair, Tending: true } eating && head is { } fed)
+            StateFor(person).Mouth = MouthOf(eating, fed, rootTransform);
+        if (headMeshes is null && person.Crib is { Soapy: true } && head is { } washed)
+            AddSuds(person, subTickAlpha, washed, rootTransform, camera, worldSpace, parts, vertexArena);
         if (headMeshes is null && heldPropGuids is { Count: > 0 })
             AddHandPropParts(person, heldPropGuids, skeletonInfo, boneMatrices, facingMatrix, rootTransform, camera, parts, vertexArena);
         if (headMeshes is null && headIndicatorKind is 1 or 2 or 3 && head is { } indicatorHead)
@@ -875,6 +941,8 @@ internal sealed partial class AvatarSceneGeometry
             : person.Position.Y) + person.AnimatorDisplacementY;
         var baseRootDirection = AvatarDirection.RootDirection(person.AnimatorRootDirection,
             person[ObjectData.Direction], person.AnimatorDisplacementDirection, inheritedRootDirection);
+        if (headMeshes == null && person.ToddlerFacing?.Turn(person, subTickAlpha) is { Phase: > 0 } turn)
+            baseRootDirection = turn.Direction;
         var rootDirection = baseRootDirection;
         var rootState = StateFor(person);
         if (headMeshes is null && updates > 0)
@@ -954,7 +1022,7 @@ internal sealed partial class AvatarSceneGeometry
                         var toTargetSq = toTargetX * toTargetX + toTargetY * toTargetY;
                         if (toTargetSq > 0.0001f)
                         {
-                            var nominalStep = playback.Clip.StandardDistance * (16f / 3f) *
+                            var nominalStep = playback.Clip.StandardDistance * (16f / 3f) * person.StrideScale *
                                 (42f * MathF.Abs(playback.PracticeScale) / playback.Clip.DurationMilliseconds);
                             var dist = MathF.Sqrt(toTargetSq);
                             var move = MathF.Min(nominalStep * subTickAlpha, dist);
@@ -1013,6 +1081,38 @@ internal sealed partial class AvatarSceneGeometry
             tileX = inheritedRoot.X;
             tileY = inheritedRoot.Y;
             altitude = inheritedRoot.Z;
+        }
+        if (headMeshes == null && person.Crib is { Inside: true } crib)
+        {
+            tileX = crib.Center.X / 16f;
+            tileY = crib.Center.Y / 16f;
+            altitude = elevation(tileX, tileY) / 40 + levelDelta * EntityTransform.StoryHeight + SeatBase(crib);
+            rootDirection = crib.Facing;
+        }
+        else if (headMeshes == null && person.ToddlerCarry is { Frame: > 12 } pair && pair.Child == person)
+        {
+            var parent = PrepareRootTransform(pair.Actor, pair.Actor.Position.Height, elevation, camera, null, null, null, subTickAlpha, updates);
+            var held = CarryOrigin(pair, parent.TileX, parent.TileY, parent.Altitude, parent.RootDirection, subTickAlpha, elevation);
+            (tileX, tileY, altitude, rootDirection) = held;
+        }
+        if (headMeshes == null && person.ToddlerCarry is { Playing: true } play)
+        {
+            var (x, y) = play.TravelOffset(person, subTickAlpha);
+            tileX += x;
+            tileY += y;
+        }
+        if (headMeshes == null && person.Play is { Rolling: true } rolling && rolling.Child == person)
+        {
+            var (x, y) = rolling.TravelOffset(subTickAlpha);
+            tileX += x;
+            tileY += y;
+        }
+        if (headMeshes == null && person.Youth == YouthStage.Toddler &&
+            (person.Potty?.Seat ?? person.ToddlerCarry?.Seat) is { } seat)
+        {
+            var weight = SeatedWeight(person, PottyTime(person) + subTickAlpha);
+            tileX = float.Lerp(tileX, seat.Pivot.X / 16f, weight);
+            tileY = float.Lerp(tileY, seat.Pivot.Y / 16f, weight);
         }
         rootState.AvatarRootPosition = new Vector3(tileX, tileY, altitude);
         rootState.AvatarRootDirection = rootDirection;
@@ -1737,15 +1837,6 @@ internal sealed partial class AvatarSceneGeometry
         ? position
         : throw new InvalidOperationException($"Sim {person.Id} avatar root position was not prepared");
 
-    private IReadOnlyList<BonePose> MovingPose(XPerson person, Skeleton skeleton, float alpha, Func<float, float, float> elevation)
-    {
-        var pose = Pose.ApplyHeadAdjustment(skeleton, AnimationPose(person, skeleton, alpha), person.AnimatorHeadAdjustment,
-            PoseScratch(skeleton.Bones.Count), person.AnimatorWalkingLean, person.Manner?.Move(person, alpha) ?? default);
-        if (person.ReachAnimationActive && person.AnimationPlayback?.FloorPickup is { } item && pose is BonePose[] reaching)
-            ReachFloorObject(person, skeleton, reaching, item, alpha, elevation);
-        return pose;
-    }
-
     internal IReadOnlyList<BonePose> BasePose(XPerson person, Skeleton skeleton)
     {
         if (person.BackgroundAnimationPlayback is null && PersonAgeCategory.IsPet(person))
@@ -1761,7 +1852,73 @@ internal sealed partial class AvatarSceneGeometry
     {
         var pose = BasePose(person, skeleton);
         foreach (var practice in person.GetAnimationPracticeApplicationOrder()) pose = Sample(practice, pose);
-        return person.SceneMember?.Pose is { } staged ? staged(skeleton, pose, subTickAlpha * PluginScene.TickSeconds) : pose;
+        if (person.Youth == YouthStage.Toddler && PersonAgeCategory.IsChild(person))
+        {
+            if (person.Crib is not { Kind: not CribKind.Crib, Transfer: >= ToddlerCrib.Contact } && person.Crawl is { Rest: { } rest } floor && RestWeight(person, floor, subTickAlpha) is > 0 and var seated)
+            {
+                var standing = pose.ToArray();
+                if (floor.PreviousRest is { } before) pose = Settle(before, pose, 1);
+                pose = floor.GettingUp ? Stood(standing, floor.PreviousRest == null ? pose : Seated(standing, pose, 1), rest, seated) : Seated(standing, Settle(rest, pose, rest.EvaluatePracticeWeight(person.AnimatorMilliseconds, subTickAlpha)), seated);
+            }
+            pose = ToddlerPose(person, skeleton, pose, subTickAlpha);
+        }
+        var bed = person.Crib ?? person.ToddlerCarry?.Child.Crib;
+        var free = person.Crib is { Kind: not CribKind.Crib, Inside: true } ? pose.ToArray() : pose;
+        if (person.ToddlerCarry is { Frame: > 0 } carry && bed is not { Transfer: >= 68 })
+            pose = CarryPose(carry, person, skeleton, pose, subTickAlpha);
+        if (bed is { Transfer: > 0 } && (person == bed.Child || bed.Moving || bed.Easing))
+            return CribPose(bed, person, skeleton, pose, free, subTickAlpha);
+        if (person.CribReleaseTime is { } released && person.ToddlerCarry == null && person.NativeRoute == null &&
+            unchecked((uint)(person.AnimatorMilliseconds - released)) < 12 * 42)
+            return CribRecovery(skeleton, pose, (person.AnimatorMilliseconds - released) / 42f + subTickAlpha);
+        if (person.Huggle is { Frame: > 0 } hug)
+            return HugglePose(hug, person, skeleton, pose, subTickAlpha);
+        if (person.Story is { Settle: > 0 } story)
+            return StoryPose(story, person, skeleton, pose, subTickAlpha);
+        return person.Youth == YouthStage.Toddler && PottyTime(person) > 0
+            ? PottyPose(person, skeleton, pose, subTickAlpha) : pose;
+
+        IReadOnlyList<BonePose> Seated(IReadOnlyList<BonePose> standing, IReadOnlyList<BonePose> torso, float weight)
+        {
+            var seat = ResolveAnimation(ToddlerCarry.SeatedClip) is { } still
+                ? Pose.Sample(skeleton, still.Animation, still.Curves, 0, Pose.BindPose(skeleton)) : torso;
+            var turn = ClipTurn(person, subTickAlpha);
+            var result = PoseScratch(torso.Count);
+            for (var bone = 0; bone < torso.Count; bone++)
+            {
+                var source = torso[bone].Name is "ROOT" or "PELVIS" or "L_LEG" or "L_LEG1" or "L_FOOT" or "R_LEG" or "R_LEG1" or "R_FOOT" ||
+                    torso[bone].Name.Contains("_TOE", StringComparison.Ordinal) ? seat[bone] : torso[bone];
+                if (source.Name == "ROOT")
+                    source = source with
+                    {
+                        LocalRotation = source.LocalRotation * turn,
+                        LocalTranslation = Vector3.Transform(source.LocalTranslation, Quaternion.Conjugate(turn))
+                    };
+                result[bone] = source with
+                {
+                    LocalTranslation = Vector3.Lerp(standing[bone].LocalTranslation, source.LocalTranslation, weight),
+                    LocalRotation = Quaternion.Slerp(standing[bone].LocalRotation, source.LocalRotation, weight)
+                };
+            }
+            return result;
+        }
+
+        IReadOnlyList<BonePose> Stood(IReadOnlyList<BonePose> standing, IReadOnlyList<BonePose> seat, AvatarAnimationPlayback rise, float weight)
+        {
+            var rising = Settle(rise, seat, rise.EvaluatePracticeWeight(person.AnimatorMilliseconds, subTickAlpha));
+            var result = PoseScratch(rising.Count);
+            for (var bone = 0; bone < rising.Count; bone++)
+                result[bone] = rising[bone] with
+                {
+                    LocalTranslation = Vector3.Lerp(standing[bone].LocalTranslation, rising[bone].LocalTranslation, weight),
+                    LocalRotation = Quaternion.Slerp(standing[bone].LocalRotation, rising[bone].LocalRotation, weight)
+                };
+            return result;
+        }
+
+        IReadOnlyList<BonePose> Settle(AvatarAnimationPlayback playback, IReadOnlyList<BonePose> basis, float weight) =>
+            GestureSource(playback.Clip) is { } source ? source.SampleBase(skeleton, playback,
+                SocialGestures.SampleFrame(playback, subTickAlpha), basis, weight, PoseScratch(skeleton.Bones.Count)) : basis;
 
         IReadOnlyList<BonePose> Sample(AvatarAnimationPlayback playback, IReadOnlyList<BonePose> basis)
         {

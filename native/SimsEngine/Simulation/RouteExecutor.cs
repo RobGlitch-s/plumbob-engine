@@ -18,6 +18,7 @@ public sealed record RouteState(short AnchorObjectId, ObjectPosition Destination
     int AnimatorFollowState = 1, bool EndFollowPending = false, bool FollowPlacementRejected = false,
     int LocomotionFadeEndMils = 0, int PendingFailureFeedbackDepth = -1, short FailureReason = 0)
 {
+    internal int PetWaypointWaitTicks { get; init; }
     internal int PassageWaitTicks { get; init; }
     internal int BoardingRetries { get; init; }
     internal int PersonCollisionReplans { get; init; }
@@ -155,6 +156,22 @@ internal static partial class RouteExecutor
             throw new NotSupportedException("Sims.exe dispatches Go To Routing Slot only for a person.");
         if (person.ActiveActionCancelRequested && person[PersonData.NonInterruptible] == 0)
             return FailRouteBeforeStart(world, person, anchor, slot, frame, stack, failureReason: 4);
+        byte alternate = 0;
+        if (world.StandingApproaches.Count != 0 && slot.Standing > 0 && slot.Sitting == 0 &&
+            person.CurrentActionRecord is { } action && action.Owner == anchor && anchor.TypeRecord is { } type &&
+            world.StandingApproaches.TryGetValue((unchecked((uint)type.Key), action.InteractionId), out var approach) &&
+            (approach.Distance >= 12 || (anchor[ObjectData.WallPlacementFlags] & 5) != 0))
+        {
+            var directions = world.LotRoutingSlots.Contains(slot) ? approach.Primary : approach.Alternate;
+            alternate = (byte)(approach.Alternate & ~directions);
+            slot = new RoutingSlotRequest
+            {
+                Standing = 1, Facing = -2, Flags = (slot.Flags & ~255u) | directions,
+                CheckCandidateFootprintAgainstWall = slot.CheckCandidateFootprintAgainstWall,
+                MinProximity = approach.Distance, OptimalProximity = approach.Distance,
+                MaxProximity = approach.Distance, Resolution = approach.Distance
+            };
+        }
         if ((person[PersonData.IsGhost] & 1) != 0 && (slot.Flags & BypassWallsAndRoomsFlag) == 0)
         {
             slot = new RoutingSlotRequest
@@ -177,6 +194,11 @@ internal static partial class RouteExecutor
             };
         }
         var goal = SelectDestination(world, person, anchor, slot, stack);
+        if (goal is null && alternate != 0)
+        {
+            slot.Flags = (slot.Flags & ~255u) | alternate;
+            goal = SelectDestination(world, person, anchor, slot, stack);
+        }
         if (goal is null && person[PersonData.Sitting] == 1 &&
             ResolveSeatedContainer(world, person) is { } currentSeat &&
             SimulationWorld.HasFunction(currentSeat, 0x1a))
@@ -188,6 +210,16 @@ internal static partial class RouteExecutor
         }
         if (goal is null)
         {
+            if (PersonAgeCategory.IsPet(person) && person.CurrentActionRecord?.Owner is { } bowl &&
+                InteractionMenus.IsPetFoodBowl(bowl) &&
+                world.LastPlacementFailureCode == 0x0b &&
+                world.ObjectTableEntry(person[ObjectData.PrimitiveResultId]) is XPerson blocker &&
+                blocker != person && (anchor != bowl ||
+                    blocker.PreviousActionRecord is { ActionTree: 4108 } fill && fill.Owner == bowl) &&
+                blocker.NativeRoute is null && blocker.CurrentActionRecord?.Owner is null &&
+                blocker.ActionQueueCurrent == blocker.ActionQueueEnd && blocker[PersonData.Sitting] == 0 &&
+                blocker.ToddlerCarry is null && world.ResolveParentContainer(blocker) is null)
+                MoveOutOfWay(world, blocker, 3, clearance: 32, afterFeeding: true);
             Trace(world, person, anchor.Id, anchor.Position, "destination-rejected", "no candidate passed placement validation");
             return FailRouteBeforeStart(world, person, anchor, slot, frame, stack, failureReason: 1);
         }
@@ -195,6 +227,21 @@ internal static partial class RouteExecutor
         return StartResolved(world, person, frame, anchor, slot, goal.Value.Position, stack,
             routeSearchDirection: goal.Value.SearchDirection, routeEntryFlags: goal.Value.EntryFlags,
             chairObjectId: goal.Value.ChairObjectId);
+    }
+
+    internal static float WalkCost(SimulationWorld world, XPerson person, ObjectPosition destination)
+    {
+        if (person.Position == destination) return 0;
+        if (!TryPath(world, person, destination, person, out var path, out _)) return float.MaxValue;
+        const float cornerTiles = 1.5f;
+        var cost = 0f;
+        for (var i = 1; i < path.Count; i++)
+        {
+            float dx = path[i].X - path[i - 1].X, dy = path[i].Y - path[i - 1].Y;
+            cost += MathF.Sqrt(dx * dx + dy * dy) / 16;
+            if (i > 1) cost += cornerTiles;
+        }
+        return cost;
     }
 
     internal static PrimitiveResult StartDirectPosition(SimulationWorld world, XPerson person, StackFrame frame,
@@ -565,7 +612,7 @@ internal static partial class RouteExecutor
         IReadOnlyList<RouteWaypoint>? followedPath = route.LookTowardsFollow ? route.FollowPath : pendingTarget ? route.MotionPath : null;
         List<RouteWaypoint>? plannedPath = null;
         if (!route.LookTowardsFollow && followedPath is null && !TryPath(world, person, route.Destination, anchor, out plannedPath, out _,
-                directPositionRequest: route.DirectPositionRequest, directSlot: route.Slot, stack: stack,
+                stack: stack,
                 startTileOverride: person.Position.X == route.WaypointX && person.Position.Y == route.WaypointY
                     ? (route.WaypointTileX, route.WaypointTileY)
                     : null,
@@ -623,7 +670,7 @@ internal static partial class RouteExecutor
             {
                 person[PersonData.RouteResult] = 0;
                 ApplyRoutePlacement(world, person, anchor, route.Destination, route.Slot, stack);
-                SetRouteEntryFlags(world, person, anchor, route);
+                SetRouteEntryFlags(person, route);
                 CommitArrivalHeading(person, route);
             }
             else if (placementAccepted && route.LookTowardsFollow)
@@ -650,8 +697,11 @@ internal static partial class RouteExecutor
             person.AnimatorRouteTransitionState = 0;
             person.AnimatorGaitEntryState = 0;
             person.AnimatorPoolTransitionState = 0;
-            person.AnimatorRootX = person.Position.X;
-            person.AnimatorRootY = person.Position.Y;
+            if (!route.DirectPositionRequest || !SimulationWorld.RootNear(person, person.Position))
+            {
+                person.AnimatorRootX = person.Position.X;
+                person.AnimatorRootY = person.Position.Y;
+            }
             person.AnimatorRootDirection = person[ObjectData.Direction];
             person.SetAnimatorDisplacements(0f, 0f, 0f);
             route = route with
@@ -659,8 +709,8 @@ internal static partial class RouteExecutor
                 AwaitingBeginFollow = false,
                 BeginFollowPendingTick = true,
                 AnimatorFollowState = 1,
-                MotionX = person.Position.X,
-                MotionY = person.Position.Y,
+                MotionX = person.AnimatorRootX!.Value,
+                MotionY = person.AnimatorRootY!.Value,
                 MotionAnimationIndex = -1,
                 MotionFrame = 0,
                 MotionPracticeFrame = 0,
@@ -736,7 +786,7 @@ internal static partial class RouteExecutor
                 person[PersonData.RouteResult] = 0;
             CommitArrivalHeading(person, route);
             ApplyRoutePlacement(world, person, anchor, route.Destination, route.Slot, stack);
-            SetRouteEntryFlags(world, person, anchor, route);
+            SetRouteEntryFlags(person, route);
             CompleteEndFollow(world, person, route);
             ClearRoute(person);
             frame.Waiting = false;
@@ -822,11 +872,11 @@ internal static partial class RouteExecutor
         }
         if (route.MotionAnimationIndex < 0)
         {
-            var probeSkill = person[ObjectData.WalkStyle] == 1 ? (short)21 : (short)20;
+            var probeSkill = person.RouteWalkStyle == 1 ? (short)21 : (short)20;
             var fallbackAdjustSkill = DirectionalWalkAnimation(desiredDirection);
             var probeClip = ResolveWalkAnimation(world, person, probeSkill) ??
                             ResolveWalkAnimation(world, person, fallbackAdjustSkill);
-            if (probeClip?.StandardRootMotionSamples is not { Count: > 1 } probeSamples)
+            if (probeClip?.StandardRootMotionSamples is not { Count: > 1 })
             {
                 Trace(world, person, anchor.Id, route.Destination, "walk-skill-missing",
                     $"standard animation {probeSkill} has no root-motion samples");
@@ -836,11 +886,7 @@ internal static partial class RouteExecutor
             {
                 route = route with { MotionDirection = desiredDirection };
                 person.NativeRoute = route;
-                if (person.AnimationPlayback is not { RouteDriven: true })
-                {
-                    ShowWalkSkill(world, person, probeClip, 0f, probeSamples.Count);
-                    person.AnimatorCurrentSkill = -1;
-                }
+                if (person.AnimationPlayback is not { RouteDriven: true }) world.StopCurrentAnimation(person);
                 return PrimitiveResult.Stop;
             }
             var selectedFallback = person.AnimatorControlState is 9 or 10
@@ -875,11 +921,11 @@ internal static partial class RouteExecutor
         {
             route = route with
             {
-                MotionAnimationIndex = person[ObjectData.WalkStyle] == 1 ? (short)21 : (short)20,
+                MotionAnimationIndex = person.RouteWalkStyle == 1 ? (short)21 : (short)20,
                 MotionFrame = 0f,
                 MotionPracticeFrame = 0f,
             };
-            person.AnimatorControlState = person[ObjectData.WalkStyle] == 1 ? 10 : 9;
+            person.AnimatorControlState = person.RouteWalkStyle == 1 ? 10 : 9;
             person.AnimatorGaitEntryState = 1;
             person.AnimatorPoolTransitionState = 1;
             person.NativeRoute = route;
@@ -914,6 +960,18 @@ internal static partial class RouteExecutor
         var targetDxNow = targetX - motionX;
         var targetDyNow = targetY - motionY;
         var targetDistanceNow = MathF.Sqrt(targetDxNow * targetDxNow + targetDyNow * targetDyNow);
+        if (route.AnimatorFollowState == 1 && !route.EndFollowPending && !route.LookTowardsFollow &&
+            targetDistanceNow < 0.01f && person.Position != route.Destination && PersonAgeCategory.IsPet(person))
+        {
+            if (route.PetWaypointWaitTicks >= 150)
+            {
+                Trace(world, person, anchor.Id, route.Destination, "waypoint-stalled", "pet stopped at intermediate waypoint");
+                return EndFollowAndClearRoute(world, person, route, frame, stack);
+            }
+            route = route with { PetWaypointWaitTicks = route.PetWaypointWaitTicks + 1 };
+        }
+        else if (route.PetWaypointWaitTicks != 0)
+            route = route with { PetWaypointWaitTicks = 0 };
         var movedX = motionX;
         var movedY = motionY;
         var activeFollowPlacement = route.AnimatorFollowState == 2;
@@ -1018,7 +1076,7 @@ internal static partial class RouteExecutor
         }
         var nextAnimationIndex = turnPractice ? route.MotionAnimationIndex : route.MotionAnimationIndex switch
         {
-            >= 4 and <= 18 => person[ObjectData.WalkStyle] == 1 ? (short)22 : (short)19,
+            >= 4 and <= 18 => person.RouteWalkStyle == 1 ? (short)22 : (short)19,
             19 => (short)20,
             22 => (short)21,
             _ => route.MotionAnimationIndex,
@@ -1043,14 +1101,14 @@ internal static partial class RouteExecutor
         person.AnimatorRootY = movedY;
         if (standingAdjustEnded)
         {
-            person.AnimatorControlState = person[ObjectData.WalkStyle] == 1 ? 11 : 6;
+            person.AnimatorControlState = person.RouteWalkStyle == 1 ? 11 : 6;
             person.AnimatorGaitEntryState = 0;
             person.AnimatorPoolTransitionState = 0;
             var startClip = ResolveWalkAnimation(world, person, nextAnimationIndex);
             if (startClip is { StandardDistance: > 0f })
             {
                 var angle = ((person.AnimatorRootDirection ?? person[ObjectData.Direction]) + 6f) * (MathF.PI / 4f);
-                var startDistance = startClip.StandardDistance * (16f / 3f);
+                var startDistance = startClip.StandardDistance * (16f / 3f) * person.StrideScale;
                 route = route with
                 {
                     StartRootOriginX = movedX,
@@ -1079,7 +1137,7 @@ internal static partial class RouteExecutor
             {
                 person[PersonData.RouteResult] = 0;
                 ApplyRoutePlacement(world, person, anchor, route.Destination, route.Slot, stack);
-                SetRouteEntryFlags(world, person, anchor, route);
+                SetRouteEntryFlags(person, route);
                 CommitArrivalHeading(person, route);
             }
             Trace(world, person, anchor.Id, route.Destination, "waypoint", null);
@@ -1175,8 +1233,8 @@ internal static partial class RouteExecutor
 
     internal static AvatarAnimationClip? ResolveWalkAnimation(SimulationWorld world, XPerson person, int standardIndex)
     {
-        var isPet = person.AnimatorBodyStringMode >= 2 || (person[PersonData.Gender] & 6) != 0;
-        var child = !isPet && person[PersonData.PersonAge] <= 17;
+        var isPet = PersonAgeCategory.IsPet(person);
+        var child = !isPet && PersonAgeCategory.UsesChildAnimations(person);
         AvatarAnimationClip? clip = null;
         uint personGuid = 0;
         if (person.TypeRecord is { } typeRecord)

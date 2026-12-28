@@ -54,6 +54,7 @@ internal sealed class FanSeasonsWeather
     private int _loop;
     private int _loopVolSent;
     private float _gain = -1f;
+    private float _weatherGain = 1f;
     private long _lastSoundTicks;
 
     public FanSeasonsWeather(LotRenderer renderer) => _renderer = renderer;
@@ -69,6 +70,7 @@ internal sealed class FanSeasonsWeather
             return;
         }
         _active = true;
+        _weatherGain = block.TryGetProperty("weatherGain", out var gain) && gain.TryGetSingle(out var g) ? Math.Clamp(g, 0f, 1f) : 1f;
         _follows = block.TryGetProperty("follows", out var follows) && follows.ValueKind == JsonValueKind.True;
         _season = block.TryGetProperty("season", out var season) && season.TryGetInt32(out var value) && value is >= 0 and < 4 ? value : 0;
         _kind = block.TryGetProperty("weather", out var weather) && weather.TryGetInt32(out var w) && w is >= Clear and <= Storm ? w : Clear;
@@ -154,7 +156,7 @@ internal sealed class FanSeasonsWeather
     public void UpdateSound(Action<string> play, bool liveLot)
     {
         long now = Environment.TickCount64;
-        if (!_active || !liveLot)
+        if (!_active || !liveLot || _weatherGain == 0f)
         {
             if (_loop != LoopNone) Stop(play, now);
             _sounds.Clear();
@@ -172,7 +174,7 @@ internal sealed class FanSeasonsWeather
         _gain = _gain < 0f ? gainTarget : Approach(_gain, gainTarget, dtSec * 0.8f);
         if (_loop != LoopNone)
         {
-            int step = VolStep(LoopLevel[_loop] * _gain);
+            int step = VolStep(LoopLevel[_loop] * _gain * _weatherGain);
             if (step != _loopVolSent)
             {
                 play($"{LoopStart[_loop]}_vol{step}");
@@ -195,7 +197,7 @@ internal sealed class FanSeasonsWeather
         if (wantLoop != LoopNone)
         {
             play(LoopStart[wantLoop]!);
-            _loopVolSent = VolStep(LoopLevel[wantLoop] * _gain);
+            _loopVolSent = VolStep(LoopLevel[wantLoop] * _gain * _weatherGain);
             play($"{LoopStart[wantLoop]}_vol{_loopVolSent}");
         }
         _loop = wantLoop;
@@ -211,10 +213,10 @@ internal sealed class FanSeasonsWeather
 
     private void PlayThunder()
     {
-        if (!_follows) return;
+        if (!_follows || _weatherGain == 0f) return;
         _sounds.Enqueue("seasons_thunder");
         float zoom = _renderer.EffectiveVisualZoom.AssetZoom() switch { LotZoom.Near => 1f, LotZoom.Medium => 0.8f, _ => 0.6f };
-        _sounds.Enqueue($"seasons_thunder_vol{VolStep(_thunderLoud * zoom * (1f - 0.45f * _viewIndoor))}");
+        _sounds.Enqueue($"seasons_thunder_vol{VolStep(_thunderLoud * _weatherGain * zoom * (1f - 0.45f * _viewIndoor))}");
         _sounds.Enqueue($"seasons_thunder_pan{Math.Clamp(1 + (int)((0.15f + 0.7f * _thunderPan) * 8f + 0.5f), 1, 9)}");
     }
 

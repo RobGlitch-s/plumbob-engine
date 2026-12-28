@@ -25,7 +25,7 @@ public static partial class SimsVectorUiKit
         if (cache.TryGetValue((shape, glyph, scale), out var cached)) return cached;
         var slot = PluginSelectorFrame.For(shape);
         Image result;
-        if (!sharp && glyph == shape)
+        if (!sharp && glyph == shape && !PluginSelectorFrame.IsAgeRow(shape))
         {
             var bitmap = new SimsBitmap(content.Read(slot.Resource));
             result = bitmap.Width == slot.Width * 4 && bitmap.Height == slot.Height
@@ -74,12 +74,14 @@ public static partial class SimsVectorUiKit
                 38, 53, new(4, 4.875f, 3.125f, 2.375f), new(2.5f, .5f)),
             "adult" => new(slot.Width, slot.Height, new(40.731f, 115.176f, 113.646f), new(28.5f, 53),
                 39, 70, new(2.992f, 8.472f, 2.236f, 2.839f), new(5.014f, .894f)),
-            "ageChild" => new(slot.Width, slot.Height, new(114, 95, 104), new(37, 54),
-                14, 43, new(4, 4, 3, 3), new(3, 1)),
-            "ageAdult" => new(slot.Width, slot.Height, new(58, 106, 104), new(23, 53),
-                21.25f, 65.25f, new(3, 4, 3, 3), new(3, 1)),
-            "ageExtra" => new(slot.Width, slot.Height, new(25, 111, 109), new(29, 54),
-                27, 65.25f, new(3, 8, 3, 3), new(3, 1)),
+            "toddler" => new(slot.Width, slot.Height, new(114, 82, 104), new(32.4f, 46.7f),
+                15, 29.2f, new(4, 4, 3, 3), new(3, 1)),
+            "ageChild" => new(slot.Width, slot.Height, new(67, 101, 104), new(18.5f, 58.5f),
+                14.5f, 44, new(3, 4, 3, 3), new(3, 1)),
+            "ageAdult" => new(slot.Width, slot.Height, new(30, 106, 104), new(18, 54.8f),
+                20, 61.5f, new(3, 4, 3, 3), new(3, 1)),
+            "ageExtra" => new(slot.Width, slot.Height, new(7, 111, 109), new(20, 56.25f),
+                24.5f, 60.5f, new(3, 8, 3, 3), new(3, 1)),
             "male" => new(slot.Width, slot.Height, new(145.681f, -29.025f, 148.471f), new(61, 43),
                 48, 48, new(2.4f, 3.213f, 3.2f, 4.248f), new(.602f, .941f)),
             "female" => new(slot.Width, slot.Height, new(39.95f, 14.31f, 104.76f), new(29.5f, 58),
@@ -205,6 +207,30 @@ public static partial class SimsVectorUiKit
                 Line(90.5f, 27.25f);
                 Curve(88.8f, 14.35f, 62.6f, 13.95f, 52.38f, 25.1f);
                 break;
+            case "toddler":
+                Line(10, 0);
+                Curve(13.6f, 0, 14, 5.8f, 12, 8.2f);
+                Line(13, 8.2f);
+                Curve(15, 8.2f, 16, 9.9f, 16.3f, 11.8f);
+                Line(17.3f, 17.4f);
+                Curve(17.5f, 19.1f, 15.3f, 19.5f, 15, 17.8f);
+                Line(14.45f, 13.9f);
+                Curve(14.4f, 13.3f, 13.8f, 13.3f, 13.8f, 13.9f);
+                Line(13.8f, 27.6f);
+                Curve(13.8f, 29.7f, 10.9f, 29.7f, 10.9f, 27.6f);
+                Line(10.9f, 21.9f);
+                Curve(10.9f, 20.9f, 9.1f, 20.9f, 9.1f, 21.9f);
+                Line(9.1f, 27.6f);
+                Curve(9.1f, 29.7f, 6.2f, 29.7f, 6.2f, 27.6f);
+                Line(6.2f, 13.9f);
+                Curve(6.2f, 13.3f, 5.6f, 13.3f, 5.55f, 13.9f);
+                Line(5, 17.8f);
+                Curve(4.7f, 19.5f, 2.5f, 19.1f, 2.7f, 17.4f);
+                Line(3.7f, 11.8f);
+                Curve(4, 9.9f, 5, 8.2f, 7, 8.2f);
+                Line(8, 8.2f);
+                Curve(6, 5.8f, 6.4f, 0, 10, 0);
+                break;
             case "child":
                 Line(60, 41.6f);
                 Curve(57.8f, 38.6f, 58.55f, 32, 62, 32);
@@ -308,6 +334,8 @@ public static partial class SimsVectorUiKit
                 "editPerson" => (new Vector2(57, 46), 70, 72),
                 "child" => (new Vector2(62, 53.5f), 14, 43),
                 "adult" => (new Vector2(28.625f, 53), 21.25f, 65.25f),
+                "toddler" => (new Vector2(10, 14.6f), 15, 29.2f),
+                "ageExtra" => (new Vector2(12, 30), 24, 60),
                 "male" => (new Vector2(61, 43.5f), 48, 48),
                 "female" => (new Vector2(30, 58), 39, 59),
                 "light" or "medium" or "dark" => (new Vector2(28.5f, 37.75f), 33, 41),
@@ -440,7 +468,7 @@ public static partial class SimsVectorUiKit
         float shine;
         if (PluginSelectorFrame.IsFamily(shape))
             shine = FamilyReflection(shape, face, x, y);
-        else if (shape is "child" or "ageChild" or "ageAdult" or "ageExtra")
+        else if (shape is "toddler" or "child" or "ageChild" or "ageAdult" or "ageExtra")
         {
             float radius = Vector2.Distance(new(x, y), new(face.Arc.X, face.Arc.Y));
             float peak = 42 + 155 * Bell((y - 19) / 30);
@@ -469,7 +497,7 @@ public static partial class SimsVectorUiKit
     private static VectorBannerRenderer.RasterImage RenderSelector(string shape, PluginSelectorFrame slot, string glyph, int scale, PluginGlyph? drawing = null)
     {
         var face = SelectorGeometry(shape, slot);
-        var symbol = new SelectorSymbol(glyph, face, shape == glyph, scale, drawing);
+        var symbol = new SelectorSymbol(glyph, face, shape == glyph && !PluginSelectorFrame.IsAgeRow(shape), scale, drawing);
         int width = slot.Width * scale, height = slot.Height * scale;
         var rgba = new byte[width * height * 16];
         Vector3[] ink = [new(204, 211, 216), new(0, 255, 255), new(255), new(93, 154, 198)];

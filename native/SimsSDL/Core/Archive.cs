@@ -90,7 +90,7 @@ public sealed class FARArchive
                 throw new ContentError("Unsupported or corrupt FAR entry");
             }
 
-            string name = Encoding.ASCII.GetString(nameBytes);
+            string name = SimsEngine.Formats.FarArchive.NormalizeEntryName(Encoding.ASCII.GetString(nameBytes));
             string key = ResourceKey(name);
             if (result.ContainsKey(key))
                 throw new ContentError($"Duplicate FAR entry: {name}");

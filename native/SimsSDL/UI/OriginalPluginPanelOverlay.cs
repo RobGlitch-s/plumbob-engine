@@ -224,6 +224,7 @@ public sealed partial class OriginalPluginPanelOverlay
             OriginalGameplayOverlay.Image? generated = resource switch
             {
                 "plumbob:foundation" => ClassicControlPanel.Foundation(),
+                "plumbob:recolour" => RecolourOverlay.Button(),
                 "plumbob:eyedropper" => EyedropperOverlay.Button(),
                 "plumbob:toolbar" => CatalogSearchOverlay.Toolbar(),
                 _ => null

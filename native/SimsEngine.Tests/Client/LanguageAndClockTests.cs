@@ -15,6 +15,11 @@ public sealed class LanguageAndClockTests
             var path = Path.Combine(root.CreateSubdirectory("Settings").FullName, "options.json");
             File.WriteAllText(path, """{"schemaVersion":2,"freeWill":false}""");
             Assert.Equal(100, PlayOptions.Read(root.FullName).NeedsDecayPercent);
+            var option = OriginalOptionsPanelOverlay.PlayOption.WeekendHolidays;
+            Assert.False(option.Value(PlayOptions.Read(root.FullName)));
+            var enabled = option.Toggled(PlayOptions.Read(root.FullName));
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(enabled));
+            Assert.True(option.Value(PlayOptions.Read(root.FullName)));
             foreach (int percent in new[] { 25, 50, 75, 100, -1, 0, 62, 200 })
             {
                 var options = new PlayOptions { NeedsDecayPercent = percent, FreeWill = false };

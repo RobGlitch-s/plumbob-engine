@@ -13,16 +13,22 @@ layout(location = 2) out vec4 outLight;
 layout(location = 3) out vec4 outDark;
 layout(location = 4) out vec4 outTint;
 layout(location = 5) out float outGrass;
-layout(location = 6) flat out vec2 outDetail;
+layout(location = 6) flat out vec4 outDetail;
 
 void main() {
     TerrainVertex vertex = vertices[gl_VertexIndex];
-    gl_Position = canvasPosition(quad.rect.xy + vertex.position * quad.rect.zw, 0.0);
+    gl_Position = canvasPosition(quad.rect.xy + vertex.position * quad.rect.zw, 1.0);
     outColor = vertex.color * quad.tint;
     outCoordinate = vertex.position;
     outLight = vertex.color;
     outDark = vertex.dark;
+    if (vertex.color.a < 0.0) {
+        // Negative ramp alphas encode distances to the two lawn-facing floor edges.
+        outColor.xy = -vec2(vertex.color.a, vertex.dark.a) - 1.0;
+        outDark.a = vertex.grass.y;
+    }
     outTint = quad.tint;
     outGrass = vertex.grass.x;
-    outDetail = quad.uvRect.xy;
+    // Reserve blade depth between SceneDepth.Project + FloorBias (<= 0.9995) and flat paths (1).
+    outDetail = vec4(quad.uvRect.xy, 0.9996, 0.9999);
 }

@@ -6,6 +6,17 @@ namespace SimsSDL;
 internal sealed partial class LiveController
 {
 
+    private void ApplyConstructionHistory(ConstructionHistoryAction history)
+    {
+        if (!history.Available(Ui.Gameplay.State) || Renderer.Speed != 0 || HasBlockingDialog || BuyBuildLocked) return;
+
+        PlayUISound("ui_click");
+        ushort? selectedPattern = Ui.BuildMode ? Ui.Build.Selected : null;
+        DismissMenu();
+        if (selectedPattern is { } pattern) Ui.Build.Choose(pattern);
+        _ = Send(history.RawValue());
+    }
+
     private void EditObject(CGPoint point)
     {
         if (!Ui.ObjectEditing || Renderer.Speed != 0 || HasBlockingDialog || OverPanelControls(point))
@@ -47,6 +58,7 @@ internal sealed partial class LiveController
                         new Dictionary<string, object?>(StringComparer.Ordinal)
                         {
                             ["guid"] = target.CatalogGuid,
+                            ["finish"] = target.Finish,
                             ["x"] = resolved.PlacementX,
                             ["y"] = resolved.PlacementY,
                             ["level"] = Renderer.ViewLevel,
@@ -205,7 +217,7 @@ internal sealed partial class LiveController
 
     private bool CancelHeldEditSelection()
     {
-        if (Ui.Eyedropper.Active || _samplePage is not null)
+        if (Ui.Recolour.Active || Ui.Eyedropper.Active || _samplePage is not null)
         {
             DismissMenu();
             return true;
@@ -229,6 +241,7 @@ internal sealed partial class LiveController
         _placementAnchor = null;
         _pendingMoveClearRevision = null;
         Ui.Buy.CancelSelection();
+        if (Ui.CatalogPopup.Finishes != null) ShowCatalogPopup(null);
         if (hasBuildObject || hasBuildPattern)
         {
             Ui.Build.CancelSelection();
@@ -334,7 +347,8 @@ internal sealed partial class LiveController
         }
 
         CGPoint lp = Local(point);
-        return Ui.CatalogSearch.Focused || Ui.HudAt(lp, LogicalCanvas) is not null || OriginalGameplayOverlay.ContainsPanel(lp, LogicalCanvas, panelMinimized: IsLivePanelMinimized)
+        return Ui.Recolour.Active && RecolourOverlay.Tray(LogicalCanvas).Contains(lp)
+            || Ui.CatalogSearch.Focused || Ui.HudAt(lp, LogicalCanvas) is not null || OriginalGameplayOverlay.ContainsPanel(lp, LogicalCanvas, panelMinimized: IsLivePanelMinimized)
             || ((Ui.BuyMode || Ui.BuildMode || Ui.OptionsMode) && lp.Y >= LogicalCanvas.Height - 150.0)
             || (!Ui.Album.Visible
                 && !Ui.Camera.Visible
@@ -365,6 +379,8 @@ internal sealed partial class LiveController
             return new FloorTileHit(tile, lower);
         }
 
+        if (Ui.Build.Kind == BuildCatalogPage.CatalogKind.Floor && Renderer.FoundationStepsAt(Simd(point), SimdCanvas) is { } step)
+            return new FloorTileHit(step, 0, Treads: true);
         if (IsFoundationTool && Ui.Build.FoundationSteps && Renderer.ViewLevel == 1)
         {
             if (Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } slab)
@@ -395,9 +411,9 @@ internal sealed partial class LiveController
             return false;
         }
 
-        FloorTileHit? hit = Renderer.FloorHitAt(Simd(point), SimdCanvas);
+        FloorTileHit? hit = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Floor ? FloorHit(point) : Renderer.FloorHitAt(Simd(point), SimdCanvas);
         if (Ui.Build.Kind == BuildCatalogPage.CatalogKind.Wall
-            && Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } foundationSide)
+            && WallpaperTargetAt(point).Slab is { } foundationSide)
         {
             PaintFoundationSide(foundationSide, removing, Ui.Build.SelectedItem?.Id ?? SimsEngine.World.LotFoundation.DefaultPattern, whole: true);
             return true;
@@ -465,7 +481,9 @@ internal sealed partial class LiveController
             "architecture",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
-                ["command"] = fill.Command,
+                ["command"] = hit?.Treads == true ? "FLOOR_RECT" : fill.Command,
+                ["treads"] = hit?.Treads == true,
+                ["whole"] = true,
                 ["x"] = fill.X,
                 ["y"] = fill.Y,
                 ["level"] = fill.Level,
@@ -556,7 +574,8 @@ internal sealed partial class LiveController
         {
             (LotScene.WallSide? wall, (int X, int Y, int Side)? slab) = WallpaperTargetAt(point);
             SimsSDL.Core.GroundTile? hitTile = FloorHit(point)?.Tile;
-            Renderer.UpdateFoundationSideBrush(slab, deleting);
+            bool fill = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
+            Renderer.UpdateFoundationSideBrush(slab, deleting, fill, Ui.Build.SelectedItem?.Preview?.File);
             Renderer.BuildCursorTip = Simd(point);
             int tileX;
             int tileY;
@@ -602,7 +621,6 @@ internal sealed partial class LiveController
             {
                 cursorDirection = _lastWallpaperCursorDirection ?? (1 << (((4 - (int)Renderer.CameraOrientation) % 4) * 2));
             }
-            bool fill = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
             _desiredBuildCursor = new BuildCursorKey
             {
                 Guid = 0x439u,
@@ -631,8 +649,9 @@ internal sealed partial class LiveController
                  || (Ui.Build.Kind == BuildCatalogPage.CatalogKind.WallStyle
                      && !IsFoundationTool
                      && (Ui.Build.SelectedItem is not null || deleting)))
-            || (terrain is not null
-                ? FloorHit(point) is null ? null : Renderer.LotVertexAt(Simd(point), SimdCanvas)
+            || (terrain is { } brush
+                ? TerrainStrokePoint(point, brush) is { } sample
+                    ? new LotVertex(sample.Point.X, sample.Point.Y) : (LotVertex?)null
                 : Renderer.WallVertexAt(Simd(point), SimdCanvas)) is not { } vertex)
         {
             ClearBuildCursor();
@@ -644,15 +663,17 @@ internal sealed partial class LiveController
             {
                 TerrainBrushMode.Raise => 0,
                 TerrainBrushMode.Lower => 1,
-                TerrainBrushMode.Grass => 2,
-                _ => 3,
+                TerrainBrushMode.Grass => 3,
+                TerrainBrushMode.Level => 4,
+                _ => 2,
             }
             : (deleting ? 1 : (mods & SDL_KMOD_SHIFT) != 0 ? 3 : 0);
 
         _desiredBuildCursor = new BuildCursorKey
         {
             Guid = terrain is not null ? 0x2F39B7A6u : 0x439u,
-            Graphic = graphic,
+            Graphic = terrain is not null && _buildable?.Contains(vertex) == false ? 2 : graphic,
+            Centered = terrain is TerrainBrushMode.Grass or TerrainBrushMode.Level,
             Vertex = vertex,
             Level = Renderer.ViewLevel,
             Orientation = Renderer.CameraOrientation,
@@ -751,8 +772,7 @@ internal sealed partial class LiveController
             {
                 int w = Renderer.Scene?.LotWidth ?? 0;
                 int h = Renderer.Scene?.LotHeight ?? 0;
-                if (FloorHit(point) is null
-                    || Renderer.LotVertexAt(Simd(point), SimdCanvas) is not { } vertex
+                if (Renderer.LotVertexAt(Simd(point), SimdCanvas) is not { } vertex
                     || vertex.X < 0 || vertex.X >= w
                     || vertex.Y < 0 || vertex.Y >= h)
                 {
@@ -808,7 +828,7 @@ internal sealed partial class LiveController
         _terrainStrokeMode = mode;
         _terrainStrokeStartPoint = point;
         _terrainStrokeID = strokeID;
-        _lastStreamedTerrainDelta = null;
+        _lastTerrainTarget = null;
         _terrainStrokePlayedSound = false;
         _terrainStrokeBaseHeight = null;
         if ((mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower)
@@ -837,7 +857,7 @@ internal sealed partial class LiveController
         return true;
     }
 
-    private void UpdateTerrainStroke(CGPoint point)
+    private void UpdateTerrainStroke(CGPoint point, bool finishing = false)
     {
         if (_terrainStrokeMode is not { } mode || _terrainStrokeID is not { } strokeID)
         {
@@ -859,18 +879,16 @@ internal sealed partial class LiveController
 
             try
             {
-                short rawDelta = TerrainHeightDrag.Delta(
-                    startPoint.Y,
-                    point.Y,
-                    viewport.Scale,
-                    mode);
-                if (rawDelta == 0 || rawDelta == _lastStreamedTerrainDelta)
+                ushort mods = SDL_GetModState();
+                bool shiftHeld = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
+                bool ctrlHeld = (mods & SDL_KMOD_CTRL) != 0 || ScriptDeleteModifier;
+                short rawDelta = TerrainHeightDrag.Delta(startPoint.Y, point.Y, viewport.Scale, mode, shiftHeld);
+                if (rawDelta == 0 && _lastTerrainTarget is null)
                 {
-                    return;
+                    if (!finishing) return;
+                    rawDelta = (short)((mode == TerrainBrushMode.Raise ? 1 : -1) * (shiftHeld ? -1 : 1));
                 }
 
-                ushort mods = SDL_GetModState();
-                bool ctrlHeld = (mods & SDL_KMOD_CTRL) != 0 || ScriptDeleteModifier;
                 ArchitectureCommandRequest request = TerrainBrushRequest.MakeLiveRaise(
                     mode: mode,
                     vertex: vertex,
@@ -881,7 +899,9 @@ internal sealed partial class LiveController
                     stories: scene.Stories ?? LotScene.MaxSupportedStories,
                     heightDelta: rawDelta,
                     smooth: ctrlHeld);
-                _lastStreamedTerrainDelta = rawDelta;
+                if (request == _lastTerrainTarget) return;
+                _lastTerrainTarget = request;
+                _queuedTerrain.Clear();
                 SendTerrainBatch([request], strokeID);
             }
             catch (Exception error)
@@ -908,7 +928,7 @@ internal sealed partial class LiveController
         {
             FlushPendingGrassStroke(strokeID);
         }
-        else if (mode == TerrainBrushMode.Level)
+        else if (mode == TerrainBrushMode.Level && !finishing)
         {
             UpdateTerrainLevelPreview();
         }
@@ -956,20 +976,24 @@ internal sealed partial class LiveController
 
     private void SendTerrainBatch(IReadOnlyList<ArchitectureCommandRequest> requests, string strokeID)
     {
+        if (_queuedTerrain.Count + requests.Count > 4096) FlushTerrainBatch(strokeID);
+        _queuedTerrain.AddRange(requests);
+        if (_terrainRequest is null) FlushTerrainBatch(strokeID);
+    }
+
+    private void FlushTerrainBatch(string strokeID)
+    {
+        if (_queuedTerrain.Count == 0) return;
         var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["commands"] = requests.Select(static request => request.Payload).ToList(),
+            ["commands"] = _queuedTerrain.Select(static request => request.Payload).ToList(),
             ["strokeId"] = strokeID,
         };
-        if (!_terrainStrokePlayedSound)
-        {
-            _terrainStrokePlayedSound = true;
-            _ = SendWithBuildSound("architectureBatch", payload);
-        }
-        else
-        {
-            _ = Send("architectureBatch", payload);
-        }
+        _queuedTerrain.Clear();
+        _terrainRequest = _terrainStrokePlayedSound
+            ? Send("architectureBatch", payload)
+            : SendWithBuildSound("architectureBatch", payload);
+        _terrainStrokePlayedSound = true;
     }
 
     private void UpdateTerrainLevelPreview()
@@ -1021,137 +1045,30 @@ internal sealed partial class LiveController
 
     private void FinishTerrainStroke(CGPoint point)
     {
-        if (_terrainStrokeMode is not { } mode)
-        {
-            return;
-        }
-
-        string strokeID = _terrainStrokeID ?? System.Guid.NewGuid().ToString("D").ToUpperInvariant();
-        byte? baseHeight = _terrainStrokeBaseHeight;
-        short? previousDelta = _lastStreamedTerrainDelta;
-        bool playedSound = _terrainStrokePlayedSound;
-        _terrainStrokeMode = null;
-        CGPoint? startPoint = _terrainStrokeStartPoint;
-        _terrainStrokeStartPoint = null;
-        _terrainStrokeID = null;
-        _terrainStrokeBaseHeight = null;
-        _lastStreamedTerrainDelta = null;
-        _terrainStrokePlayedSound = false;
+        if (_terrainStrokeMode is not { } mode || _terrainStrokeID is not { } strokeID) return;
         try
         {
-            if (Renderer.Scene is not { } scene
-                || Renderer.SceneViewport(SimdCanvas) is not { } viewport
-                || _terrainGesture.Start is not { } startTile)
+            UpdateTerrainStroke(point, finishing: true);
+            if (mode == TerrainBrushMode.Level && Renderer.Scene is { } scene)
             {
-                _terrainGesture = new TerrainBrushGesture();
-                return;
+                SendTerrainBatch([_terrainGesture.Finish(mode, Renderer.ViewLevel, scene)], strokeID);
             }
-
-            if (mode != TerrainBrushMode.Raise
-                && mode != TerrainBrushMode.Lower
-                && TerrainStrokePoint(point, mode) is { Buildable: true } sampled)
-            {
-                _terrainGesture.Move(sampled.Point);
-            }
-
-            try
-            {
-                ushort mods = SDL_GetModState();
-                bool shiftHeld = (mods & SDL_KMOD_SHIFT) != 0 || ScriptShiftModifier;
-                bool ctrlHeld = (mods & SDL_KMOD_CTRL) != 0 || ScriptDeleteModifier;
-                short grassStep = (shiftHeld || ctrlHeld) ? _grassIncrement : (short)-_grassIncrement;
-                bool smooth = (mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower) && ctrlHeld;
-                List<ArchitectureCommandRequest> requests;
-                if ((mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower)
-                    && previousDelta is { } streamedDelta
-                    && baseHeight is { } initialHeight
-                    && scene.LotWidth is { } width
-                    && scene.LotHeight is { } height)
-                {
-                    _terrainGesture.Cancel();
-                    short rawDelta = TerrainHeightDrag.Delta(
-                        startPoint?.Y ?? point.Y,
-                        point.Y,
-                        viewport.Scale,
-                        mode);
-                    if (rawDelta == streamedDelta)
-                    {
-                        return;
-                    }
-
-                    requests =
-                    [
-                        TerrainBrushRequest.MakeLiveRaise(
-                            mode: mode,
-                            vertex: startTile,
-                            baseHeight: initialHeight,
-                            level: Renderer.ViewLevel,
-                            lotWidth: width,
-                            lotHeight: height,
-                            stories: scene.Stories ?? LotScene.MaxSupportedStories,
-                            heightDelta: rawDelta,
-                            smooth: smooth),
-                    ];
-                }
-                else
-                {
-                    short? heightDelta;
-                    if (mode == TerrainBrushMode.Raise || mode == TerrainBrushMode.Lower)
-                    {
-                        short rawDelta = TerrainHeightDrag.Delta(
-                            startPoint?.Y ?? point.Y,
-                            point.Y,
-                            viewport.Scale,
-                            mode);
-                        int shiftInvert = shiftHeld ? -1 : 1;
-                        short clickDelta = (short)((mode == TerrainBrushMode.Raise ? 1 : -1) * shiftInvert);
-                        heightDelta = rawDelta == 0 ? clickDelta : rawDelta;
-                    }
-                    else
-                    {
-                        heightDelta = null;
-                    }
-
-                    requests = _terrainGesture.FinishStroke(
-                        mode: mode,
-                        level: Renderer.ViewLevel,
-                        scene: scene,
-                        heightDelta: heightDelta,
-                        grassStep: grassStep,
-                        smooth: smooth);
-                }
-
-                if (requests.Count == 0)
-                {
-                    return;
-                }
-
-                var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["commands"] = requests.Select(static request => request.Payload).ToList(),
-                    ["strokeId"] = strokeID,
-                };
-                if (!playedSound)
-                {
-                    _ = SendWithBuildSound("architectureBatch", payload);
-                }
-                else
-                {
-                    _ = Send("architectureBatch", payload);
-                }
-            }
-            catch (Exception error)
-            {
-                _terrainGesture = new TerrainBrushGesture();
-                Log($"Terrain editing: {error}");
-            }
+            FlushTerrainBatch(strokeID);
+        }
+        catch (Exception error)
+        {
+            Log($"Terrain editing: {error}");
         }
         finally
         {
-            if (mode == TerrainBrushMode.Level)
-            {
-                ClearTerrainLevelPreview();
-            }
+            _terrainStrokeMode = null;
+            _terrainStrokeStartPoint = null;
+            _terrainStrokeID = null;
+            _terrainStrokeBaseHeight = null;
+            _lastTerrainTarget = null;
+            _queuedTerrain.Clear();
+            _terrainGesture.Cancel();
+            if (mode == TerrainBrushMode.Level) ClearTerrainLevelPreview();
         }
     }
 
@@ -1368,9 +1285,10 @@ internal sealed partial class LiveController
 
     private (LotScene.WallSide? Wall, (int X, int Y, int Side)? Slab) WallpaperTargetAt(CGPoint point)
     {
-        if (Renderer.FoundationSideAt(Simd(point), SimdCanvas) is { } side)
+        if (Renderer.ViewLevel == 1 && Renderer.SampleAt(Simd(point), SimdCanvas) is { } surface)
         {
-            return (null, side);
+            if (surface.Treads is { } tread) return (null, (tread.X, tread.Y, SimsEngine.World.LotFoundation.TreadsSide));
+            if (surface.FoundationSide is { } side) return (null, side);
         }
 
         return (Renderer.WallAt(Simd(point), SimdCanvas) is { EdgeBit: not null } wall ? wall : null, null);
@@ -1500,11 +1418,12 @@ internal sealed partial class LiveController
 
         if (!FloorToolReady
             || (deleting ? (ushort)0 : Ui.Build.SelectedItem?.Id) is not ushort pattern
-            || FloorHit(point)?.Tile is not { } tile)
+            || FloorHit(point) is not { } hit)
         {
             return false;
         }
 
+        var tile = hit.Tile;
         if (_buildable is { } area && !area.Contains(tile))
         {
             RefuseBuild();
@@ -1516,7 +1435,7 @@ internal sealed partial class LiveController
             return true;
         }
 
-        _floorStroke = (tile, pattern, Ui.Build.SelectedItem?.Id, deleting);
+        _floorStroke = (tile, pattern, Ui.Build.SelectedItem?.Id, deleting, hit.Treads);
         if (!deleting)
         {
             PlayUISound("ui_bld_dragtool_mousedown");
@@ -1541,8 +1460,9 @@ internal sealed partial class LiveController
             || FloorBrushSelection.Create(
                 rectangle,
                 hit.Half,
-                water: Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water && (!modDeleting || (_floorStroke?.Selection ?? Ui.Build.SelectedItem?.Id) == 65535),
-                roomFill: shiftRoomFill) is not { } selection)
+                water: Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water && !modDeleting,
+                roomFill: shiftRoomFill,
+                treads: _floorStroke?.Treads ?? hit.Treads) is not { } selection)
         {
             return null;
         }
@@ -1670,6 +1590,7 @@ internal sealed partial class LiveController
                 ["height"] = Ui.Build.FoundationHeight,
                 ["style"] = (int)selection.Style,
                 ["half"] = selection.Half,
+                ["treads"] = selection.Treads,
             });
         UpdateFloorPreview(point);
     }
@@ -1684,7 +1605,7 @@ internal sealed partial class LiveController
         (Ui.BuildMode && Ui.Build.ObjectTool == OriginalBuildObjectTool.Stairs)
         || (target.IsPlaced && target.PlacedObject?.CatalogCategory == 10);
 
-    private (GroundTile Tile, int PlacementX, int PlacementY, int? WallDirection, int? DiagonalFacing)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target)
+    private (GroundTile Tile, int PlacementX, int PlacementY, int? WallDirection, int? DiagonalFacing)? ResolveObjectPlacementTarget(CGPoint point, BuySelection.SelectionTarget target, bool rotate = false)
     {
         var portal = IsWallPortalPlacementTarget(target);
         var painting = target.IsPlaced ? target.PlacedObject?.WallArt == true :
@@ -1700,7 +1621,24 @@ internal sealed partial class LiveController
                 return (wallTile, wallTile.PlacementX, wallTile.PlacementY, null, facing);
             }
             if (portal && wall.Edge is null && wall.Direction is >= 0 and <= 3)
+            {
+                var door = target.IsPlaced ? target.PlacedObject?.CatalogCategory == 8 : Ui.Build.ObjectTool == OriginalBuildObjectTool.Door;
+                var opposite = (wall.Direction + 2) & 3;
+                var reversed = _desiredPlacement is { } held && held.Target == target &&
+                    held.Orientation == Renderer.CameraOrientation && held.WallDirection == opposite;
+                if (door && reversed != rotate)
+                {
+                    var other = wall.Direction switch
+                    {
+                        0 => new GroundTile(wall.X - 1, wall.Y),
+                        1 => new GroundTile(wall.X, wall.Y - 1),
+                        2 => new GroundTile(wall.X + 1, wall.Y),
+                        _ => new GroundTile(wall.X, wall.Y + 1),
+                    };
+                    return (other, other.PlacementX, other.PlacementY, opposite, null);
+                }
                 return (wallTile, wallTile.PlacementX, wallTile.PlacementY, wall.Direction, null);
+            }
         }
 
         if (Renderer.FloorHitAt(Simd(point), SimdCanvas) is not { } hit)
@@ -1717,7 +1655,7 @@ internal sealed partial class LiveController
             null);
     }
 
-    private void UpdatePlacement(CGPoint point)
+    private void UpdatePlacement(CGPoint point, bool rotate = false)
     {
         if (Ui.Eyedropper.Active)
         {
@@ -1726,7 +1664,7 @@ internal sealed partial class LiveController
         }
         var currentTarget = Ui.Buy.Selection.Target;
         var resolvedTarget = currentTarget is { } activeTarget
-            ? ResolveObjectPlacementTarget(point, activeTarget)
+            ? ResolveObjectPlacementTarget(point, activeTarget, rotate)
             : (Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } fallbackTile
                 ? (fallbackTile, fallbackTile.PlacementX, fallbackTile.PlacementY, (int?)null, (int?)null)
                 : null);
@@ -1876,6 +1814,7 @@ internal sealed partial class LiveController
         else
         {
             parameters["guid"] = key.Target.CatalogGuid;
+            parameters["finish"] = key.Target.Finish;
         }
 
         if (Send("previewObject", parameters) is { } id)
@@ -1936,6 +1875,7 @@ internal sealed partial class LiveController
         if (!Ui.BuyMode && !Ui.BuildMode && (Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults)) Ui.CatalogSearch.Close();
         if (Ui.CatalogSearch.Focused && (!CanSample || Ui.CheatConsole.Visible)) Ui.CatalogSearch.Blur();
         if (Ui.CatalogSearch.ShowingResults && CanSample) Ui.CatalogSearch.RequestIcons(CatalogSearchOverlay.Grid(LogicalCanvas), RequestSearchIcons);
+        if (Ui.Recolour.Active && !CanRecolour) CancelRecolour();
         Renderer.ShowsPlacement = Ui.BuyMode || Ui.BuildMode;
         Renderer.ShowsGhost = Ui.ObjectEditing;
         if (Ui.Eyedropper.Active)
@@ -1949,6 +1889,7 @@ internal sealed partial class LiveController
                 || (Ui.Build.Kind == BuildCatalogPage.CatalogKind.WallStyle && !IsFoundationTool)
                 || Ui.Build.Kind == BuildCatalogPage.CatalogKind.Wall);
         Renderer.DrawsLot = Ui.ShowsLot;
+        UpdateFinishPreview();
         UpdateHoverHighlight();
         SyncFamilyPortraits();
     }

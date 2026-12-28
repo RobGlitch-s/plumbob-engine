@@ -96,6 +96,7 @@ public sealed record PersonMotiveDecayTuning(
     PersonMotiveDecayProfile Dog,
     PersonMotiveDecayProfile Cat)
 {
+    internal const float ToddlerAppetite = 1.4f;
     private static readonly int[] MoodMotiveIndices = [7, 6, 8, 9, 15, 13, 14];
     public IReadOnlyList<PersonMoodWeightCurve> AdultMoodCurves { get; init; } = [];
     public IReadOnlyList<PersonMoodWeightCurve> ChildMoodCurves { get; init; } = [];
@@ -150,10 +151,10 @@ public sealed record PersonMotiveDecayTuning(
     public void Apply(XPerson person, int gameHour, float rate = 1f)
     {
         ArgumentNullException.ThrowIfNull(person);
-        Apply(person.Motives, person.SavedPersonValues7CC, person.PersonData, gameHour, rate);
+        Apply(person.Motives, person.SavedPersonValues7CC, person.PersonData, gameHour, rate, person.Youth == YouthStage.Toddler ? ToddlerAppetite : 1f);
     }
 
-    public void Apply(float[] motives, float[] savedValues7CC, short[] personData, int gameHour, float rate = 1f)
+    public void Apply(float[] motives, float[] savedValues7CC, short[] personData, int gameHour, float rate = 1f, float appetite = 1f)
     {
         ArgumentNullException.ThrowIfNull(motives);
         ArgumentNullException.ThrowIfNull(savedValues7CC);
@@ -178,7 +179,7 @@ public sealed record PersonMotiveDecayTuning(
             var loss = tuning.IsPet
                 ? tuning.EnergySpan / 30f
                 : tuning.EnergySpan / tuning.WakeHours / 30f;
-            energy -= loss * rate;
+            energy -= loss * rate * appetite;
         }
         motives[(int)Motive.Energy] = energy;
 
@@ -191,7 +192,7 @@ public sealed record PersonMotiveDecayTuning(
         var active = personData[(int)PersonData.ActivePlayfulPersonality];
         motives[(int)Motive.Comfort] -= (active * (tuning.ComfortDecrementActive - tuning.ComfortDecrementLazy) * 0.001f
             + tuning.ComfortDecrementLazy) * rate;
-        motives[(int)Motive.Hunger] -= (100f + hunger) * tuning.HungerDecrementRatio * rate;
+        motives[(int)Motive.Hunger] -= (100f + hunger) * tuning.HungerDecrementRatio * rate * appetite;
 
         if (!asleep)
             motives[(int)Motive.Social] -= (personData[(int)PersonData.OutgoingFriendlyPersonality] * tuning.SocialDecrementMultiplier
@@ -207,7 +208,7 @@ public sealed record PersonMotiveDecayTuning(
             motives[(int)Motive.Fun] -= tuning.FunDecrementAwake * rate;
 
         motives[(int)Motive.Hygiene] -= (asleep ? tuning.HygieneDecrementAsleep : tuning.HygieneDecrementAwake) * rate;
-        motives[(int)Motive.Bladder] -= (asleep ? tuning.BladderDecrementAsleep : tuning.BladderDecrementAwake) * rate;
+        motives[(int)Motive.Bladder] -= (asleep ? tuning.BladderDecrementAsleep : tuning.BladderDecrementAwake) * rate * appetite;
 
         var clampLen = Math.Min(motives.Length, savedValues7CC.Length);
         for (var index = 0; index < motives.Length; index++)

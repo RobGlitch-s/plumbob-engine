@@ -19,7 +19,7 @@ internal sealed partial class AvatarSceneGeometry
         var item = pickup.Position;
         if (person.Position.Height != item.Height || person[PersonData.Sitting] != 0 ||
             !GetSkeletonInfo(skeleton).IndexByNameIgnoreCase.TryGetValue("R_HAND", out var wrist)) return;
-        var scale = Vector3.One * (person.AnimatorBodyScale / 3);
+        var scale = YouthSize(person.Youth) * (person.AnimatorBodyScale / 3);
         var hand = Pose.RegistrationTranslation(pose[wrist], "Palm") * scale;
         var weight = Ease((.40f - hand.Y) / .28f);
         var folded = pickup.Guid == Newspaper && !PersonAgeCategory.IsChild(person);
@@ -122,33 +122,58 @@ internal sealed partial class AvatarSceneGeometry
         return AimLimb(pose, parent, upper, lower, wrist, target, weight, outward);
     }
 
-    internal static bool TurnStep(Skeleton skeleton, BonePose[] pose, float phase, float delta)
+    internal static bool TurnStep(Skeleton skeleton, BonePose[] pose, float phase, float delta, bool crawling, bool seated = false)
     {
         var index = GetSkeletonInfo(skeleton).IndexByNameIgnoreCase;
-        bool Step(bool left)
+        bool Step(bool left, bool arm)
         {
-            var (start, middle, tip) = left ? ("L_LEG", "L_LEG1", "L_FOOT") : ("R_LEG", "R_LEG1", "R_FOOT");
+            var (start, middle, tip) = (arm, left) switch
+            {
+                (true, true) => ("L_ARM1", "L_ARM2", "L_HAND"),
+                (true, false) => ("R_ARM1", "R_ARM2", "R_HAND"),
+                (false, true) => ("L_LEG", "L_LEG1", "L_FOOT"),
+                _ => ("R_LEG", "R_LEG1", "R_FOOT")
+            };
             if (!index.TryGetValue(start, out var upper) || !index.TryGetValue(middle, out var lower) ||
                 !index.TryGetValue(tip, out var end) ||
                 !index.TryGetValue(pose[upper].Parent, out var parent)) return false;
-            var first = left == (delta < 0);
+            var first = (left == (delta < 0)) != arm;
             float swing = Math.Clamp((phase - (first ? 0 : .46f)) / .54f, 0, 1);
-            var angle = delta * (MathF.PI / 4) * (Ease(swing) - Ease(phase));
+            var grounded = arm && seated ? 1 - Ease((pose[end].WorldTranslation.Y - .2f) / .3f) : 1;
+            if (grounded == 0) return false;
+            var angle = delta * (MathF.PI / 4) * (Ease(swing) - Ease(phase)) * grounded;
             var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
-            var lift = MathF.Sin(swing * MathF.PI);
+            var lift = MathF.Sin(swing * MathF.PI) * grounded;
             var target = Vector3.Transform(pose[end].WorldTranslation, yaw);
-            target.Y = float.Lerp(target.Y, Pose.BindPose(skeleton)[end].WorldTranslation.Y,
-                Ease(phase * 8) * Ease((1 - phase) * 8));
-            target.Y += .19f * lift * lift;
-            return AimLimb(pose, parent, upper, lower, end, target, 1, Vector3.UnitZ * lift, yaw);
+            var tucked = seated && !arm;
+            if (tucked)
+            {
+                var hip = pose[upper].WorldTranslation;
+                target = Vector3.Lerp(target, hip with { Y = target.Y }, .32f * lift * lift);
+            }
+            if (!crawling)
+                target.Y = float.Lerp(target.Y, Pose.BindPose(skeleton)[end].WorldTranslation.Y,
+                    Ease(phase * 8) * Ease((1 - phase) * 8));
+            target.Y += (tucked ? .16f : crawling ? .12f : .19f) * lift * lift;
+            var pole = arm ? new Vector3(left ? -1 : 1, 0, 0) : tucked ? new Vector3(left ? -1.1f : 1.1f, .9f, .7f) : Vector3.UnitZ;
+            return AimLimb(pose, parent, upper, lower, end, target, 1, pole * lift, yaw);
         }
-        return Step(true) | Step(false);
+        var moved = Step(true, false) | Step(false, false);
+        if (crawling) moved |= Step(true, true) | Step(false, true);
+        return moved;
     }
 
-    private static float Ease(float value)
+    private static bool StepIntoStance(Skeleton skeleton, BonePose[] pose, float frame)
     {
-        value = Math.Clamp(value, 0f, 1f);
-        return value * value * (3 - 2 * value);
+        if (frame is <= 2 or >= 75 or >= 11 and <= 63) return false;
+        var index = GetSkeletonInfo(skeleton).IndexByNameIgnoreCase;
+        if (!index.TryGetValue("R_LEG", out var thigh) || !index.TryGetValue("R_LEG1", out var shin) ||
+            !index.TryGetValue("R_FOOT", out var foot) || !index.TryGetValue(pose[thigh].Parent, out var pelvis))
+            return false;
+        var step = frame < 11 ? (frame - 2) / 9 : (75 - frame) / 12;
+        var amount = MathF.Sin(step * MathF.PI);
+        var target = pose[foot].WorldTranslation + Vector3.UnitY * (.19f * amount * amount);
+        return AimLimb(pose, pelvis, thigh, shin, foot, target, 1, new Vector3(.1f, 0, 1) * amount);
     }
 
     internal static bool AimLimb(BonePose[] pose, int parent, int upper, int lower, int wrist,

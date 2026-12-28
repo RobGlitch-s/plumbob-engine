@@ -31,6 +31,7 @@ public sealed partial class SimulationWorld
 
     public int AdvanceSimulationTick(SimulationClockControl control, short clockState28, int clockTickCounter)
     {
+        PlayLoadSounds();
         OffLotTransit.EnsureBaseline(this);
         int prevTicks = Clock.Ticks;
         var callbacks = AdvanceSimulationTick(control, clockState28, clockTickCounter, TickClockObject);
@@ -40,6 +41,16 @@ public sealed partial class SimulationWorld
             OffLotTransit.StepAfterTick(this);
             if (Clock.Ticks % 30 == 0) DismissIndoorStrays();
             foreach (var scene in Scenes.ToArray()) scene.Update();
+            ToddlerRemoval?.Tick(this);
+            foreach (var item in WalkOrder)
+                if (item is XPerson { ToddlerCarry: { } pair } && (item == pair.Actor || ObjectById(pair.Actor.Id) != pair.Actor))
+                    pair.Tick(this);
+                else if (item is XPerson { Story: { } story } && (item == story.Listener || ObjectById(story.Listener.Id) != story.Listener))
+                    story.Tick(this);
+                else if (item is XPerson { Huggle: { } hug } && (item == hug.Actor || ObjectById(hug.Actor.Id) != hug.Actor))
+                    hug.Tick(this);
+                else if (item is XPerson { Play: { } play } && (item == play.Child || ObjectById(play.Child.Id) != play.Child))
+                    play.Tick(this);
         }
         return callbacks;
 
@@ -56,10 +67,16 @@ public sealed partial class SimulationWorld
                 if (item.TypeRecord?.Key == unchecked((int)0x3F79F92C) && ActivePersonIndex(0) == -1)
                     return true;
                 if (item is XPerson { NaturalDeathCaption: not null } dying) StepNaturalDeath(dying);
-                if (item is XPerson { Notices.Count: > 0 } announced) ShowNotice(announced);
                 var outfitTransition = item is XPerson { NativeOutfitTransitionActive: true };
-                var held = item.SceneMember?.Holds == true;
-                var completed = outfitTransition || held || !SavedExecutionStacks.ContainsKey(item.Id) ||
+                if (item is XPerson { Notices.Count: > 0 } announced) ShowNotice(announced);
+                if (item is XPerson { Crib: { } bed, ToddlerCarry: null }) bed.RestTick(this);
+                if (item is XPerson { Potty: { } potty } trainee) potty.Tick(this, trainee);
+                var carrying = item is not XPerson { DoorDepth: not null } && (item is XPerson { Crawl.Rising: true } || item is XPerson { Huggle: not null } || item is XPerson { Play: { } play } player && play.Suspends(player) || item is XPerson { Crib: not null, ToddlerCarry: null } || item is XPerson { Potty: not null } ||
+                    item is XPerson { Story: { } story } reader && story.Suspends(reader) ||
+                    item is XPerson { ToddlerCarry: { } carry } participant && carry.Suspends(participant) ||
+                    item is XPerson collected && ToddlerRemoval?.Suspends(collected) == true ||
+                    item.SceneMember?.Holds == true);
+                var completed = outfitTransition || carrying || !SavedExecutionStacks.ContainsKey(item.Id) ||
                     TreeRunner.RunRestoredObjectStack(this, item);
                 if (item is XPerson scalingPerson) UpdateAnimatorBodyScale(scalingPerson, tickCounter);
                 if (completed) FinishObjectSimulation(item);
@@ -141,17 +158,24 @@ public sealed partial class SimulationWorld
         UpdateCarryPractice(person);
         UpdateBackgroundPractice(person);
         UpdateAnimatorWalkingScale(person);
+        person.Crawl?.Tick(person, cue =>
+        {
+            if (cue.Length > 0) AnimationSound?.Invoke(person.Id, new(0, "", "sound", cue, false, false));
+        });
         if (person.Manner != null || person.AnimatorWalkingLean != 0)
         {
             const float step = 0.025f;
             var lean = RegularWalk(person) ? person.Manner?.Lean ?? 0f : 0f;
             person.AnimatorWalkingLean += Math.Clamp(lean - person.AnimatorWalkingLean, -step, step);
         }
-        if (!AnimatorOutOfBounds(person) && !person.NativeOutfitTransitionActive)
+        if (!AnimatorOutOfBounds(person) && !person.NativeOutfitTransitionActive && person.Crawl is not { Rising: true })
         {
             var firstFollowTick = person.NativeRoute is { BeginFollowPendingTick: true };
             if (firstFollowTick)
+            {
                 person.NativeRoute = person.NativeRoute! with { BeginFollowPendingTick = false };
+                if (person.Crawl is { OnFloor: true } && person.AnimatorControlState == 0) person.AnimatorControlState = 3;
+            }
             var routeHeadingClamped = !firstFollowTick && UpdateAnimatorRootDirection(this, person);
             RouteExecutor.TryBeginRouteTurnRoot(this, person);
             ApplyAnimatorRouteEntryGate(person, routeHeadingClamped);
@@ -251,7 +275,7 @@ public sealed partial class SimulationWorld
                 if (string.IsNullOrEmpty(sound.PackId) &&
                     sound.Resource is "anchor" or "discontinuity")
                     continue;
-                if (person.SceneMember is { } member && person.AnimationPlayback is { } playing && member.Mutes(playing.Clip.Name)) continue;
+                if (person.SceneMember is { } member && person.AnimationPlayback is { } playing && member.Mutes(playing.Clip.Name) || person.Crawl?.Voices(person, sound.Cue) == false) continue;
                 AnimationSound?.Invoke(person.Id, sound);
             }
             playback.SoundEventQueue.Clear();
@@ -323,6 +347,9 @@ public sealed partial class SimulationWorld
                 return true;
             case "censor":
                 person[PersonData.CensorshipFlags] = unchecked((short)intValue);
+                return true;
+            case "travel":
+            case "cue":
                 return true;
             case "dress":
                 person.DressAccessory(prop.Cue);
@@ -513,17 +540,6 @@ public sealed partial class SimulationWorld
         if (person.AnimatorControlState is not (3 or 9 or 10)) return false;
         if (person.NativeRoute is not { MotionTargetX: not int.MinValue, MotionTargetY: not int.MinValue } route)
             return false;
-        if (route.LocomotionFadeEndMils != 0)
-        {
-            if (!RouteExecutor.HasExplicitArrivalHeading(route) && person.AnimatorRootDirection is { } activeDir)
-            {
-                var settleTarget = (float)AvatarDirection.ToObjectDirection(activeDir);
-                person.AnimatorRootDirection = AvatarDirection.Approach(activeDir, settleTarget, 0.2f);
-                person[ObjectData.Direction] = AvatarDirection.ToObjectDirection(person.AnimatorRootDirection.Value);
-            }
-            return false;
-        }
-
         var rootX = person.AnimatorRootX ?? route.MotionX;
         var rootY = person.AnimatorRootY ?? route.MotionY;
         if (!float.IsFinite(rootX) || !float.IsFinite(rootY)) return false;
@@ -579,7 +595,7 @@ public sealed partial class SimulationWorld
         if (person.AnimatorControlState is not (3 or 9) || person.NativeRoute is not
             { MotionTargetX: not int.MinValue, MotionTargetY: not int.MinValue } route) return;
 
-        var walkStyle = person[ObjectData.WalkStyle];
+        var walkStyle = person.RouteWalkStyle;
         var running = walkStyle == 1;
         var currentSkill = person.AnimatorCurrentSkill;
         var rootX = person.AnimatorRootX ?? route.MotionX;
@@ -633,7 +649,7 @@ public sealed partial class SimulationWorld
                     if (startClip.StandardDistance > 0f)
                     {
                         var angle = ((person.AnimatorRootDirection ?? person[ObjectData.Direction]) + 6f) * (MathF.PI / 4f);
-                        var startDistance = startClip.StandardDistance * (16f / 3f);
+                        var startDistance = startClip.StandardDistance * (16f / 3f) * person.StrideScale;
                         route = route with
                         {
                             MotionAnimationIndex = startSkill,
@@ -698,17 +714,18 @@ public sealed partial class SimulationWorld
 
         if (route.MotionPath is { Count: > 1 } && !route.MotionTargetIsDestination) return;
         if (person.AnimatorControlState is not (3 or 9 or 10)) return;
-        if (person[ObjectData.RoutePreference] != 0) return;
+        if (person[ObjectData.RoutePreference] != 0 && !person.Crawls) return;
 
         if (route.LocomotionFadeEndMils > 0)
         {
             var expiryRootX = person.AnimatorRootX ?? route.MotionX;
             var expiryRootY = person.AnimatorRootY ?? route.MotionY;
-            var distanceToTarget = float.IsFinite(expiryRootX) && float.IsFinite(expiryRootY)
-                ? MathF.Sqrt(MathF.Pow(route.MotionTargetX - expiryRootX, 2) + MathF.Pow(route.MotionTargetY - expiryRootY, 2))
-                : float.PositiveInfinity;
-            if (person[ObjectData.WalkStyle] != 1 && distanceToTarget < 2f &&
-                person.AnimatorMilliseconds < route.LocomotionFadeEndMils) return;
+            var dx = route.MotionTargetX - expiryRootX;
+            var dy = route.MotionTargetY - expiryRootY;
+            var careful = route.DirectPositionRequest && route.MotionTargetIsDestination;
+            var atDestination = route.MotionTargetIsDestination && dx * dx + dy * dy < (careful ? 1e-6f : 4f);
+            if (person.RouteWalkStyle != 1 && !atDestination &&
+                (careful || person.AnimatorMilliseconds < route.LocomotionFadeEndMils)) return;
 
             route = route with { LocomotionFadeEndMils = -1 };
             person.NativeRoute = route;
@@ -749,7 +766,11 @@ public sealed partial class SimulationWorld
 
         (float TargetWeight, int DurationMilliseconds)? fade = null;
         var markerClip = RouteExecutor.ResolveWalkAnimation(this, person, 0x14);
-        if (markerClip is not null &&
+        if (person.Crawls)
+        {
+            if (route.MotionTargetIsDestination && distance <= 1e-3f) fade = (0.2f, 100);
+        }
+        else if (markerClip is not null &&
             markerClip.LocomotionMarkerOne is { } markerOne && markerOne.Bone.Length > 0 &&
             markerClip.LocomotionMarkerTwo is { } markerTwo && markerTwo.Bone.Length > 0 &&
             LocomotionStrideResolver.Invoke(person, markerClip.Name) is { } strides)
@@ -757,7 +778,8 @@ public sealed partial class SimulationWorld
             var phase = playback.Frame / clip.FrameCount;
             var stride = Pose.LocomotionStrideAtPhase(phase, markerOne.NormalizedTime, markerTwo.NormalizedTime,
                 strides.MarkerOneStride, strides.MarkerTwoStride);
-            if (!person.AnimatorPoolTile && person[ObjectData.WalkStyle] == 1)
+            stride *= person.StrideScale;
+            if (!person.AnimatorPoolTile && person.RouteWalkStyle == 1)
                 stride *= person.AnimatorWalkingScale;
 
             fade = Pose.LocomotionFade(distance, stride, phase, markerOne.NormalizedTime, markerTwo.NormalizedTime,
@@ -924,20 +946,21 @@ public sealed partial class SimulationWorld
         person.NativeRoute is { MotionAnimationIndex: 19 or 20 } &&
         person.AnimationPlayback is { RouteDriven: true } && !person.AnimatorPoolTile &&
         person.CarryAnimationPlayback is null && person.NativeRouteParents.Count == 0 &&
-        person[ObjectData.WalkStyle] == 0 && person[PersonData.Sitting] == 0 &&
+        person.RouteWalkStyle == 0 && person[PersonData.Sitting] == 0 &&
         person[PersonData.WalkingUpStairs] == 0 && person[PersonData.IsSwimming] == 0;
 
     private static void UpdateAnimatorWalkingScale(XPerson person)
     {
         var scaleSelector = 1f;
-        if (person[ObjectData.WalkStyle] == 1)
+        if (person.RouteWalkStyle == 1)
         {
             if (person.AnimatorControlState == 0)
                 scaleSelector = 8f;
             else if (person.AnimatorControlState is >= 4 and <= 9)
                 scaleSelector = person.AnimatorBodyStringMode <= 1 ? 8f : 0f;
         }
-        var pace = person.Manner is { } manner && RegularWalk(person) ? manner.Pace : 1f;
+        var pace = person.Manner is { } manner && RegularWalk(person) ? manner.Pace : person.WalkingPace;
+        if (person.ToddlerCarry?.Actor == person) pace *= .77f;
         var target = (1.2f + scaleSelector * (scaleSelector < 0.5f ? 0.2f : 0.4f)) * pace;
         const float step = 0.2f;
         var current = person.AnimatorWalkingScale;
@@ -1025,11 +1048,19 @@ public sealed partial class SimulationWorld
         return true;
     }
 
+    internal void CancelDirectPositionRoute(XPerson person, ObjectPosition destination)
+    {
+        if (person.NativeRoute?.Destination == destination && _directPositionRoutes.TryGetValue(person.Id, out var route) &&
+            RouteExecutor.CancelDirectPosition(this, person, route.Frame))
+            _directPositionRoutes.Remove(person.Id);
+    }
+
     private void ContinueDirectPositionRoutes()
     {
         foreach (var (personId, route) in _directPositionRoutes.ToArray())
         {
             if (Objects.GetValueOrDefault(personId) is XPerson { NativeOutfitTransitionActive: true }) continue;
+            if (ObjectById(personId) is XPerson crossing && crossing.NativeRouteParents.Any(parent => ReferenceEquals(parent.OwnerFrame, route.Frame))) continue;
             if (ObjectById(personId) is not XPerson person || !ReferenceEquals(person.NativeRoute?.OwnerFrame, route.Frame))
             {
                 _directPositionRoutes.Remove(personId);
@@ -1044,6 +1075,7 @@ public sealed partial class SimulationWorld
     public bool EnqueueInteractionAction(XPerson person, XObject owner, Interaction interaction, byte interactionId,
         int priority, XObject? secondary, bool secondarySpecified, int recordFlags)
     {
+        if (person.Youth == YouthStage.Toddler && owner.TypeRecord?.Key == 0x7c4) priority = Math.Max(1, priority);
         var action = new ActionQueueSlot
         {
             Threshold = priority,

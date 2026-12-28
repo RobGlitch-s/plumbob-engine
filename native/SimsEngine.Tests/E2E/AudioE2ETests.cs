@@ -312,6 +312,9 @@ public sealed class AudioE2ETests
         Assert.Equal(JsonValueKind.Object, nextPlay.ValueKind);
         var nextFile = nextPlay.GetProperty("file").GetString();
         var nextVoice = nextPlay.GetProperty("voice").GetInt64();
+        Assert.Contains(server.LastEvents, e =>
+            e.TryGetProperty("command", out var c) && c.GetString() == "pause" &&
+            e.GetProperty("voice").GetInt64() == nextVoice);
         Assert.NotNull(nextFile);
         Assert.Contains(rockTracks, trk => nextFile.Contains(trk, StringComparison.OrdinalIgnoreCase));
         Assert.EndsWith(".mp3", nextFile, StringComparison.OrdinalIgnoreCase);

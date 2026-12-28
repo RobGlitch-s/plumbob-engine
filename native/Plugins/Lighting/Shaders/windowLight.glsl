@@ -71,6 +71,17 @@ float windowVisibility(vec3 here, vec3 glass) {
 }
 
 bool pavedGround(vec2 here) {
+    vec2 lot = lotSource(here);
+    if (any(lessThan(lot, vec2(1.0))) || any(greaterThanEqual(lot, ambient.drift.zw - 1.0))) {
+        float margin = ambient.drift.y;
+        if (margin <= 0.0) return false;
+        ivec2 at = ivec2(floor(lot + margin));
+        if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, textureSize(seasonalSurface, 0)))) return false;
+        int bits = int(texelFetch(seasonalSurface, at, 0).r * 255.0 + 0.5);
+        bool paved = (bits & (0x10 | 0x40)) != 0;
+        bool waterOrSidewalk = (bits & (0x20 | 0x80)) != 0;
+        return paved && !waterOrSidewalk;
+    }
     vec2 at = here + ambient.frame.w;
     int floorBits = maskCatAt(ivec2(floor(at)), 2, 0);
     return (floorBits & 0xB0) == 0x10 && inCellPart(floorBits & 7, fract(at));

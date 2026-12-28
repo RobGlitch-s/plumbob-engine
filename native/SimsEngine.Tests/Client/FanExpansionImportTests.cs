@@ -7,6 +7,32 @@ namespace SimsEngine.Tests.Client;
 
 public sealed class FanExpansionImportTests
 {
+    [Fact]
+    public void FirstInstallCopiesSharedLocalChoicesOnlyOnce()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = FanSeasonsSettings.Load(root.FullName, "fan.expansionpack8");
+            var local = new Dictionary<string, string>
+            {
+                ["ownCalendar"] = "off", ["daysPerSeason"] = "3", ["weather"] = "off",
+                ["autumnLeaves"] = "off", ["seasons"] = "on", ["holidays"] = "off"
+            };
+            Assert.True(settings.ImportLocalOptions(local));
+            Assert.True(settings.LegacyHolidays);
+            Assert.Equal("3", settings.Values["seasonLength"]);
+            Assert.Equal("off", settings.Values["weather"]);
+            Assert.Equal("off", settings.Values["autumnLeaves"]);
+            local["daysPerSeason"] = "14";
+            Assert.False(settings.ImportLocalOptions(local));
+            var reloaded = FanSeasonsSettings.Load(root.FullName, "fan.expansionpack8");
+            Assert.False(reloaded.ImportLocalOptions(local));
+            Assert.Equal("3", reloaded.Values["seasonLength"]);
+        }
+        finally { root.Delete(true); }
+    }
+
     private static void Add(ZipArchive zip, string path, string text)
     {
         using var writer = new StreamWriter(zip.CreateEntry(path).Open(), Encoding.ASCII);
@@ -133,20 +159,32 @@ public sealed class FanExpansionImportTests
             var pack = new ContentPack(Path.Combine(data, "Packs", "fan.expansionpack8"));
 
             var page = Assert.Single(FanSeasonsSettings.OptionsPages(pack)!);
-            Assert.Equal(["seasons", "weather", "holidays", "seasonLength"], page.Items.Select(static item => item.Key));
+            Assert.Equal(["seasons", "weather", "autumnLeaves", "seasonLength", "weatherVolume"], page.Items.Select(static item => item.Key));
 
             var settings = FanSeasonsSettings.Load(data, pack.Manifest.Id);
-            Assert.Equal(true, settings.Request["weather"]);
+            Assert.True(settings.LegacyHolidays);
+            Assert.Equal(false, settings.Request(false)["holidays"]);
+            Assert.Equal(true, settings.Request(true)["holidays"]);
+            Assert.Equal(true, settings.Request(false)["weather"]);
+            Assert.Equal(10, settings.Request(false)["weatherVolume"]);
+            Assert.True(settings.Apply("volume-0"));
+            Assert.False(settings.Apply("volume-11"));
+            Assert.True(settings.Apply("toggle-leaves"));
             Assert.True(settings.Apply("toggle-weather"));
             Assert.True(settings.Apply("length-21"));
             Assert.False(settings.Apply("length-20"));
             Assert.False(settings.Apply("length-21"));
 
             var reloaded = FanSeasonsSettings.Load(data, pack.Manifest.Id);
-            Assert.Equal(false, reloaded.Request["weather"]);
-            Assert.Equal(21, reloaded.Request["seasonLength"]);
+            Assert.Equal(false, reloaded.Request(false)["weather"]);
+            Assert.Equal(21, reloaded.Request(false)["seasonLength"]);
             Assert.Equal("off", reloaded.Values["weather"]);
             Assert.Equal("on", reloaded.Values["seasons"]);
+            Assert.Equal("off", reloaded.Values["weatherSounds"]);
+            Assert.Equal(false, reloaded.Request(false)["autumnLeaves"]);
+            Assert.Equal(0, reloaded.Request(false)["weatherVolume"]);
+            Assert.True(reloaded.Apply("length-3"));
+            Assert.Equal(3, FanSeasonsSettings.Load(data, pack.Manifest.Id).Request(false)["seasonLength"]);
         }
         finally
         {

@@ -259,7 +259,8 @@ public sealed partial class LotRenderer
     private unsafe void RestoreFloorDepth(nint command, GPUTexture depth, SimsSDL.Core.SceneViewport viewport, Vector2 canvas)
     {
         EventProfiler.RecordPass("host:restoreFloorDepth", 0);
-        if (_floorDepth is not { } floor || floor.Slice.Buffer.Handle == 0)
+        var lawn = TerrainDetail > 0 && EffectiveVisualZoom == LotZoom.Near ? _terrainBuffer : null;
+        if (_floorDepth is null && lawn is null)
             return;
         if (_drawnDepth is null || _drawnDepth.Width != depth.Width || _drawnDepth.Height != depth.Height)
         {
@@ -282,12 +283,25 @@ public sealed partial class LotRenderer
             throw new SDLError("SDL_BeginGPURenderPass");
         try
         {
-            SDL_BindGPUGraphicsPipeline(pass, GPU.Pipeline(GPUContext.Program.FloorDepth, GPUContext.DepthMode.Mesh));
             var binding = new SDL_GPUTextureSamplerBinding { texture = _drawnDepth.Handle, sampler = GPU.PixelSampler };
+            var rect = new Vector4(viewport.Origin.X, viewport.Origin.Y, viewport.Scale, viewport.Scale);
+            if (lawn is not null)
+            {
+                SDL_BindGPUGraphicsPipeline(pass, GPU.Pipeline(GPUContext.Program.GrassDepthReset, GPUContext.DepthMode.DepthReset));
+                SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+                nint terrain = lawn.Handle;
+                SDL_BindGPUVertexStorageBuffers(pass, 0, &terrain, 1);
+                var ground = new Quad(rect, canvas);
+                SDL_PushGPUVertexUniformData(command, 0, (nint)(&ground), (uint)sizeof(Quad));
+                SDL_DrawGPUPrimitives(pass, (uint)lawn.Count, 1, 0, 0);
+            }
+            if (_floorDepth is not { } floor || floor.Slice.Buffer.Handle == 0)
+                return;
+            SDL_BindGPUGraphicsPipeline(pass, GPU.Pipeline(GPUContext.Program.FloorDepth, GPUContext.DepthMode.Mesh));
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
             nint buffer = floor.Slice.Buffer.Handle;
             SDL_BindGPUVertexStorageBuffers(pass, 0, &buffer, 1);
-            var transform = new Quad(new Vector4(viewport.Origin.X, viewport.Origin.Y, viewport.Scale, viewport.Scale), canvas)
+            var transform = new Quad(rect, canvas)
             {
                 Tint = new Vector4(SimsSimulation.SceneDepth.FloorBias, 0f, 0f, 0f),
                 DepthInterval = new Vector4(BitConverter.UInt32BitsToSingle(floor.Slice.FirstVertex), 0f, 0f, 0f),

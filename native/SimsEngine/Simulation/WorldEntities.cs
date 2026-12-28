@@ -171,6 +171,11 @@ public sealed class ObjectFootprintSlot
 
 public class XObject(short id, short[] definition, int attributes = 0)
 {
+    internal ToddlerSeat? NurserySeat { get; set; }
+    public ToddlerPlay? NurseryPlay { get; internal set; }
+    public ToddlerCrib? Crib { get; internal set; }
+    public bool NurseryOccupied(SimulationWorld world) => NurserySeat?.InUse(world) == true || NurseryPlay?.InUse(world) == true ||
+        Crib is { } bed && world.ObjectById(bed.Child.Id) == bed.Child && bed.Child.Crib == bed;
     public const int DataCount = 0x48;
     public const int DefinitionCount = 0x6c;
 
@@ -289,6 +294,7 @@ public class XObject(short id, short[] definition, int attributes = 0)
     public bool AssociatedPlacementExtensionFlag180 { get; internal set; }
     public XObject? MultiTileMoveAssociatedObject { get; set; }
     public float MultiTileMoveValue1C0 { get; internal set; }
+    public UInt128 Recolour { get; set; }
     public short MultiTileMasterId { get; set; }
     public short InteractionScopeKey5CA { get; set; }
     public short MultiTileNextId { get; set; }
@@ -381,6 +387,7 @@ public sealed class TypeRecord(int key)
     public short SubIndex { get; init; }
     public short ObjectVersion { get; init; }
     public short? AnimatorBodyStringMode { get; init; }
+    internal bool HasAdultSkeleton { get; init; }
     public IReadOnlyList<ushort>? FunctionTable { get; init; }
     public IReadOnlyList<ushort>? FunctionCheckTable { get; init; }
     public int? AlternativeTypeKey { get; init; }
@@ -566,6 +573,12 @@ public sealed class AvatarAnimationPlayback(AvatarAnimationClip clip, bool backw
         PracticeWeight = practiceWeightFadeStart + amount * (practiceWeightFadeTarget - practiceWeightFadeStart);
     }
     public void SetFrame(float frame) => Frame = frame;
+
+    internal void StartAt(float milliseconds)
+    {
+        Frame = milliseconds / Clip.DurationMilliseconds * Clip.FrameCount;
+        nextSoundEventIndex = Clip.SoundEvents?.TakeWhile(item => item.TimeMilliseconds < milliseconds).Count() ?? 0;
+    }
 
     public void AdvanceRouteFrame(float targetFrame, bool queueSoundEvents)
     {
@@ -922,6 +935,41 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public List<short> PendingAnimationEvents { get; } = [];
     public float AnimatorWalkingScale { get; set; } = 1f;
     public SimManner? Manner { get; set; }
+    public float WalkingPace { get; set; } = 1f;
+    public YouthStage? PendingYouth { get; set; }
+    public YouthStage Youth { get; set; }
+    internal short RouteWalkStyle => ToddlerCarry?.Actor == this || Youth == YouthStage.Toddler ? (short)0 : this[ObjectData.WalkStyle];
+    public int? CribReleaseTime { get; internal set; }
+    public ToddlerCarry? ToddlerCarry { get; set; }
+    public Func<string, AvatarAnimationClip?>? ToddlerClips { get; set; }
+    public bool LooksUp { get; set; }
+    public HashSet<ToddlerAction> ToddlerLessons { get; } = [];
+    public bool KnowsRhyme { get; set; }
+    public int PottyLessons { get; set; }
+    public int WagonLessons { get; set; }
+    public ToddlerHug? Huggle { get; set; }
+    public ToddlerPlay? Play { get; set; }
+    internal int? DoorDepth
+    {
+        get
+        {
+            if (Crossing(NativeRoute)) return NativeRoute!.PortalCallerDepth;
+            foreach (var parent in NativeRouteParents)
+                if (Crossing(parent)) return parent.PortalCallerDepth;
+            return null;
+
+            static bool Crossing(RouteState? route) => route is { DirectPositionRequest: true, PendingPortalId: not 0 };
+        }
+    }
+
+    public ToddlerFacing? ToddlerFacing => ToddlerCarry?.Facing ?? Huggle?.Facing ?? Play?.FacingOf(this);
+    public ToddlerStory? Story { get; set; }
+    public ToddlerPotty? Potty { get; set; }
+    public int PottyFrame => Potty?.Frame ?? 0;
+    public ToddlerCrawl? Crawl { get; set; }
+    internal bool Crawls => Youth == YouthStage.Toddler && Crawl is { Learned: false };
+    public const float ToddlerStride = .79f * .77f;
+    public float StrideScale => Youth == YouthStage.Toddler && !Crawls ? ToddlerStride : 1f;
     public float AnimatorWalkingLean { get; set; }
     public bool? AnimatorHeadSeekRegistrationsAvailable { get; set; }
     public float AnimatorHeadAdjustment { get; set; }
@@ -948,6 +996,18 @@ public sealed class XPerson(short id, short[] definition, int attributes = 0) : 
     public bool AnimatorPracticeScaleEnabled { get; set; }
     public int AnimatorCurrentSkill { get; set; } = -1;
     public int AnimatorMilliseconds { get; set; }
+    private short motionSeat;
+    private int motionHeartbeat;
+
+    public void HoldSeatForMotion(short seat)
+    {
+        motionSeat = seat;
+        motionHeartbeat = AnimatorMilliseconds;
+    }
+
+    internal bool FinishingSeatMotion => motionSeat != 0 && this[ObjectData.ContainerId] == motionSeat &&
+        this[SimsEngine.Simulation.PersonData.Sitting] != 0 && unchecked((uint)(AnimatorMilliseconds - motionHeartbeat)) < 1000;
+
     public int AnimatorLocomotionFadeGate { get; set; }
     public int AnimatorPoolTransitionState { get; set; }
     public int AnimatorRouteTransitionState { get; set; }

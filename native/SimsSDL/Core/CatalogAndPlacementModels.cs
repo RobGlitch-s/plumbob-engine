@@ -353,6 +353,7 @@ public sealed class BuySelection
 
         public bool IsPlaced { get; }
         public bool IsCatalog => !IsPlaced;
+        internal int Finish { get; init; }
         public uint CatalogGuid { get; }
         public EditableLotObject? PlacedObject { get; }
 
@@ -369,6 +370,13 @@ public sealed class BuySelection
             return;
         Target = SelectionTarget.Catalog(guid);
         Direction = 1;
+    }
+
+    internal void ChooseFinish(int choice)
+    {
+        if (Target is { IsCatalog: true } target && choice >= 0 &&
+            choice <= (SimsSimulation.StockFinishes.Find(target.CatalogGuid)?.Count ?? 0))
+            Target = target with { Finish = choice };
     }
 
     public void ChooseObject(EditableLotObject lotObject)
@@ -520,6 +528,9 @@ public sealed record PlacementPreview
 
     [JsonPropertyName("ghost")]
     public GhostData? Ghost { get; init; }
+
+    [JsonPropertyName("wallPreview")]
+    public GhostData? WallPreview { get; init; }
 
     [JsonPropertyName("schemaVersion")]
     public required int SchemaVersion { get; init; }
@@ -1328,7 +1339,7 @@ public sealed record PanelDescription
                 case Kind.Icon:
                     if (!IsIdentifier(element.Action) || string.IsNullOrWhiteSpace(element.Text))
                         throw new ContentError($"{name} needs an action and icon label");
-                    if (element.Resource is "plumbob:eyedropper" or "plumbob:foundation" || SimsNative.Plugins.PluginSelectorFrame.IsAgeRow(element.Shape)) break;
+                    if (element.Resource is "plumbob:eyedropper" or "plumbob:recolour" or "plumbob:foundation" || SimsNative.Plugins.PluginSelectorFrame.IsAgeRow(element.Shape)) break;
                     goto case Kind.Image;
                 case Kind.Image:
                     if (element.Kind == Kind.Image && element.Resource == "plumbob:toolbar") break;

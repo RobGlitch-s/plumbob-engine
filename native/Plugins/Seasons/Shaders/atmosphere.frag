@@ -10,6 +10,7 @@ layout(set = 2, binding = 3) uniform sampler2D overheadMap;
 layout(set = 2, binding = 4) uniform sampler2D trailMap;
 layout(set = 2, binding = 5) uniform sampler2D outFloraMap;
 layout(set = 2, binding = 6) uniform sampler2D indoorMap;
+layout(set = 2, binding = 7) uniform sampler2D surMask;
 layout(location = 0) out vec4 color;
 #include "lotSurface.glsl"
 #include "architecture.glsl"
@@ -461,10 +462,19 @@ vec2 cameraFromLot(vec2 lot) {
          : orientation == 3 ? vec2(lot.y, size.x - lot.x) : lot;
 }
 
-float pooledWater(vec3 surf, float water) {
-    ivec2 tile = ivec2(floor(surf.xy + ambient.frame.w));
-    if ((maskCatAt(tile, 2, 0) & 0xB0) != 0x10) return 0.0;
-    return ambient.params.y > 0.5 ? water : smoothstep(0.12, 0.85, ambient.weather.y);
+bool pavedGround(vec2 camera, vec2 lot) {
+    if (any(lessThan(lot, vec2(1.0))) || any(greaterThanEqual(lot, ambient.drift.zw - 1.0))) {
+        float margin = ambient.seasonExtra2.w;
+        if (margin <= 0.0) return false;
+        ivec2 at = ivec2(floor(lot + margin));
+        if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, textureSize(surMask, 0)))) return false;
+        int bits = int(texelFetch(surMask, at, 0).r * 255.0 + 0.5);
+        bool paved = (bits & (0x10 | 0x40)) != 0;
+        bool waterOrSidewalk = (bits & (0x20 | 0x80)) != 0;
+        return paved && !waterOrSidewalk;
+    }
+    ivec2 tile = ivec2(floor(camera + ambient.frame.w));
+    return (maskCatAt(tile, 2, 0) & 0xB0) == 0x10;
 }
 
 vec4 rainImpacts(vec2 pixel, float scale, float time, float rain, float water, vec4 surfPos, vec3 localLight, float flash) {
@@ -473,8 +483,10 @@ vec4 rainImpacts(vec2 pixel, float scale, float time, float rain, float water, v
     bool ground = surfPos.w > 0.25;
     vec3 surf = lotPoint(surfPos.xy, surfPos.z, ground, ambient.frame.xy);
     if (!ground && surf.z - terrainBaseAt(surf.xy, surf.z) <= STORY_HEIGHT + 0.05) return vec4(0.0);
-    float pool = ground ? pooledWater(surf, water) : 0.0;
     vec2 lot = lotSource(surf.xy);
+    float pool = 0.0;
+    if (ground && pavedGround(surf.xy, lot))
+        pool = ambient.params.y > 0.5 ? water : smoothstep(0.12, 0.85, ambient.weather.y);
     float splash = 0.0;
     float ripple = 0.0;
     float trough = 0.0;

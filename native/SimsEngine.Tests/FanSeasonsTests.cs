@@ -108,6 +108,49 @@ public sealed class FanSeasonsTests
     }
 
     [Fact]
+    public void ShortSeasonsTurnEveryThreeDaysAndKeepASevenDayWeek()
+    {
+        Assert.Equal(3, FanSeasonsOptions.SnapSeasonLength(3));
+        Assert.Equal(7, FanSeasonsOptions.SnapSeasonLength(4));
+        Assert.Equal(42, FanSeasonsOptions.SnapSeasonLength(int.MaxValue));
+        var world = World();
+        var seasons = Seasons(new FanSeasonsOptions(SeasonLength: 3));
+        for (short day = 1; day <= 21; day++)
+        {
+            world[SimulationGlobal.DaysRunning] = day;
+            seasons.Update(world);
+            var calendar = FanSeasonsCalendar.Read(world, seasons.Options);
+            Assert.Equal(3, world.Globals[50]);
+            Assert.Equal((FanSeason)((day - 1) / 3 % 4), seasons.Season(world));
+            Assert.Equal(seasons.Season(world), calendar.Season);
+            Assert.Equal((day - 1) % 3 + 1, calendar.DayInSeason);
+            Assert.Equal(day % 7 is 6 or 0, FanSeasonsCalendar.IsWeekend(day, 3));
+        }
+    }
+
+    [Fact]
+    public void DisablingWeatherAndLeafArtPreservesControllerState()
+    {
+        var world = World();
+        var seasons = Seasons(new FanSeasonsOptions(Weather: false, AutumnLeaves: false));
+        world.Globals[43] = 721;
+        world.Globals[38] = (short)FanSeason.Autumn;
+        world.Globals[39] = (short)FanWeather.Storm;
+        world.Globals[40] = 80;
+        world.Globals[42] = 50;
+        seasons.Update(world);
+        Assert.Equal(FanWeather.Clear, seasons.State(world).Weather);
+        Assert.False(seasons.Rainwear);
+        Assert.Equal(0f, seasons.State(world).LeafCover);
+        Assert.Equal(50, world.Globals[42]);
+        seasons.Options = FanSeasonsOptions.Default;
+        seasons.Update(world);
+        Assert.Equal(FanWeather.Storm, seasons.State(world).Weather);
+        Assert.True(seasons.Rainwear);
+        Assert.Equal(0.5f, seasons.State(world).LeafCover);
+    }
+
+    [Fact]
     public void WithoutAControllerTheClockFollowsTheDaysRunning()
     {
         var world = World(day: 15);

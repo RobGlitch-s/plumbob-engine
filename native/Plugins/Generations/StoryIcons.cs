@@ -51,6 +51,18 @@ internal static partial class StoryIcons
     private static Shape Oval(double x, double y, double rx, double ry, bool ink = true) =>
         new(ink, (u, v) => (u - x) * (u - x) / (rx * rx) + (v - y) * (v - y) / (ry * ry) <= 1);
 
+    private static Shape Line(double width, params double[] points) => new(true, (x, y) =>
+    {
+        for (var i = 0; i + 3 < points.Length; i += 2)
+        {
+            double dx = points[i + 2] - points[i], dy = points[i + 3] - points[i + 1];
+            var t = Math.Clamp(((x - points[i]) * dx + (y - points[i + 1]) * dy) / (dx * dx + dy * dy), 0, 1);
+            double u = x - points[i] - t * dx, v = y - points[i + 1] - t * dy;
+            if (u * u + v * v <= width * width / 4) return true;
+        }
+        return false;
+    });
+
     private static Shape Cut(params double[] points) => Polygon(points) with { Ink = false };
 
     private static Shape Polygon(params double[] points) => new(true, (x, y) =>

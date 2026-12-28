@@ -41,7 +41,8 @@ internal sealed record SeasonsWireState(
     bool DisplacedSurface = false,
     float TrailRecovery = 0f,
     SeasonTrailMark[]? Prints = null,
-    bool ExternalSounds = false);
+    bool ExternalSounds = false,
+    float WeatherGain = 1f);
 
 public sealed partial class SeasonsPlugin : ISimsPlugin
 {
@@ -164,7 +165,7 @@ public sealed partial class SeasonsPlugin : ISimsPlugin
 
     private int DaysPerSeason => context.NeighborhoodValues.TryGetValue("daysPerSeason", out var value)
         && int.TryParse(value, out var days) && days is >= 1 and <= 90 ? days : configuration.DaysPerSeason;
-    private int Season(int day) => (day / DaysPerSeason + 1) % 4;
+    private int Season(int day) => SeasonsEnabled ? (day / DaysPerSeason + 1) % 4 : 1;
     private int Into(int day) => day % DaysPerSeason;
     private static bool Seasonal(int house) => house > 0 && !(house is >= 21 and <= 30 or >= 40 and <= 48 or >= 81 and <= 99);
     private static bool IsSimlessBuildMode(IPluginSimulation sim)
@@ -382,7 +383,7 @@ public sealed partial class SeasonsPlugin : ISimsPlugin
             lastPublishedPrintSequence = activePrints[^1].Sequence;
 
         bool hudActive = seasonal && activeLot;
-        string cycleTip = hudActive
+        string cycleTip = !SeasonsEnabled ? "Summer" : hudActive
             ? $"{SeasonNames[season]} — day {into + 1} of {DaysPerSeason}{(Holiday(dayIndex) is { } holiday ? " · " + holiday : "")}"
             : string.Empty;
         float audioGain = 1f - 0.30f * muffle;
@@ -516,7 +517,7 @@ public sealed partial class SeasonsPlugin : ISimsPlugin
         var snow = QuantizeSnow(rawSnow);
         if (snow > 0 && (weatherOverride is not null || season != 3 || into > 0 || hour >= WeatherAt(day).Start)) return (2, snow, 0);
         var progress = into + hour / 24;
-        if (season == 2)
+        if (season == 2 && OptionEnabled("autumnLeaves"))
         {
             var autumnStage = MathF.Round(Math.Clamp(0.28f + progress / 2.4f, 0f, 1f) * 9f) / 9f;
             return (1, autumnStage, wetness);

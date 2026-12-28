@@ -192,6 +192,34 @@ public sealed class LookTowardsPrimitiveTests
         Assert.Equal(4, person[PersonData.HeadSeekState]);
     }
 
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(0, true, true)]
+    [InlineData(2, true, false)]
+    [InlineData(4, true, false)]
+    public void OnlyHumanPortalApproachesAnticipateCorners(short gender, bool portal, bool anticipate)
+    {
+        var (context, person, _) = World();
+        AddWalkClips(context.World);
+        person[PersonData.Gender] = gender;
+        var anchor = context.World.ObjectById(2)!;
+        if (portal) anchor.RuntimeClass = SimsEngine.Formats.ObjectClass.Portal;
+        var route = new RouteState(anchor.Id, new ObjectPosition(180, 240, 1), new RoutingSlotRequest(),
+            MotionTargetX: 180, MotionTargetY: 180, MotionAnimationIndex: 20)
+        {
+            MotionTargetPathIndex = 1,
+            MotionPath = [new(10, 11, 170, 180, 170, 180, false),
+                new(11, 11, 180, 180, 180, 180, false), new(11, 15, 180, 240, 180, 240, true)],
+        };
+
+        var before = RouteExecutor.ResolveRouteLookahead(context.World, person, route, 179, 180);
+        Assert.Equal(anticipate, before.AdvancedCursor);
+        Assert.Equal(anticipate ? 2 : 1, before.Route.MotionTargetPathIndex);
+        var atCorner = RouteExecutor.ResolveRouteLookahead(context.World, person, route, 180, 180);
+        Assert.True(atCorner.AdvancedCursor);
+        Assert.Equal(2, atCorner.Route.MotionTargetPathIndex);
+    }
+
     [Fact]
     public void IntermediateRoutePointDoesNotScheduleTheTerminalMarkerFade()
     {
@@ -270,6 +298,28 @@ public sealed class LookTowardsPrimitiveTests
         Assert.Equal(0, person.AnimatorPoolTransitionState);
         Assert.Equal(220f, person.AnimatorRootX);
         Assert.Equal(180f, person.AnimatorRootY);
+    }
+
+    [Theory]
+    [InlineData(false, 0.5f, false)]
+    [InlineData(true, 2f, false)]
+    [InlineData(true, 1.5f, true)]
+    public void WalkingFadeOnlyEndsEarlyWithinTwoUnitsOfTheDestination(bool final, float distance, bool arrived)
+    {
+        var (context, person, _) = World();
+        var clip = new AvatarAnimationClip("walk", 10, [], DurationMilliseconds: 1000f);
+        person.AnimationPlayback = new AvatarAnimationPlayback(clip, false, true) { RouteDriven = true };
+        person.AnimatorRootX = 220f - distance;
+        person.AnimatorRootY = 180f;
+        person.AnimatorLocomotionFadeGate = 1;
+        person.NativeRoute = new RouteState(person.Id, new ObjectPosition(220, 180, 1), new RoutingSlotRequest(),
+            MotionTargetX: 220, MotionTargetY: 180, MotionTargetIsDestination: final,
+            MotionAnimationIndex: 20, LocomotionFadeEndMils: person.AnimatorMilliseconds + 420);
+
+        context.World.TickAvatarAnimations(person);
+
+        Assert.Equal(arrived, person.AnimationPlayback is null);
+        Assert.Equal(arrived ? 0 : 1, person.AnimatorLocomotionFadeGate);
     }
 
     [Fact]

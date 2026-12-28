@@ -34,7 +34,7 @@ public sealed record FanSeasonsCalendar(
     }
     private const int Week = 7;
 
-    public static FanSeasonsCalendar Read(SimulationWorld world, FanSeasonsOptions options)
+    public static FanSeasonsCalendar Read(SimulationWorld world, FanSeasonsOptions options, int dayOffset = 0)
     {
         var controller = world.WalkOrder
             .Where(static item => item.TypeRecord?.Key == unchecked((int)FanSeasons.ControllerGuid) && item.Attributes.Length >= 44)
@@ -64,7 +64,7 @@ public sealed record FanSeasonsCalendar(
         if (!options.Seasons) forced = (int)FanSeason.Summer;
         if (!options.Holidays) forceDay = 0;
         length = Math.Max(1, length);
-        day = Math.Max(1, day);
+        day = Math.Max(1, day + dayOffset);
 
         var dayInSeason = (day - 1) % length + 1;
         var season = SeasonOf(day, length, forced);
@@ -72,7 +72,7 @@ public sealed record FanSeasonsCalendar(
         var holiday = hasController && options.Holidays && IsHoliday(day, length, forceDay, forceSpan);
         var toHoliday = -1;
         if (hasController && options.Holidays)
-            for (int i = 0; dayInSeason + i <= length; i++)
+            for (int i = 0; i < Week; i++)
                 if (IsHoliday(day + i, length, forceDay, forceSpan)) { toHoliday = i; break; }
 
         int toHalloween = -1, toWinterLights = -1;
@@ -81,7 +81,7 @@ public sealed record FanSeasonsCalendar(
             for (int i = 0; i <= length - dayInSeason; i++)
                 if (IsHalloween(day + i, length, forced, halloweenDay)) { toHalloween = i; break; }
             if (season == (int)FanSeason.Winter && options.Holidays)
-                toWinterLights = toHoliday;
+                toWinterLights = dayInSeason + toHoliday <= length ? toHoliday : -1;
             else if (season == (int)FanSeason.Winter)
                 for (int i = 0; dayInSeason + i <= length; i++)
                     if (IsWeekend(day + i, length)) { toWinterLights = i; break; }
@@ -104,7 +104,8 @@ public sealed record FanSeasonsCalendar(
             toHoliday > 0 && !IsWeekend(day + toHoliday, length), toHalloween, toWinterLights, (FanSeason)next, toNext);
     }
 
-    private static bool IsWeekend(int day, int length) => ((day - 1) % length % Week + 1) is 6 or 7;
+    internal static bool IsWeekend(int day, int length) =>
+        (length == 3 ? day - 1 : (day - 1) % length) % Week is 5 or 6;
 
     private static bool IsHoliday(int day, int length, int forceDay, int forceSpan) =>
         IsWeekend(day, length) || (forceDay > 0 && day >= forceDay && day < forceDay + Math.Max(1, forceSpan));

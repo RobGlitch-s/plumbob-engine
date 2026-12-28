@@ -114,12 +114,14 @@ internal sealed partial class LiveController
     {
         if (_fanSeasons is not { } fanSeasons || packId != fanSeasons.PackId || panelId != FanSeasonsSettings.PanelId)
             return false;
-        if (fanSeasons.Apply(action))
-        {
-            Ui.OptionsPanel.UpdatePluginPageValues(fanSeasons.PackId, FanSeasonsSettings.PanelId, fanSeasons.Values);
-            _ = Send("fanSeasonsOptions", fanSeasons.Request);
-        }
+        if (fanSeasons.Apply(action)) ApplyFanSeasonsOptions(fanSeasons);
         return true;
+    }
+
+    private void ApplyFanSeasonsOptions(FanSeasonsSettings fanSeasons)
+    {
+        Ui.OptionsPanel.UpdatePluginPageValues(fanSeasons.PackId, FanSeasonsSettings.PanelId, fanSeasons.Values);
+        _ = Send("fanSeasonsOptions", fanSeasons.Request(Ui.OptionsPanel.PlayOptions.WeekendHolidays == true));
     }
 
     public void ScriptPluginAction(string packId, string panelId, string action)
@@ -337,7 +339,7 @@ internal sealed partial class LiveController
         get
         {
             int budget = Ui.Gameplay.State?.Budget ?? 0;
-            if (Ui.BuyMode && Ui.Buy.Page is { } buyPage)
+            if (Ui.BuyMode && !Ui.Recolour.Active && Ui.Buy.Page is { } buyPage)
             {
                 int pluginCount = Ui.Buy.PluginViews.Count;
                 int buyCapacity = OriginalBuyLayout.Capacity(LogicalCanvas, pluginCount);
@@ -549,6 +551,10 @@ internal sealed partial class LiveController
             {
                 rawPanel = Ui.Camera.Controls(LogicalCanvas);
             }
+            else if (Ui.BuyMode && Ui.Recolour.Active)
+            {
+                rawPanel = [];
+            }
             else if ((Ui.BuyMode || Ui.BuildMode) && Ui.CatalogSearch.ShowingResults && !Ui.ShowsDisposePanel)
             {
                 rawPanel = Ui.CatalogSearch.Controls(CatalogSearchOverlay.Grid(LogicalCanvas)).ToList();
@@ -598,8 +604,12 @@ internal sealed partial class LiveController
 
             if (panel is not null && CanSample)
             {
-                panel = [.. panel, ("Eyedropper", CatalogSearchOverlay.Dropper(LogicalCanvas)),
+                panel = [.. panel,
+                    ("Undo construction", CatalogSearchOverlay.HistoryRect(LogicalCanvas, ConstructionHistoryAction.Undo)),
+                    ("Redo construction", CatalogSearchOverlay.HistoryRect(LogicalCanvas, ConstructionHistoryAction.Redo)),
+                    ("Eyedropper", CatalogSearchOverlay.Dropper(LogicalCanvas)),
                     ("Search catalog", CatalogSearchOverlay.Field(LogicalCanvas))];
+                if (Ui.BuyMode) panel = [.. panel, .. Ui.Recolour.Controls(LogicalCanvas), .. Ui.CatalogPopup.FinishControls(LogicalCanvas)];
                 if (Ui.CatalogSearch.Focused || Ui.CatalogSearch.ShowingResults)
                     panel = [.. panel, ("Clear catalog search", CatalogSearchOverlay.Clear(LogicalCanvas))];
             }
@@ -944,7 +954,7 @@ internal sealed partial class LiveController
                 return;
             }
 
-            if (PressCatalogSearch(point) || PressEyedropper(point)) return;
+            if (PressCatalogFinish(point) || PressRecolour(point) || PressCatalogSearch(point) || PressEyedropper(point)) return;
 
             if (deleting && (!Ui.ObjectEditing || Ui.Buy.Selection.Target is null) && DeleteBuildObject(point))
             {
@@ -1050,6 +1060,11 @@ internal sealed partial class LiveController
             form.Slide(Local(point), LogicalCanvas, false);
             return;
         }
+        if (_paintTarget is not null || Ui.Recolour.Pressed is not null || Ui.CatalogSearch.PressedHistory is not null)
+        {
+            Ui.CatalogSearch.Pointer = Local(point);
+            return;
+        }
         if (Ui.CatalogSearch.Dragging)
         {
             Ui.CatalogSearch.Drag(Local(point), LogicalCanvas, false);
@@ -1137,6 +1152,15 @@ internal sealed partial class LiveController
 
     public void Release(CGPoint point)
     {
+        if (ReleaseCatalogFinish(point) || ReleaseRecolour(point)) return;
+        if (Ui.CatalogSearch.PressedHistory is { } history)
+        {
+            CancelHistoryPress();
+            if (CanSample && !Ui.CheatConsole.Visible && CatalogSearchOverlay.HistoryAt(Local(point), LogicalCanvas) == history)
+                ApplyConstructionHistory(history);
+            Hover(point, _canvas);
+            return;
+        }
         if (_pressedFamilyPicker is { } familyPicker)
         {
             _pressedFamilyPicker = null;
@@ -1657,7 +1681,9 @@ internal sealed partial class LiveController
             if (Ui.OptionsMode && Ui.OptionsPanel.PluginOptionAt(local, LogicalCanvas) is { } pluginOption)
             {
                 PlayUISound("button_press");
-                if (TryFanSeasonsAction(pluginOption.PackId, pluginOption.PanelId, pluginOption.Action))
+                if (pluginOption.EnableLighting)
+                    SavePlayOptions(Ui.OptionsPanel.PlayOptions with { Lighting = true }, suppressSound: true);
+                if (pluginOption.Action is null || TryFanSeasonsAction(pluginOption.PackId, pluginOption.PanelId, pluginOption.Action))
                     return;
                 _ = Send("pluginAction", new Dictionary<string, object?>
                 {
@@ -1822,26 +1848,6 @@ internal sealed partial class LiveController
                             }
 
                             break;
-                        case OriginalBuildOverlay.Action.History historyAction:
-                            ConstructionHistoryAction history = historyAction.Value;
-                            bool canAct = history == ConstructionHistoryAction.Undo
-                                ? Ui.Gameplay.State?.CanUndo == true
-                                : Ui.Gameplay.State?.CanRedo == true;
-                            if (!canAct)
-                            {
-                                break;
-                            }
-
-                            PlayUISound("ui_click");
-                            ushort? selectedPattern = Ui.Build.Selected;
-                            DismissMenu();
-                            if (selectedPattern is { } keptPattern)
-                            {
-                                Ui.Build.Choose(keptPattern);
-                            }
-
-                            _ = Send(history.RawValue());
-                            break;
                     }
                 }
                 else if (_mapEdit && Renderer.Speed == 0 && Renderer.GroundTileAt(Simd(point), SimdCanvas) is { } mapTile)
@@ -1874,7 +1880,7 @@ internal sealed partial class LiveController
                 else if (Renderer.Speed == 0
                     && (Ui.Build.Kind == BuildCatalogPage.CatalogKind.Floor || Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water)
                     && Ui.Build.SelectedItem is { } floorItem
-                    && Renderer.FloorHitAt(Simd(point), SimdCanvas) is { } hit)
+                    && FloorHit(point) is { } hit)
                 {
                     string command = Ui.Build.Kind == BuildCatalogPage.CatalogKind.Water && floorItem.Id == 65535
                         ? "POOL_RECT"
@@ -1890,6 +1896,7 @@ internal sealed partial class LiveController
                         ["pattern"] = floorItem.Id,
                         ["style"] = hit.Style,
                         ["half"] = hit.Half,
+                        ["treads"] = hit.Treads,
                     });
                 }
 
@@ -1909,6 +1916,7 @@ internal sealed partial class LiveController
                 if (!Ui.CatalogSearch.ShowingResults && (!Ui.ShowsDisposePanel || local.X < 220) && Ui.Buy.ActionAt(local, LogicalCanvas) is { } buyAction)
                 {
                     CancelEyedropper();
+                    CancelRecolour();
                     switch (buyAction)
                     {
                         case OriginalBuyOverlay.Action.Category cat:
@@ -1986,9 +1994,8 @@ internal sealed partial class LiveController
                             break;
                         case OriginalBuyOverlay.Action.Select sel:
                             if (!Ui.Buy.Choose(sel.Guid, Ui.Gameplay.State?.Budget))
-                            {
                                 PlayUISound("ui_error");
-                            }
+                            else Hover(point, _canvas);
 
                             break;
                     }
@@ -2516,23 +2523,36 @@ internal sealed partial class LiveController
                 && Ui.PictureInPictureCloseRect(LogicalCanvas, Scale)?.Contains(local) == true;
             Ui.CatalogSearch.Pointer = CanSample && !suppressHover ? local : null;
             Ui.Eyedropper.Hovered = CanSample && CatalogSearchOverlay.Dropper(LogicalCanvas).Contains(local);
-            Ui.Buy.Hover(!suppressHover && Ui.BuyMode && !overDispose && !Ui.CatalogSearch.ShowingResults ? local : null);
+            Ui.Buy.Hover(!suppressHover && Ui.BuyMode && !Ui.Recolour.Active && !overDispose && !Ui.CatalogSearch.ShowingResults ? local : null);
             Ui.Build.Hover(!suppressHover && Ui.BuildMode && !overDispose && !Ui.CatalogSearch.ShowingResults ? local : null);
             if (!suppressHover && !overDispose && (Ui.BuyMode || Ui.BuildMode))
             {
-                if (Ui.Eyedropper.Hovered)
+                if (CanSample && Ui.BuyMode && Ui.Recolour.ControlAt(local, LogicalCanvas) is { } paint)
+                {
+                    Ui.Gameplay.HoveredPeopleTip = paint < 0
+                        ? ("Recolour — Shift-click to paint the whole object", RecolourOverlay.Brush(LogicalCanvas))
+                        : paint == RecolourOverlay.Colours.Length - 1
+                            ? ("Restore original colours", RecolourOverlay.Swatch(LogicalCanvas, paint))
+                            : null;
+                }
+                else if (Ui.Eyedropper.Hovered)
                 {
                     Ui.Gameplay.HoveredPeopleTip = ("Eyedropper (E) — Hold to preview, release to copy", CatalogSearchOverlay.Dropper(LogicalCanvas));
                 }
-                else if (!Ui.CatalogSearch.ShowingResults && Ui.BuildMode && Ui.Build.ToolTipAt(
-                        local,
-                        LogicalCanvas,
-                        canUndo: Ui.Gameplay.State?.CanUndo == true,
-                        canRedo: Ui.Gameplay.State?.CanRedo == true) is { } buildTip)
+                else if (CanSample && CatalogSearchOverlay.HistoryAt(local, LogicalCanvas) is { } history
+                    && history.Available(Ui.Gameplay.State))
+                {
+                    bool undo = history == ConstructionHistoryAction.Undo;
+                    string label = undo ? Strings.BuildToolTip(12, "Undo Last") : Strings.BuildToolTip(13, "Redo Last");
+                    string modifier = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+                    string shortcut = undo ? $"{modifier}+Z" : $"{modifier}+Shift+Z";
+                    Ui.Gameplay.HoveredPeopleTip = ($"{label} ({shortcut})", CatalogSearchOverlay.HistoryRect(LogicalCanvas, history));
+                }
+                else if (!Ui.CatalogSearch.ShowingResults && Ui.BuildMode && Ui.Build.ToolTipAt(local, LogicalCanvas) is { } buildTip)
                 {
                     Ui.Gameplay.HoveredPeopleTip = (buildTip.Text, buildTip.Rect);
                 }
-                else if (!Ui.CatalogSearch.ShowingResults && Ui.BuyMode && Ui.Buy.ToolTipAt(local, LogicalCanvas) is { } buyTip)
+                else if (!Ui.Recolour.Active && !Ui.CatalogSearch.ShowingResults && Ui.BuyMode && Ui.Buy.ToolTipAt(local, LogicalCanvas) is { } buyTip)
                 {
                     Ui.Gameplay.HoveredPeopleTip = (buyTip.Text, buyTip.Rect);
                 }
@@ -2570,7 +2590,7 @@ internal sealed partial class LiveController
                 Ui.Gameplay.HoverInventory(local, LogicalCanvas);
             }
 
-            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose
+            (OriginalCatalogPopup.Item Item, OriginalGameplayOverlay.Part Icon, double AnchorMidX)? popup = suppressHover || overDispose || Ui.Recolour.Active
                 ? null
                 : Ui.CatalogSearch.ShowingResults
                     ? CanSample && !Ui.CheatConsole.Visible
@@ -2583,7 +2603,7 @@ internal sealed partial class LiveController
                             : Ui.BuildMode
                                 ? Ui.Build.PopupAt(local, LogicalCanvas)
                                 : null;
-            ShowCatalogPopup(popup);
+            if (!TrackCatalogFinishes(local, popup?.Item.BuyGuid, suppressHover || overDispose)) ShowCatalogPopup(popup);
             if (strip is not null)
             {
                 strip.Hover(point, _canvas, Scale);
@@ -2785,6 +2805,7 @@ internal sealed partial class LiveController
             }
         }
 
+        UpdateCatalogFinishes();
         bool catalogPopupVisible = Ui.CatalogPopup.IsVisible;
         if (!_catalogPopupWasVisible && catalogPopupVisible)
         {
@@ -3010,6 +3031,7 @@ internal sealed partial class LiveController
             return "Arrow";
         }
 
+        if (Ui.Recolour.Active && Ui.BuyMode) return $"Recolour{Ui.Recolour.Colour}";
         if (Ui.Eyedropper.Active) return "Eyedropper";
         if (Ui.BuildMode)
         {
@@ -3094,6 +3116,9 @@ internal sealed partial class LiveController
         }
         foreach (var pinned in Ui.HudStrips) pinned.ClearHover();
         Ui.CatalogSearch.Pointer = null;
+        CancelCatalogFinishPress();
+        CancelRecolourPress();
+        CancelHistoryPress();
         if (Ui.CatalogSearch.Dragging)
         {
             Ui.CatalogSearch.CancelDrag();

@@ -15,6 +15,32 @@ public sealed class ClientPluginSdkTests
     private static string RepoRoot =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
+    private sealed class WeatherAudio : IPluginAudioContext
+    {
+        public readonly List<string> Events = [];
+        public bool Paused => false;
+        public void SetEnvironmentMuffle(float gain, float cutoffHz) { }
+        public void SetAmbientLoop(string cue, string packResource, float gain) { }
+        public void PlayEvent(string name) => Events.Add(name);
+    }
+
+    [Fact]
+    public void WeatherVolumeAdjustsRunningRainAndMuteStopsIt()
+    {
+        var assembly = System.Reflection.Assembly.LoadFrom(Path.Combine(RepoRoot, "packs", "seasons", "plugin", "LocalSeasons.dll"));
+        using var plugin = (ISimsClientPlugin)Activator.CreateInstance(assembly.GetType("Local.Seasons.SeasonsClientPlugin", true)!)!;
+        var audio = new WeatherAudio();
+        foreach (float weatherGain in new[] { 1f, 0.5f, 0f })
+        {
+            plugin.OnServerState(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                house = 5, externalSounds = true, precipitation = 0.5f, snowfall = -1f, weatherGain
+            }));
+            plugin.UpdateAudio(audio);
+        }
+        Assert.Equal(["seasons_rain_light", "seasons_rain_light_vol14", "seasons_rain_light_vol7", "seasons_rain_light_stop"], audio.Events);
+    }
+
     private static string CreateMinimalGameRoot(string parentDir)
     {
         string gameRoot = Path.Combine(parentDir, "game");
@@ -44,7 +70,9 @@ public sealed class ClientPluginSdkTests
             Assert.All(page.Items, item => Assert.Equal("on", item.DefaultValue));
             Assert.Equal("enabled", page.Items[0].Key);
             Assert.Null(page.Items[0].EnabledWhen);
-            Assert.Equal("lighting", page.Items[0].HostEnabledWhen);
+            Assert.Null(page.Items[0].HostEnabledWhen);
+            Assert.True(page.Items[0].EnablesLighting);
+            Assert.All(page.Items.Skip(1), item => Assert.False(item.EnablesLighting));
             Assert.Equal("enabled", page.Items[1].EnabledWhen);
             Assert.Equal("shadows", page.Items[1].HostEnabledWhen);
         }
@@ -73,8 +101,10 @@ public sealed class ClientPluginSdkTests
 
             var seasonsPage = Assert.Single(content.Packs.Ordered.Single(p => p.Manifest.Id == "local.seasons").Manifest.OptionsPages!);
             Assert.Equal("play", seasonsPage.Category);
-            Assert.Equal(2, seasonsPage.Items.Count);
-            Assert.All(seasonsPage.Items, it => Assert.Equal("stepper", it.Kind));
+            Assert.Equal(["seasons", "weather", "holidays", "autumnLeaves", "daysPerSeason", "climate"],
+                seasonsPage.Items.Select(it => it.Key));
+            Assert.Equal(FanSeasonsSettings.Page.Items.Single(it => it.Key == "seasonLength").Choices!.Select(it => it.Value),
+                seasonsPage.Items.Single(it => it.Key == "daysPerSeason").Choices!.Select(it => it.Value));
 
             var sfwPage = Assert.Single(content.Packs.Ordered.Single(p => p.Manifest.Id == "local.smart-free-will").Manifest.OptionsPages!);
             Assert.Equal("play", sfwPage.Category);
@@ -128,15 +158,28 @@ public sealed class ClientPluginSdkTests
             Assert.NotNull(hit);
             Assert.Equal("local.seasons", hit!.PackId);
             Assert.Equal("long", hit.Action);
+            var shorter = Assert.Single(panel.Controls(canvas), c => c.Label == "Previous Season Length");
+            Assert.Equal("short", panel.PluginOptionAt(new CGPoint(shorter.Rect.MidX, shorter.Rect.MidY), canvas)?.Action);
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Autumn Leaves, on");
             Assert.False(string.IsNullOrWhiteSpace(panel.AboutText(new CGPoint(nextSeasonLen.Rect.MidX, nextSeasonLen.Rect.MidY), canvas)));
 
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Graphics, 3);
-            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, on");
+            var lighting = Assert.Single(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, on");
+            var checkbox = new CGPoint(lighting.Rect.MinX + 8, lighting.Rect.MidY);
+            Assert.True(panel.PluginOptionAt(checkbox, canvas) is { Action: "toggle-enabled", EnableLighting: false });
             Assert.Contains(panel.Controls(canvas), c => c.Label == "Dynamic Shadows, on");
             var air = Assert.Single(panel.Controls(canvas), c => c.Label == "Atmospheric Effects, on");
             Assert.Equal("toggle-atmosphere", panel.PluginOptionAt(new CGPoint(air.Rect.MidX, air.Rect.MidY), canvas)?.Action);
             panel.PlayOptions = panel.PlayOptions with { Lighting = false, FreeWill = false };
-            Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Enhanced Lighting", StringComparison.Ordinal));
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, off");
+            Assert.True(panel.PluginOptionAt(checkbox, canvas) is { Action: null, EnableLighting: true });
+            Assert.Null(panel.PluginOptionAt(new CGPoint(air.Rect.MidX, air.Rect.MidY), canvas));
+            panel.UpdatePluginPageValues("local.lighting", "lighting-settings", new Dictionary<string, string> { ["enabled"] = "off" });
+            Assert.True(panel.PluginOptionAt(checkbox, canvas) is { Action: "toggle-enabled", EnableLighting: true });
+            panel.PlayOptions = panel.PlayOptions with { Lighting = true };
+            Assert.Contains(panel.Controls(canvas), c => c.Label == "Enhanced Lighting, off");
+            Assert.True(panel.PluginOptionAt(checkbox, canvas) is { Action: "toggle-enabled", EnableLighting: false });
+            Assert.Null(panel.PluginOptionAt(new CGPoint(air.Rect.MidX, air.Rect.MidY), canvas));
             panel.SelectSubpage(OriginalOptionsPanelOverlay.Page.Play, 4);
             Assert.DoesNotContain(panel.Controls(canvas), c => c.Label.StartsWith("Autonomy Style", StringComparison.Ordinal));
         }

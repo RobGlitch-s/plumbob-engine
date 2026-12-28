@@ -299,13 +299,13 @@ internal static partial class RouteExecutor
     }
 
     internal readonly record struct RouteLookahead(RouteState Route, int ActiveSegmentIndex, float TargetX,
-        float TargetY, bool ReachedSegmentEnd, bool AdvancedCursor);
+        float TargetY, bool AdvancedCursor);
 
     internal static RouteLookahead ResolveRouteLookahead(SimulationWorld world, XPerson person, RouteState route,
         float rootX, float rootY)
     {
         if (route.LookTowardsHeading is not null || route.AnimatorFollowState == -1)
-            return new RouteLookahead(route, -1, route.MotionTargetX, route.MotionTargetY, false, false);
+            return new RouteLookahead(route, -1, route.MotionTargetX, route.MotionTargetY, false);
 
         var motionPath = route.MotionPath;
         var activeTargetIndex = route.MotionTargetPathIndex;
@@ -325,11 +325,16 @@ internal static partial class RouteExecutor
 
         var targetX = (float)route.MotionTargetX;
         var targetY = (float)route.MotionTargetY;
-        var progressReachedSegmentEnd = false;
         var advancedProgressCursor = false;
         if (motionPath is { } progressPath && activeSegmentIndex >= 0)
         {
-            var strideSkill = ResolveWalkAnimation(world, person, person[ObjectData.WalkStyle] == 1 ? 21 : 20);
+            var portalApproach = person.NativeRouteParents.Count != 0 ||
+                world.ObjectById(route.AnchorObjectId)?.RuntimeClass == ObjectClass.Portal;
+            var exactWaypoints = !route.LookTowardsFollow && (!portalApproach || PersonAgeCategory.IsPet(person));
+            if (exactWaypoints &&
+                (MathF.Abs(targetX - rootX) > 0.0001f || MathF.Abs(targetY - rootY) > 0.0001f))
+                return new RouteLookahead(route, activeSegmentIndex, targetX, targetY, false);
+            var strideSkill = ResolveWalkAnimation(world, person, person.RouteWalkStyle == 1 ? 21 : 20);
             var halfStride = (strideSkill?.StandardDistance ?? 0f) * (8f / 3f);
             var progressTarget = FindRouteProgressTarget(progressPath[activeSegmentIndex], progressPath[activeTargetIndex],
                 rootX, rootY, halfStride);
@@ -348,16 +353,16 @@ internal static partial class RouteExecutor
                     MotionTargetY = nextTarget.Y,
                     MotionTargetIsDestination = nextTarget.IsDestination,
                 };
+                if (exactWaypoints)
+                    return new RouteLookahead(route, activeSegmentIndex, nextTarget.X, nextTarget.Y, true);
                 progressTarget = FindRouteProgressTarget(progressPath[activeSegmentIndex],
                     progressPath[activeTargetIndex], rootX, rootY, halfStride);
             }
             targetX = progressTarget.X;
             targetY = progressTarget.Y;
-            progressReachedSegmentEnd = progressTarget.ReachedSegmentEnd;
         }
 
-        return new RouteLookahead(route, activeSegmentIndex, targetX, targetY, progressReachedSegmentEnd,
-            advancedProgressCursor);
+        return new RouteLookahead(route, activeSegmentIndex, targetX, targetY, advancedProgressCursor);
     }
 
     internal static void TickRouteRootMovement(SimulationWorld world, XPerson person, TreeStack? stack)
@@ -379,10 +384,9 @@ internal static partial class RouteExecutor
         var activeTargetIndex = activeSegmentIndex + 1;
         var targetX = lookahead.TargetX;
         var targetY = lookahead.TargetY;
-        var progressReachedSegmentEnd = lookahead.ReachedSegmentEnd;
         var advancedProgressCursor = lookahead.AdvancedCursor;
 
-        var step = RouteStepDistance(clip.StandardDistance, clip.DurationMilliseconds,
+        var step = person.StrideScale * RouteStepDistance(clip.StandardDistance, clip.DurationMilliseconds,
             person.AnimatorWalkingScale, AnimatorTickMilliseconds);
         float stepX, stepY;
         var arrival = false;
@@ -452,7 +456,8 @@ internal static partial class RouteExecutor
             var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
             var finalDestinationSegment = route.MotionTargetIsDestination &&
                                           (motionPath is null || activeTargetIndex >= motionPath.Count - 1);
-            var effectiveStep = finalDestinationSegment ? MathF.Min(step, distance) : step;
+            var clampStep = finalDestinationSegment || !route.LookTowardsFollow;
+            var effectiveStep = clampStep ? MathF.Min(step, distance) : step;
             stepX = distance > 0f ? deltaX * effectiveStep / distance : 0f;
             stepY = distance > 0f ? deltaY * effectiveStep / distance : 0f;
         }
@@ -479,22 +484,34 @@ internal static partial class RouteExecutor
         if (!stepAccepted)
         {
             var blocker = world.LastPlacementBlockingObjectId;
-            if (blocker > 0 && route.PersonCollisionReplans < 4 && !route.LookTowardsFollow && !route.DirectPositionRequest &&
-                (world.ObjectTableEntry(blocker) ?? world.WalkOrder.FirstOrDefault(item => item.ClockManagerIndex == blocker)) is XPerson &&
+            if (blocker > 0 && route.PersonCollisionReplans < 4 && !route.LookTowardsFollow &&
+                (world.ObjectTableEntry(blocker) ?? world.WalkOrder.FirstOrDefault(item => item.ClockManagerIndex == blocker)) is XPerson obstruction &&
                 anchor is not null &&
-                (anchor.TypeRecord?.Key == 0x7c4 ||
+                (route.DirectPositionRequest || anchor.TypeRecord?.Key == 0x7c4 ||
                  (anchor.MultiTileMasterId == 0 ? anchor : world.ObjectById(anchor.MultiTileMasterId)) is { } vehicle &&
                  OffLotTransitManager.IsCarGlobalsLead(world, vehicle)))
             {
                 Trace(world, person, anchor.Id, route.Destination, anchor.TypeRecord?.Key == 0x7c4 ? "walk-replan" : "boarding-replan", null);
-                person.AnimatorRootX = person.Position.X;
-                person.AnimatorRootY = person.Position.Y;
+                if (route.DirectPositionRequest)
+                {
+                    if (person.AnimationPlayback is { RouteDriven: true }) world.StopCurrentAnimation(person);
+                    person.AnimatorControlState = 3;
+                }
+                else
+                {
+                    person.AnimatorRootX = person.Position.X;
+                    person.AnimatorRootY = person.Position.Y;
+                }
                 person.NativeRoute = route with
                 {
                     PersonCollisionReplans = route.PersonCollisionReplans + 1,
+                    PassageWaitTicks = obstruction != anchor && obstruction[PersonData.Sitting] == 0 &&
+                        obstruction.ToddlerCarry is null && !HasMoveAsideAction(person) &&
+                        YieldPassage(world, person, obstruction) ? 1 : 0,
                     MotionPath = null, MotionTargetPathIndex = -1,
                     MotionTargetX = int.MinValue, MotionTargetY = int.MinValue,
-                    MotionX = person.Position.X, MotionY = person.Position.Y,
+                    MotionAnimationIndex = route.DirectPositionRequest ? (short)-1 : route.MotionAnimationIndex,
+                    MotionX = person.AnimatorRootX ?? person.Position.X, MotionY = person.AnimatorRootY ?? person.Position.Y,
                     MotionTargetIsDestination = false
                 };
                 return;
@@ -548,11 +565,11 @@ internal static partial class RouteExecutor
 
     internal static bool IsRoutePreferenceArrival(XPerson person, RouteState route, float rootX, float rootY)
     {
-        if (person[ObjectData.RoutePreference] == 0) return false;
+        if (person[ObjectData.RoutePreference] == 0 || person.Crawls) return false;
         if (route.MotionPath is { Count: > 1 } && !route.MotionTargetIsDestination) return false;
         if (person.AnimatorRouteTransitionState != 0) return true;
         var remaining = MathF.Sqrt(MathF.Pow(route.MotionTargetX - rootX, 2) + MathF.Pow(route.MotionTargetY - rootY, 2));
-        return remaining < (person[ObjectData.WalkStyle] == 1 ? 4.5f : 3f);
+        return remaining < (person.RouteWalkStyle == 1 ? 4.5f : 3f);
     }
 
     private static (float X, float Y, bool ReachedSegmentEnd) FindRouteProgressTarget(RouteWaypoint start, RouteWaypoint end,

@@ -20,7 +20,7 @@ public static class SetToNextPrimitive
         if (!target.IsShort) throw new SimulationException(SimulationError.ExpressionAttemptingToWriteInAReadOnlyArea);
         if (mode == 1)
         {
-            return WalkPersons(world, target);
+            return WalkPersons(world, context.Me, frame.TreeId, target);
         }
         var guid = operand[0] | operand[1] << 8 | operand[2] << 16 | operand[3] << 24;
         ISimulationCareerHost CareerHost() => world.RequireCareerHost($"Set to Next mode {mode}");
@@ -69,8 +69,17 @@ public static class SetToNextPrimitive
         return PrimitiveResult.False;
     }
 
-    private static PrimitiveResult WalkPersons(SimulationWorld world, Variable target)
+    private static bool CanEnumeratePerson(XObject owner, XPerson person) =>
+        person.Youth != YouthStage.Toddler || owner.TypeRecord?.Key is not (YouthInteractions.CarPortal or YouthInteractions.SchoolBus);
+
+    private static PrimitiveResult WalkPersons(SimulationWorld world, XObject owner, int treeId, Variable target)
     {
+        var school = owner.TypeRecord?.Key switch
+        {
+            YouthInteractions.CarPortal => treeId is 4115 or 4116 or 4117 or 4123,
+            YouthInteractions.SchoolBus => true,
+            _ => false
+        };
         var current = target.Short;
         var start = 0;
         if (current != 0)
@@ -91,7 +100,8 @@ public static class SetToNextPrimitive
         }
 
         for (var position = start; position < world.WalkOrder.Count; position++)
-            if (world.WalkOrder[position] is XPerson person)
+            if (world.WalkOrder[position] is XPerson person && CanEnumeratePerson(owner, person) &&
+                (!school || !PersonAgeCategory.IsPet(person)))
             {
                 target.Short = person.StackObjectKey;
                 return PrimitiveResult.True;
@@ -256,7 +266,7 @@ public static class SetToNextPrimitive
         for (var step = 1; step < order.Count; step++)
         {
             var candidate = order[(found + step) % order.Count];
-            if (candidate is XPerson person && person[PersonData.FamilyNumber] == family)
+            if (candidate is XPerson person && person[PersonData.FamilyNumber] == family && CanEnumeratePerson(me, person))
             {
                 target.Short = candidate.StackObjectKey;
                 return PrimitiveResult.True;

@@ -469,7 +469,7 @@ public sealed class SDLAudioPlayer : IDisposable
 
     public Action<long>? Ended { get; set; }
     public Func<string, IPluginVoiceEffect?>? VoiceEffects { get; set; }
-    public Func<int, bool, bool, (float Pan, float Gain)>? Spatial { get; set; }
+    public Func<AudioEvent, (float Pan, float Gain)>? Spatial { get; set; }
 
     public unsafe SDLAudioPlayer(string session)
     {
@@ -815,7 +815,7 @@ public sealed class SDLAudioPlayer : IDisposable
     private AudioMixer.VoiceSettings Settings(AudioEvent evt)
     {
         (float Pan, float Gain)? position = (evt.Spatial == true || evt.Zoom == true) && (evt.OwnerID ?? -1) > 0
-            ? Spatial?.Invoke(evt.OwnerID!.Value, evt.Spatial ?? false, evt.Zoom ?? false)
+            ? Spatial?.Invoke(evt)
             : null;
         float volume = (evt.Volume ?? 1f) * (position?.Gain ?? 1f);
         float pan = evt.Spatial == true ? position?.Pan ?? evt.Pan ?? 0f : evt.Pan ?? 0f;

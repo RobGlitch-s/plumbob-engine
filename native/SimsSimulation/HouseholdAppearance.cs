@@ -6,6 +6,7 @@ using SimsNative.Plugins;
 namespace SimsSimulation;
 
 internal sealed record AppearanceChoice(string Id, string Texture, string BodyType = "", string Replacement = "");
+internal sealed record AgeCreation(PluginCreationAge Looks, Func<string, AvatarSceneGeometry.YouthOutfit> Outfit);
 internal sealed record AppearanceCatalog(string Gender, string Age, string Skin, AppearanceChoice[] Heads, AppearanceChoice[] Bodies);
 
 internal static class HouseholdAppearance
@@ -20,14 +21,15 @@ internal static class HouseholdAppearance
 
     private static readonly Dictionary<string, LoadedCatalog> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    internal static AppearanceCatalog Catalog(string game, ObjectRegistry? registry, string gender, string age, string skin, PluginCreationAge? extraAge = null)
+    internal static AppearanceCatalog Catalog(string game, ObjectRegistry? registry, string gender, string age, string skin, AgeCreation? ages = null)
     {
         if (gender is not ("m" or "f")) throw new ArgumentException("Gender must be m or f", nameof(gender));
-        var extra = age is not ("adult" or "child");
-        if (extra && age != extraAge?.Key) throw new ArgumentException("No pack offers this age", nameof(age));
+        var extra = age is not ("adult" or "child" or "toddler");
+        if (age == "toddler" && ages?.Looks.ToddlerOutfits.Length is null or 0) throw new ArgumentException("No pack offers this age", nameof(age));
+        if (extra && age != ages?.Looks.Key) throw new ArgumentException("No pack offers this age", nameof(age));
         if (skin is not ("lgt" or "med" or "drk")) throw new ArgumentException("Skin must be lgt, med or drk", nameof(skin));
 
-        var child = age == "child";
+        var child = age is "child" or "toddler";
         var simType = gender + (child ? "c" : "a");
         var bodyAvatarType = simType + (child ? "chd" : "");
 
@@ -62,12 +64,21 @@ internal static class HouseholdAppearance
             .DistinctBy(choice => choice.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+        if (age == "toddler")
+        {
+            var geometry = AvatarSceneGeometry.For(game, registry!);
+            var outfits = ages!.Looks.ToddlerOutfits;
+            var worn = ages.Outfit(outfits[0]);
+            heads = heads.Where(choice => geometry.HasToddlerFace(worn, HeadAppearance(choice), choice.Texture)).ToArray();
+            bodies = outfits.Select((outfit, index) => new AppearanceChoice(ToddlerOutfitPrefix + index, outfit, "chd")).ToArray();
+        }
+
         if (extra)
         {
             static bool Matches(AppearanceChoice choice, IReadOnlyList<string> looks) =>
                 looks.Any(look => look.Length > 0 && choice.Texture.Contains(look, StringComparison.OrdinalIgnoreCase));
-            heads = heads.Where(choice => Matches(choice, extraAge!.Heads)).ToArray();
-            bodies = bodies.OrderByDescending(choice => Matches(choice, extraAge!.Bodies)).ToArray();
+            heads = heads.Where(choice => Matches(choice, ages!.Looks.Heads)).ToArray();
+            bodies = bodies.OrderByDescending(choice => Matches(choice, ages!.Looks.Bodies)).ToArray();
         }
 
         if (heads.Length == 0 || bodies.Length == 0)
@@ -75,6 +86,13 @@ internal static class HouseholdAppearance
 
         return new AppearanceCatalog(gender, age, skin, heads, bodies);
     }
+
+    private const string ToddlerOutfitPrefix = "toddler-";
+
+    internal static int ToddlerOutfit(AppearanceCatalog catalog, string? choice) =>
+        choice == null ? 0 : Array.FindIndex(catalog.Bodies, body => body.Id.Equals(choice, StringComparison.OrdinalIgnoreCase));
+
+    private static string HeadAppearance(AppearanceChoice choice) => choice.Id[..choice.Id.IndexOf('|')];
 
     internal static byte[] BuildCharacterBodyStrings(
         StringTable? templateTable,

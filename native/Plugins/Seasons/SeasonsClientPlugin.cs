@@ -964,6 +964,7 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
             ReadOnlySpan<PluginTextureHandle> pass1Inputs =
             [
                 seasonDepth, groundDepth, heightMap, indoorMask, sourceCopy, trail, overheadMap, simMask, spriteLayer, outFlora, surMask,
+                render.AcquireSceneBuffer(SceneBufferKind.BuiltSurface),
             ];
             render.DrawFullscreenPass(
                 ShaderDir + "seasonAutumn.frag",
@@ -1216,7 +1217,8 @@ public sealed partial class SeasonsClientPlugin : ISimsClientPlugin
         }
 
         var indoorMask = render.AcquireSceneBuffer(SceneBufferKind.IndoorArchitectureMask);
-        ReadOnlySpan<PluginTextureHandle> atmosInputs = [lightingTerm, sceneDepth, groundDepth, overheadMap, trail, outFlora, indoorMask];
+        var surMask = render.AcquireSceneBuffer(SceneBufferKind.SurroundingsSurfaceMask);
+        ReadOnlySpan<PluginTextureHandle> atmosInputs = [lightingTerm, sceneDepth, groundDepth, overheadMap, trail, outFlora, indoorMask, surMask];
         render.DrawFullscreenPass(
             ShaderDir + "atmosphere.frag",
             sceneColor,

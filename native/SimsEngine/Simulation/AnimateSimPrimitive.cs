@@ -142,6 +142,7 @@ public static class AnimateSimPrimitive
             }
             else
             {
+                if (!backwards && person.Story?.KeepsReading(context.World, person, primaryClip) == true) return PrimitiveResult.Stop;
                 if (clearCarryWhenPrimaryStarts) ClearCarryForPrimaryStart(person);
                 if (!backwards)
                 {
@@ -227,10 +228,8 @@ public static class AnimateSimPrimitive
                 throw new InvalidOperationException($"Animate Sim local index {localEventIndex} is outside the frame's {context.Frame.Locals.Length} locals.");
             context.Frame.Locals[localEventIndex] = value;
         }
-        else
+        else if (context.Frame.Parameters.Length > 0)
         {
-            if (context.Frame.Parameters.Length == 0)
-                throw new InvalidOperationException("Animate Sim writes the next XEVT to parameter 0, but the frame has no parameters.");
             context.Frame.Parameters[0] = value;
         }
     }
