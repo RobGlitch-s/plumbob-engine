@@ -160,7 +160,27 @@ public sealed partial class LotRenderer
         }
         // The lot pass draws floors without writing depth (the main view restores it later for its own passes).
         // A layer composited by depth needs it now, or its floors read as empty and the grass covers them.
-        WriteFloorDepth(command, depth, origin, renderScale, canvas);
+        // The lot pass draws the ground floors flat, with no depth. A depth-only pass of the same lot (the one the
+        // shadows use) writes them, so the layer's floors are not taken for empty when it is laid over the town.
+        colorInfo.load_op = SDL_GPU_LOADOP_LOAD;
+        depthInfo.load_op = SDL_GPU_LOADOP_LOAD;
+        nint depthPass = SDL_BeginGPURenderPass(command, &colorInfo, 1, &depthInfo);
+        if (depthPass == 0)
+            throw new SDLError("SDL_BeginGPURenderPass");
+        try
+        {
+            EncodeLot(depthPass, command, canvas, SDL_GPU_SAMPLECOUNT_1, originOverride: origin, scaleOverride: renderScale,
+                zoomOverride: zoom, skipRoofs: false, shadowDepthOnly: true);
+        }
+        finally
+        {
+            SDL_EndGPURenderPass(depthPass);
+        }
+        if (!s_loggedLayerFloors)
+        {
+            s_loggedLayerFloors = true;
+            SimsSDL.Client.AppLog.Info($"Open World: layer floors for depth: {(_floorDepth is { } f ? f.Slice.VertexCount / 6 + " tiles" : "none")}");
+        }
         if (!SDL_SubmitGPUCommandBuffer(command))
             throw new SDLError("SDL_SubmitGPUCommandBuffer");
     }
@@ -201,6 +221,8 @@ public sealed partial class LotRenderer
             SDL_EndGPURenderPass(pass);
         }
     }
+
+    private static bool s_loggedLayerFloors;
 
     internal void ClearNeighborLots()
     {
