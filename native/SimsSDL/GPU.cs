@@ -357,7 +357,6 @@ public sealed class GPUContext : IDisposable
         FloorDepth,
         SpriteDepthAtlas,
         HighlightSprite,
-        FloorDepthWrite,
     }
 
     public const uint ColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
@@ -815,11 +814,6 @@ public sealed class GPUContext : IDisposable
                 new ShaderSpec("sprite.vert", SDL_GPU_SHADERSTAGE_VERTEX),
                 new ShaderSpec("highlightSprite.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
                 true, false, false),
-            // Writes the floors' depth outright (the lot pass draws floors without it): a neighbor's live layer.
-            Program.FloorDepthWrite => (
-                new ShaderSpec("avatar.vert", SDL_GPU_SHADERSTAGE_VERTEX),
-                new ShaderSpec("depthOnly.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
-                false, false, true),
             _ => throw new ArgumentOutOfRangeException(nameof(program), program, null),
         };
 

@@ -23,7 +23,7 @@ internal sealed partial class LiveController
     private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
     private int _liveNeighborLayers;
     private readonly HashSet<int> _dumpedLiveLayers = [];
-    private static readonly bool LiveLayerDepthTest = true;
+    private static readonly bool LiveLayerDepthTest = false;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
@@ -75,6 +75,7 @@ internal sealed partial class LiveController
             SuppressControlPanelInset = true,
             AntiAliasedSprites = true,
             TerrainDetail = 0,
+            LayerGroundFloorDepth = true,
         };
         float viewScale = Renderer.NeighborViewScale > 0f ? Renderer.NeighborViewScale : 1f;
         float scale = DetailScale(viewScale, job.SceneWidth, job.SceneHeight);

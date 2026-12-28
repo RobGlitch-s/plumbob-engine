@@ -158,71 +158,13 @@ public sealed partial class LotRenderer
         {
             SDL_EndGPURenderPass(pass);
         }
-        // The lot pass draws floors without writing depth (the main view restores it later for its own passes).
-        // A layer composited by depth needs it now, or its floors read as empty and the grass covers them.
-        // The lot pass draws the ground floors flat, with no depth. A depth-only pass of the same lot (the one the
-        // shadows use) writes them, so the layer's floors are not taken for empty when it is laid over the town.
-        colorInfo.load_op = SDL_GPU_LOADOP_LOAD;
-        depthInfo.load_op = SDL_GPU_LOADOP_LOAD;
-        nint depthPass = SDL_BeginGPURenderPass(command, &colorInfo, 1, &depthInfo);
-        if (depthPass == 0)
-            throw new SDLError("SDL_BeginGPURenderPass");
-        try
-        {
-            EncodeLot(depthPass, command, canvas, SDL_GPU_SAMPLECOUNT_1, originOverride: origin, scaleOverride: renderScale,
-                zoomOverride: zoom, skipRoofs: false, shadowDepthOnly: true);
-        }
-        finally
-        {
-            SDL_EndGPURenderPass(depthPass);
-        }
-        if (!s_loggedLayerFloors)
-        {
-            s_loggedLayerFloors = true;
-            SimsSDL.Client.AppLog.Info($"Open World: layer floors for depth: {(_floorDepth is { } f ? f.Slice.VertexCount / 6 + " tiles" : "none")}");
-        }
         if (!SDL_SubmitGPUCommandBuffer(command))
             throw new SDLError("SDL_SubmitGPUCommandBuffer");
     }
 
-    // Draws the floors into a layer's depth, nearer than anything only where nothing stands on them.
-    private unsafe void WriteFloorDepth(nint command, GPUTexture depth, Vector2 origin, float scale, Vector2 canvas)
-    {
-        if (_floorDepth is not { } floor || floor.Slice.Buffer.Handle == 0)
-            return;
-        nint pipeline = GPU.Pipeline(GPUContext.Program.FloorDepthWrite, GPUContext.DepthMode.Mesh);
-        if (pipeline == 0)
-            return;
-        var depthTarget = new SDL_GPUDepthStencilTargetInfo
-        {
-            texture = depth.Handle,
-            load_op = SDL_GPU_LOADOP_LOAD,
-            store_op = SDL_GPU_STOREOP_STORE,
-            stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
-            stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
-        };
-        nint pass = SDL_BeginGPURenderPass(command, null, 0, &depthTarget);
-        if (pass == 0)
-            throw new SDLError("SDL_BeginGPURenderPass");
-        try
-        {
-            SDL_BindGPUGraphicsPipeline(pass, pipeline);
-            nint buffer = floor.Slice.Buffer.Handle;
-            SDL_BindGPUVertexStorageBuffers(pass, 0, &buffer, 1);
-            var transform = new Quad(new Vector4(origin.X, origin.Y, scale, scale), canvas)
-            {
-                DepthInterval = new Vector4(BitConverter.UInt32BitsToSingle(floor.Slice.FirstVertex), 0f, 0f, 0f),
-            };
-            SDL_PushGPUVertexUniformData(command, 0, (nint)(&transform), (uint)sizeof(Quad));
-            SDL_DrawGPUPrimitives(pass, floor.Slice.VertexCount, 1, 0, 0);
-        }
-        finally
-        {
-            SDL_EndGPURenderPass(pass);
-        }
-    }
-
-    private static bool s_loggedLayerFloors;
+    // A neighbor's live layer is laid over the town by its depth: its ground floors, drawn flat (no depth) on the
+    // open lot, are drawn with their depth there (the neighbor's scene is exported with it), or they read as empty.
+    internal bool LayerGroundFloorDepth { get; init; }
 
     internal void ClearNeighborLots()
     {

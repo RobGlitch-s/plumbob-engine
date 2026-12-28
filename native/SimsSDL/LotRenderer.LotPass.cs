@@ -1473,6 +1473,7 @@ public sealed partial class LotRenderer
                     bool unlit = mesh.Unlit == true;
                     GPUContext.Program prog = unlit ? GPUContext.Program.Surface : GPUContext.Program.Avatar;
                     GPUContext.DepthMode depthMode = unlit && mesh.Raised != true && (mesh.Floor is null || (mesh.Floor.Pattern != 65535 && (mesh.Level ?? 1) == 1))
+                        && !(LayerGroundFloorDepth && mesh.Floor is not null)
                         ? GPUContext.DepthMode.Flat
                         : mesh.Roof is { Part: "edge" }
                             ? GPUContext.DepthMode.MeshEdge
