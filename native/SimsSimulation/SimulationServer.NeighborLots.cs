@@ -28,6 +28,11 @@ internal sealed partial class SimulationServer
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
+    // A neighbor that closed (the camera moved on) keeps what happened there until the game is saved: its lot as it
+    // was when it closed. It opens again from these bytes, and the next save writes them to its file. Opening
+    // another lot or closing this one without saving forgets them, the way the open lot's own changes are.
+    private readonly Dictionary<short, (string LotPath, byte[] Bytes)> pendingNeighborLots = [];
+
     private static void NeighborLog(string message) => Console.Error.WriteLine($"Neighbor lots (server): {message}");
 
     private object NeighborLotCommand(JsonElement request)
@@ -99,10 +104,19 @@ internal sealed partial class SimulationServer
         if (!File.Exists(path)) throw new FileNotFoundException($"House{target:D2}.iff not found");
 
         var started = System.Diagnostics.Stopwatch.StartNew();
+        // Not saved since it last closed: it opens as it was then, not as its file has it.
+        var loadPath = path;
+        if (pendingNeighborLots.TryGetValue(target, out var pending))
+        {
+            var directory = Path.Combine(SceneDirectory, "neighbors");
+            Directory.CreateDirectory(directory);
+            loadPath = Path.Combine(directory, $"House{target:D2}.pending.iff");
+            File.WriteAllBytes(loadPath, pending.Bytes);
+        }
         WorldBootstrap setup;
         using (LotGrid.UseFileGrid())
         {
-            setup = WorldBootstrap.Load(game, path, language, () => speed == 0, target,
+            setup = WorldBootstrap.Load(game, loadPath, language, () => speed == 0, target,
                 autonomyForced: true, existingRegistry: registry, configureGrid: false);
         }
         var neighbor = setup.World;
@@ -196,6 +210,14 @@ internal sealed partial class SimulationServer
     private bool UnloadNeighborWorld(short target)
     {
         if (!neighborWorlds.Remove(target, out var neighbor)) return false;
+        try
+        {
+            pendingNeighborLots[target] = (neighbor.LotPath, CaptureNeighborLot(neighbor));
+        }
+        catch (Exception ex)
+        {
+            NeighborLog($"lot {target}: what happened there could not be kept: {ex.Message}");
+        }
         if (neighbor.LastScene is { } last)
         {
             try { File.Delete(last); } catch { }
@@ -204,10 +226,74 @@ internal sealed partial class SimulationServer
         return true;
     }
 
-    // Before the open lot is written (or another lot opens) the neighbors beside it close.
+    // Before another lot opens (or this one closes) the neighbors beside it close.
     private void UnloadAllNeighborLots()
     {
         foreach (short target in neighborWorlds.Keys.ToList())
             UnloadNeighborWorld(target);
+    }
+
+    private void DiscardPendingNeighborLots() => pendingNeighborLots.Clear();
+
+    // The neighbor's lot as it is now, the way the open lot is written: its family's records go to the open lot's
+    // world first, since that world writes the neighborhood file.
+    private byte[] CaptureNeighborLot(NeighborWorld neighbor)
+    {
+        using (LotGrid.UseFileGrid())
+        {
+            foreach (var person in neighbor.World.WalkOrder.OfType<XPerson>())
+            {
+                var neighborId = person[PersonData.NeighborId];
+                if (neighborId <= 0) continue;
+                neighbor.World.SavePersonRecord(person);
+                if (neighbor.World.Neighbors.TryGetValue(neighborId, out var record))
+                    world?.AdoptNeighborRecord(record);
+            }
+            UpdatePreSaveState(neighbor.World, neighbor.Lot, null);
+            var (withObjects, _) = neighbor.World.WriteSavedLotObjectsTo(neighbor.Lot);
+            var live = neighbor.World.WriteSavedSimulationStateTo(withObjects);
+            var saved = neighbor.World.ToSavedLot(live);
+            neighbor.Lot = live;
+            return saved.Bytes.ToArray();
+        }
+    }
+
+    // Lots that are never written from beside another lot: special lots (downtown, vacation, studio and the like).
+    private static bool NeighborLotSavable(short target) =>
+        target is not (>= 20 and <= 30 or >= 40 and <= 49 or >= 81 and <= 89 or >= 93 and <= 99);
+
+    // Every neighbor opened since the last save, as it is now (open) or as it was when it closed, for the save to
+    // write to its own file. The first time a lot is written this way its file is copied beside it.
+    private List<(short House, string LotPath, byte[] Bytes)> CollectNeighborLotsToSave()
+    {
+        var lots = new List<(short, string, byte[])>();
+        foreach (var neighbor in neighborWorlds.Values)
+        {
+            try
+            {
+                pendingNeighborLots[neighbor.House] = (neighbor.LotPath, CaptureNeighborLot(neighbor));
+            }
+            catch (Exception ex)
+            {
+                NeighborLog($"lot {neighbor.House}: not saved: {ex.Message}");
+            }
+        }
+        foreach (var (target, pending) in pendingNeighborLots)
+        {
+            if (!NeighborLotSavable(target)) continue;
+            var original = pending.LotPath + ".antes-mundo-aberto";
+            try
+            {
+                if (File.Exists(pending.LotPath) && !File.Exists(original))
+                    File.Copy(pending.LotPath, original);
+            }
+            catch (Exception ex)
+            {
+                NeighborLog($"lot {target}: no copy of its file kept, not saved: {ex.Message}");
+                continue;
+            }
+            lots.Add((target, pending.LotPath, pending.Bytes));
+        }
+        return lots;
     }
 }

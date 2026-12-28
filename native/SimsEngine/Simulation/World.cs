@@ -862,6 +862,31 @@ public sealed partial class SimulationWorld
     public bool RelationshipModuleDirtyFlag12 { get; private set; }
     public bool PersistentPersonDataDirty { get; private set; }
 
+    /// <summary>
+    /// Takes a person's record (name, person data, relationships) as another world holding that person has it:
+    /// a neighbor lot open beside this one keeps its family's records up to date in its own world, and this
+    /// world is the one that writes the neighborhood file.
+    /// </summary>
+    public void AdoptNeighborRecord(NeighborState source)
+    {
+        if (!Neighbors.TryGetValue(source.Id, out var target) || ReferenceEquals(source, target)) return;
+        if (source.Name is { } name) target.Name = name;
+        if (source.PersonRecordVersion > 0) target.PersonRecordVersion = source.PersonRecordVersion;
+        Array.Copy(source.PersonData, target.PersonData, target.PersonData.Length);
+        foreach (var (other, values) in source.Relationships.Snapshot())
+        {
+            target.Relationships.Resize((short)other, values.Count);
+            for (var i = 0; i < values.Count; i++)
+                target.Relationships.Set((short)other, i, values[i]);
+        }
+        PersistentPersonDataDirty = true;
+        DirtyPersistentPersonNeighborIds.Add(target.Id);
+        RelationshipModuleDirtyFlag12 = true;
+        DirtyRelationshipNeighbors.Add(target.Id);
+        var family = target.PersonData[(int)PersonData.FamilyNumber];
+        if (family != 0) DirtyRelationshipFamilies.Add(family);
+    }
+
     public void SetPersistentNeighborPersonData(NeighborState neighbor, PersonData field, short value)
     {
         var index = (int)field;

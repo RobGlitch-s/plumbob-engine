@@ -1228,8 +1228,9 @@ internal sealed partial class SimulationServer
     private object SaveLotToSlot(string slot, bool isCanonical, bool saveLot)
     {
         if (world is null || lot is null) throw new InvalidOperationException("There is no native lot to save.");
-        // Neighbor lots loaded onto the town ring (Open World) never go into this lot's file.
-        UnloadAllNeighborLots();
+        // Neighbor lots opened beside this one (Open World) go to their own files, never into this lot's; their
+        // families' records reach this world first, which writes the neighborhood file.
+        var neighborLots = saveLot ? CollectNeighborLotsToSave() : new List<(short House, string LotPath, byte[] Bytes)>();
         RefreshPendingPersonPortraits();
         UpdatePreSaveState(world, lot);
         if (world.SavedSimulationState is { } savedSimi)
@@ -1289,6 +1290,19 @@ internal sealed partial class SimulationServer
             StageUnhousedCharacterDeletes(neighborhoodUserData, stagedDeletes, out removedUnhousedGuids);
         }
 
+        // The neighbors written now have no runtime file of their own any more: what it held no longer matches.
+        var neighborLotsWritten = new List<int>();
+        if (lotWritten)
+        {
+            foreach (var (neighborHouse, neighborPath, neighborBytes) in neighborLots)
+            {
+                stagedWrites.Add(new AtomicSaveCommitter.StagedWrite(neighborPath, neighborBytes));
+                if (File.Exists(CanonicalRuntimePath(neighborPath)))
+                    stagedDeletes.Add(CanonicalRuntimePath(neighborPath));
+                neighborLotsWritten.Add(neighborHouse);
+            }
+        }
+
         ushort? pendingCommittedVacFamily = null;
         int pendingCommittedVacHouse = 0;
         if (lotWritten && activeFamilyChunkId is { } famId && world.FamilyBudget is FamilyBudget fb && fb.ActiveFamily is { } fam)
@@ -1333,6 +1347,11 @@ internal sealed partial class SimulationServer
         stagedWrites.Add(new AtomicSaveCommitter.StagedWrite(envelopePath, JsonSerializer.SerializeToUtf8Bytes(envelope, Json)));
 
         AtomicSaveCommitter.Commit(profile, stagedWrites, stagedDeletes);
+        if (neighborLotsWritten.Count > 0)
+        {
+            DiscardPendingNeighborLots();
+            NeighborLog($"saved neighbor lots {string.Join(", ", neighborLotsWritten)}");
+        }
 
         lot = liveLot;
         neighborhood = updatedNeighborhood;
@@ -1346,7 +1365,7 @@ internal sealed partial class SimulationServer
         registry?.DirtyPeopleGuids.Clear();
         ResetLotValuationBaseline();
         saveDirty = false;
-        return new { slot, path = envelopePath, saved = true, bytes = saved.Bytes.Length, backup, updates, canonical = isCanonical, lot = lotWritten, lotSkipped };
+        return new { slot, path = envelopePath, saved = true, bytes = saved.Bytes.Length, backup, updates, canonical = isCanonical, lot = lotWritten, lotSkipped, neighborLots = neighborLotsWritten };
     }
 
     private object CloseLotInternal(bool save = false)
