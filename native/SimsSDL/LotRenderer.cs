@@ -1858,6 +1858,8 @@ public sealed partial class LotRenderer : IDisposable
                 _terrainBuffer = MakeTerrain(loaded.Scene, skipOuterSkirtRing: _surroundingsTerrain is not null);
             }
             IReadOnlyList<LotScene.Sprite> oldDecorations = _surroundingsDecorations;
+            if (remappedRoads.Count != _surroundingsRoads.Count)
+                AppLog.Info($"Surroundings: kept for house {loaded.Scene.House}, roads {_surroundingsRoads.Count} -> {remappedRoads.Count}");
             _surroundingsRoads = remappedRoads;
             _surroundingsDecorations = remappedDecorations;
             if (ReferenceEquals(_sceneryProjDecorations, oldDecorations))

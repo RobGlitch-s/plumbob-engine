@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using SimsSDL.Client;
 using SimsSDL.UI;
 
 namespace SimsSDL;
@@ -395,6 +396,9 @@ public sealed partial class LotRenderer
         _surroundingsMargin = margin;
         _surroundingsGeneration++;
         _groundDepthCacheKey = default;
+        AppLog.Info($"Surroundings: built for house {scene.House} camera {scene.Camera} lot {scene.LotWidth}x{scene.LotHeight} " +
+            $"margin {margin} roads {_surroundingsRoads.Count} terrain {surroundings.Terrain.Count} " +
+            $"layout gen {SimsSDL.Core.NeighborhoodLayout.Generation} built gen {SimsSDL.Core.LotSurroundings.LastBuiltGeneration}");
     }
 
     private SimsSDL.Core.SceneViewport? Viewport(Vector2 canvas)

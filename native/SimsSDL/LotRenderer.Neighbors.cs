@@ -158,6 +158,9 @@ public sealed partial class LotRenderer
         {
             SDL_EndGPURenderPass(pass);
         }
+        // The lot pass draws floors without writing depth (the main view restores it later for its own passes).
+        // A layer composited by depth needs it now, or its floors read as empty and the grass covers them.
+        RestoreFloorDepth(command, depth, new SimsSDL.Core.SceneViewport(canvas, renderScale, origin), canvas);
         if (!SDL_SubmitGPUCommandBuffer(command))
             throw new SDLError("SDL_SubmitGPUCommandBuffer");
     }
