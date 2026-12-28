@@ -677,6 +677,7 @@ public sealed partial class SimulationWorld
         ObjectPosition at, FootprintBounds bounds, XObject other, TreeStack? checkStack)
     {
         if (ReferenceEquals(candidate, other) || other.Position.Height != at.Height) return false;
+        if (other is XPerson { ToddlerCarry: { Attached: true } pair } && pair.Child == other) return false;
         if (other[ObjectData.ParentId] > 0 && other[ObjectData.SlotHierNumber] > 0) return false;
         if (candidateChain is not null && Array.IndexOf(candidateChain, other.Id) >= 0) return false;
 

@@ -650,6 +650,45 @@ public sealed class CasTravelE2ETests
     }
 
     [Fact]
+    public void CommunityLotKeepsRoadBoundaryAndSavedConstructionAfterBulldozing()
+    {
+        const short house = 75;
+        var game = E2EHarness.RequireGameDir(house);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, house);
+        var path = Path.Combine(profile.UserData, "Houses", "House75.iff");
+        var simi = ResourceType.Parse("SIMI");
+        var original = IffFile.Open(path);
+        var size = SimulationState.Read(original, original.Find(simi, 1)!).Globals[(int)SimulationGlobal.LotSize];
+        Assert.InRange(size, (short)4, (short)63);
+
+        NeighborhoodEdits.Bulldoze(profile.UserData, game, house);
+        var cleared = IffFile.Open(path);
+        var state = SimulationState.Read(cleared, cleared.Find(simi, 1)!);
+        Assert.Equal(size, state.Globals[(int)SimulationGlobal.LotSize]);
+        var legacy = state.Globals.ToArray();
+        legacy[(int)SimulationGlobal.LotSize] = 0;
+        File.WriteAllBytes(path, cleared.WithChunkDataResized(simi, 1, state.WriteChunkData(globals: legacy)).Bytes.ToArray());
+
+        using var server = E2EHarness.StartServer(profile);
+        JsonElement Run(string op, object args)
+        {
+            var response = server.HandleJson(op, args);
+            Assert.True(response.GetProperty("ok").GetBoolean(), response.ToString());
+            return response.GetProperty("result");
+        }
+
+        Assert.True(Run("openLot", new { house }).GetProperty("simless").GetBoolean());
+        Assert.Equal(size, server.World!.ActiveLotDimension);
+        var floor = Run("architecture", new { command = "FLOOR_RECT", x = 20, y = 20, level = 1, x2 = 2, y2 = 2, pattern = 1 });
+        Assert.True(floor.GetProperty("changed").GetInt32() > 0);
+        Assert.True(Run("save", new { slot = "manual", lot = true }).GetProperty("lot").GetBoolean());
+        Run("closeLot", new { save = false });
+        Assert.True(Run("openLot", new { house }).GetProperty("simless").GetBoolean());
+        Assert.Equal(size, server.World!.ActiveLotDimension);
+        Assert.Equal(1, server.World.LotRoomMaps[1].FloorGridWordOrZeroAt(20, 20));
+    }
+
+    [Fact]
     public void BulldozeRejectsOccupiedHouseAndLotsOutsideTheCommunityMap()
     {
         var game = E2EHarness.RequireGameDir(5, 25, 99);
@@ -2358,6 +2397,64 @@ public sealed class CasTravelE2ETests
         Assert.Equal(startingBudget, backInBin.Budget);
     }
 
+    [Theory]
+    [InlineData(0x6350E96F, 4)]
+    [InlineData(0x3D3E7889, 2)]
+    public void OldTownPetPenPlayReleasesTheSimAndCanBeRepeated(int penGuid, int species)
+    {
+        var game = E2EHarness.RequireGameDir(5, 70);
+        using var profile = E2EHarness.CreateIsolatedProfile(game, 5, 70);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var home = server.World!;
+        var traveller = home.WalkOrder.OfType<XPerson>().First(p => IsHousehold(p) && !IsChild(p));
+        var guid = traveller.TypeRecord!.Key;
+        home.PendingLotSwitch = new SimulationWorld.LotSwitchRequest(70, guid, traveller[PersonData.FamilyNumber]);
+        Assert.Equal(1, server.BatchRun(1));
+        var world = server.World!;
+        var actor = world.WalkOrder.OfType<XPerson>().Single(p => p.TypeRecord?.Key == guid);
+        Assert.True(server.HandleJson("freeWill", new { enabled = false }).GetProperty("ok").GetBoolean());
+        Assert.Equal(300, server.BatchRun(300));
+        Assert.True(server.HandleJson("selectSim", new { objectID = actor.Id }).GetProperty("ok").GetBoolean());
+        var pen = world.WalkOrder.Single(o => o.TypeRecord?.Key == penGuid);
+        var pet = world.WalkOrder.OfType<XPerson>().Single(p => p[ObjectData.ParentId] == pen.Id);
+        Assert.Equal(species, pet[PersonData.Gender] & 6);
+        world.PlaceObject(actor, pen.Position with { Y = pen.Position.Y - 16 });
+
+        foreach (var cancel in new[] { true, false })
+        {
+            var play = server.HandleJson("menu", new { objectID = pen.Id }).GetProperty("result").EnumerateArray()
+                .Single(entry => entry.GetProperty("interaction").GetInt32() == 3);
+            var result = server.HandleJson("interact", new
+            {
+                objectID = pen.Id, interaction = 3, param0 = play.GetProperty("param0").GetInt16(), global = false
+            });
+            Assert.True(result.GetProperty("ok").GetBoolean(), result.ToString());
+            for (int i = 0; i < 150 && pen.Attributes[1] == 0; i++)
+                Assert.Equal(10, server.BatchRun(10));
+            Assert.Same(pen, actor.CurrentActionRecord?.Owner);
+            Assert.Equal(1, pen.Attributes[1]);
+            if (cancel)
+            {
+                Assert.Equal(0, pen.Attributes[2]);
+                var token = $"native-{actor.Id}-{actor.CurrentActionRecord!.Sequence}";
+                Assert.True(server.HandleJson("cancelAction", new { objectID = actor.Id, token }).GetProperty("ok").GetBoolean());
+            }
+            else
+            {
+                for (int i = 0; i < 100 && pen.Attributes[2] == 0; i++)
+                    Assert.Equal(10, server.BatchRun(10));
+                Assert.Equal(1, pen.Attributes[2]);
+            }
+            int limit = cancel ? 3 : 100;
+            for (int i = 0; i < limit && actor.CurrentActionRecord?.Owner == pen; i++)
+                Assert.Equal(10, server.BatchRun(10));
+            Assert.NotSame(pen, actor.CurrentActionRecord?.Owner);
+            Assert.Equal(0, pen.Attributes[1]);
+            Assert.False(actor.ActiveActionCancelRequested);
+            Assert.Equal(JsonValueKind.Null, server.State().GetProperty("simulationError").ValueKind);
+        }
+    }
+
     [Fact]
     [Trait("Tier", "Tier1")]
     [Trait("Feature", "F17")]
@@ -2579,5 +2676,45 @@ public sealed class CasTravelE2ETests
         var mort = w.WalkOrder.OfType<XPerson>().First(p => p[PersonData.FamilyNumber] == 5);
         Assert.True(mort.Position.X >= 0 && mort.Position.Y >= 0,
             $"Expected Mortimer to spawn on Vacation Lot 40, but pos={mort.Position} stored={w.StoredSlotPersonId}");
+    }
+
+    [InstalledTheory]
+    [InlineData(40, true)]
+    [InlineData(41, true)]
+    [InlineData(42, true)]
+    [InlineData(40)]
+    [InlineData(41)]
+    [InlineData(42)]
+    [InlineData(43)]
+    [InlineData(44)]
+    [InlineData(45)]
+    [InlineData(46)]
+    [InlineData(47)]
+    [InlineData(48)]
+    public void VacationArrival_DropsOffHouseholdSims(short destination, bool solo = false)
+    {
+        using var profile = E2EHarness.CreateIsolatedProfile(E2EHarness.RequireGameDir(5, destination), 5, destination);
+        if (solo) MoveFamily(profile.UserData, 5, 5, solo: true);
+        using var server = E2EHarness.StartServer(profile, house: 5);
+        var home = server.World!;
+        var riders = home.WalkOrder.OfType<XPerson>().Where(IsHousehold).ToArray();
+        if (solo) Assert.Single(riders);
+        else Assert.True(riders.Length > 1);
+        home.RunGenericSimsCall11Native(riders[0], destination, 13, 0, 1);
+        server.BatchRun(1);
+        server.DrainEvents();
+        Assert.Equal(destination, server.State().GetProperty("house").GetInt16());
+
+        var away = server.World!;
+        for (int i = 0; i < 10; i++) server.BatchRun(30);
+        foreach (var rider in riders)
+        {
+            var sim = Assert.Single(away.WalkOrder.OfType<XPerson>(), p => p.TypeRecord?.Key == rider.TypeRecord!.Key);
+            Assert.True(sim.Position.X >= 0 && sim.Position.Y >= 0 && sim.Position.Height >= 1,
+                $"Lot {destination}: Sim {sim.Id} arrived at {sim.Position}");
+            Assert.Equal(0, sim[ObjectData.Hidden]);
+            Assert.False(away.OffLotTransit.IsEntityOutsideLotBounds(away, sim.Id));
+            Assert.True(server.HandleJson("selectSim", new { objectID = sim.Id }).GetProperty("ok").GetBoolean());
+        }
     }
 }

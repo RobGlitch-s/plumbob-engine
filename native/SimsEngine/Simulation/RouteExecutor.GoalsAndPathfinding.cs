@@ -91,7 +91,7 @@ internal static partial class RouteExecutor
                 floorPartition = TryBuildFloorPartition(world, person, anchor, allowCrossRoom: true, stack: stack);
             }
             if (floorPartition is not null &&
-                TryPathWithPartition(floorPartition, candidate.Position, out _, out var pathCost))
+                TryPathWithPartition(floorPartition, candidate.Position, out _, out var pathCost, costOnly: true))
             {
                 if (pathCost < bestPathCost ||
                     (pathCost == bestPathCost && (bestGoal is null || candidate.Cost > bestGoal.Value.Cost)))
@@ -288,8 +288,8 @@ internal static partial class RouteExecutor
                                 chairTileX >= LotGeometry.LotDimension - 1 || chairTileY >= LotGeometry.LotDimension - 1)
                                 continue;
 
-                            var chair = FindChairAtTile(world, chairTileX, chairTileY, anchor.Position.Height);
-                            if (chair is null || (chair[ObjectData.Direction] & 7) != expectedChairDirection) continue;
+                            var chair = FindChairNear(world, chairPos, expectedChairDirection);
+                            if (chair is null) continue;
                             var chairEntryMask = unchecked((ushort)chair.Definition[(int)Formats.ObjdField.ChairEntryFlags]);
                             var entryBit = (short)(1 << chairSide);
                             if ((chairEntryMask & (ushort)entryBit) == 0) continue;
@@ -309,8 +309,13 @@ internal static partial class RouteExecutor
                             if (chairRadiusSquared < radiusMinimumSquared || chairRadiusSquared > radiusMaximumSquared)
                                 continue;
 
-                            var score = ScoreCandidate(chairRadiusSquared, sittingScore, localSector, chairPos);
-                            results.Add(new RouteGoalCandidate(standPos, score, (short)worldSector,
+                            var approach = standPos with
+                            {
+                                X = standPos.X + chair.Position.X - chairPos.X,
+                                Y = standPos.Y + chair.Position.Y - chairPos.Y,
+                            };
+                            var score = ScoreCandidate(chairRadiusSquared, sittingScore, localSector, chair.Position);
+                            results.Add(new RouteGoalCandidate(approach, score, (short)worldSector,
                                 EntryFlags: entryBit, ChairObjectId: chair.Id));
                             return true;
                         }
@@ -332,25 +337,32 @@ internal static partial class RouteExecutor
         return results;
     }
 
-    private static XObject? FindChairAtTile(SimulationWorld world, int tileX, int tileY, int level)
+    private static bool WithinChairSlot(ObjectPosition expected, ObjectPosition actual) =>
+        expected.Height == actual.Height && Math.Abs(expected.X - actual.X) <= 8 && Math.Abs(expected.Y - actual.Y) <= 8;
+
+    private static XObject? FindChairNear(SimulationWorld world, ObjectPosition expected, int direction)
     {
-        var effectiveLevel = level == 0 ? 1 : level;
-        try
+        XObject? best = null;
+        var nearest = int.MaxValue;
+        for (var y = (expected.Y - 8) >> 4; y <= (expected.Y + 8) >> 4; y++)
+        for (var x = (expected.X - 8) >> 4; x <= (expected.X + 8) >> 4; x++)
+        foreach (var candidate in world.ObjectsAtTile(x, y, expected.Height))
         {
-            foreach (var candidate in world.ObjectsAtTile(tileX, tileY, effectiveLevel))
-            {
-                if (candidate is XPerson) continue;
-                if (candidate[ObjectData.ParentId] != 0 && candidate[ObjectData.SlotHierNumber] != 0) continue;
-                var flags = unchecked((ushort)candidate[ObjectData.Flags]);
-                var skip = (flags & 4) == 0 ? (flags & 0x10) != 0 : (flags & 2) == 0;
-                if (skip) continue;
-                return SimulationWorld.HasFunction(candidate, 0x1a) ? candidate : null;
-            }
+            if (candidate is XPerson || (candidate[ObjectData.Direction] & 7) != direction ||
+                !WithinChairSlot(expected, candidate.Position)) continue;
+            if (candidate[ObjectData.ParentId] != 0 && candidate[ObjectData.SlotHierNumber] != 0) continue;
+            var flags = unchecked((ushort)candidate[ObjectData.Flags]);
+            if ((flags & 4) == 0 ? (flags & 0x10) != 0 : (flags & 2) == 0) continue;
+            if (candidate.TypeRecord is { } type && world.ActivitySeats.Contains(unchecked((uint)type.Key))) continue;
+            if (!SimulationWorld.HasFunction(candidate, 0x1a)) continue;
+            var dx = candidate.Position.X - expected.X;
+            var dy = candidate.Position.Y - expected.Y;
+            var distance = dx * dx + dy * dy;
+            if (distance >= nearest) continue;
+            nearest = distance;
+            best = candidate;
         }
-        catch (InvalidDataException)
-        {
-        }
-        return null;
+        return best;
     }
 
     private static bool IsSeatedChairMatchingSlot(SimulationWorld world, XPerson person, XObject anchor,
@@ -383,9 +395,7 @@ internal static partial class RouteExecutor
                     var r2 = (long)ox * ox + (long)oy * oy;
                     if (r2 < minR2 || r2 > maxR2) continue;
                     var projected = LotGeometry.SlotPosition(center, worldSector, ox, oy);
-                    if ((projected.X >> 4) == (seat.Position.X >> 4) &&
-                        (projected.Y >> 4) == (seat.Position.Y >> 4) &&
-                        projected.Height == seat.Position.Height)
+                    if (WithinChairSlot(projected, seat.Position))
                     {
                         matchedWorldSector = worldSector;
                         return true;
@@ -625,6 +635,7 @@ internal static partial class RouteExecutor
         for (var i = 0; i < world.WalkOrder.Count; i++)
         {
             if (world.WalkOrder[i] is not XPerson other) continue;
+            if (other.ToddlerCarry is { Attached: true } carry && carry.Child == other) continue;
             if (ReferenceEquals(other, requester) || ReferenceEquals(other, anchor) ||
                 other[PersonData.Sitting] != 0 ||
                 other.Position.Height != reqLevel ||
@@ -700,32 +711,42 @@ internal static partial class RouteExecutor
     private static bool RequestPassage(SimulationWorld world, XPerson person, XObject anchor, RouteState route,
         TreeStack? stack, bool allowCrossRoom)
     {
-        if (HasMoveAsideAction(person) || person[PersonData.Sitting] != 0) return false;
+        var blockingId = world.LastPlacementBlockingObjectId;
+        var atDoor = blockingId > 0 && world.LotRoomMaps.TryGetValue(person.Position.Height, out var map) &&
+                     map.DiagonalKind(person.Position.X >> 4, person.Position.Y >> 4) != 0;
+        if (HasMoveAsideAction(person, currentOnly: atDoor) || person[PersonData.Sitting] != 0) return false;
         foreach (var other in world.WalkOrder.OfType<XPerson>().ToArray())
         {
             if (other == person || other == anchor || other.Position.Height != person.Position.Height ||
-                other.RoomWord84 != person.RoomWord84 || other[PersonData.Sitting] != 0 ||
-                world.ResolveParentContainer(other) is not null ||
+                other[PersonData.Sitting] != 0 ||
+                other.ToddlerCarry is not null || world.ResolveParentContainer(other) is not null ||
                 GetDistanceToPrimitive.DistanceBetween(person, other) > 3.0) continue;
 
+            if (atDoor && blockingId == other.ClockManagerIndex) return YieldPassage(world, person, other);
+            if (other.RoomWord84 != person.RoomWord84) continue;
             var preview = TryBuildFloorPartition(world, person, anchor, allowCrossRoom, stack, yielding: other);
             if (preview is null) continue;
             try
             {
-                if (!TryPathWithPartition(preview, route.Destination, out _, out _, other)) continue;
+                if (!TryPathWithPartition(preview, route.Destination, out _, out _, other, costOnly: true)) continue;
             }
             finally
             {
                 preview.Release();
             }
-            if (other.NativeRoute is not null || HasMoveAsideAction(other)) return true;
-            var priority = person.ActivePriority != 0 ? person.ActivePriority : person.CurrentActionRecord?.Threshold ?? 0;
-            return MoveOutOfWay(world, other, priority, clearance: 48);
+            return YieldPassage(world, person, other);
         }
         return false;
     }
 
-    internal static bool MoveOutOfWay(SimulationWorld world, XPerson blocker, int priority, int clearance = 16)
+    private static bool YieldPassage(SimulationWorld world, XPerson person, XPerson other)
+    {
+        if (other.NativeRoute is not null || HasMoveAsideAction(other)) return true;
+        var priority = person.ActivePriority != 0 ? person.ActivePriority : person.CurrentActionRecord?.Threshold ?? 0;
+        return MoveOutOfWay(world, other, priority, clearance: 48);
+    }
+
+    internal static bool MoveOutOfWay(SimulationWorld world, XPerson blocker, int priority, int clearance = 16, bool afterFeeding = false)
     {
         if (HasMoveAsideAction(blocker)) return false;
         var aside = world.ObjectFactory?.Invoke(0x7c4);
@@ -747,9 +768,22 @@ internal static partial class RouteExecutor
                 Standing = 1,
                 Facing = -3,
             });
+            byte action = 3;
+            // Destination's Move guard rejects the selected Sim. Finish the refill with a short Go Here instead.
+            if (afterFeeding && world[SimulationGlobal.SelectedPersonID] == blocker.Id)
+            {
+                if (SelectDestination(world, blocker, aside, aside.RoutingSlots[0]) is not { } goal)
+                {
+                    world.Remove(aside.Id);
+                    return false;
+                }
+                aside.RoutingSlots.RemoveAt(0);
+                world.SetObjectPosition(aside, goal.Position);
+                action = 2;
+            }
             var interaction = aside.TypeRecord?.Interactions?.Interactions
-                .FirstOrDefault(candidate => candidate.TtaIndex == 3);
-            if (interaction is not null && world.EnqueueInteractionAction(blocker, aside, interaction, 3,
+                .FirstOrDefault(candidate => candidate.TtaIndex == action);
+            if (interaction is not null && world.EnqueueInteractionAction(blocker, aside, interaction, action,
                     priority, null, secondarySpecified: false, recordFlags: 0))
                 return true;
         }
@@ -760,7 +794,7 @@ internal static partial class RouteExecutor
         return false;
     }
 
-    private static bool HasMoveAsideAction(XPerson person)
+    private static bool HasMoveAsideAction(XPerson person, bool currentOnly = false)
     {
         static bool IsMoveAside(ActionQueueSlot? action) =>
             action?.Owner is { } owner &&
@@ -770,6 +804,7 @@ internal static partial class RouteExecutor
             (action.RawDword10 == 3 || action.Threshold == 3);
 
         if (IsMoveAside(person.CurrentActionRecord)) return true;
+        if (currentOnly) return false;
         for (var cursor = person.ActionQueueCurrent; cursor != person.ActionQueueEnd; cursor++)
             if (IsMoveAside(person.ActionQueue[cursor & 7])) return true;
         return false;
@@ -813,7 +848,6 @@ internal static partial class RouteExecutor
         if (person.NativeRoute is not { } otherRoute ||
             world.ObjectById(otherRoute.AnchorObjectId) is not { } otherAnchor ||
             !TryPath(world, person, otherRoute.Destination, otherAnchor, out var otherPath, out _,
-                directPositionRequest: otherRoute.DirectPositionRequest, directSlot: otherRoute.Slot,
                 allowCrossRoom: otherRoute.DirectPositionRequest)) return false;
         var requestCells = path.Skip(1).Select(point => (point.TileX, point.TileY)).ToHashSet();
         return otherPath.Skip(1).Any(point => requestCells.Contains((point.TileX, point.TileY)));
@@ -916,7 +950,7 @@ internal static partial class RouteExecutor
         return true;
     }
 
-    private static void SetRouteEntryFlags(SimulationWorld world, XPerson person, XObject anchor, RouteState route)
+    private static void SetRouteEntryFlags(XPerson person, RouteState route)
     {
         if (route.DirectPositionRequest) return;
         person[PersonData.RouteEntryFlags] = route.EntryFlags;
@@ -1173,7 +1207,8 @@ internal static partial class RouteExecutor
                 var obstacleInflate = item.TypeRecord?.ObjectType == 2 || routeCost == int.MaxValue || routeCost > 7
                     ? personHalfSpan
                     : 0;
-                AddRouteCostRect(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY, routeCost, itemRoom,
+                // Touching either face is legal. The partition stores integer centers in half-open ranges.
+                AddRouteCostRect(bounds.MinX + 1, bounds.MinY + 1, bounds.MaxX, bounds.MaxY, routeCost, itemRoom,
                     obstacleInflate, obstacleInflate);
             }
             else if (item.ClockManagerIndex > 0)
@@ -1498,6 +1533,7 @@ internal static partial class RouteExecutor
     {
         var start = person.Position;
         var length = 0d;
+        short blockingPerson = 0;
         bool Clear(ObjectPosition a, ObjectPosition b)
         {
             var dx = b.X - a.X;
@@ -1507,7 +1543,11 @@ internal static partial class RouteExecutor
             {
                 var at = new ObjectPosition(a.X + (int)Math.Round((double)k * dx / steps),
                     a.Y + (int)Math.Round((double)k * dy / steps), a.Height);
-                if (!world.CanPlaceObject(person, at, stack)) return false;
+                if (world.CanPlaceObject(person, at, stack)) continue;
+                if (world.LastPlacementBlockingObjectId > 0 &&
+                    world.ObjectTableEntry(world.LastPlacementBlockingObjectId) is XPerson)
+                    blockingPerson = world.LastPlacementBlockingObjectId;
+                return false;
             }
             return true;
         }
@@ -1552,6 +1592,7 @@ internal static partial class RouteExecutor
                 if (across && !Leg(start, center) || !Leg(across ? center : start, destination))
                 {
                     path.Clear();
+                    if (blockingPerson != 0) world.LastPlacementBlockingObjectId = blockingPerson;
                     return false;
                 }
             }
@@ -1566,8 +1607,7 @@ internal static partial class RouteExecutor
     }
 
     internal static bool TryPath(SimulationWorld world, XPerson person, ObjectPosition destination, XObject anchor,
-        out List<RouteWaypoint> path, out double pathCost, bool directPositionRequest = false,
-        RoutingSlotRequest? directSlot = null, TreeStack? stack = null,
+        out List<RouteWaypoint> path, out double pathCost, TreeStack? stack = null,
         (int X, int Y)? startTileOverride = null, (int X, int Y)? startCellCenterOverride = null,
         bool allowCrossRoom = true)
     {
@@ -1635,7 +1675,7 @@ internal static partial class RouteExecutor
     }
 
     private static bool TryPathWithPartition(FloorPartition partition, ObjectPosition destination,
-        out List<RouteWaypoint> path, out double pathCost, XPerson? yielding = null)
+        out List<RouteWaypoint> path, out double pathCost, XPerson? yielding = null, bool costOnly = false)
     {
         path = [];
         pathCost = double.PositiveInfinity;
@@ -1693,8 +1733,8 @@ internal static partial class RouteExecutor
                 : SimulationWorld.PlacementFootprintBounds(anchor, anchor.Position);
             var anchorInflate = (person.FootprintFlags614 & 1) != 0 || (person.FootprintFlags634 & 1) != 0 ? 0 : 3;
             var ghostIgnoresWalls = (person[PersonData.IsGhost] & 1) != 0;
-            var anchorInfMinX = anchorRawBounds.MinX - anchorInflate;
-            var anchorInfMinY = anchorRawBounds.MinY - anchorInflate;
+            var anchorInfMinX = anchorRawBounds.MinX - anchorInflate + 1;
+            var anchorInfMinY = anchorRawBounds.MinY - anchorInflate + 1;
             var anchorInfMaxX = anchorRawBounds.MaxX + anchorInflate;
             var anchorInfMaxY = anchorRawBounds.MaxY + anchorInflate;
             var destinationInAnchorCollar = destination.X >= anchorInfMinX && destination.X < anchorInfMaxX &&
@@ -1706,6 +1746,9 @@ internal static partial class RouteExecutor
                 return c.CenterX >= anchorInfMinX && c.CenterX < anchorInfMaxX &&
                        c.CenterY >= anchorInfMinY && c.CenterY < anchorInfMaxY;
             }
+            bool BlockedByCost(int id) =>
+                cells[id].Cost == int.MaxValue && id != endId && !IsAnchorCollarForGoal(id);
+
             bool IsStartOverlapCollar(int id)
             {
                 if (partition.StartOverlappingBounds is not { Count: > 0 } overlapBounds) return false;
@@ -1769,7 +1812,7 @@ internal static partial class RouteExecutor
                 {
                     if (nextId < 0 || visited[nextId] != 0) continue;
                     var next = cells[nextId];
-                    if (nextId != endId && !IsAnchorCollarForGoal(nextId) && next.Cost == int.MaxValue) { rejectedEdges++; continue; }
+                    if (BlockedByCost(nextId)) { rejectedEdges++; continue; }
                     if (!CanVisit(nextId)) continue;
                     var fromTile = (X: current.CenterX >> 4, Y: current.CenterY >> 4);
                     var toTile = (X: next.CenterX >> 4, Y: next.CenterY >> 4);
@@ -1815,59 +1858,87 @@ internal static partial class RouteExecutor
             }
             if (!double.IsFinite(pathCost)) return false;
 
+            if (costOnly && !world.CaptureExecutionTrace) return true;
             var reverse = new List<int> { endId };
             while (reverse[^1] != startId) reverse.Add(previous[reverse[^1]]);
             reverse.Reverse();
-            if (reverse.Count == 1)
+            var corridor = new List<(int Id, int X, int Y)>(reverse.Count * 2);
+            void AddPoint(int id, int x, int y)
             {
-                var singlePoint = startPointX == destination.X && startPointY == destination.Y;
-                path.Add(new RouteWaypoint(startTile.X, startTile.Y, startPointX, startPointY,
-                    cells[startId].CenterX, cells[startId].CenterY, singlePoint));
-                if (!singlePoint)
-                {
-                    path.Add(new RouteWaypoint(endTile.X, endTile.Y, destination.X, destination.Y,
-                        cells[endId].CenterX, cells[endId].CenterY, true));
-                }
+                var cell = cells[id];
+                var point = (id, Math.Clamp(x, cell.MinX, cell.MaxX - 1), Math.Clamp(y, cell.MinY, cell.MaxY - 1));
+                if (corridor.Count == 0 || corridor[^1] != point) corridor.Add(point);
             }
-            else
+            corridor.Add((startId, startPointX, startPointY));
+            for (var i = 1; i < reverse.Count; i++)
             {
-                var smoothedPoints = new List<(int CenterX, int CenterY)>(reverse.Count)
+                var before = reverse[i - 1];
+                var after = reverse[i];
+                var gate = FindPartitionInterface(cells[before], cells[after]);
+                AddPoint(before, gate.X, gate.Y);
+                AddPoint(after, gate.X, gate.Y);
+            }
+            AddPoint(endId, destination.X, destination.Y);
+
+            int Step(int id, int x, int y, int maxCost)
+            {
+                var current = cells[id];
+                if (x >= current.MinX && x < current.MaxX && y >= current.MinY && y < current.MaxY) return id;
+                foreach (var edge in partition.NeighborsOf(id))
                 {
-                    (startPointX, startPointY),
-                };
-                for (var i = 1; i < reverse.Count - 1; i++)
-                {
-                    var cell = cells[reverse[i]];
-                    smoothedPoints.Add((cell.CenterX, cell.CenterY));
+                    var next = cells[edge.Id];
+                    if (x < next.MinX || x >= next.MaxX || y < next.MinY || y >= next.MaxY) continue;
+                    if (current.Room != next.Room || next.Cost > maxCost ||
+                        BlockedByCost(edge.Id) || !CanVisit(edge.Id)) return -1;
+                    var from = (current.CenterX >> 4, current.CenterY >> 4);
+                    var to = (x >> 4, y >> 4);
+                    return from == to || ghostIgnoresWalls || CanStep(world, map, from, to) ? edge.Id : -1;
                 }
-                smoothedPoints.Add((destination.X, destination.Y));
-                SmoothPartitionPath(cells, reverse, smoothedPoints);
-                path.Add(new RouteWaypoint(startTile.X, startTile.Y, startPointX, startPointY,
-                    cells[startId].CenterX, cells[startId].CenterY, false));
-                for (var i = 1; i < reverse.Count - 1; i++)
+                return -1;
+            }
+
+            var petOnStairs = PersonAgeCategory.IsPet(person) && anchor.TypeRecord?.Name?.StartsWith("Stair", StringComparison.Ordinal) == true;
+            bool Clear(int first, int last)
+            {
+                var (id, x, y) = corridor[first];
+                var (goal, tx, ty) = corridor[last];
+                if (petOnStairs && x != tx && y != ty) return false;
+                var maxCost = Math.Max(cells[id].Cost, cells[goal].Cost);
+                var dx = Math.Abs(tx - x);
+                var dy = Math.Abs(ty - y);
+                var sx = Math.Sign(tx - x);
+                var sy = Math.Sign(ty - y);
+                // Sweep every unit square touched by the line, including both sides of corner crossings.
+                for (int ix = 0, iy = 0; ix < dx || iy < dy;)
                 {
-                    var cell = cells[reverse[i]];
-                    path.Add(ToWaypoint(smoothedPoints[i], cell));
+                    var horizontal = ix < dx ? Step(id, x + sx, y, maxCost) : id;
+                    var vertical = iy < dy ? Step(id, x, y + sy, maxCost) : id;
+                    if (horizontal < 0 || vertical < 0) return false;
+                    var diagonal = horizontal;
+                    if (ix < dx && iy < dy)
+                    {
+                        diagonal = Step(horizontal, x + sx, y + sy, maxCost);
+                        if (diagonal < 0 || Step(vertical, x + sx, y + sy, maxCost) != diagonal) return false;
+                    }
+                    var cross = (ix + 1) * dy - (iy + 1) * dx;
+                    if (cross <= 0) { ix++; x += sx; }
+                    if (cross >= 0) { iy++; y += sy; }
+                    id = cross == 0 ? diagonal : cross < 0 ? horizontal : vertical;
                 }
-                var prevCell = cells[reverse[^2]];
-                var endCell = cells[endId];
-                var prevPt = smoothedPoints[^2];
-                if (TryClampFinalCellEntry(prevCell, endCell, prevPt, (destination.X, destination.Y), out var entryPoint) &&
-                    (entryPoint.X != prevPt.CenterX || entryPoint.Y != prevPt.CenterY) &&
-                    (entryPoint.X != destination.X || entryPoint.Y != destination.Y))
-                {
-                    path.Add(ToWaypoint(entryPoint, endCell));
-                }
-                if (path[^1].X == destination.X && path[^1].Y == destination.Y &&
-                    path[^1].TileX == endTile.X && path[^1].TileY == endTile.Y)
-                {
-                    path[^1] = path[^1] with { IsDestination = true };
-                }
-                else
-                {
-                    path.Add(new RouteWaypoint(endTile.X, endTile.Y, destination.X, destination.Y,
-                        cells[endId].CenterX, cells[endId].CenterY, true));
-                }
+                return id == goal;
+            }
+
+            for (var i = 0; ; )
+            {
+                var (id, x, y) = corridor[i];
+                var cell = cells[id];
+                var final = i == corridor.Count - 1;
+                path.Add(new RouteWaypoint(cell.CenterX >> 4, cell.CenterY >> 4, x, y,
+                    cell.CenterX, cell.CenterY, final));
+                if (final) break;
+                var next = corridor.Count - 1;
+                while (next > i + 1 && !Clear(i, next)) next--;
+                i = next;
             }
             if (world.CaptureExecutionTrace)
             {
@@ -1893,108 +1964,6 @@ internal static partial class RouteExecutor
             ArrayPool<byte>.Shared.Return(visited);
         }
 
-        RouteWaypoint ToWaypoint((int CenterX, int CenterY) point, PartitionCell cell) =>
-            new(
-                Math.Clamp(point.CenterX >> 4, cell.MinX >> 4, Math.Max(cell.MinX >> 4, (cell.MaxX - 1) >> 4)),
-                Math.Clamp(point.CenterY >> 4, cell.MinY >> 4, Math.Max(cell.MinY >> 4, (cell.MaxY - 1) >> 4)),
-                point.CenterX, point.CenterY, cell.CenterX, cell.CenterY, false);
-    }
-
-    private static bool TryClampFinalCellEntry(PartitionCell previousCell, PartitionCell endCell,
-        (int CenterX, int CenterY) previousPoint, (int X, int Y) destination, out (int X, int Y) entryPoint)
-    {
-        entryPoint = default;
-        if (previousCell.MaxX == endCell.MinX || endCell.MaxX == previousCell.MinX)
-        {
-            var sharedX = previousCell.MaxX == endCell.MinX ? previousCell.MaxX : previousCell.MinX;
-            var minY = Math.Max(previousCell.MinY, endCell.MinY);
-            var maxY = Math.Min(previousCell.MaxY, endCell.MaxY);
-            if (maxY <= minY || destination.X == previousPoint.CenterX) return false;
-            var crossY = previousPoint.CenterY +
-                         (double)(sharedX - previousPoint.CenterX) * (destination.Y - previousPoint.CenterY) /
-                         (destination.X - previousPoint.CenterX);
-            if (crossY >= minY && crossY < maxY) return false;
-            var clampedX = Math.Clamp(sharedX, endCell.MinX, Math.Max(endCell.MinX, endCell.MaxX - 1));
-            var clampedY = Math.Clamp((int)Math.Round(crossY), minY, maxY - 1);
-            entryPoint = (clampedX, clampedY);
-            return true;
-        }
-        if (previousCell.MaxY == endCell.MinY || endCell.MaxY == previousCell.MinY)
-        {
-            var sharedY = previousCell.MaxY == endCell.MinY ? previousCell.MaxY : previousCell.MinY;
-            var minX = Math.Max(previousCell.MinX, endCell.MinX);
-            var maxX = Math.Min(previousCell.MaxX, endCell.MaxX);
-            if (maxX <= minX || destination.Y == previousPoint.CenterY) return false;
-            var crossX = previousPoint.CenterX +
-                         (double)(sharedY - previousPoint.CenterY) * (destination.X - previousPoint.CenterX) /
-                         (destination.Y - previousPoint.CenterY);
-            if (crossX >= minX && crossX < maxX) return false;
-            var clampedX = Math.Clamp((int)Math.Round(crossX), minX, maxX - 1);
-            var clampedY = Math.Clamp(sharedY, endCell.MinY, Math.Max(endCell.MinY, endCell.MaxY - 1));
-            entryPoint = (clampedX, clampedY);
-            return true;
-        }
-        return false;
-    }
-
-    private static void SmoothPartitionPath(IReadOnlyList<PartitionCell> cells, IReadOnlyList<int> nodeIds,
-        IList<(int CenterX, int CenterY)> points)
-    {
-        if (nodeIds.Count < 3) return;
-
-        for (var pass = 0; ; pass++)
-        {
-            var divisor = (long)(pass + 1) * (pass + 1);
-            var radius = (int)Math.Max(1, 100 / divisor);
-            var moved = false;
-            for (var index = 1; index < nodeIds.Count - 1; index++)
-            {
-                var previousCell = cells[nodeIds[index - 1]];
-                var currentCell = cells[nodeIds[index]];
-                var left = Math.Max(previousCell.MinX, currentCell.MinX - 1);
-                var top = Math.Max(previousCell.MinY, currentCell.MinY - 1);
-                var right = Math.Min(previousCell.MaxX, currentCell.MaxX + 1);
-                var bottom = Math.Min(previousCell.MaxY, currentCell.MaxY + 1);
-                var point = points[index];
-                var previous = points[index - 1];
-                var next = index + 1 < points.Count ? points[index + 1] : point;
-                var best = point;
-                var bestCost = Distance(previous, point) + Distance(point, next);
-
-                void Consider(int x, int y)
-                {
-                    var candidate = (CenterX: x, CenterY: y);
-                    var cost = Distance(previous, candidate) + Distance(candidate, next);
-                    if (cost >= bestCost) return;
-                    bestCost = cost;
-                    best = candidate;
-                }
-
-                if (right - left > 2 && point.CenterX < right - radius)
-                    Consider(point.CenterX + radius, point.CenterY);
-                if (right - left > 2 && point.CenterX > left + radius)
-                    Consider(point.CenterX - radius, point.CenterY);
-                if (bottom - top > 2 && point.CenterY < bottom - radius)
-                    Consider(point.CenterX, point.CenterY + radius);
-                if (bottom - top > 2 && point.CenterY > top + radius)
-                    Consider(point.CenterX, point.CenterY - radius);
-
-                if (best == point) continue;
-                points[index] = best;
-                moved = true;
-            }
-
-            if (moved) continue;
-            if (radius > 1) continue;
-            return;
-        }
-
-        static float Distance((int CenterX, int CenterY) first, (int CenterX, int CenterY) second)
-        {
-            var dx = (float)(first.CenterX - second.CenterX);
-            var dy = (float)(first.CenterY - second.CenterY);
-            return MathF.Sqrt(dx * dx + dy * dy);
-        }
     }
 
     private static (int X, int Y) FindPartitionInterface(PartitionCell first, PartitionCell second)

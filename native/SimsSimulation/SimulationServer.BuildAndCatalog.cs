@@ -17,6 +17,20 @@ namespace SimsSimulation;
 internal sealed partial class SimulationServer
 {
 
+    private StockFinishes? StockOptions(ObjectEntry entry) =>
+        StockFinishes.Find(entry.Guid) is { } options && Origins.ObjectPack(entry) != CatalogSample.CustomContent ? options : null;
+
+    private UInt128 CatalogPaint(JsonElement request, ObjectEntry entry)
+    {
+        if (!request.TryGetProperty("finish", out var value)) return 0;
+        if (!value.TryGetInt32(out int choice) || choice < 0)
+            throw new ArgumentException("Choose a catalog finish.");
+        if (choice == 0) return 0;
+        if (StockOptions(entry) is not { } options || choice > options.Count)
+            throw new ArgumentException("This finish is unavailable for this item.");
+        return options.Paint(choice);
+    }
+
     private XObject BuyObject(JsonElement request, out int catalogPrice)
     {
         var current = world ?? throw new InvalidOperationException("There is no loaded native lot.");
@@ -31,6 +45,7 @@ internal sealed partial class SimulationServer
         if (!ObjectCatalog.TryGetEntry(entry, language, CurrentCatalogLotType(), out var catalogItem) || catalogItem is null)
             throw new ArgumentException("Object is not a supported catalog item");
 
+        var paint = CatalogPaint(request, entry);
         var price = catalogItem.Price;
         catalogPrice = price;
         var autoPrepFloors = entry.Definition[ObjdField.RoomSort] == 0 && entry.Definition[ObjdField.BuildModeType] is 3 or 5;
@@ -74,6 +89,7 @@ internal sealed partial class SimulationServer
                 current.InitializeCreatedObject(item);
             }
             var members = group ?? [item];
+            foreach (var member in members) member.Recolour = paint;
             current.FaceCreatedObject(item, members, (short)direction);
             var buildMode = ObjectBuildModeType(item);
             if (!current.CanPlaceObjectFromEditor(item, destination, out var referenceObject, out var referenceSlot) &&
@@ -111,23 +127,17 @@ internal sealed partial class SimulationServer
                 lot = LotTiles.RefreshStructuralFlags(postBuyLot, current.WalkOrder);
                 RefreshWorldRoomMaps(current, lot);
             }
-            budget.AlterFamilyBudget(buildMode == 0 ? 6 : 7, price);
+            var expenseType = buildMode == 0 ? 6 : 7;
+            budget.AlterFamilyBudget(expenseType, price);
             savedTypes.Commit();
             lotValuationEdited = true;
             FlushPendingLotUpdates(current);
-            if (buildMode == 0)
-            {
-                ClearBuildHistory();
-            }
-            else
-            {
-                var lead = MultiTileMembers(current, item).FirstOrDefault() ?? item;
-                var token = new BuildObjectToken(lead.Id);
-                liveTokens[lead.Id] = token;
-                undoStack.Push(new BuildBuyEdit(token, guid,
-                    destination, directionFlag, price, lotBeforeBuy, lot));
-                redoStack.Clear();
-            }
+            var lead = MultiTileMembers(current, item).FirstOrDefault() ?? item;
+            var token = new BuildObjectToken(lead.Id);
+            liveTokens[lead.Id] = token;
+            undoStack.Push(new BuildObjectEdit(token, guid, destination, directionFlag,
+                price, expenseType, lotBeforeBuy, lot, Colour: paint));
+            redoStack.Clear();
             return item;
         }
         catch
@@ -147,7 +157,45 @@ internal sealed partial class SimulationServer
         world is not null && IsHouseholdPerson(sim) && !IsVisitingAwayLot &&
         sim[PersonData.IsPersonAtWorkSchool] == 0 && sim[PersonData.JobData] == 0 &&
         sim[ObjectData.Hidden] == 0 && sim.Position.X >= 0 && sim.Position.Y >= 0 &&
-        !world.OffLotTransit.ShouldHoldObjectTick(sim) && !sim.NativeOutfitTransitionActive;
+        !world.OffLotTransit.ShouldHoldObjectTick(sim) && !world.NaturalDeathPending(sim) &&
+        sim.ToddlerCarry is null && sim.Crib is null && sim.Potty is null && sim.Huggle is null && sim.Play is null &&
+        sim.Story is null && !sim.NativeOutfitTransitionActive;
+
+    private bool RecolourObject(JsonElement request)
+    {
+        var current = world ?? throw new InvalidOperationException("There is no loaded lot.");
+        if (speed != 0 || viewerMode != 2) throw new InvalidOperationException("Switch to Buy Mode first.");
+        if (current.HasVisibleBlockingDialog) throw new InvalidOperationException("Answer the active game dialog before editing objects");
+        if (current.FamilyBudget is not FamilyBudget budget || (budget.ActiveFamily is null && current[SimulationGlobal.SimlessBuildMode] == 0))
+            throw new InvalidOperationException("Object editing requires an active household");
+        if (!request.TryGetProperty("colour", out var value) || !value.TryGetInt32(out int rgb))
+            throw new ArgumentException("Choose a colour.");
+        if (!request.TryGetProperty("objectID", out var target) || !target.TryGetInt16(out short id) ||
+            current.ObjectById(id) is not { } item || item is XPerson || !current.CanPickUpObject(item))
+            throw new ArgumentException("Choose a furnishing.");
+        var members = MultiTileMembers(current, item);
+        var lead = members[0];
+        if (registry?.Find(ResolveCatalogSpawnGuid(lead)) is not { } entry ||
+            !ObjectCatalog.TryGetEntry(entry, language, CurrentCatalogLotType(), out var product) ||
+            product is null || (product.Categories & 0xff) == 0)
+            throw new ArgumentException("Choose a Buy Mode object.");
+        UInt128 colour;
+        if (rgb != 0 && request.TryGetProperty("texture", out var texture) && texture.GetString() is { } file)
+        {
+            var finish = animationState.Finish(file);
+            var slot = finish?.Sample(request.GetProperty("pixel").GetInt32())
+                ?? throw new ArgumentException("Choose a visible part of the object.");
+            colour = finish!.Choose(lead.Recolour, rgb, slot);
+        }
+        else colour = MaterialFinish.Paint(lead.Recolour, rgb, null);
+        if (lead.Recolour == colour) return false;
+        if (!liveTokens.TryGetValue(lead.Id, out var token))
+            liveTokens[lead.Id] = token = new BuildObjectToken(lead.Id);
+        undoStack.Push(new RecolourEdit(token, lead.Recolour, colour));
+        redoStack.Clear();
+        foreach (var member in members) member.Recolour = colour;
+        return true;
+    }
 
     private object SellObject(JsonElement request)
     {
@@ -178,7 +226,8 @@ internal sealed partial class SimulationServer
         var spawnGuid = ResolveCatalogSpawnGuid(lead);
         var leadPosition = lead.Position;
         var leadDirectionFlag = (byte)(1 << (lead[ObjectData.Direction] & 6));
-        var savedCurrentValue = lead[ObjectData.CurrentValue];
+        UInt128 soldColour = lead.Recolour;
+        var soldState = soldMembers.Select(member => SoldObjectFields.Select(field => member[field]).ToArray()).ToArray();
         var lotBeforeSell = lot;
         var guid = unchecked((uint)(item.TypeRecord?.Key ?? 0));
         var buildMode = ObjectBuildModeType(item);
@@ -193,21 +242,15 @@ internal sealed partial class SimulationServer
             RefreshWorldRoomMaps(current, lot);
         }
         var refund = SimulationWorld.HandResaleValue(baseRefund, buildMode);
-        budget.AlterFamilyBudget(buildMode == 0 ? 6 : 7, -refund);
+        var expenseType = buildMode == 0 ? 6 : 7;
+        budget.AlterFamilyBudget(expenseType, -refund);
         lotValuationEdited = true;
         FlushPendingLotUpdates(current);
-        if (buildMode == 0)
-        {
-            ClearBuildHistory();
-        }
-        else
-        {
-            if (!liveTokens.Remove(lead.Id, out var token))
-                token = new BuildObjectToken(lead.Id);
-            undoStack.Push(new BuildSellEdit(token, spawnGuid, leadPosition, leadDirectionFlag,
-                savedCurrentValue, -refund, lotBeforeSell, lot));
-            redoStack.Clear();
-        }
+        if (!liveTokens.Remove(lead.Id, out var token))
+            token = new BuildObjectToken(lead.Id);
+        undoStack.Push(new BuildObjectEdit(token, spawnGuid, leadPosition, leadDirectionFlag,
+            -refund, expenseType, lotBeforeSell, lot, soldState, soldColour));
+        redoStack.Clear();
         return new { sold = true, objectID = (int)id, guid, refund, budget = budget.ReadFamilyBudget(), canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0 };
     }
 
@@ -698,15 +741,23 @@ internal sealed partial class SimulationServer
 
     private sealed record ArchitectureEdit(IffFile Before, IffFile After, int Charge, string? StrokeId = null,
         IReadOnlyList<DemolishedOpeningRecord>? DemolishedOpenings = null) : IBuildHistoryEntry;
-    private sealed record BuildBuyEdit(BuildObjectToken Token, uint Guid, ObjectPosition Position, byte DirectionFlag,
-        int Charge, IffFile? LotBefore, IffFile? LotAfter) : IBuildHistoryEntry;
+    private static readonly ObjectData[] SoldObjectFields =
+    [
+        ObjectData.CurrentValue, ObjectData.RepairState, ObjectData.DirtyLevel, ObjectData.Graphic,
+        ObjectData.BirthYear, ObjectData.BirthMonth, ObjectData.BirthDay, ObjectData.BirthHour, ObjectData.BirthMinute,
+        ObjectData.SimAge, ObjectData.AgeInMonths,
+    ];
+    private sealed record BuildObjectEdit(BuildObjectToken Token, uint Guid, ObjectPosition Position, byte DirectionFlag,
+        int Charge, int ExpenseType, IffFile? LotBefore, IffFile? LotAfter, short[][]? SoldState = null, UInt128 Colour = default) : IBuildHistoryEntry;
+    private sealed record RecolourEdit(BuildObjectToken Token, UInt128 Before, UInt128 After) : IBuildHistoryEntry
+    {
+        public int Charge => 0;
+    }
     private sealed record BuildMoveEdit(BuildObjectToken Token, ObjectPosition OldPosition, byte OldDirectionFlag,
         ObjectPosition NewPosition, byte NewDirectionFlag, IffFile? LotBefore, IffFile? LotAfter) : IBuildHistoryEntry
     {
         public int Charge => 0;
     }
-    private sealed record BuildSellEdit(BuildObjectToken Token, uint Guid, ObjectPosition Position, byte DirectionFlag,
-        short SavedCurrentValue, int Charge, IffFile? LotBefore, IffFile? LotAfter) : IBuildHistoryEntry;
 
     private readonly Stack<IBuildHistoryEntry> undoStack = new();
     private readonly Stack<IBuildHistoryEntry> redoStack = new();
@@ -1197,34 +1248,49 @@ internal sealed partial class SimulationServer
                     FlushPendingLotUpdates(current);
                 if (charge != 0) budget.AlterFamilyBudget(7, charge);
                 break;
-            case BuildBuyEdit buy:
-                if (undo)
+            case RecolourEdit paint:
+            {
+                var item = current.ObjectById(paint.Token.CurrentId) ?? throw new InvalidOperationException("Object is no longer on the lot");
+                foreach (var member in MultiTileMembers(current, item))
+                    member.Recolour = undo ? paint.Before : paint.After;
+                break;
+            }
+            case BuildObjectEdit change:
+            {
+                var targetLot = undo ? change.LotBefore : change.LotAfter;
+                bool sold = change.SoldState is not null;
+                if (undo == sold)
                 {
-                    var item = current.ObjectById(buy.Token.CurrentId) ?? throw new InvalidOperationException("Build-mode object is no longer on the lot");
-                    current.DemolishObject(item, runCleanup: true);
-                    liveTokens.Remove(buy.Token.CurrentId);
-                    if (buy.LotBefore is not null && !ReferenceEquals(lot, buy.LotBefore))
+                    var created = CreateAndPlaceBuildObject(current, change.Guid, change.Position, change.DirectionFlag, targetLot);
+                    var members = MultiTileMembers(current, created);
+                    foreach (var member in members) member.Recolour = change.Colour;
+                    if (change.SoldState is { } state)
                     {
-                        lot = buy.LotBefore;
-                        RefreshWorldRoomMaps(current, lot);
+                        foreach (var (member, values) in members.Zip(state))
+                            for (int i = 0; i < SoldObjectFields.Length; i++)
+                                member[SoldObjectFields[i]] = values[i];
                     }
+                    change.Token.CurrentId = members[0].Id;
+                    liveTokens[change.Token.CurrentId] = change.Token;
                 }
                 else
                 {
-                    var created = CreateAndPlaceBuildObject(current, buy.Guid, buy.Position, buy.DirectionFlag, buy.LotAfter);
-                    var lead = MultiTileMembers(current, created).FirstOrDefault() ?? created;
-                    buy.Token.CurrentId = lead.Id;
-                    liveTokens[lead.Id] = buy.Token;
-                    if (buy.LotAfter is not null && !ReferenceEquals(lot, buy.LotAfter))
-                    {
-                        lot = buy.LotAfter;
-                        RefreshWorldRoomMaps(current, lot);
-                    }
+                    var item = current.ObjectById(change.Token.CurrentId) ?? throw new InvalidOperationException("Object is no longer on the lot");
+                    var members = MultiTileMembers(current, item);
+                    current.DemolishObject(item, runCleanup: true);
+                    foreach (var member in members) audio?.RemoveOwner(member.Id);
+                    liveTokens.Remove(change.Token.CurrentId);
+                }
+                if (targetLot is not null && !ReferenceEquals(lot, targetLot))
+                {
+                    lot = targetLot;
+                    RefreshWorldRoomMaps(current, lot);
                 }
                 lotValuationEdited = true;
-                if (charge != 0) budget.AlterFamilyBudget(7, charge);
+                if (charge != 0) budget.AlterFamilyBudget(change.ExpenseType, charge);
                 FlushPendingLotUpdates(current);
                 break;
+            }
             case BuildMoveEdit move:
             {
                 var item = current.ObjectById(move.Token.CurrentId) ?? throw new InvalidOperationException("Build-mode object is no longer on the lot");
@@ -1242,42 +1308,13 @@ internal sealed partial class SimulationServer
                 FlushPendingLotUpdates(current);
                 break;
             }
-            case BuildSellEdit sell:
-                if (undo)
-                {
-                    var created = CreateAndPlaceBuildObject(current, sell.Guid, sell.Position, sell.DirectionFlag, sell.LotBefore);
-                    var lead = MultiTileMembers(current, created).FirstOrDefault() ?? created;
-                    lead[ObjectData.CurrentValue] = sell.SavedCurrentValue;
-                    sell.Token.CurrentId = lead.Id;
-                    liveTokens[lead.Id] = sell.Token;
-                    if (sell.LotBefore is not null && !ReferenceEquals(lot, sell.LotBefore))
-                    {
-                        lot = sell.LotBefore;
-                        RefreshWorldRoomMaps(current, lot);
-                    }
-                }
-                else
-                {
-                    var item = current.ObjectById(sell.Token.CurrentId) ?? throw new InvalidOperationException("Build-mode object is no longer on the lot");
-                    current.DemolishObject(item, runCleanup: true);
-                    liveTokens.Remove(sell.Token.CurrentId);
-                    if (sell.LotAfter is not null && !ReferenceEquals(lot, sell.LotAfter))
-                    {
-                        lot = sell.LotAfter;
-                        RefreshWorldRoomMaps(current, lot);
-                    }
-                }
-                lotValuationEdited = true;
-                if (charge != 0) budget.AlterFamilyBudget(7, charge);
-                FlushPendingLotUpdates(current);
-                break;
         }
         source.Pop();
         (undo ? redoStack : undoStack).Push(edit);
         return new { applied = true, command = undo ? "UNDO" : "REDO", charge, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0, budget = budget.ReadFamilyBudget() };
     }
 
-    private object ArchitectureBatch(JsonElement request)
+    private object ArchitectureBatch(JsonElement request, out int changed)
     {
         var current = world ?? throw new InvalidOperationException("There is no loaded native lot.");
         var currentLot = lot ?? throw new InvalidOperationException("There is no loaded native lot.");
@@ -1292,13 +1329,18 @@ internal sealed partial class SimulationServer
         var terrain = LotTerrain.Read(currentLot);
         var grass = LotGrass.Read(currentLot);
         var lotTiles = EffectiveLotTiles(currentLot, current);
-        var builtStoriesCount = LotTiles.BuiltStories(currentLot, current.WalkOrder);
-        var allFloors = Enumerable.Range(1, builtStoriesCount).Select(lvl => LotFloors.Read(currentLot, lvl)).ToArray();
-        var allWalls = Enumerable.Range(1, builtStoriesCount).Select(lvl => LotWalls.Read(currentLot, lvl)).ToArray();
-        var tool = new TerrainTool(current, terrain, budget, price, lotTiles, LotPool.Read(currentLot),
-            allFloors, allWalls,
-            LotWater.Read(currentLot));
-        var changed = 0;
+        TerrainTool CreateTool()
+        {
+            var stories = LotTiles.BuiltStories(currentLot, current.WalkOrder);
+            var floors = Enumerable.Range(1, stories).Select(lvl => LotFloors.Read(currentLot, lvl)).ToArray();
+            var walls = Enumerable.Range(1, stories).Select(lvl => LotWalls.Read(currentLot, lvl)).ToArray();
+            return new TerrainTool(current, terrain, budget, price, lotTiles, LotPool.Read(currentLot),
+                floors, walls, LotWater.Read(currentLot));
+        }
+        TerrainTool? tool = null;
+        changed = 0;
+        var grassChanged = 0;
+        var refused = false;
         var grassCost = 0;
         var insufficient = false;
         foreach (var item in list.EnumerateArray())
@@ -1310,6 +1352,7 @@ internal sealed partial class SimulationServer
             {
                 case "TERRAIN_RAISE":
                 {
+                    tool ??= CreateTool();
                     var smooth = item.TryGetProperty("pattern", out var patEl) && patEl.ValueKind == JsonValueKind.Number && patEl.TryGetInt32(out var patVal) && patVal != 0;
                     if (smooth)
                     {
@@ -1328,6 +1371,7 @@ internal sealed partial class SimulationServer
                     break;
                 }
                 case "TERRAIN_FLATTEN":
+                    tool ??= CreateTool();
                     changed += tool.Level(Number("x"), Number("y"), Number("x") + Number("x2") + 1, Number("y") + Number("y2") + 1, (short)Number("style"));
                     break;
                 case "GRASS_DOT":
@@ -1340,10 +1384,11 @@ internal sealed partial class SimulationServer
                     var state = grass[x, y];
                     var next = Math.Clamp(state + delta, 0, 255);
                     var cost = (Math.Abs(next - state) + 63) / 64 * price;
-                    if (next != state && tool.Pending + grassCost + cost <= budget.ReadFamilyBudget())
+                    if (next != state && (tool?.Pending ?? 0) + grassCost + cost <= budget.ReadFamilyBudget())
                     {
                         grass[x, y] = next;
                         grassCost += cost;
+                        grassChanged++;
                         changed++;
                     }
                     else if (next != state) insufficient = true;
@@ -1352,18 +1397,20 @@ internal sealed partial class SimulationServer
                 default:
                     throw new NotSupportedException($"Native terrain command '{command}' is not implemented");
             }
-            insufficient |= tool.InsufficientFunds;
+            insufficient |= tool?.InsufficientFunds == true;
+            refused |= tool?.Refused == true;
         }
         var strokeId = request.TryGetProperty("strokeId", out var strokeValue) &&
             strokeValue.ValueKind == JsonValueKind.String &&
             strokeValue.GetString() is { Length: > 0 } parsedStroke
             ? parsedStroke : null;
-        var charge = tool.Pending + grassCost;
+        var charge = (tool?.Pending ?? 0) + grassCost;
         if (changed > 0)
         {
-            tool.Commit();
+            tool?.Commit();
             if (grassCost > 0) budget.AlterFamilyBudget(TerrainTool.ExpenseCategory, grassCost);
-            var updated = grass.WriteTo(terrain.WriteTo(currentLot));
+            var updated = changed > grassChanged ? terrain.WriteTo(currentLot) : currentLot;
+            if (grassChanged > 0) updated = grass.WriteTo(updated);
             if (strokeId is not null &&
                 undoStack.TryPeek(out var topEntry) &&
                 topEntry is ArchitectureEdit prev &&
@@ -1379,9 +1426,10 @@ internal sealed partial class SimulationServer
             redoStack.Clear();
             lot = updated;
             lotValuationEdited = true;
-            RefreshWorldRoomMaps(current, lot);
+            buildableLot = updated;
+            if (changed > grassChanged) current.LotTerrain = terrain;
         }
-        return new { applied = true, changed, charge = changed > 0 ? charge : 0, insufficientFunds = insufficient, refused = tool.Refused, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0, budget = budget.ReadFamilyBudget() };
+        return new { applied = true, changed, charge = changed > 0 ? charge : 0, insufficientFunds = insufficient, refused, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0, budget = budget.ReadFamilyBudget() };
     }
 
     private object ArchitectureCommand(JsonElement request)
@@ -1396,7 +1444,7 @@ internal sealed partial class SimulationServer
         if (command is "TERRAIN_RAISE" or "TERRAIN_FLATTEN" or "GRASS_DOT")
         {
             using var batchDoc = JsonSerializer.SerializeToDocument(new { commands = new[] { request } });
-            return ArchitectureBatch(batchDoc.RootElement);
+            return ArchitectureBatch(batchDoc.RootElement, out _);
         }
         if (command is not ("FLOOR_RECT" or "FLOOR_FILL" or "FLOOR_FILL_ERASE" or "POOL_RECT" or "POOL_ERASE" or "WATER_RECT" or "WATER_ERASE" or "WALL_LINE" or "WALL_RECT" or "WALL_ERASE" or "WALL_STROKE" or "PATTERN_DOT" or "PATTERN_ERASE" or "PATTERN_FILL" or "PATTERN_FILL_ERASE" or "FOUNDATION_RECT" or "FOUNDATION_ERASE" or "FOUNDATION_STEPS" or "FOUNDATION_STEPS_ERASE" or "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE" or "FOUNDATION_PAINT" or "FOUNDATION_PAINT_ERASE" or "BASEMENT_RECT" or "BASEMENT_ERASE")) throw new NotSupportedException($"Native architecture command '{command}' is not implemented");
         int Number(string name) => request.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var parsed)
@@ -1453,7 +1501,7 @@ internal sealed partial class SimulationServer
             if (!poolCatalog.Contains(65535)) throw new InvalidDataException("Build.iff has no pool price");
             var poolFloors = LotFloors.Read(currentLot, 1);
             var poolLayer = LotPool.Read(currentLot);
-            var poolTiles = LotTiles.Read(currentLot);
+            var poolTiles = EffectiveLotTiles(currentLot, current);
             var poolTool = new PoolTool(current, poolFloors, poolLayer, poolTiles, LotTerrain.Read(currentLot), LotWalls.Read(currentLot, 1), poolCatalog, budget,
                 IsWaterBuildModeObject, LotWater.Read(currentLot));
             var poolX = Number("x");
@@ -1486,6 +1534,7 @@ internal sealed partial class SimulationServer
             var foundationHeight = request.TryGetProperty("height", out _) ? Number("height") : LotFoundation.DefaultUnits;
             if (!LotFoundation.HeightChoices.Contains(foundationHeight)) throw new ArgumentException("Unsupported foundation height");
             var paintErase = command == "FOUNDATION_PAINT_ERASE";
+            var paintSide = request.TryGetProperty("side", out _) ? Number("side") : -1;
             var foundationPattern = paintErase ? LotFoundation.DefaultPattern
                 : request.TryGetProperty("pattern", out _) ? Number("pattern") : LotFoundation.DefaultPattern;
             if (foundationPattern is <= 0 or >= 65534) throw new ArgumentException("Unsupported foundation pattern");
@@ -1518,7 +1567,7 @@ internal sealed partial class SimulationServer
                 "FOUNDATION_HOUSE" or "FOUNDATION_HOUSE_ERASE" => foundationTool.House(foundationX, foundationY, command == "FOUNDATION_HOUSE_ERASE",
                     foundationHeight, (ushort)effectiveFoundationPattern),
                 "FOUNDATION_PAINT" or "FOUNDATION_PAINT_ERASE" => foundationTool.PaintSide(foundationX, foundationY,
-                    request.TryGetProperty("side", out _) ? Number("side") : -1, (ushort)effectiveFoundationPattern,
+                    paintSide, paintErase && paintSide == LotFoundation.TreadsSide ? (ushort)0 : (ushort)effectiveFoundationPattern,
                     request.TryGetProperty("whole", out var wholeValue) && wholeValue.ValueKind == JsonValueKind.True,
                     paintErase ? 0 : foundationWallpapers.Price(effectiveFoundationPattern)),
                 _ => foundationTool.Steps(foundationX, foundationY, toX, toY, command == "FOUNDATION_STEPS_ERASE"),
@@ -1803,15 +1852,19 @@ internal sealed partial class SimulationServer
         var floorPool = LotPool.Read(currentLot);
         var tool = new FloorTool(current, floors, catalog, budget, LotTerrain.Read(currentLot), floorPool, floorLotTiles, floorWalls, LotWater.Read(currentLot));
         var half = request.TryGetProperty("half", out _) ? Number("half") : 0;
-        var changed = tool.Rectangle(x, y, x + width, y + depth, effectiveRectPattern, half);
+        var steps = request.TryGetProperty("treads", out var treads) && treads.ValueKind == JsonValueKind.True
+            ? LotFoundation.Read(currentLot) : null;
+        var changed = steps is null ? tool.Rectangle(x, y, x + width, y + depth, effectiveRectPattern, half)
+            : tool.CoverSteps(steps, x, y, x + width, y + depth, checked((ushort)effectiveRectPattern),
+                request.TryGetProperty("whole", out var whole) && whole.ValueKind == JsonValueKind.True);
         var insufficient = tool.InsufficientFunds;
         var charge = tool.Commit();
         if (changed > 0)
         {
-            var updated = floorWalls.WriteTo(floors.WriteTo(currentLot));
+            var updated = steps?.WriteTo(currentLot) ?? floorWalls.WriteTo(floors.WriteTo(currentLot));
             if (updatedRectFloorMap is not null)
                 updated = SceneExporter.WriteLotMaterialMap(updated, ResourceType.Parse("FLRm"), "mRLF", updatedRectFloorMap);
-            if (level == 1) updated = floorPool.WriteTo(updated);
+            if (steps is null && level == 1) updated = floorPool.WriteTo(updated);
             updated = LotTiles.RefreshStructuralFlags(updated, current.WalkOrder);
             undoStack.Push(new ArchitectureEdit(currentLot, updated, charge));
             redoStack.Clear();
@@ -1881,7 +1934,7 @@ internal sealed partial class SimulationServer
             lot = LotTiles.RefreshStructuralFlags(postMoveLot, current.WalkOrder);
             RefreshWorldRoomMaps(current, lot);
         }
-        if (buildMode == 0)
+        if (item is XPerson)
         {
             ClearBuildHistory();
         }
@@ -1925,6 +1978,7 @@ internal sealed partial class SimulationServer
         if (!cursor && existing is null && (!ObjectCatalog.TryGetEntry(entry, language, CurrentCatalogLotType(), out catalogItem) || catalogItem is null))
             throw new ArgumentException("Object is not a supported catalog item");
 
+        var paint = catalogItem is null ? 0 : CatalogPaint(request, entry);
         var tileX = Coordinate(request, "x");
         var tileY = Coordinate(request, "y");
         var x = tileX;
@@ -1933,8 +1987,8 @@ internal sealed partial class SimulationServer
         var centered = false;
         if (cursor)
         {
-            graphic = request.TryGetProperty("graphic", out var graphicValue) && graphicValue.TryGetInt16(out var parsedGraphic) && parsedGraphic is >= 0 and <= 3
-                ? parsedGraphic : throw new ArgumentException("graphic must be an integer from 0 through 3");
+            graphic = request.TryGetProperty("graphic", out var graphicValue) && graphicValue.TryGetInt16(out var parsedGraphic) && parsedGraphic >= 0 && parsedGraphic <= (guid == TerrainCursorGuid ? 4 : 3)
+                ? parsedGraphic : throw new ArgumentException("Invalid build cursor graphic");
             centered = request.TryGetProperty("centered", out var centeredValue) && centeredValue.GetBoolean();
             x = x * 16 + (centered ? 8 : 0);
             y = y * 16 + (centered ? 8 : 0);
@@ -1997,11 +2051,13 @@ internal sealed partial class SimulationServer
                 foreach (var member in members)
                 {
                     var source = existingMembers.FirstOrDefault(candidate => candidate.TypeRecord?.Key == member.TypeRecord?.Key) ?? existing;
+                    member.Recolour = source.Recolour;
                     member[ObjectData.Graphic] = source[ObjectData.Graphic];
                     for (var flagIndex = 0; flagIndex < Math.Min(member.DynamicSpriteFlags.Length, source.DynamicSpriteFlags.Length); flagIndex++)
                         member.DynamicSpriteFlags[flagIndex] = source.DynamicSpriteFlags[flagIndex];
                 }
             }
+            else foreach (var member in members) member.Recolour = paint;
             int? hoveredWallDir = request.TryGetProperty("wallDirection", out var hoveredWallDirEl) &&
                 hoveredWallDirEl.ValueKind == JsonValueKind.Number &&
                 hoveredWallDirEl.TryGetInt32(out var parsedHoveredWallDir) &&
@@ -2193,6 +2249,9 @@ internal sealed partial class SimulationServer
                         if (ghostIds.Add(member.Id))
                             ghostEntities.Add(member);
                     }
+                    if (valid && !cursor && item.RuntimeClass == ObjectClass.Portal)
+                        wallPreview = SceneExporter.DoorWallPreview(lot, current, registry, game, sceneDir, animationState,
+                            revision, level, wallMode, cameraOrientation, LotWidth, ghostEntities);
                     var ghostLift = !valid && !cursor
                         ? SceneExporter.SharedGhostLift(current, animationState, members, cameraOrientation, LotWidth)
                         : null;

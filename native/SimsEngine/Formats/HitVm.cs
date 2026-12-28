@@ -319,7 +319,7 @@ public sealed class HitVm
         }
     }
 
-    public bool OnVoiceEnded(long voiceId)
+    public bool OnVoiceEnded(long voiceId, bool skipRequested = false)
     {
         if (!voiceToThread.Remove(voiceId, out var threadId))
             return false;
@@ -336,7 +336,7 @@ public sealed class HitVm
         if (thread.WaitingForSample || IsPreSampleWait(thread))
         {
             thread.WaitingForSample = false;
-            if (thread.PausedBySimulation)
+            if (thread.PausedBySimulation && !skipRequested)
             {
                 thread.ResumeOnUnpause = true;
                 thread.WaitUntilTick = 0;
@@ -347,6 +347,7 @@ public sealed class HitVm
             }
             else
             {
+                if (thread.PausedBySimulation) thread.SimulationPausedAtTick = currentTick;
                 thread.WaitUntilTick = currentTick;
                 StepThread(thread);
             }

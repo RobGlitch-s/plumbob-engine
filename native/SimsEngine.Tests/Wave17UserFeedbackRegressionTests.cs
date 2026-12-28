@@ -1160,6 +1160,21 @@ public sealed class Wave17UserFeedbackRegressionTests
         return ms.ToArray();
     }
 
+    [Theory]
+    [InlineData(75, null)]
+    [InlineData(75, true)]
+    [InlineData(96, false)]
+    public void AwayLotLocks_CommunityEditingAllowsSavingEvenAfterTravel(int house, bool? away)
+    {
+        var editor = AwayLotLocks.Compute(house, 5, simlessBuildMode: true, away);
+        Assert.False(editor.BuyBuildLocked);
+        Assert.False(editor.LotSaveDisabled);
+
+        var visit = AwayLotLocks.Compute(house, 5, simlessBuildMode: false, awayFlag: true);
+        Assert.True(visit.BuyBuildLocked);
+        Assert.True(visit.LotSaveDisabled);
+    }
+
     [Fact]
     public void AwayLotLocks_ReturnNeighborhoodMode_ReturnsHomeNeighborhoodUnlessSimlessOrMagicResident()
     {

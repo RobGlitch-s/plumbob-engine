@@ -721,6 +721,7 @@ public sealed partial class LotRenderer : IDisposable
             return;
         }
 
+        ClearFinishPreview();
         _disposed = true;
         var all = new HashSet<IDisposable>(ReferenceEqualityComparer.Instance);
         while (_retiredGpu.TryDequeue(out var entry))
@@ -1506,16 +1507,6 @@ public sealed partial class LotRenderer : IDisposable
     // out the lot's street tiles the town's streets are drawn over: scenery built from it would have no streets.
     private LotScene? _installedScene;
 
-    private static string GroundFloorSummary(LotScene scene)
-    {
-        var counts = new Dictionary<int, int>();
-        if (scene.Meshes is { } meshes)
-            foreach (var mesh in meshes)
-                if ((mesh.Level ?? 1) == 1 && mesh.Floor is { } f)
-                    counts[f.Pattern] = counts.GetValueOrDefault(f.Pattern) + 1;
-        return string.Join(",", counts.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key}x{kv.Value}"));
-    }
-
     internal static int StreetFloorCount(LotScene scene)
     {
         int count = 0;
@@ -1889,8 +1880,6 @@ public sealed partial class LotRenderer : IDisposable
                 _terrainBuffer = MakeTerrain(loaded.Scene, skipOuterSkirtRing: _surroundingsTerrain is not null);
             }
             IReadOnlyList<LotScene.Sprite> oldDecorations = _surroundingsDecorations;
-            if (remappedRoads.Count != _surroundingsRoads.Count)
-                AppLog.Info($"Surroundings: kept for house {loaded.Scene.House}, roads {_surroundingsRoads.Count} -> {remappedRoads.Count}");
             _surroundingsRoads = remappedRoads;
             _surroundingsDecorations = remappedDecorations;
             if (ReferenceEquals(_sceneryProjDecorations, oldDecorations))
@@ -2847,6 +2836,21 @@ public sealed partial class LotRenderer : IDisposable
         _picker = built;
         _pickerDirty = false;
         return built;
+    }
+
+    internal (string File, int Pixel)? RecolourSample(Vector2 point, Vector2 canvas, int id)
+    {
+        if (Scene is not { } scene || PickScenePoint(point, canvas) is not { } location ||
+            EnsurePicker() is not { } picker || Viewport(canvas) is not { } viewport) return null;
+        var zoom = AssetZoomForScale(viewport.Scale, EffectiveVisualZoom);
+        if (picker.Hit(location, zoom, out var sample)?.ObjectID != id &&
+            (zoom == EffectiveVisualZoom || picker.Hit(location, EffectiveVisualZoom, out sample)?.ObjectID != id))
+            return null;
+        if (sample is not { } hit) return null;
+        var image = scene.Textures[hit.Texture];
+        int x = Math.Min(image.Width - 1, (int)(hit.Uv.X * image.Width));
+        int y = Math.Min(image.Height - 1, (int)(hit.Uv.Y * image.Height));
+        return (image.File, y * image.Width + x);
     }
 
     internal ScenePicker.HitResult? SampleAt(Vector2 point, Vector2 canvas) =>

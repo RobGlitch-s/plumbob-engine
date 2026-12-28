@@ -24,7 +24,6 @@ public sealed class OriginalBuildOverlay
         public sealed record RoofAuto(int Style) : Action;
         public sealed record RoofTrim(int Choice) : Action;
         public sealed record RoofDraw(int Shape) : Action;
-        public sealed record History(ConstructionHistoryAction Value) : Action;
         public sealed record FoundationHeight(int Index) : Action;
         public sealed record FoundationMode(int Mode) : Action;
     }
@@ -104,7 +103,7 @@ public sealed class OriginalBuildOverlay
     public int FoundationHeight => SimsEngine.World.LotFoundation.HeightChoices[Math.Clamp(FoundationHeightIndex, 0, SimsEngine.World.LotFoundation.HeightChoices.Length - 1)];
     private readonly OriginalGameplayOverlay.Image[] _roofTrimIcons;
     private readonly OriginalGameplayOverlay.Image[] _roofTrimPreviews;
-    private readonly OriginalGameplayOverlay.Image[] _historyIcons;
+
     private readonly OriginalUIStrings _strings;
 
     private List<OriginalGameplayOverlay.Image?> _icons = [];
@@ -244,12 +243,6 @@ public sealed class OriginalBuildOverlay
             : RoofShapeIconArt.RenderTrim(SimsEngine.World.RoofTrim.None, SimsEngine.World.RoofTrimColor.Matching, width, height))).ToArray();
         _roofTrimIcons = TrimArt(36, 36);
         _roofTrimPreviews = TrimArt(96, 80);
-
-        _historyIcons =
-        [
-            _panel.LoadIcon(device, "Buttons/Undo.bmp"),
-            _panel.LoadIcon(device, "Buttons/Redo.bmp")
-        ];
     }
 
     private static HashSet<int> BuildEnabledTools()
@@ -574,7 +567,7 @@ public sealed class OriginalBuildOverlay
         _ => _strings.RoofString(5, "Steep Roof Pitch")
     };
 
-    public (string Text, CGRect Rect)? ToolTipAt(CGPoint point, CGSize canvas, bool canUndo = false, bool canRedo = false)
+    public (string Text, CGRect Rect)? ToolTipAt(CGPoint point, CGSize canvas)
     {
         static (string Text, CGRect Rect)? NonEmpty(string text, CGRect rect) =>
             string.IsNullOrWhiteSpace(text) ? null : (text, rect);
@@ -584,14 +577,6 @@ public sealed class OriginalBuildOverlay
             if (Contains(control.Rect, point))
                 return NonEmpty(control.Label, control.Rect);
         }
-
-        var undoRect = OriginalBuildLayout.HistoryControl(0, canvas, _historyIcons[0].Size);
-        if (canUndo && Contains(undoRect, point))
-            return NonEmpty(_strings.BuildToolTip(12, "Undo Last"), undoRect);
-
-        var redoRect = OriginalBuildLayout.HistoryControl(1, canvas, _historyIcons[1].Size);
-        if (canRedo && Contains(redoRect, point))
-            return NonEmpty(_strings.BuildToolTip(13, "Redo Last"), redoRect);
 
         if (ShowsRoofPanel)
         {
@@ -656,12 +641,6 @@ public sealed class OriginalBuildOverlay
             ToolIcon(i).Place(layout, "tool." + asset.ToLowerInvariant(), asset, "UIGraphics/cpanel/Buttons/ToolBtn" + asset + ".bmp");
         }
         FoundationIcon.Place(layout, "foundation", "Foundation", "plumbob:foundation");
-        for (int i = 0; i < _historyIcons.Length; i++)
-        {
-            string name = i == 0 ? "Undo" : "Redo";
-            new PanelIcon(OriginalBuildLayout.HistoryControl(i, layout.Size, _historyIcons[i].Size))
-                .Place(layout, name.ToLowerInvariant(), name, "UIGraphics/cpanel/Buttons/" + name + ".bmp");
-        }
         _panel.PlaceCatalog(layout, OriginalBuildLayout.Grid(layout.Size), _previous, _next);
     });
 
@@ -698,8 +677,6 @@ public sealed class OriginalBuildOverlay
             for (int i = 0; i < SimsSimulation.SpecialBuildCatalogPage.FoundationModes.Length; i++)
                 result.Add((SimsSimulation.SpecialBuildCatalogPage.FoundationModes[i].Name + " mode", FoundationModeTile(i, canvas)));
         }
-        result.Add(("Undo construction", OriginalBuildLayout.HistoryControl(0, canvas, _historyIcons[0].Size)));
-        result.Add(("Redo construction", OriginalBuildLayout.HistoryControl(1, canvas, _historyIcons[1].Size)));
 
         if (ShowsRoofPanel)
         {
@@ -775,11 +752,6 @@ public sealed class OriginalBuildOverlay
                 if (Contains(FoundationModeTile(i, canvas), point))
                     return new Action.FoundationMode(i);
         }
-
-        if (Contains(OriginalBuildLayout.HistoryControl(0, canvas, _historyIcons[0].Size), point))
-            return new Action.History(ConstructionHistoryAction.Undo);
-        if (Contains(OriginalBuildLayout.HistoryControl(1, canvas, _historyIcons[1].Size), point))
-            return new Action.History(ConstructionHistoryAction.Redo);
 
         if (ShowsRoofPanel)
         {
@@ -1076,8 +1048,6 @@ public sealed class OriginalBuildOverlay
         CGSize canvas,
         int? budget = null,
         uint? selectedObject = null,
-        bool? canUndo = null,
-        bool? canRedo = null,
         bool searching = false)
     {
         var result = new List<OriginalGameplayOverlay.Part>();
@@ -1131,14 +1101,6 @@ public sealed class OriginalBuildOverlay
                 result.Add(ClassicUi.Icon(ActiveFrame, rect, hovered, FoundationModeIndex == index));
                 result.Add(new OriginalGameplayOverlay.Part(_foundationIcons[index], new CGRect(rect.MinX + 4, rect.MinY + 4, 36, 36)));
             }
-        }
-
-        for (int index = 0; index < _historyIcons.Length; index++)
-        {
-            bool enabled = index == 0 ? canUndo == true : canRedo == true;
-            var rect = OriginalBuildLayout.HistoryControl(index, canvas, _historyIcons[index].Size);
-            bool hovered = HoveredPoint is { } hp && Contains(rect, hp);
-            result.Add(ClassicUi.Frame(_historyIcons[index], rect, ClassicUi.ButtonState(hovered, disabled: !enabled)));
         }
 
         if (ShowsRoofPanel)

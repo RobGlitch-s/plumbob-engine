@@ -262,6 +262,9 @@ public sealed class SoundBank : IDisposable
             ParseHotFile(hotFile, globalTkdSubroutines);
         }
 
+        AddEventAlias("vox_greet_shaker", "greet_vox");
+        AddEventAlias("vox_greet_shakee", "greet_back_vox");
+
         foreach (var mod in hitBankModules)
         {
             foreach (var (tid, trk) in mod.Tracks.ToArray())
@@ -280,6 +283,14 @@ public sealed class SoundBank : IDisposable
                 }
             }
         }
+    }
+
+    private void AddEventAlias(string alias, string source)
+    {
+        if (fullEventMappings.ContainsKey(alias) || eventMappings.ContainsKey(alias)) return;
+        if (!fullEventMappings.TryGetValue(source, out var mapping) || !eventMappings.TryGetValue(source, out var track)) return;
+        fullEventMappings[alias] = mapping with { EventName = alias };
+        eventMappings[alias] = track;
     }
 
     private static string? FindSiblingFileIgnoreCase(string baseFilePath, string targetExtension)

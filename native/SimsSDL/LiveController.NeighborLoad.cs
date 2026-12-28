@@ -22,8 +22,6 @@ internal sealed partial class LiveController
     private readonly Dictionary<int, string> _pendingNeighborScenes = [];
     private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
     private int _liveNeighborLayers;
-    private readonly HashSet<int> _dumpedLiveLayers = [];
-    private static readonly bool LiveLayerDepthTest = false;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
@@ -92,48 +90,10 @@ internal sealed partial class LiveController
         // A lot set at another height than the town (Elevation) has its ground moved the same way the still
         // pictures move it (see ProcessNeighborPixels), or its floors fall behind the town's grass.
         float near = -job.DepthShift - 0.002f + job.Elevation * 0.02f * 0.003f;
-        // Diagnostic (temporary): the whole layer pulled well forward. If its floors show now, they were lost to
-        // depth; if they still do not, something drops them before.
-        if (LiveLayerDepthTest)
-            near -= 0.05f;
         float far = near + 254f / 255f;
         Renderer.ReplaceNeighborLotTextures(job.House, color, depth, color.Width, color.Height, scale, projectedX, projectedY, near, far);
         if (++_liveNeighborLayers % 20 == 1)
             AppLog.Info($"Open World: live layer of lot {job.House} drawn {color.Width}x{color.Height} at scale {scale:0.##}");
-        // Diagnostics: the first live layer of each lot is written to logs/neighbor-lots/live-NN.png.
-        if (_dumpedLiveLayers.Add(job.House))
-        {
-            try
-            {
-                byte[] pixels = Renderer.GPU.ReadPixels(color);
-                int w = color.Width, h = color.Height, house = job.House;
-                _ = Task.Run(() =>
-                {
-                    try
-                    {
-                        for (int i = 0; i < pixels.Length; i += 4)
-                        {
-                            int a = pixels[i + 3];
-                            if (a is 0 or 255) continue;
-                            pixels[i] = (byte)Math.Min(255, pixels[i] * 255 / a);
-                            pixels[i + 1] = (byte)Math.Min(255, pixels[i + 1] * 255 / a);
-                            pixels[i + 2] = (byte)Math.Min(255, pixels[i + 2] * 255 / a);
-                        }
-                        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PlumbobEngine", "logs", "neighbor-lots");
-                        Directory.CreateDirectory(dir);
-                        using var stream = File.Create(Path.Combine(dir, $"live-{house:D2}.png"));
-                        new StbImageWriteSharp.ImageWriter().WritePng(pixels, w, h, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, stream);
-                    }
-                    catch
-                    {
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn($"Open World: live layer not written: {ex.Message}");
-            }
-        }
     }
 
     // How far up the open lot is drawn on an Open World grid (see LiftForOpenWorld), in scene units.

@@ -30,6 +30,8 @@ internal sealed class PluginHost : IDisposable
         void SetSimAppearanceOverride(short simId, string? bodySuitSpec, bool animateSpin = true) { }
         int LanguageCode => 1;
         bool TryGrowUp(short simId, bool keepSkills, IReadOnlyList<string>? withoutLooks, bool afterAnimation) => false;
+        void SetToddlerWalking(short simId, bool learned) { }
+        void SetYouthStage(short simId, PluginYouthStage stage, AvatarSceneGeometry.YouthOutfit? outfit, bool celebrate) { }
         bool TryChangeLook(short simId, PluginNewLook look, bool afterAnimation) => false;
         bool TryRetire(short simId) => false;
         void SetManner(short simId, IPluginManner? manner, string packId, Action<string, Action> guard) { }
@@ -832,7 +834,15 @@ internal sealed class PluginHost : IDisposable
         return null;
     }
 
-    internal PluginCreationAge? CreationAge => AgeOffer()?.Age;
+    internal AgeCreation? AgeCreation => AgeOffer() is { } offer ? new(offer.Age, offer.Plugin.Context.YouthOutfit) : null;
+
+    internal void DressToddler(SimsEngine.Simulation.XPerson toddler, uint guid, int outfit)
+    {
+        if (AgeOffer() is not { } offer) throw new InvalidOperationException("No pack offers this age.");
+        var clothes = offer.Plugin.Context.YouthOutfit(offer.Age.ToddlerOutfits[outfit]);
+        offer.Plugin.Instance.OnToddlerDressed(guid, outfit);
+        AvatarSceneGeometry.DressYouth(toddler, SimsEngine.Simulation.YouthStage.Toddler, clothes);
+    }
 
     internal void CommitCreatedHousehold(string profile, List<AtomicSaveCommitter.StagedWrite> writes,
         IReadOnlyList<PluginCreatedSim> sims)
@@ -1236,6 +1246,41 @@ internal sealed class PluginHost : IDisposable
         public int LanguageCode => WorldForApi7("The game language").LanguageCode;
 
         private readonly SocialGestures gestures = new();
+
+        private readonly Dictionary<string, AvatarSceneGeometry.YouthOutfit> youthOutfits = [];
+
+        public void SetToddlerWalking(short simId, bool learned) =>
+            WorldForApi7("Toddler walking").SetToddlerWalking(simId, learned);
+
+        internal AvatarSceneGeometry.YouthOutfit YouthOutfit(string outfit)
+        {
+            if (!youthOutfits.TryGetValue(outfit, out var clothing))
+            {
+                var layers = outfit.Split('#', 2);
+                var style = 0;
+                if (layers.Length == 2 && (!int.TryParse(layers[1], out style) || style is < 1 or > 3))
+                    throw new ArgumentException("Unknown play clothes");
+                var name = Path.GetFileName(layers[0]);
+                var shape = host.ReadPluginData(descriptor, name + ".json");
+                var headName = layers[0].ToLowerInvariant() + "-head";
+                var paint = style == 0 ? null : File.ReadAllBytes(host.ResourcePath(descriptor, layers[0] + "-play.bmp"));
+                clothing = new AvatarSceneGeometry.YouthOutfit(shape, paint, style: style);
+                if (clothing.Shape.FamilyFaces || host.resourceOwners.TryGetValue(headName + ".bmp", out var owner) && owner == descriptor.PackId)
+                    clothing.LoadHead(suffix => host.ReadPluginData(descriptor, name + "-head" + suffix + ".json"),
+                        clothing.Shape.FamilyFaces ? null : suffix => File.ReadAllBytes(host.ResourcePath(descriptor, headName + suffix + ".bmp")));
+                youthOutfits[outfit] = clothing;
+            }
+            return clothing;
+        }
+
+        public void SetYouthStage(short simId, PluginYouthStage stage, string? outfit, bool celebrate = false)
+        {
+            var clothing = outfit == null ? null : YouthOutfit(outfit);
+            WorldForApi7("Youth").SetYouthStage(simId, stage, clothing, celebrate);
+        }
+
+        public bool TryRegisterToddlerThought(PluginToddlerThought thought, int spriteId, byte[] coverage48x32) =>
+            WorldForApi7("Toddler needs") is PluginWorld lot && lot.TryRegisterToddlerThought(thought, spriteId, coverage48x32);
 
         public bool TryRegisterBalloonIcon(int spriteId, byte[] coverage48x32) =>
             WorldForApi7("Speech icons") is PluginWorld lot && lot.TryRegisterBalloonIcon(spriteId, coverage48x32);

@@ -160,6 +160,72 @@ public sealed class SetBalloonHeadlinePrimitiveTests
     }
 
     [Theory]
+    [InlineData(true, 12)]
+    [InlineData(false, 0)]
+    public void MutedTileLeavesExistingWarningAndStockObjectAlone(bool warning, int initialTicks)
+    {
+        var (context, owner, _) = PrimitiveTestWorld.Create(stackObject: 5);
+        context.World.Host = null;
+        var tile = new XObject(50, PrimitiveTestWorld.Definition())
+        {
+            TypeRecord = new TypeRecord(77) { AlternativeTypeKey = 88 }
+        };
+        var slot = new ObjectRuntimeSlot();
+        owner.RuntimeSlots.Add(slot);
+        if (warning)
+        {
+            slot.WriteWord(0x10, 12);
+            slot.WriteWord(0x34, 2);
+            slot.WriteWord(0x28, 7);
+        }
+        owner.SetObjectTableEntry(5, tile);
+        owner.CurrentActionRecord = new ActionQueueSlot { Owner = tile };
+        Assert.True(context.World.SetObjectThought(77, 0));
+        var thought = Operand(0, 0, 7, 3, 0, 2);
+        Assert.Equal(PrimitiveResult.True, SetBalloonHeadlinePrimitive.Execute(context, thought));
+        Assert.Equal(initialTicks, slot.ReadWord(0x10));
+        if (warning)
+        {
+            Assert.Equal(7, slot.ReadWord(0x28));
+            Assert.Equal(2, slot.ReadWord(0x34));
+            return;
+        }
+        var stock = new XObject(51, PrimitiveTestWorld.Definition()) { TypeRecord = new TypeRecord(91) };
+        owner.SetObjectTableEntry(5, stock);
+        owner.CurrentActionRecord = new ActionQueueSlot { Owner = stock };
+        Assert.Equal(PrimitiveResult.True, SetBalloonHeadlinePrimitive.Execute(context, thought));
+        Assert.Equal(91, slot.SelectorTypeKey);
+        Assert.Equal(3, slot.ReadWord(0x10));
+    }
+
+    [Theory]
+    [InlineData(88, 0, 0)]
+    [InlineData(89, 0, 3)]
+    [InlineData(88, 1, 3)]
+    public void TileThoughtOverrideMatchesOnlyItsOwnMaster(int master, byte style, int ticks)
+    {
+        var (context, owner, _) = PrimitiveTestWorld.Create(stackObject: 5);
+        context.World.Host = null;
+        var tile = context.World.Add(new XObject(50, PrimitiveTestWorld.Definition())
+        {
+            TypeRecord = new TypeRecord(77) { AlternativeTypeKey = 88 }
+        });
+        var selected = context.World.Add(new XObject(51, PrimitiveTestWorld.Definition())
+        {
+            TypeRecord = new TypeRecord(master)
+        });
+        owner.CurrentActionRecord = new ActionQueueSlot { Owner = tile };
+        owner.SetObjectTableEntry(5, selected);
+        var slot = new ObjectRuntimeSlot();
+        owner.RuntimeSlots.Add(slot);
+        Assert.True(context.World.SetObjectThought(77, 0));
+        Assert.Equal(PrimitiveResult.True,
+            SetBalloonHeadlinePrimitive.Execute(context, Operand(0, 0, 7, 3, style, 2)));
+        Assert.Equal(ticks, slot.ReadWord(0x10));
+        if (ticks > 0) Assert.Equal(master, slot.SelectorTypeKey);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]

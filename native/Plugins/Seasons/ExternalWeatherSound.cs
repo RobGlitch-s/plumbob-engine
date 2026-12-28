@@ -12,6 +12,7 @@ public sealed partial class SeasonsClientPlugin
 
     private readonly long[] _loopStoppedAt = new long[4];
     private int _soundLoop;
+    private int _loopVolume;
     private int _soundHouse;
     private double _lastStrikeSlot = double.NaN;
     private long _thunderAt = -1;
@@ -20,7 +21,7 @@ public sealed partial class SeasonsClientPlugin
     {
         long now = Stopwatch.GetTimestamp();
         var s = _state;
-        bool audible = s is { ExternalSounds: true, House: > 0 } && !audio.Paused;
+        bool audible = s is { ExternalSounds: true, House: > 0, WeatherGain: > 0f } && !audio.Paused;
         if (s?.House != _soundHouse)
         {
             if (_soundLoop != LoopNone) audio.PlayEvent(LoopStart[_soundLoop] + "_stop");
@@ -54,9 +55,19 @@ public sealed partial class SeasonsClientPlugin
             if (want != LoopNone)
             {
                 audio.PlayEvent(LoopStart[want]);
-                audio.PlayEvent(LoopStart[want] + "_vol" + VolumeStep(LoopLevel[want]));
+                _loopVolume = 0;
             }
             _soundLoop = want;
+        }
+
+        if (want != LoopNone)
+        {
+            var volume = VolumeStep(LoopLevel[want] * s!.WeatherGain);
+            if (volume != _loopVolume)
+            {
+                audio.PlayEvent(LoopStart[want] + "_vol" + volume);
+                _loopVolume = volume;
+            }
         }
 
         if (!audible || s!.Snowfall >= 0f || !(rain > 0.6f || s.Thunder > 0.5f))
@@ -80,7 +91,7 @@ public sealed partial class SeasonsClientPlugin
         {
             _thunderAt = -1;
             audio.PlayEvent("seasons_thunder");
-            audio.PlayEvent("seasons_thunder_vol" + VolumeStep(0.7f));
+            audio.PlayEvent("seasons_thunder_vol" + VolumeStep(0.7f * s.WeatherGain));
             audio.PlayEvent("seasons_thunder_pan5");
         }
     }

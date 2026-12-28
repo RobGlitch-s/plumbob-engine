@@ -1,4 +1,7 @@
 using System.Numerics;
+using SimsEngine.Content;
+using SimsEngine.Formats;
+using SimsEngine.Simulation;
 
 namespace SimsSimulation;
 
@@ -28,6 +31,109 @@ internal static class SimPortrait
             ? PrepareShot(meshes, 0, 0, useFixedHeadWindow: true, sharp)
             : PrepareShot(meshes, -20, -16, useFixedHeadWindow: true, sharp, roll: -10, window: RelationshipHeadWindow);
 
+    internal static (List<AvatarSceneGeometry.PosedHeadMesh> Meshes, XPerson? Live)? HeadMeshes(
+        ObjectEntry entry, SimulationWorld? world, byte language, AvatarSceneGeometry geometry)
+    {
+        var live = world?.WalkOrder.OfType<XPerson>().FirstOrDefault(p => unchecked((uint)(p.TypeRecord?.Key ?? 0)) == entry.Guid);
+        var target = live is { SavedCharacter: not null } ? live : CreatePortraitPersonFromEntry(entry, language);
+        if (target is null) return null;
+        var savedPresentation = target.PresentationCharacter;
+        var savedOutfit = target[PersonData.CurrentOutfit];
+        try
+        {
+            target.PresentationCharacter = null;
+            target[PersonData.CurrentOutfit] = 0;
+            var meshes = geometry.BuildHeadMeshes(target, 1, 0, static (_, _) => 0, new LotCamera(0, 128, 128), portrait: true);
+            return meshes.Count == 0 ? null : (meshes, live);
+        }
+        finally
+        {
+            target.PresentationCharacter = savedPresentation;
+            target[PersonData.CurrentOutfit] = savedOutfit;
+        }
+    }
+
+    private static XPerson? CreatePortraitPersonFromEntry(ObjectEntry entry, byte language)
+    {
+        var stringsId = entry.Definition[ObjdField.BodyStringsId];
+        var strChunk = stringsId == 0 ? null : entry.File.Find(ResourceType.Str, stringsId);
+        if (strChunk is null) return null;
+        var values = StringTable.Read(entry.File, strChunk).ForLanguage(entry.BodyStringLanguage(language));
+        static string StrAt(IReadOnlyList<string> list, int oneBased) =>
+            oneBased >= 1 && oneBased <= list.Count ? list[oneBased - 1].Trim() : string.Empty;
+        static (string, string) Pair(string spec)
+        {
+            var semicolon = spec.IndexOf(';');
+            if (semicolon >= 0) spec = spec[..semicolon];
+            spec = spec.Trim();
+            if (string.IsNullOrWhiteSpace(spec) || spec.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+                return (string.Empty, string.Empty);
+            var comma = spec.IndexOf(',');
+            var mesh = (comma >= 0 ? spec[..comma] : spec).Trim();
+            var tex = comma >= 0 ? spec[(comma + 1)..].Trim() : string.Empty;
+            if (mesh.EndsWith(".apr", StringComparison.OrdinalIgnoreCase))
+                mesh = mesh[..^4];
+            return (mesh, tex);
+        }
+
+        var bodySpec = StrAt(values, 0x02);
+        if (bodySpec.Length == 0) return null;
+        var headSpec = StrAt(values, 0x03);
+        var leftHandSpec = StrAt(values, 0x12);
+        var rightHandSpec = StrAt(values, 0x13);
+        var genderRaw = StrAt(values, 0x0d).ToLowerInvariant();
+        var genderMode = genderRaw switch
+        {
+            "male" => 0,
+            "female" => 1,
+            "dogmale" or "dog_male" => 2,
+            "dogfemale" or "dog_female" => 3,
+            "catmale" or "cat_male" => 4,
+            "catfemale" or "cat_female" => 5,
+            _ => 0,
+        };
+        var isChild = StrAt(values, 0x01).Equals("child", StringComparison.OrdinalIgnoreCase);
+        var parts = Enumerable.Repeat((string.Empty, string.Empty), 5).ToArray();
+        parts[0] = Pair(bodySpec);
+        if (genderMode is < 2 or > 5)
+        {
+            parts[2] = Pair(leftHandSpec);
+            parts[3] = Pair(rightHandSpec);
+            parts[4] = Pair(headSpec);
+        }
+        var character = new PersonCharacter(0, 0, parts, [], [string.Empty, string.Empty, string.Empty], 3, new float[9]);
+        var person = new XPerson(1, new short[XObject.DefinitionCount])
+        {
+            TypeRecord = new TypeRecord(unchecked((int)entry.Guid)),
+            SavedCharacter = character,
+            Position = new ObjectPosition(64 * 16, 64 * 16, 1),
+            AnimatorBodyStringMode = (short)genderMode,
+        };
+        person[PersonData.PersonAge] = (short)(isChild ? 9 : 27);
+        person[ObjectData.Direction] = 3;
+        return person;
+    }
+
+    private static Shot SpeechShot(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes) =>
+        meshes.Any(m => m.Pet)
+            ? PrepareShot(meshes, -5, 18, useFixedHeadWindow: false)
+            : PrepareShot(meshes, 0, -16, useFixedHeadWindow: false);
+
+    internal static (int Width, int Height, byte[] Rgba)? SpeechIcon(
+        ObjectEntry entry, SimulationWorld world, AvatarSceneGeometry geometry, int size, bool hasBitmap)
+    {
+        try
+        {
+            if (HeadMeshes(entry, world, world.Language, geometry) is not { } head ||
+                (hasBitmap && head.Meshes.Any(m => m.Pet))) return null;
+            return SpeechIcon(head.Meshes, size);
+        }
+        catch (Exception error) when (error is InvalidDataException or ResourceFormatException or ArgumentException or IOException)
+        {
+            return null;
+        }
+    }
+
     internal static byte[] Faces(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, bool relationship) =>
         relationship
             ? Strip(RelationshipShot(meshes), 40, 40, 5, frame => RelationshipColours[frame])
@@ -46,7 +152,7 @@ internal static class SimPortrait
     internal static SimsEngine.Formats.IffFile WithPortraits(SimsEngine.Formats.IffFile iff, IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes)
     {
         var front = PrepareShot(meshes, 0, PortraitPitch, useFixedHeadWindow: true);
-        var turned = PrepareShot(meshes, -5, 18, useFixedHeadWindow: false);
+        var turned = SpeechShot(meshes);
         var chunks = new (ushort Id, string Label, byte[] Data)[]
         {
             (2002, "faces", Strip(front, 35, 41, 3, _ => Navy)),
@@ -80,7 +186,7 @@ internal static class SimPortrait
     internal static (int Width, int Height, byte[] Rgba) SpeechIcon(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, int size = 16)
     {
         if (size is < 1 or > 128) throw new ArgumentException("Invalid speech image size");
-        var pixels = RenderHeadMeshes(meshes, -5, 18, size, size);
+        var pixels = SpeechShot(meshes)(size, size);
         return CompositedOverWhite(pixels, size, size);
     }
 
@@ -208,36 +314,6 @@ internal static class SimPortrait
         int w = width * samples, h = height * samples;
         var scale = (NominalHeadFrameHeight * resolutionScale * samples) / (headHeight * 1.04f);
         return RasterizeProjected(triangles, width, height, w, h, p => new Vector3(w * 0.5f + p.X * scale, h * 0.5f - p.Y * scale, p.Z));
-    }
-
-    private static (int R, int G, int B, int A)[] RenderHeadMeshes(IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh> meshes, float yaw, float pitch, int width, int height)
-    {
-        var unrotatedHead = ExtractHeadPoints(meshes);
-        var pivot = ComputeBoundsCenter(unrotatedHead);
-        var yawRad = yaw * MathF.PI / 180f;
-        var pitchRad = pitch * MathF.PI / 180f;
-        var view = Matrix4x4.CreateRotationX(-pitchRad) * Matrix4x4.CreateRotationY(yawRad);
-        var triangles = new List<Triangle>();
-        var headPoints = new List<Vector3>();
-        foreach (var mesh in meshes)
-        {
-            var texture = Decode(mesh.Texture);
-            var points = new Vector3[mesh.Positions.Length];
-            var normals = new Vector3[points.Length];
-            for (var index = 0; index < points.Length; index++)
-            {
-                var position = mesh.Positions[index] - pivot;
-                points[index] = Vector3.Transform(position, view);
-                var normal = mesh.Normals[index];
-                normals[index] = Vector3.TransformNormal(normal, view);
-                if (mesh.OnHead[index]) headPoints.Add(points[index]);
-            }
-            foreach (var (a, b, c) in mesh.Faces)
-                triangles.Add(new Triangle(points[a], points[b], points[c],
-                    mesh.UVs[a], mesh.UVs[b], mesh.UVs[c],
-                    normals[a], normals[b], normals[c], texture));
-        }
-        return Rasterize(triangles, headPoints)(width, height);
     }
 
     private static Shot RasterizeFixedHeadWindow(List<Triangle> triangles, float headScale, bool sharp,

@@ -347,11 +347,14 @@ public static class InteractionMenus
         finally { world.InteractionMenu = savedContext; }
     }
 
+    internal static bool IsPetFoodBowl(XObject target) =>
+        target.TypeRecord?.Key is unchecked((int)0x8eec19f7) or 0x165cd872;
+
     private static void AppendForTarget(SimulationWorld world, XPerson person, XObject target,
         InteractionMenuContext context)
     {
-        // Pets only expose pie-menu interactions on Destination.iff (GUID 0x7C4).
-        if (!world.PetControl && (person.AnimatorBodyStringMode & 6) != 0)
+        if (!world.PetControl && PersonAgeCategory.IsPet(person) &&
+            !(person.SelectionWord5CC == 0 && IsPetFoodBowl(target)))
         {
             var guid = (ushort)target.Definition[(int)ObjdField.Guid1] | ((uint)(ushort)target.Definition[(int)ObjdField.Guid2] << 16);
             if (target.TypeRecord?.Key != 0x7c4 && guid != 0x7c4u)

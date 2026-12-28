@@ -88,7 +88,7 @@ internal sealed class PluginPose(AvatarSceneGeometry geometry, Skeleton skeleton
 
     public void StepAround(float progress, float eighths)
     {
-        AvatarSceneGeometry.TurnStep(skeleton, bones, progress, eighths);
+        AvatarSceneGeometry.TurnStep(skeleton, bones, progress, eighths, false, false);
         Settle();
     }
 }

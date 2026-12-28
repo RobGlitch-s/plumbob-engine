@@ -275,7 +275,7 @@ internal sealed record WorldBootstrap(
         // Ordering invariant: ResetObjectsWithChangedCode trees read CareerHost, neighborhood, and AutonomyHost.
         world.ResetObjectsWithChangedCode();
         TutorialEvents.EnsureController(world);
-        ExpansionBootstrap.RunSavedObjectLoadEntries(world);
+        world.RunWithDeferredSounds(ExpansionBootstrap.RunSavedObjectLoadEntries);
         ExpansionBootstrap.EnsureGlobalSimObjects(world, registry);
         ExpansionBootstrap.EnsureSpellboundController(world, userData, house, activeFamily);
         ExpansionBootstrap.EnsurePhonePlugins(world);

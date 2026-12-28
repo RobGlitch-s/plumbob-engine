@@ -280,6 +280,36 @@ public sealed partial class SimulationWorld
     public Action<TutorialFlashKind, short, bool>? TutorialFlash { get; set; }
     public HashSet<short> PositionalSoundOwners { get; } = [];
 
+    private List<(XObject Owner, string Cue, bool Pan, bool Zoom)>? loadSounds;
+
+    public void RunWithDeferredSounds(Action<SimulationWorld> load)
+    {
+        var play = PlaySoundEvent;
+        var stop = StopOwnerSounds;
+        PlaySoundEvent = (cue, id, pan, zoom) =>
+        {
+            if (ObjectById(id) is not { } owner) return false;
+            (loadSounds ??= []).Add((owner, cue, pan, zoom));
+            return true;
+        };
+        StopOwnerSounds = id => loadSounds?.RemoveAll(sound => sound.Owner.Id == id);
+        try { load(this); }
+        finally
+        {
+            PlaySoundEvent = play;
+            StopOwnerSounds = stop;
+        }
+    }
+
+    private void PlayLoadSounds()
+    {
+        if (loadSounds is not { } sounds) return;
+        loadSounds = null;
+        foreach (var (owner, cue, pan, zoom) in sounds)
+            if (ObjectById(owner.Id) == owner)
+                PlaySoundEvent?.Invoke(cue, owner.Id, pan, zoom);
+    }
+
     public void StopObjectSounds(short id)
     {
         PositionalSoundOwners.Remove(id);
@@ -1564,7 +1594,7 @@ public sealed partial class SimulationWorld
                     LastPlacementFailureCode = 0x25;
                     return false;
                 }
-                if ((member[ObjectData.Flags] & 0x20) != 0 ||
+                if (member.NurseryOccupied(this) || (member[ObjectData.Flags] & 0x20) != 0 ||
                     member[ObjectData.UseCount] >= 1 && !DoorOnlyHasApproachingUsers(member, members))
                 {
                     LastPlacementFailureCode = 0x26;

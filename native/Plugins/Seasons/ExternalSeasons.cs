@@ -51,6 +51,7 @@ public sealed partial class SeasonsPlugin
         bool activeLot = house > 0 && !simless;
         if (house != lastHouse)
         {
+            publishedExternalCalendar = null;
             walkers.Clear();
             footprints.Clear();
             ResetAutumnFlora();
@@ -163,7 +164,7 @@ public sealed partial class SeasonsPlugin
         float trailRecovery = mode == 2 ? rain / 60f : 0f;
 
         string sig = FormattableString.Invariant(
-            $"ext|{hudActive}|{house}|{effSeason}|{cycleTip}|{sky}|{seasonal}|{mode}|{amount:F3}|{cover:F3}|{rain:F3}|{wetness:F3}|{springBloom:F3}|{snowfall:F1}|{fireflies:F3}|{frost:F2}|{thunder:F1}|{Param("glow"):F3}|{Param("dayProgress", 0.5f):F3}|{audioGain:F3}|{audioCutoff:F1}|{atmosphere}|{displaced}|{activePrints.Length}");
+            $"ext|{external.WeatherGain:F2}|{hudActive}|{house}|{effSeason}|{cycleTip}|{sky}|{seasonal}|{mode}|{amount:F3}|{cover:F3}|{rain:F3}|{wetness:F3}|{springBloom:F3}|{snowfall:F1}|{fireflies:F3}|{frost:F2}|{thunder:F1}|{Param("glow"):F3}|{Param("dayProgress", 0.5f):F3}|{audioGain:F3}|{audioCutoff:F1}|{atmosphere}|{displaced}|{activePrints.Length}");
         if (activeLot && !simless) PublishExternalCalendar(minutes, seasonal, falling);
         if (activePrints.Length == 0 && string.Equals(lastClientStateSignature, sig, StringComparison.Ordinal))
             return;
@@ -204,7 +205,8 @@ public sealed partial class SeasonsPlugin
             DisplacedSurface: displaced,
             TrailRecovery: trailRecovery,
             Prints: activePrints,
-            ExternalSounds: seasonal);
+            ExternalSounds: seasonal,
+            WeatherGain: external.WeatherGain);
         context.PublishClientState(JsonSerializer.SerializeToUtf8Bytes(wire));
     }
 

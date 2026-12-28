@@ -33,6 +33,7 @@ public sealed class LiveUI
 
     public OriginalCatalogPopup CatalogPopup { get; }
     internal CatalogSearchOverlay CatalogSearch { get; }
+    internal RecolourOverlay Recolour { get; }
     internal EyedropperOverlay Eyedropper { get; } = new();
     public OriginalCheatConsoleOverlay CheatConsole { get; }
     public IReadOnlyList<SceneAnimation.OverheadFeedbackDescriptor>? ActiveOverheadFeedback { get; set; }
@@ -749,7 +750,8 @@ public sealed class LiveUI
         _setup = TryLoadTexture(localizedSetup) ?? TryLoadTexture("UIGraphics/Other/setup.bmp");
         Font = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_10.ffn"));
         CatalogFont = new SimsBitmapFont(content.Read("UIGraphics/Fonts/variablesans_08.ffn"));
-        CatalogSearch = new CatalogSearchOverlay(Device, CatalogFont);
+        CatalogSearch = new CatalogSearchOverlay(content, Device, CatalogFont);
+        Recolour = new RecolourOverlay(Device, Font);
         MediumFont = TryRead("UIGraphics/Fonts/variablesans_12.ffn") is { } medData
             ? TryFont(medData) ?? Font
             : Font;
@@ -1536,15 +1538,15 @@ public sealed class LiveUI
 
         if (!minimizedLive)
         {
-            _panelBack.Draw(logical.Width, top, scale, BuyMode && !CatalogSearch.ShowingResults ? Buy.PluginViews.Count : 0, draws.Add);
+            _panelBack.Draw(logical.Width, top, scale, BuyMode && !Recolour.Active && !CatalogSearch.ShowingResults ? Buy.PluginViews.Count : 0, draws.Add);
         }
 
         IReadOnlyList<OriginalGameplayOverlay.Part> rawModeParts = Camera.Visible
             ? Camera.PanelParts(logical)
             : BuildMode
-                ? Build.Parts(logical, Gameplay.State?.Budget, Buy.Selected, Gameplay.State?.CanUndo, Gameplay.State?.CanRedo, CatalogSearch.ShowingResults)
+                ? Build.Parts(logical, Gameplay.State?.Budget, Buy.Selected, CatalogSearch.ShowingResults)
                 : BuyMode
-                    ? Buy.Parts(logical, Gameplay.State?.Budget, CatalogSearch.ShowingResults)
+                    ? Buy.Parts(logical, Gameplay.State?.Budget, Recolour.Active || CatalogSearch.ShowingResults)
                     : OptionsMode
                         ? OptionsPanel.Parts(logical)
                         : [];
@@ -1560,8 +1562,9 @@ public sealed class LiveUI
             }
             if ((BuyMode || BuildMode) && !Camera.Visible && !disposeActive)
             {
-                CatalogSearch.Draw(parts, CatalogSearchOverlay.Grid(logical), Buy, Build, BuildMode, Gameplay.State?.Budget);
+                CatalogSearch.Draw(parts, CatalogSearchOverlay.Grid(logical), Buy, Build, BuildMode, Gameplay.State, Recolour.Active);
                 parts.Add(Eyedropper.Control(CatalogSearchOverlay.Dropper(logical)));
+                if (BuyMode) Recolour.Draw(parts, logical, CatalogSearch.Pointer);
             }
             parts.AddRange(Gameplay.UniversalStatusParts(logical));
         }

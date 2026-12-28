@@ -8,11 +8,29 @@ internal sealed partial class LiveController
         else ShowCatalogPopup(null);
     }
 
+    private void CancelHistoryPress()
+    {
+        if (Ui.CatalogSearch.PressedHistory is null) return;
+        Ui.CatalogSearch.PressedHistory = null;
+        PrimaryGesture = false;
+    }
+
     private bool PressCatalogSearch(CGPoint point)
     {
         if (!CanSample || Ui.CheatConsole.Visible) return false;
         var local = Local(point);
         var search = Ui.CatalogSearch;
+        if (CatalogSearchOverlay.HistoryAt(local, LogicalCanvas) is { } history)
+        {
+            if (history.Available(Ui.Gameplay.State))
+            {
+                search.Blur();
+                search.Pointer = local;
+                search.PressedHistory = history;
+                PrimaryGesture = true;
+            }
+            return true;
+        }
         if (CatalogSearchOverlay.Field(LogicalCanvas).Contains(local))
         {
             if (!search.Focused)
@@ -66,7 +84,7 @@ internal sealed partial class LiveController
                 return true;
             }
             if (key is not (Key.Delete or Key.Escape) || Ui.Buy.Selection.Target != null || Ui.Build.Selected != null
-                || Ui.Build.SelectedObjectGUID != null || Ui.Eyedropper.Active || _samplePage != null) return false;
+                || Ui.Build.SelectedObjectGUID != null || Ui.Recolour.Active || Ui.Eyedropper.Active || _samplePage != null) return false;
             search.Close();
             RefreshSearchHover();
             return true;

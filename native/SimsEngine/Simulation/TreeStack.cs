@@ -50,6 +50,7 @@ public abstract class TreeStack
     public int Steps { get; set; }
 
     public int StepLimit { get; set; } = 10000;
+    internal int RestDepth { get; set; }
 
     public int LastTarget { get; private set; }
 
@@ -217,6 +218,7 @@ public abstract class TreeStack
         Steps = 0;
         while (true)
         {
+            if (Frames.Count <= RestDepth) return true;
             if (Top is { TreeId: -1, Tree: null })
             {
                 RemoveTop();

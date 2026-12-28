@@ -236,7 +236,7 @@ internal sealed partial class LiveController
     public Action<CGPoint>? WarpPointer { get; set; }
     private WallStroke? _wallStroke;
     private WallBrushSelection? _wallBrush;
-    private (GroundTile Start, ushort Pattern, ushort? Selection, bool Deleting)? _floorStroke;
+    private (GroundTile Start, ushort Pattern, ushort? Selection, bool Deleting, bool Treads)? _floorStroke;
     private FloorBrushSelection? _floorBrush;
     private bool _floorBrushDeleting;
     private string? _floorBrushTexture;
@@ -248,7 +248,9 @@ internal sealed partial class LiveController
     private CGPoint? _terrainStrokeStartPoint;
     private string? _terrainStrokeID;
     private byte? _terrainStrokeBaseHeight;
-    private short? _lastStreamedTerrainDelta;
+    private ArchitectureCommandRequest? _lastTerrainTarget;
+    private string? _terrainRequest;
+    private readonly List<ArchitectureCommandRequest> _queuedTerrain = [];
     private bool _terrainStrokePlayedSound;
     private TerrainBrushGesture _terrainGesture = new();
     public bool PrimaryGesture { get; private set; }
@@ -299,6 +301,11 @@ internal sealed partial class LiveController
         {
             _simlessBuildMode = value;
             Ui.LiveModeLocked = value;
+            if (value && LotSaveDisabled)
+            {
+                LotSaveDisabled = false;
+            }
+
             if (!value)
             {
                 _simlessResumeBuildMode = false;
@@ -309,6 +316,7 @@ internal sealed partial class LiveController
     private SDLAudioPlayer? _audio;
     private Vector2 _lastAudioPan = Vector2.Zero;
     private LotZoom _lastAudioZoom = LotZoom.Medium;
+    private float _lastAudioVisualZoom;
     private long _lastAudioSceneRevision = -1;
     private long _lastAudioAnimationSequence = -1;
 
@@ -664,7 +672,7 @@ internal sealed partial class LiveController
                         _ = Send("audioEnded", new Dictionary<string, object?> { ["voice"] = voice });
                     }
                 });
-                audio.Spatial = (owner, panned, zoom) => SpatialMix(owner, panned, zoom);
+                audio.Spatial = SpatialMix;
                 audio.VoiceEffects = name => _clientPlugins?.CreateVoiceEffect(name);
                 audio.SetAmbientMasterVolume(LoadAmbientVolume());
                 _audio = audio;
@@ -916,7 +924,7 @@ internal sealed partial class LiveController
                         _ = Send("audioEnded", new Dictionary<string, object?> { ["voice"] = voice });
                     }
                 });
-                audio.Spatial = (owner, panned, zoom) => SpatialMix(owner, panned, zoom);
+                audio.Spatial = SpatialMix;
                 audio.VoiceEffects = name => _clientPlugins?.CreateVoiceEffect(name);
                 audio.SetAmbientMasterVolume(LoadAmbientVolume());
                 _audio = audio;
@@ -1091,11 +1099,14 @@ internal sealed partial class LiveController
         }
     }
 
-    private (float Pan, float Gain) SpatialMix(int owner, bool panned, bool zoom)
+    private (float Pan, float Gain) SpatialMix(AudioEvent evt)
     {
+        int owner = evt.OwnerID.GetValueOrDefault();
+        bool flies = string.Equals(evt.Cue, "flies_buzz_loop", StringComparison.OrdinalIgnoreCase);
+        float gain = evt.Zoom == true ? Renderer.Zoom.SoundGain() : 1f;
         if (Renderer.Scene is not { } scene || Renderer.SceneViewport(SimdCanvas) is not { } viewport)
         {
-            return (0f, 1f);
+            return (0f, flies ? 0f : 1f);
         }
 
         (int Level, Vector2 Point)? placed = null;
@@ -1119,12 +1130,17 @@ internal sealed partial class LiveController
 
         if (placed is not { } target)
         {
-            return (0f, zoom ? Renderer.Zoom.SoundGain() : 1f);
+            return (0f, flies ? 0f : gain);
         }
 
-        var mix = PositionalSound.Mix(target.Point * viewport.Scale + viewport.Origin, viewport.Size, panned);
-        float floor = PositionalSound.FloorGain(target.Level, Renderer.ViewLevel);
-        return (mix.Pan, mix.Gain * floor * (zoom ? Renderer.Zoom.SoundGain() : 1f));
+        var screen = target.Point * viewport.Scale + viewport.Origin;
+        var mix = PositionalSound.Mix(screen, viewport.Size, evt.Spatial == true);
+        if (flies)
+        {
+            if (target.Level != Renderer.ViewLevel) return (mix.Pan, 0f);
+            gain *= PositionalSound.FlyGain((screen - viewport.Size / 2f) / viewport.Scale, Renderer.VisualZoomFactor);
+        }
+        return (mix.Pan, mix.Gain * PositionalSound.FloorGain(target.Level, Renderer.ViewLevel) * gain);
     }
 
     private Action<string>? _sendAudioEvent;
@@ -1158,11 +1174,13 @@ internal sealed partial class LiveController
         _fanWeather.UpdateSound(_sendAudioEvent ??= SendAudioEvent, liveLot);
         if (Renderer.Pan != _lastAudioPan
             || Renderer.Zoom != _lastAudioZoom
+            || Renderer.VisualZoomFactor != _lastAudioVisualZoom
             || Renderer.SceneRevisionNumber != _lastAudioSceneRevision
             || Renderer.AnimationSequenceNumber != _lastAudioAnimationSequence)
         {
             _lastAudioPan = Renderer.Pan;
             _lastAudioZoom = Renderer.Zoom;
+            _lastAudioVisualZoom = Renderer.VisualZoomFactor;
             _lastAudioSceneRevision = Renderer.SceneRevisionNumber;
             _lastAudioAnimationSequence = Renderer.AnimationSequenceNumber;
             audio.UpdateSpatial();
@@ -1343,6 +1361,7 @@ internal sealed partial class LiveController
 
     public void DismissTransientMenu()
     {
+        CancelHistoryPress();
         _placementAnchor = null;
         CancelRoofStroke();
         FinishWallScaffold(committing: false);
@@ -1360,7 +1379,9 @@ internal sealed partial class LiveController
         _terrainStrokeStartPoint = null;
         _terrainStrokeID = null;
         _terrainStrokeBaseHeight = null;
-        _lastStreamedTerrainDelta = null;
+        _lastTerrainTarget = null;
+        _terrainRequest = null;
+        _queuedTerrain.Clear();
         _terrainStrokePlayedSound = false;
         _terrainGesture = new TerrainBrushGesture();
         _pendingMenu = null;
@@ -1371,9 +1392,14 @@ internal sealed partial class LiveController
         _checkedPieHead = null;
     }
 
-    public void DismissMenu()
+    public void DismissMenu() => DismissMenu(keepFinishes: false);
+
+    private void DismissMenu(bool keepFinishes)
     {
+        CancelCatalogFinishPress();
+        if (!keepFinishes && Ui.CatalogPopup.Finishes != null) ShowCatalogPopup(null);
         Ui.CatalogSearch.Blur();
+        CancelRecolour();
         CancelEyedropper();
         bool hadPlacementAnchor = _placementAnchor is not null;
         DismissTransientMenu();
@@ -1667,6 +1693,7 @@ internal sealed partial class LiveController
             else if (held.IsCatalog)
             {
                 Ui.Buy.Selection.ChooseCatalog(held.CatalogGuid);
+                Ui.Buy.Selection.ChooseFinish(held.Finish);
             }
 
             Ui.Buy.Selection.SetDirection(heldDirection);
@@ -1679,6 +1706,7 @@ internal sealed partial class LiveController
             _levelBeforeRoofTool = null;
         }
 
+        Ui.Buy.Selection.Cancel();
         try { Renderer.UpdateFloorBrush(null); } catch { }
         _pendingViewLevel = level;
         _pendingRoofsVisible = keepRoofs;
@@ -2497,6 +2525,7 @@ internal sealed partial class LiveController
         if (_fanSeasons is not null)
             Ui.OptionsPanel.UpdatePluginPageValues(_fanSeasons.PackId, FanSeasonsSettings.PanelId, _fanSeasons.Values);
         var loadedOptions = OriginalOptionsPanelOverlay.PlayOptionsState.ReadFile(PlayOptionsURL, Ui.OptionsPanel.PlayOptions, out bool migrated);
+        loadedOptions.WeekendHolidays ??= _fanSeasons?.LegacyHolidays ?? false;
         if (migrated)
         {
             try { File.WriteAllBytes(PlayOptionsURL, JsonSerializer.SerializeToUtf8Bytes(loadedOptions)); }
@@ -2683,7 +2712,9 @@ internal sealed partial class LiveController
         _ = Send("sharpPortraits", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.SharpText });
         _ = Send("voxelMap", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.Lighting && Options.Lighting });
         if (_fanSeasons is not null)
-            _ = Send("fanSeasonsOptions", _fanSeasons.Request);
+            _ = Send("fanSeasonsOptions", _fanSeasons.Request(Ui.OptionsPanel.PlayOptions.WeekendHolidays == true));
+        else
+            _ = Send("weekendHolidays", new Dictionary<string, object?> { ["enabled"] = Ui.OptionsPanel.PlayOptions.WeekendHolidays == true });
     }
 
     public void SaveGame()

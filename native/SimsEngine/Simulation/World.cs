@@ -79,6 +79,34 @@ public sealed partial class SimulationWorld
 
     internal ObjectRegistry? ObjectRegistry { get; set; }
 
+    internal Dictionary<(uint Guid, byte Interaction), (int Distance, byte Primary, byte Alternate)> StandingApproaches { get; } = [];
+
+    internal HashSet<uint> ActivitySeats { get; } = [];
+    public bool ReserveActivitySeat(uint guid) => ActivitySeats.Add(guid) || ActivitySeats.Contains(guid);
+
+    internal Dictionary<uint, (short Id, int Frames)> ObjectThoughts { get; } = [];
+
+    public ToddlerRemoval? ToddlerRemoval { get; internal set; }
+    public Dictionary<ToddlerThought, (short Id, int Frames)> ToddlerThoughts { get; } = [];
+
+    public bool SetObjectThought(uint guid, int spriteId)
+    {
+        if (spriteId == 0)
+        {
+            ObjectThoughts[guid] = (0, 0);
+            return true;
+        }
+        if (spriteId is < 0 or > short.MaxValue || GlobalSprites is not { } sprites ||
+            sprites.Find(ResourceType.Spr1, (ushort)spriteId) is not { } chunk) return false;
+        var frames = Sprite.Read(sprites, chunk).Frames.Count / 3;
+        if (frames == 0) return false;
+        ObjectThoughts[guid] = ((short)spriteId, frames);
+        return true;
+    }
+
+    public void SetStandingApproach(uint guid, byte interaction, int distance, byte primary, byte alternate) =>
+        StandingApproaches[(guid, interaction)] = (distance, primary, alternate);
+
     public FanSeasons? FanSeasons { get; set; }
 
     public void ReplaceSavedBudgetDays(IReadOnlyList<BudgetDay> days)
@@ -296,7 +324,7 @@ public sealed partial class SimulationWorld
             var bytes = types.Write(typesBody[0] != 0, System.Text.Encoding.ASCII.GetString(typesBody[8..12]), SavedObjectTypes.Values.ToArray());
             updated = updated.WithChunkDataResized(typesChunk.Type, typesChunk.Id, bytes);
         }
-        return (updated, overrides.Count);
+        return (WriteRecolours(updated, overrides.Keys), overrides.Count);
     }
 
     public byte[]? WriteSavedSimulationStateChunk()
@@ -750,6 +778,10 @@ public sealed partial class SimulationWorld
             grid[x * SimsEngine.World.RoomLightCoordinateGrid.GridSize + y] = lightByte;
     }
 
+    internal static bool RootNear(XPerson person, ObjectPosition position) =>
+        person.AnimatorRootX is { } x && person.AnimatorRootY is { } y &&
+        MathF.Abs(x - position.X) < 4 && MathF.Abs(y - position.Y) < 4;
+
     public void SetObjectPosition(XObject item, ObjectPosition position)
         => SetObjectPosition(item, position, new HashSet<XObject>(ReferenceEqualityComparer.Instance));
 
@@ -757,11 +789,15 @@ public sealed partial class SimulationWorld
     {
         ArgumentNullException.ThrowIfNull(item);
         if (!visited.Add(item)) return;
+        var stays = item.Position == position;
         item.Position = position;
         if (item is XPerson movingPerson && movingPerson.NativeRoute is null)
         {
-            movingPerson.AnimatorRootX = position.X;
-            movingPerson.AnimatorRootY = position.Y;
+            if (!stays || !RootNear(movingPerson, position))
+            {
+                movingPerson.AnimatorRootX = position.X;
+                movingPerson.AnimatorRootY = position.Y;
+            }
             movingPerson.AnimatorRootDirection = movingPerson[ObjectData.Direction];
         }
         if (item is XPerson person && person.TypeRecord is not null)

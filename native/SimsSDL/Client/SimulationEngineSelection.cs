@@ -95,7 +95,9 @@ public static class AwayLotLocks
         bool simlessBuildMode,
         bool? awayFlag)
     {
-        if (simlessBuildMode || house <= 0)
+        if (simlessBuildMode) return (false, false);
+
+        if (house <= 0)
         {
             return (false, awayFlag == false ? false : null);
         }

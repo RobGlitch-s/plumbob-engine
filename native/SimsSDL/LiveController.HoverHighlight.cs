@@ -23,7 +23,7 @@ internal sealed partial class LiveController
     {
         int? menuObject = Ui.PieMenu?.ObjectID ?? _pendingMenu?.Object;
         int? target = menuObject is { } open ? (open != 0 ? open : null)
-            : Pointer is { } point && PointsAtLot(point) && !Ui.Eyedropper.Active
+            : Pointer is { } point && PointsAtLot(point) && !Ui.Eyedropper.Active && !Ui.Recolour.Active
                 ? Renderer.ObjectAt(Simd(point), SimdCanvas)
                 : null;
         if (!IsInLiveMode)

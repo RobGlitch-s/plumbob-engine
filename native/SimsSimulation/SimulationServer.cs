@@ -249,7 +249,8 @@ internal sealed partial class SimulationServer
                 (EnsureAppearanceTransitions()?.BeginGrowUp(lotWorld, person, keepSkills, withoutLooks, afterAnimation) ?? false),
             (person, look, afterAnimation) => this.world is { } lotWorld &&
                 (EnsureAppearanceTransitions()?.BeginChangeLook(lotWorld, person, look, afterAnimation) ?? false),
-            guid => this.images?.PortraitFile(guid));
+            guid => this.images?.PortraitFile(guid),
+            (person, dress) => EnsureAppearanceTransitions()!.BeginYouthBirthday(this.world!, person, dress));
         plugins = PluginHost.Create(game, dataRoot, Write, () => this.house,
             host => this.pluginWorld, userData: Neighborhoods.UserData(profile), world: this.pluginWorld,
             playSoundResource: (path, owner, cue, loop) => audio.PlayResource(path, owner, cue, loop),

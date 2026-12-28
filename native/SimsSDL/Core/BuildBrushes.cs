@@ -10,7 +10,7 @@ public readonly record struct GroundTile(int X, int Y)
     public int PlacementY => Y * 16 + 8;
 }
 
-public readonly record struct FloorTileHit(GroundTile Tile, int Half, int SubX = 8, int SubY = 8)
+public readonly record struct FloorTileHit(GroundTile Tile, int Half, int SubX = 8, int SubY = 8, bool Treads = false)
 {
     public ushort Style => Half == 1 ? (ushort)1 : Half == 4 ? (ushort)2 : (ushort)0;
     public int PlacementX => Tile.X * 16 + SubX;
@@ -502,22 +502,25 @@ public sealed record FloorBrushSelection
     public int Half { get; }
     public bool Water { get; }
     public bool RoomFill { get; }
+    public bool Treads { get; }
 
     public ushort Style => Half == 1 ? (ushort)1 : Half == 4 ? (ushort)2 : (ushort)0;
 
-    private FloorBrushSelection(FloorBrushRectangle rectangle, int half, bool water, bool roomFill)
+    private FloorBrushSelection(FloorBrushRectangle rectangle, int half, bool water, bool roomFill, bool treads)
     {
         Rectangle = rectangle;
         Half = half;
         Water = water;
         RoomFill = roomFill;
+        Treads = treads;
     }
 
     public static FloorBrushSelection? Create(
         FloorBrushRectangle rectangle,
         int half,
         bool water = false,
-        bool roomFill = false)
+        bool roomFill = false,
+        bool treads = false)
     {
         if (half < 0 || half > 4)
         {
@@ -526,7 +529,7 @@ public sealed record FloorBrushSelection
 
         bool resolvedRoomFill = roomFill && rectangle.TileCount == 1 && !water;
         int resolvedHalf = rectangle.TileCount == 1 && !water ? half : 0;
-        return new FloorBrushSelection(rectangle, resolvedHalf, water, resolvedRoomFill);
+        return new FloorBrushSelection(rectangle, resolvedHalf, water, resolvedRoomFill, treads);
     }
 
     public List<LotScene.TerrainVertex> Geometry(LotScene scene) =>
@@ -534,6 +537,28 @@ public sealed record FloorBrushSelection
 
     public List<(LotScene.TerrainVertex Vertex, Vector2 UV)> TexturedGeometry(LotScene scene)
     {
+        if (Treads)
+        {
+            var meshes = new Dictionary<(int, int), LotScene.Mesh>();
+            foreach (var mesh in scene.Meshes ?? [])
+                if (mesh.Treads is { } step) meshes[(step.X, step.Y)] = mesh;
+            var result = new List<(LotScene.TerrainVertex, Vector2)>();
+            var targets = SimsEngine.World.LotFoundation.StepTargets(Rectangle.X, Rectangle.Y,
+                Rectangle.X + Rectangle.Width, Rectangle.Y + Rectangle.Height, RoomFill,
+                (x, y) => meshes.GetValueOrDefault((x, y))?.Treads?.Facing ?? -1);
+            foreach (var tile in targets)
+            {
+                var mesh = meshes[tile];
+                var surface = mesh.Treads!.Value;
+                foreach (var v in mesh.Vertices)
+                {
+                    var uv = surface.FloorUv(v.U, v.V);
+                    result.Add((new LotScene.TerrainVertex(v.X, v.Y, 255, 255, 255), new Vector2(uv.U, uv.V)));
+                }
+            }
+            return result;
+        }
+
         if (RoomFill)
         {
             return RoomGeometry(scene, Rectangle.X, Rectangle.Y, Half);

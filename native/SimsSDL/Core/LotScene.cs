@@ -37,6 +37,8 @@ public sealed record LotScene
         [JsonPropertyName("pointSample")]
         public bool PointSample { get; init; }
 
+        internal SimsSimulation.MaterialFinish? Finish { get; init; }
+
         [JsonPropertyName("diagonalOpening")]
         public bool DiagonalOpening { get; init; }
     }
@@ -604,6 +606,9 @@ public sealed record LotScene
         [JsonPropertyName("foundationTop")]
         public int[]? FoundationTop { get; init; }
 
+        [JsonPropertyName("treads")]
+        public SimsEngine.World.LotFoundation.TreadSurface? Treads { get; init; }
+
         // UV coordinates span one tile at every zoom.
         public int TextureFor(LotZoom zoom) => zoom.AssetZoom() switch
         {
@@ -675,6 +680,9 @@ public sealed record LotScene
 
         [JsonPropertyName("grass")]
         public byte? Grass { get; init; }
+
+        [JsonPropertyName("grassDepth")]
+        public float GrassDepth { get; init; } = 1f;
     }
 
     public sealed record SceneryType
@@ -1077,7 +1085,7 @@ public sealed record LotScene
             terrainVertices[i] = new TerrainVertex(
                 v.X, v.Y,
                 (byte)v.R, (byte)v.G, (byte)v.B,
-                (byte)v.Dr, (byte)v.Dg, (byte)v.Db, (byte)v.Grass);
+                (byte)v.Dr, (byte)v.Dg, (byte)v.Db, (byte)v.Grass) { GrassDepth = v.GrassDepth };
         }
 
         var meshes = new Mesh[payload.Meshes.Length];
@@ -1099,12 +1107,13 @@ public sealed record LotScene
                         floor.Water is { } water
                             ? new WaterSurface(water.Adjacency, water.Sprite, water.Corners)
                             : null,
-                        floor.Level) { PoolDeck = floor.PoolDeck }
+                        floor.Level)
                     : null,
                 NearTexture = m.NearTexture,
                 FarTexture = m.FarTexture,
                 Raised = m.Raised,
                 FoundationSide = m.FoundationSide is [var sideX, var sideY, var sideEdge] && sideEdge is >= 0 and <= 7 ? [sideX, sideY, sideEdge] : null,
+                Treads = m.Treads,
                 FoundationTop = m.FoundationTop is [var topX, var topY, var topHalf] && topHalf is >= 0 and <= 4 ? [topX, topY, topHalf] : null,
                 Layer = m.Layer,
                 Roof = m.Roof is { } roof
@@ -1243,6 +1252,7 @@ public sealed record LotScene
             {
                 ProjectedArt = t.ProjectedArt,
                 PointSample = t.PointSample,
+                Finish = t.Finish,
                 DiagonalOpening = t.DiagonalOpening
             };
         }

@@ -9,6 +9,8 @@ Flows:
   pie-first-frame  the first frame of a pie menu (before its head loads), then the head, for UI-42
   inventory     the Live panel's Inventory sub-panel: Gift button, sort buttons and item tiles for each sort
   house-panel   the Live panel's source-backed House size and square-foot readout
+  old-town-bus  take the phone bus to lot 71 and check the family appears after loading
+  old-town-save open lot 71 for editing and save from Options and on return to the map
   old-town-road take the shuttle to the Old Town pet shop and capture its street in two views
   pie-menu      open the household's control panel on load, click a Sim and show its pie menu
   plugin-panel  trust the example allowance pack, choose Allowance > Details on a child and open the plugin's panel
@@ -1527,6 +1529,930 @@ flows = {
         shot {shots}/plugin-panel-2-panel.png
         quit
     """,
+    "generations-create-toddler": """
+        autodismiss
+        waitfor neighborhood
+        waitfor quiet
+        control vacant lot 10
+        waitfor picker 120
+        control Create New Family
+        waitfor creation 900
+        control Enter Last Name
+        type Plum
+        control Add a New Sim
+        waitfor preview 300
+        control First Name
+        type Rosa
+        control Female
+        waitfor preview 300
+        control Done
+        waitfor quiet
+        control Add a New Sim
+        waitfor preview 300
+        control First Name
+        type Poppy
+        control Toddler
+        waitfor preview 300
+        shot {shots}/generations-create-toddler-1-boy.png
+        control Female
+        waitfor preview 300
+        control Next Head
+        control Next Body
+        waitfor preview 300
+        shot {shots}/generations-create-toddler-2-girl.png
+        control Dark
+        waitfor preview 300
+        control Next Body
+        control Next Body
+        waitfor preview 300
+        shot {shots}/generations-create-toddler-3-dark.png
+        control Child
+        waitfor preview 300
+        shot {shots}/generations-create-toddler-4-child.png
+        control Toddler
+        waitfor preview 300
+        control Done
+        waitfor quiet
+        waitfor preview 300
+        shot {shots}/generations-create-toddler-5-family.png
+        control Done
+        waitfor scene 900
+        waitfor lot 60000
+        key 1
+        wait 90
+        key space
+        wait 30
+        zoom near
+        centresim 1
+        wait 60
+        hover age-indicator
+        wait 30
+        shot {shots}/generations-create-toddler-6-move-in.png
+        key ctrl+shift+c
+        type edit_char
+        key enter
+        waitfor creation 600
+        waitfor preview 600
+        shot {shots}/generations-create-toddler-7-edit.png
+        control Next Head
+        control Next Body
+        waitfor preview 600
+        shot {shots}/generations-create-toddler-8-changed.png
+        control Done
+        wait 90
+        shot {shots}/generations-create-toddler-9-home.png
+        quit
+    """,
+    "generations-create-elder": """
+        autodismiss
+        waitfor neighborhood
+        waitfor quiet
+        control vacant lot 10
+        waitfor picker 120
+        control Create New Family
+        waitfor creation 900
+        control Enter Last Name
+        type Elderberry
+        control Add a New Sim
+        waitfor preview 300
+        control First Name
+        type Edith
+        control Elder
+        waitfor preview 300
+        shot {shots}/generations-create-elder-1-male.png
+        control Female
+        waitfor preview 300
+        shot {shots}/generations-create-elder-2-female.png
+        control Child
+        waitfor preview 300
+        control Adult
+        waitfor preview 300
+        control Elder
+        waitfor preview 300
+        shot {shots}/generations-create-elder-3-restored.png
+        control Done
+        waitfor quiet
+        waitfor preview 300
+        shot {shots}/generations-create-elder-4-family.png
+        control Edit
+        waitfor preview 300
+        shot {shots}/generations-create-elder-5-edit.png
+        control Done
+        waitfor quiet
+        control Done
+        waitfor scene 900
+        waitfor lot 60000
+        key 1
+        wait 90
+        clicksim 0
+        hover age-indicator
+        wait 30
+        shot {shots}/generations-create-elder-6-move-in.png
+        quit
+    """,
+    "object-recolour": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f2
+        waitfor catalog 300
+        key end
+        key end
+        zoom near
+        centre 132
+        wait 40
+        move 40 40
+        shot {shots}/recolour-1-original.png
+        hover Recolour
+        wait 45
+        shot {shots}/recolour-1a-tip.png
+        control Recolour
+        presscontrol Violet
+        dragmove 400 320
+        release 400 320
+        control Teal
+        clickobject bed
+        waitfor canundo 180
+        waitfor built 300
+        move 40 40
+        wait 15
+        shot {shots}/recolour-2-teal.png
+        control Undo construction
+        waitfor canredo 180
+        waitfor built 300
+        move 40 40
+        wait 10
+        shot {shots}/recolour-3-undo.png
+        control Redo construction
+        waitfor built 300
+        control Recolour
+        control Cherry
+        clickobject chair
+        waitfor built 300
+        move 40 40
+        wait 10
+        shot {shots}/recolour-4-chair.png
+        control Rose
+        move 600 308
+        wait 15
+        shot {shots}/recolour-4a-preview.png
+        hover Ivory
+        wait 15
+        shot {shots}/recolour-4a-swatch.png
+        move 40 40
+        wait 10
+        shot {shots}/recolour-4a-cancel.png
+        click 600 308
+        waitfor built 300
+        move 40 40
+        wait 10
+        shot {shots}/recolour-4b-detail.png
+        zoom medium
+        key ,
+        waitfor scene 300
+        wait 30
+        centre 124
+        wait 10
+        shot {shots}/recolour-4c-rotate.png
+        control Cobalt
+        hold shift
+        clickobject bed
+        hold none
+        waitfor built 300
+        move 40 40
+        wait 10
+        shot {shots}/recolour-4d-whole.png
+        control Original colours
+        clickobject bed
+        waitfor built 300
+        key escape
+        move 40 40
+        wait 10
+        shot {shots}/recolour-5-reset.png
+        key f1
+        wait 30
+        shot {shots}/recolour-6-live.png
+        quit
+    """,
+    "object-history": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f3
+        waitfor catalog 300
+        control Move objects
+        key end
+        key end
+        zoom near
+        centre 132
+        wait 40
+        snapshot furnished
+        shot {shots}/history-1-furnished.png
+        clickobject 132
+        key delete
+        waitfor sound ui_object_moneyback 180
+        waitfor canundo 180
+        waitfor built 300
+        move 40 40
+        snapshot sold
+        shot {shots}/history-2-sold.png
+        hold cmd
+        key z
+        hold none
+        waitfor canredo 180
+        waitfor matches furnished 300
+        waitfor object Book 180
+        shot {shots}/history-3-restored.png
+        hold cmd shift
+        key z
+        hold none
+        waitfor canundo 180
+        waitfor matches sold 300
+        key f2
+        waitfor catalog 300
+        wait 20
+        hold ctrl
+        key z
+        hold none
+        waitfor canredo 180
+        waitfor matches furnished 300
+        shot {shots}/history-4-buy-undo.png
+        hold ctrl
+        key y
+        hold none
+        waitfor canundo 180
+        waitfor matches sold 300
+        shot {shots}/history-5-buy-redo.png
+        hover Undo construction
+        wait 45
+        shot {shots}/history-5a-hover.png
+        presscontrol Undo construction
+        shot {shots}/history-5b-press.png
+        dragmove 400 320
+        release 400 320
+        wait 20
+        waitfor canundo 120
+        control Search catalog
+        type chair
+        wait 30
+        control Undo construction
+        waitfor canredo 180
+        waitfor matches furnished 300
+        shot {shots}/history-5c-search.png
+        control Redo construction
+        waitfor canundo 180
+        waitfor matches sold 300
+        key escape
+        key f3
+        waitfor catalog 300
+        control Undo construction
+        waitfor canredo 180
+        waitfor matches furnished 300
+        waitfor object Book 180
+        shot {shots}/history-6-button.png
+        control Redo construction
+        waitfor canundo 180
+        waitfor matches sold 300
+        quit
+    """,
+    "catalog-finishes": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f2
+        waitfor catalog 300
+        key end
+        key end
+        zoom near
+        centerground 32 35
+        wait 25
+        hover Caveat Emptor
+        waitfor popup 240
+        wait 25
+        shot {shots}/finishes-1-original.png
+        hover Finish 1
+        wait 12
+        shot {shots}/finishes-2-hover.png
+        control Finish 1
+        hover Finish 3
+        wait 10
+        shot {shots}/finishes-3-preview.png
+        control Original finish
+        control Finish 2
+        wait 8
+        shot {shots}/finishes-4-picked.png
+        moveground 32 35
+        waitfor placement valid 300
+        wait 8
+        shot {shots}/finishes-5-ghost.png
+        clickgroundcenter 32 35
+        waitfor canundo 300
+        waitfor built 300
+        key escape
+        move 40 40
+        wait 10
+        shot {shots}/finishes-6-placed.png
+        control Undo construction
+        waitfor canredo 300
+        waitfor built 300
+        control Redo construction
+        waitfor built 300
+        move 40 40
+        wait 12
+        shot {shots}/finishes-7-redo.png
+        control Search catalog
+        type josephine
+        wait 45
+        hover Josephine Sleigh Bed
+        waitfor popup 240
+        wait 30
+        hover Finish 3
+        wait 10
+        shot {shots}/finishes-8-quilt.png
+        control Finish 1
+        waitfor catalog 300
+        wait 8
+        shot {shots}/finishes-8-frame.png
+        moveground 32 38
+        waitfor placement 300
+        key .
+        wait 15
+        shot {shots}/finishes-8-held.png
+        move 40 40
+        key escape
+        control Search catalog
+        key delete
+        type incurve
+        wait 30
+        control Incurve Counter
+        waitfor catalog 300
+        hover Incurve Counter
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 8
+        shot {shots}/finishes-9-counter.png
+        moveground 33 35
+        waitfor placement 300
+        key .
+        waitfor placement 300
+        shot {shots}/finishes-10-turn.png
+        key escape
+        control Search catalog
+        key delete
+        type pinstripe
+        wait 25
+        control Pinstripe Sofa
+        waitfor catalog 300
+        hover Pinstripe Sofa
+        waitfor popup 240
+        wait 25
+        control Finish 3
+        wait 8
+        shot {shots}/finishes-11-sofa.png
+        moveground 32 38
+        waitfor placement 300
+        key .
+        key .
+        waitfor placement 300
+        shot {shots}/finishes-12-sofa-held.png
+        key escape
+        control Search catalog
+        key delete
+        type sammy
+        wait 30
+        control Stretch-out Sofa
+        waitfor catalog 300
+        hover Stretch-out Sofa
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-13-wicker.png
+        moveground 32 38
+        waitfor placement 300
+        key .
+        key .
+        wait 20
+        shot {shots}/finishes-14-wicker-held.png
+        key escape
+        control Search catalog
+        key delete
+        type double sleeper
+        wait 30
+        control Double Sleeper
+        waitfor catalog 300
+        hover Double Sleeper
+        waitfor popup 240
+        wait 25
+        control Finish 3
+        wait 10
+        shot {shots}/finishes-15-sleeper.png
+        centerground 31 40
+        wait 15
+        moveground 31 40
+        waitfor placement 300
+        key .
+        wait 15
+        waitfor placement valid 300
+        shot {shots}/finishes-16-sleeper-held.png
+        clickgroundcenter 31 40
+        waitfor built 300
+        key escape
+        move 40 40
+        wait 15
+        shot {shots}/finishes-17-sleeper-placed.png
+        control Search catalog
+        key delete
+        type covetta
+        wait 30
+        control Microscotch Covetta
+        waitfor catalog 300
+        hover Microscotch Covetta
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-18-computer.png
+        key escape
+        control Search catalog
+        key delete
+        type vibromatic
+        wait 30
+        control Vibromatic Heart Bed
+        waitfor catalog 300
+        hover Vibromatic Heart Bed
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-19-heart.png
+        key escape
+        control Search catalog
+        key delete
+        type chromalume
+        wait 30
+        control Chromalume Chair
+        waitfor catalog 300
+        hover Chromalume Chair
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-20-chromalume.png
+        key escape
+        control Search catalog
+        key delete
+        type chaisonal
+        wait 30
+        control Occasional Chaisonal
+        waitfor catalog 300
+        hover Occasional Chaisonal
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-21-chaisonal.png
+        key escape
+        control Search catalog
+        key delete
+        type cupidity
+        wait 30
+        control Cupidity
+        waitfor catalog 300
+        hover Cupidity
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-22-cupidity.png
+        key escape
+        control Search catalog
+        key delete
+        type niagara
+        wait 30
+        control Niagara Love Tub
+        waitfor catalog 300
+        hover Niagara Love Tub
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-23-niagara.png
+        key escape
+        control Search catalog
+        key delete
+        type checker
+        wait 30
+        control Checker Set Too
+        waitfor catalog 300
+        hover Checker Set Too
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-24-checker.png
+        key escape
+        control Search catalog
+        key delete
+        type workout
+        wait 30
+        control The Machine Workout Bench
+        waitfor catalog 300
+        hover The Machine Workout Bench
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-25-workout.png
+        key escape
+        control Search catalog
+        key delete
+        type pod light
+        wait 30
+        control LED Pod Light
+        waitfor catalog 300
+        hover LED Pod Light
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-26-pod-light.png
+        key escape
+        control Search catalog
+        key delete
+        type buster
+        wait 30
+        control Buster
+        waitfor catalog 300
+        hover Buster
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-27-buster.png
+        key escape
+        control Search catalog
+        key delete
+        type sun simulator
+        wait 30
+        control Sun Simulator
+        waitfor catalog 300
+        hover Sun Simulator
+        waitfor popup 240
+        wait 25
+        shot {shots}/finishes-28-sun.png
+        key escape
+        control Search catalog
+        key delete
+        type deluge
+        wait 30
+        control Deluge Deflector
+        waitfor catalog 300
+        hover Deluge Deflector
+        waitfor popup 240
+        wait 25
+        shot {shots}/finishes-29-deluge.png
+        key escape
+        control Search catalog
+        key delete
+        type neorococo
+        wait 30
+        control NeoRococo
+        waitfor catalog 300
+        hover NeoRococo
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-30-neorococo.png
+        key escape
+        control Search catalog
+        key delete
+        type tropi
+        wait 30
+        control Tropi-Cane Sofa
+        waitfor catalog 300
+        hover Tropi-Cane Sofa
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-31-tropi.png
+        key escape
+        control Search catalog
+        key delete
+        type tropi
+        wait 30
+        control Tropi-Cane Island Chair
+        waitfor catalog 300
+        hover Tropi-Cane Island Chair
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-32-tropi.png
+        key escape
+        control Search catalog
+        key delete
+        type vibromatic
+        wait 30
+        control Vibromatic
+        waitfor catalog 300
+        hover Vibromatic
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-33-vibromatic.png
+        key escape
+        control Search catalog
+        key delete
+        type loveseat
+        wait 30
+        control Indoor-Outdoor Loveseat
+        waitfor catalog 300
+        hover Indoor-Outdoor Loveseat
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-34-loveseat.png
+        control Finish 3
+        wait 10
+        shot {shots}/finishes-34-rose.png
+        key escape
+        control Search catalog
+        key delete
+        type trendoid
+        wait 30
+        control Trendoid
+        waitfor catalog 300
+        hover Trendoid
+        waitfor popup 240
+        wait 25
+        shot {shots}/finishes-35-trendoid.png
+        key escape
+        control Search catalog
+        key delete
+        type champignon
+        wait 30
+        control Champignon
+        waitfor catalog 300
+        hover Champignon
+        waitfor popup 240
+        wait 25
+        shot {shots}/finishes-36-champignon.png
+        key escape
+        control Search catalog
+        key delete
+        type distressed
+        wait 30
+        control Comfortably Distressed
+        waitfor catalog 300
+        hover Comfortably Distressed
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-37-distressed.png
+        key escape
+        control Search catalog
+        key delete
+        type jock
+        wait 30
+        control Jock Bench
+        waitfor catalog 300
+        hover Jock Bench
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-38-jock.png
+        key escape
+        control Search catalog
+        key delete
+        type outcurve
+        wait 30
+        control Outcurve Counter
+        waitfor catalog 300
+        hover Outcurve Counter
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-39-outcurve.png
+        key escape
+        control Search catalog
+        key delete
+        type sarrbach
+        wait 30
+        control Sarrbach
+        waitfor catalog 300
+        hover Sarrbach
+        waitfor popup 240
+        wait 25
+        control Finish 3
+        wait 10
+        shot {shots}/finishes-40-sarrbach.png
+        key escape
+        control Search catalog
+        key delete
+        type memo
+        wait 30
+        control Miss Memo Sleeper
+        waitfor catalog 300
+        hover Miss Memo Sleeper
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-41-memo.png
+        key escape
+        control Search catalog
+        key delete
+        type steeling
+        wait 30
+        control Steeling Beauty Deck Chair
+        waitfor catalog 300
+        hover Steeling Beauty Deck Chair
+        waitfor popup 240
+        wait 25
+        control Finish 2
+        wait 10
+        shot {shots}/finishes-42-steeling.png
+        key escape
+        control Search catalog
+        key delete
+        type dinette
+        wait 30
+        control Touch of Teak Dinette
+        waitfor catalog 300
+        hover Touch of Teak Dinette
+        waitfor popup 240
+        wait 25
+        control Finish 1
+        wait 10
+        shot {shots}/finishes-43-dinette.png
+        quit
+    """,
+    "foundation-floors": """
+        autodismiss
+        waitfor lot
+        waitfor quiet
+        key f3
+        control Foundation tool
+        waitfor catalog 300
+        centerground 23 36
+        wait 25
+        clickground 23 36
+        wait 30
+        clickground 23 37
+        wait 30
+        waitfor built 600
+        control Foundation Steps mode
+        clickground 24 36
+        wait 30
+        clickground 24 37
+        wait 30
+        waitfor built 600
+        control Floor patterns
+        waitfor catalog 300
+        wait 20
+        timesweep 720 720 60
+        catalogitem Repurposed Boards
+        move 200 300
+        wait 20
+        shot {shots}/foundation-floors-before.png
+        move 660 402
+        wait 12
+        shot {shots}/foundation-floors-preview.png
+        click 660 402
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-single.png
+        hold ctrl
+        click 660 402
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-erased.png
+        catalogitem Tribal Council
+        hold shift
+        move 627 418
+        wait 12
+        shot {shots}/foundation-floors-flight-preview.png
+        click 627 418
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-flight.png
+        click 640 386
+        wait 35
+        click 605 404
+        wait 35
+        waitfor built 600
+        control Wallpaper patterns
+        waitfor catalog 300
+        control Banana Bricks
+        hold shift
+        click 660 412
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-landing.png
+        hold shift
+        move 660 402
+        wait 20
+        shot {shots}/foundation-floors-wall-preview.png
+        click 660 402
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-wall.png
+        hold ctrl
+        click 660 402
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        shot {shots}/foundation-floors-wall-erase.png
+        control Floor patterns
+        waitfor catalog 300
+        catalogitem Tribal Council
+        hold shift
+        click 660 402
+        hold none
+        move 200 300
+        wait 35
+        waitfor built 600
+        zoom near
+        centerground 23 36
+        wait 30
+        shot {shots}/foundation-floors-close.png
+        key .
+        wait 60
+        waitfor scene 1200
+        centerground 23 36
+        wait 30
+        shot {shots}/foundation-floors-turned.png
+        quit
+    """,
+    "pet-refill": """
+        autodismiss
+        waitfor neighborhood
+        waitfor quiet
+        autodismiss off
+        control Import Family
+        waitfor dialog 300
+        control Yes
+        autodismiss
+        waitfor neighborhood 1200
+        waitfor quiet
+        control house 63
+        waitfor lot 900
+        waitfor quiet
+        key p
+        control Walls down
+        control Select Tucker
+        zoom near
+        setmotive Hunger -55
+        center Food Bowl
+        wait 15
+        key f2
+        waitfor catalog 600
+        clickobject Food Bowl
+        wait 20
+        key delete
+        wait 20
+        control Search catalog
+        type Annapurna
+        wait 60
+        key enter
+        waitfor catalog 300
+        wait 20
+        moveground 15 30
+        waitfor placement valid 600
+        clickgroundcenter 15 30
+        waitfor placed 1 1200
+        key f1
+        wait 20
+        waitfor freewill 120
+        keep-speed 3
+        waitfor anim petbowl-fill 1800
+        shot {shots}/pet-refill-owner.png
+        waitfor anim petbowl-eat 1800
+        keep-speed off
+        key 1
+        wait 45
+        shot {shots}/pet-refill-meal.png
+        quit
+    """,
     "catalog-search": """
         autodismiss
         waitfor lot
@@ -1766,7 +2692,7 @@ flows = {
         hover Eyedropper
         wait 45
         shot {shots}/eyedropper-toolbar.png
-        press 990 822
+        presscontrol Eyedropper
         dragmove 589 558
         waitfor pointer Eyedropper 120
         wait 12
@@ -4447,6 +5373,45 @@ flows = {
         shot {shots}/pets-1-lot.png
         quit
     """,
+    "old-town-bus": """
+        autodismiss
+        waitfor lot 1400
+        waitfor quiet
+        clickobject phone
+        waitfor menu
+        choose Call Bus to Old Town
+        waitfor neighborhood 3000
+        waitfor quiet
+        control Open house 71
+        waitfor house 71 1800
+        waitfor lot 1200
+        shot {shots}/old-town-bus.png
+        quit
+    """,
+    "old-town-save": """
+        autodismiss
+        waitfor neighborhood 2000
+        waitfor quiet
+        control house 71
+        waitfor house 71 1800
+        wait 40
+        key f5
+        wait 20
+        autodismiss off
+        control Save
+        waitfor dialog 200
+        shot {shots}/old-town-save.png
+        autodismiss
+        waitfor nodialog 900
+        wait 100
+        autodismiss off
+        control Neighborhood
+        waitfor dialog 200
+        shot {shots}/old-town-leave.png
+        autodismiss
+        waitfor neighborhood 1800
+        quit
+    """,
     "old-town-road": """
         autodismiss
         waitfor lot 900
@@ -5018,6 +5983,15 @@ def run(name, work):
             return "Seasons trust timed out after 30s"
         if trust.returncode != 0:
             return f"Seasons trust failed: {trust.stderr[-400:]}"
+    if name.startswith("generations"):
+        packs = work / "packs"
+        shutil.copytree(root / "packs/generations", packs / "generations")
+        trust = run_app([str(app), *arguments, "--packs", str(packs), "--trust-plugin", "local.generations"], env, timeout=30)
+        arguments += ["--packs", str(packs / "generations")]
+        if trust.timed_out:
+            return "Generations trust timed out after 30s"
+        if trust.returncode != 0:
+            return f"Generations trust failed: {trust.stderr[-400:]}"
     if name in ("foundation-house", "perf-play", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-shadow", "lighting-views", "hover-highlight-lighting", "hover-highlight-lighting-day", "lighting-plants", "basement-house", "basement"):
         packs = work / "packs"
         shutil.copytree(root / "packs/lighting", packs / "lighting")
@@ -5100,9 +6074,11 @@ quit
     expected = [Path(line.split(maxsplit=1)[1]) for line in script.read_text().splitlines() if line.startswith("shot ")]
     before = {path: path.stat().st_mtime_ns for path in expected if path.exists()}
     started = time.time()
-    start = ["--neighborhood", "1"] if name in ("studio-music", "create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("fence-faces", "tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
+    start = ["--neighborhood", "1"] if name in ("generations-create-toddler", "generations-create-elder", "pet-refill", "studio-music", "create-family", "neighborhood-cursors", "neighborhood-picker", "neighborhood-picker-bitmap", "import-family", "pets", "old-town-save", "rollover", "map-switch", "select-family-credits") else ["--house", "99" if name == "wave7-cloud-lot" else ("7" if name in ("fence-faces", "tutorial-flash", "depth", "ground-walk", "walk-frames", "winter-clothing", "contact-shadows", "snowman-build", "snow-angel", "seasons-rink-buy") else "5")]
     if name == "sharp-faces-7":
         start = ["--house", "7"]
+    if name in ("object-recolour", "catalog-finishes"):
+        start += ["--width", "1160", "--height", "820"]
     if name == "neighborhood-picker-bitmap":
         start += ["--scale", "1.65"]
     if name in ("sharp-faces-off", "neighborhood-picker-bitmap"):
@@ -5119,7 +6095,7 @@ quit
         start += ["--zoom", "far", "--width", "1280", "--height", "958"]
     if name == "shadow-stability":
         start += ["--width", "1280", "--height", "958", "--zoom", "near"]
-    if name in ("pool-delete", "ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "wide-window", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-paint", "foundation-slope"):
+    if name in ("pool-delete", "ui-framework", "catalog-search", "eyedropper", "modes", "cursors", "help-and-dispose", "catalog", "catalog-selection", "buy-rooms", "build-tools", "diagonal-panels", "diagonal-coverage", "diagonal-complex", "diagonal-detail", "diagonal-prints", "diagonal-stone", "diagonal-clear", "diagonal-glazing", "wide-window", "diagonal-wide", "diagonal-decor", "diagonal-wall", "diagonal-door", "wall-scaffold", "portrait-select", "foundation", "basement", "basement-house", "foundation-house", "perf-play", "perf-plain", "perf-pip", "perf-pip", "foundation-room", "foundation-first", "foundation-edge", "foundation-hill", "foundation-pick", "foundation-floors", "foundation-paint", "foundation-slope"):
         start += ["--width", "1280", "--height", "958"]
     if name in ("ui-small","ui-large"):
         start += ["--width","1280","--height","958","--scale", "1.65" if name == "ui-small" else "3.1"]
@@ -5286,6 +6262,10 @@ quit
         photos = [p for p in album.glob("Snapshot*.jpg") if not p.stem.endswith("_thumb")]
         if len(photos) != 1 or len(list(album.glob("Snapshot*_thumb.jpg"))) != 1:
             return "capture/delete did not leave exactly one photo and thumbnail"
+    if name == "old-town-save":
+        house = data / "runtime/profiles/player/UserData/Houses/House71.iff"
+        if not house.is_file() or house.stat().st_mtime < started:
+            return "the edited Old Town lot was not saved"
     if name == "map-switch":
         exports = list((data / "runtime/sessions").glob("neighborhood-*/neighborhood.json"))
         modes = sorted(json.loads(manifest.read_text())["mode"] for manifest in exports)

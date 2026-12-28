@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Security.Cryptography;
 using SimsEngine.Content;
 using SimsEngine.Formats;
 using SimsEngine.World;
@@ -166,26 +165,14 @@ internal static class FloorCatalogPage
                 ?? file.OfType(ResourceType.Palt).FirstOrDefault();
             if (frame is null || paletteChunk is null || frame.Width is < 1 or > 512 || frame.Height is < 1 or > 512) return null;
             var colors = Palette.Read(file, paletteChunk).Colors;
-            var bytes = new byte[54 + frame.Width * frame.Height * 4];
-            bytes[0] = (byte)'B'; bytes[1] = (byte)'M'; BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2), bytes.Length);
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10), 54); BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(14), 40);
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18), frame.Width); BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), -frame.Height);
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(26), 1); BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(28), 32);
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34), frame.Width * frame.Height * 4);
-            for (var i = 0; i < frame.Width * frame.Height; i++)
+            var bytes = ObjectCatalog.WriteIconBitmap(frame.Width, frame.Height, (x, y) =>
             {
-                var target = 54 + i * 4;
-                if (frame.Alpha[i] == 0 || frame.Indices[i] >= colors.Count)
-                { bytes[target] = 255; bytes[target + 2] = 255; bytes[target + 3] = 255; continue; }
+                var i = y * frame.Width + x;
+                if (frame.Alpha[i] == 0 || frame.Indices[i] >= colors.Count) return default;
                 var color = colors[frame.Indices[i]];
-                bytes[target] = color.Blue; bytes[target + 1] = color.Green; bytes[target + 2] = color.Red;
-                bytes[target + 3] = 255;
-            }
-            var name = "ui-" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() + ".bmp";
-            Directory.CreateDirectory(session);
-            var path = Path.Combine(session, name);
-            if (!File.Exists(path)) File.WriteAllBytes(path, bytes);
-            return new { file = name, columns = 1, rows = 1 };
+                return (color.Red, color.Green, color.Blue, (byte)Math.Clamp((frame.Alpha[i] * 255 + 15) / 31, 0, 255));
+            });
+            return WallCatalogPage.StoreBmp(bytes, 1, session);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ResourceFormatException or OverflowException)
         { return null; }
@@ -218,11 +205,6 @@ internal static class FloorCatalogPage
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18), sheetW); BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), -sheetH);
             BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(26), 1); BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(28), 32);
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34), sheetW * sheetH * 4);
-            for (var i = 0; i < sheetW * sheetH; i++)
-            {
-                var t = 54 + i * 4;
-                bytes[t] = 255; bytes[t + 2] = 255; bytes[t + 3] = 255;
-            }
 
             for (var dy = 0; dy < outH; dy++)
             {

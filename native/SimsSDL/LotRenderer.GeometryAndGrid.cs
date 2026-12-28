@@ -179,6 +179,31 @@ public sealed partial class LotRenderer
     private static bool IsBiasedFloor(LotScene.Mesh mesh) =>
         MeshSurfaceKind(mesh) == SurfaceFlat && mesh.Floor?.Pattern is null or < 65534;
 
+    private static bool IsLawnBorderFloor(LotScene.Mesh mesh) =>
+        (mesh.Level ?? 1) == 1 && mesh.Raised != true && mesh.Unlit == true &&
+        mesh.Floor is { Half: 0, Pattern: > 0 and < 65534, Water: null };
+
+    internal static Vector2[] LawnBorders(LotScene scene)
+    {
+        if (scene.LotWidth is not int width || scene.LotHeight is not int height ||
+            scene.TerrainVertices is not { } vertices || vertices.Count != width * height * 6 ||
+            scene.Meshes is null || scene.ViewingBasement)
+            return [];
+
+        var borders = new Vector2[width * height];
+        int dx = scene.Camera is LotCamera.TopLeft or LotCamera.TopRight ? 1 : -1;
+        int dy = scene.Camera is LotCamera.TopLeft or LotCamera.BottomLeft ? 1 : -1;
+        bool Lawn(int x, int y) => x > 0 && x < width - 1 && y > 0 && y < height - 1 &&
+            vertices[(y * width + x) * 6].GrassDepth is > 0f and < 1f;
+        foreach (var mesh in scene.Meshes)
+        {
+            if (!IsLawnBorderFloor(mesh) || mesh.Floor is not { X: var x, Y: var y } ||
+                x <= 0 || y <= 0 || x >= width - 1 || y >= height - 1) continue;
+            borders[y * width + x] = new Vector2(Lawn(x + dx, y) ? dx : 0, Lawn(x, y + dy) ? dy : 0);
+        }
+        return borders;
+    }
+
     private GPUBuffer? MakeTerrain(LotScene scene, IReadOnlyList<LotScene.TerrainVertex>? vertices = null, float[]? depths = null, bool skipOuterSkirtRing = false)
     {
         static float Unit(byte component) => component / 255f;
@@ -190,6 +215,7 @@ public sealed partial class LotRenderer
         }
 
         float[]? groundDepth = depths ?? (vertices is null ? TerrainDepth(scene) : null);
+        Vector2[] borders = vertices is null ? LawnBorders(scene) : [];
         bool canSkipRing = skipOuterSkirtRing
             && vertices is null
             && scene.LotWidth is int lw && lw > 2
@@ -217,6 +243,17 @@ public sealed partial class LotRenderer
                 ? new Vector4(Unit(dr), Unit(vertex.DG ?? 0), Unit(vertex.DB ?? 0), 1f)
                 : light * new Vector4(0.2f, 0.45f, 0.15f, 1f);
             float depth = groundDepth is not null && index < groundDepth.Length ? groundDepth[index] : 1f;
+            Vector2 border = borders.Length == 0 ? Vector2.Zero : borders[index / 6];
+            if (border != Vector2.Zero)
+            {
+                int corner = index % 6;
+                light.W = border.X == (corner is 1 or 2 or 3 ? 1 : -1) ? -1f : -2f;
+                dark.W = border.Y == (corner is 2 or 3 or 4 ? 1 : -1) ? -1f : -2f;
+            }
+            else
+            {
+                dark.W = vertex.GrassDepth;
+            }
             buffer.Add(new TerrainVertex
             {
                 Position = new Vector2(vertex.X, vertex.Y),
@@ -399,9 +436,6 @@ public sealed partial class LotRenderer
         _builtStreetTiles = StreetFloorCount(scene);
         _surroundingsGeneration++;
         _groundDepthCacheKey = default;
-        AppLog.Info($"Surroundings: built for house {scene.House} camera {scene.Camera} lot {scene.LotWidth}x{scene.LotHeight} " +
-            $"margin {margin} roads {_surroundingsRoads.Count} street tiles {StreetFloorCount(scene)}/{(_installedScene is { } inst ? StreetFloorCount(inst) : -1)} terrain {surroundings.Terrain.Count} " +
-            $"layout gen {SimsSDL.Core.NeighborhoodLayout.Generation} built gen {SimsSDL.Core.LotSurroundings.LastBuiltGeneration}");
     }
 
     private SimsSDL.Core.SceneViewport? Viewport(Vector2 canvas)
@@ -1017,7 +1051,7 @@ public sealed partial class LotRenderer
 
     private HashSet<(int, int)>? _poolErasePreview;
 
-    public void UpdateFloorBrush(FloorBrushSelection? rectangle, bool deleting = false, string? textureFile = null)
+    public void UpdateFloorBrush(FloorBrushSelection? rectangle, bool deleting = false, string? textureFile = null, bool wallpaper = false)
     {
         if (rectangle is null || Scene is null)
         {
@@ -1072,7 +1106,9 @@ public sealed partial class LotRenderer
                     brushVerts[i] = new AvatarVertex
                     {
                         Position = new Vector4(item.Vertex.X, item.Vertex.Y, 1f, 1f),
-                        Uv = item.UV,
+                        Uv = wallpaper ? new Vector2(
+                            0.5f + (item.UV.X + item.UV.Y - 1f) * (64f / 160f),
+                            0.5f + (item.UV.Y - item.UV.X) * (40f / 119f)) : item.UV,
                         Normal = new Vector4(0f, 1f, 0f, 0f),
                     };
                 }
@@ -1134,9 +1170,9 @@ public sealed partial class LotRenderer
         SetPlacement(vertices);
     }
 
-    private (int X, int Y, int Side, bool Deleting, long Revision)? _foundationSideBrush;
+    private (int X, int Y, int Side, bool Deleting, bool Whole, string? Preview, long Revision)? _foundationSideBrush;
 
-    public void UpdateFoundationSideBrush((int X, int Y, int Side)? side, bool deleting)
+    public void UpdateFoundationSideBrush((int X, int Y, int Side)? side, bool deleting, bool whole = false, string? preview = null)
     {
         if (side is not { } face || Scene is null)
         {
@@ -1149,9 +1185,18 @@ public sealed partial class LotRenderer
             return;
         }
 
-        var key = (face.X, face.Y, face.Side, deleting, _sceneRevision);
+        var key = (face.X, face.Y, face.Side, deleting, whole, preview, _sceneRevision);
         if (_foundationSideBrush == key)
         {
+            return;
+        }
+
+        if (face.Side == SimsEngine.World.LotFoundation.TreadsSide)
+        {
+            var tile = FloorBrushRectangle.Create(face.X, face.Y, face.X, face.Y);
+            UpdateFloorBrush(tile is null ? null : FloorBrushSelection.Create(tile, 0, roomFill: whole, treads: true),
+                deleting, preview, wallpaper: true);
+            _foundationSideBrush = key;
             return;
         }
 
@@ -1178,6 +1223,8 @@ public sealed partial class LotRenderer
 
     public void UpdatePlacement(PlacementPreview? preview, Vector2 subTileOffset = default)
     {
+        if (preview?.WallPreview is not null || PlacementIsValid is not null && WallPaintPreview is not null)
+            UpdateWallPaintPreview(preview is { Valid: true } ? preview.WallPreview : null);
         if (preview is null || Scene is null || SceneRoot is null)
         {
             PlacementIsValid = null;
@@ -1360,6 +1407,9 @@ public sealed partial class LotRenderer
         _cachedObjectHit = new CachedObjectHit(point, canvas, zoom, _visualZoomFactor, _pan, _sceneRevision, _animationSequence, hit);
         return hit;
     }
+
+    public SimsSDL.Core.GroundTile? FoundationStepsAt(Vector2 point, Vector2 canvas) =>
+        ViewLevel == 1 && PickScenePoint(point, canvas) is { } location ? EnsurePicker()?.StepsAt(location, EffectiveVisualZoom) : null;
 
     public (int X, int Y, int Side)? FoundationSideAt(Vector2 point, Vector2 canvas) =>
         ViewLevel == 1 && PickScenePoint(point, canvas) is { } location ? EnsurePicker()?.FoundationSideAt(location, EffectiveVisualZoom) : null;

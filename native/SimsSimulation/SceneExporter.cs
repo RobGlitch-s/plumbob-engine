@@ -256,6 +256,8 @@ internal static partial class SceneExporter
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool PointSample { get; init; }
 
+        internal MaterialFinish? Finish { get; init; }
+
         internal static Texture ObjectSprite(string name, int width, int height, uint guid, int spriteId) =>
             new(name, width, height, "rgba")
             {
@@ -292,11 +294,12 @@ internal static partial class SceneExporter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Indicator = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Raised = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? FoundationSide = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? FoundationTop = null);
-    internal readonly record struct TerrainVertex(float X, float Y, int R, int G, int B, int Dr, int Dg, int Db, int Grass);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? FoundationTop = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LotFoundation.TreadSurface? Treads = null);
+    internal readonly record struct TerrainVertex(float X, float Y, int R, int G, int B, int Dr, int Dg, int Db, int Grass, float GrassDepth = 1f);
     internal sealed record WallStyleArt(IffFile? File, ushort SpriteBase, ushort BaseStyle,
         ObjectEntry? DiagonalPortal = null, bool Reverse = false, PanelLayout Layout = default,
-        (int Start, int End) DoorGap = default)
+        (int Start, int End) DoorGap = default, bool MirrorMask = false, int Sill = 0)
     {
         public static WallStyleArt Base(ushort style) => new(null, 0, style);
     }
@@ -838,7 +841,6 @@ internal static partial class SceneExporter
     // A neighbor's live layer is laid over the open lot by depth, so its ground floors need a real one (the open
     // lot draws them flat, under everything, with no depth of their own).
     [ThreadStatic] internal static bool GroundFloorDepth;
-    private static int s_floorLogs;
 
     internal static bool HasFloorArtwork(ushort pattern) =>
         pattern is not (0 or 0xff);

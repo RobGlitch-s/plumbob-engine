@@ -1886,7 +1886,7 @@ public sealed class GoToRoutingSlotPrimitiveTests
         Assert.True(person.NativeRoute?.EndFollowPending);
         var rootAtEndFollow = (person.NativeRoute!.MotionX, person.NativeRoute.MotionY);
         Assert.Equal(1, person.NativeRoute.AnimatorFollowState);
-        Assert.True(person.AnimationPlayback is { RouteDriven: true, Interruptible: true });
+        Assert.Null(person.AnimationPlayback);
         person.AnimatorControlState = 7;
         context.World.AvatarAnimationRootOnly = true;
         context.World.TickAvatarAnimations(person);

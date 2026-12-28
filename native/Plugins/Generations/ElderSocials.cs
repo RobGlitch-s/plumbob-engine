@@ -48,6 +48,20 @@ public sealed partial class GenerationsPlugin
 
     public IEnumerable<PluginMenuEntry> GetMenuEntries(short simId, PluginObject target)
     {
+        if (IsCrib(target.Guid)) return CribMenu(simId, target);
+        if (context.Simulation.Cribs.FirstOrDefault(b => b.Child == simId || b.Child == target.ObjectId) is { } bed)
+            return target.IsPerson && context.Simulation.Objects.FirstOrDefault(o => o.ObjectId == bed.Item) is { } item
+                ? CribMenu(simId, item, target.ObjectId) : [];
+        if (target.Guid == Trainer) return TrainerMenu(simId, target);
+        if (IsNursery(target.Guid)) return NurseryMenu(simId, target);
+        if (target.Guid is PlayMat or BlockWagon && ToyMenu(simId, target).ToArray() is { Length: > 0 } bats) return bats;
+        if (target.IsPerson && target.ObjectId == simId && context.Simulation.CarriedToddlers.Any(pair => pair.Holder == simId))
+            return ToddlerMenu(simId, target);
+        if (target.IsPerson && context.Simulation.AllSims.Any(s => (s.ObjectId == simId || s.ObjectId == target.ObjectId) &&
+            s.YouthStage == PluginYouthStage.Toddler))
+            return ToddlerMenu(simId, target).Concat(StoryChoices(simId, target).Select(choice => choice.Option))
+                .Take(16);
+        if (Bookcase(target)) return StoryChoices(simId, target).Select(choice => choice.Option);
         return Activities(simId, target).Select(item => item.Menu)
             .Concat(TraditionMenu(simId, target).Select(item => item.Menu))
             .Concat(FamilyMenu(simId, target))
@@ -58,6 +72,8 @@ public sealed partial class GenerationsPlugin
     {
         var lot = context.Simulation;
         if (entryId.StartsWith("f-", StringComparison.Ordinal)) { FamilyChoose(simId, target, entryId); return; }
+        if (entryId.StartsWith("read-", StringComparison.Ordinal)) { ReadStory(simId, target, entryId); return; }
+        if (ChooseToddler(simId, target, entryId)) return;
         foreach (var (menu, interaction, label, actor) in Activities(simId, target).Concat(TraditionMenu(simId, target)))
         {
             if (menu.Id != entryId) continue;

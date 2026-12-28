@@ -63,8 +63,7 @@ internal sealed class ReachOps(SimulationWorld world, TreeStack? stack) : IReach
         if (me.AnimatorBodyStringMode >= 2 || (me[PersonData.Gender] & 6) != 0) return false;
         var index = ReachIndex(position, me[PersonData.Sitting] == 1);
         if (index == -1) return false;
-        var age = me[PersonData.PersonAge];
-        var child = age <= 17;
+        var child = PersonAgeCategory.UsesChildAnimations(me);
         if (!world.ReachAvatarAnimationTable.TryGetValue((child, index), out var clip)) return false;
         world.BeginPrimaryAnimation(me, new AvatarAnimationPlayback(clip, false, false, startedAtMils: me.AnimatorMilliseconds));
         me.AnimatorControlState = 0;

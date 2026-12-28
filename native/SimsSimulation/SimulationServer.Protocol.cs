@@ -537,7 +537,8 @@ internal sealed partial class SimulationServer
                     var choices = InteractionMenus.Read(world!, actor, target)
                         .Select(choice => (object)new
                         {
-                            name = choice.ActionText ?? throw new NotSupportedException("Native interaction name is unavailable."),
+                            name = actor is { Youth: YouthStage.Toddler, Crawl.Learned: false } && choice.ActionText == "Go Here"
+                                ? "Crawl Here" : choice.ActionText ?? throw new NotSupportedException("Native interaction name is unavailable."),
                             interaction = MenuIndex(choice),
                             param0 = choice.Parameters[0],
                             global = false,
@@ -672,6 +673,15 @@ internal sealed partial class SimulationServer
             case "sampleCatalog": result = SampleCatalog(request); break;
             case "catalog":
                 if (registry is null) throw new InvalidOperationException("There is no loaded native object catalog.");
+                if (request.TryGetProperty("finishPreviews", out var finishGuid))
+                {
+                    if (registry.Find(finishGuid.GetUInt32()) is not { } product || StockOptions(product) is not { } options ||
+                        !ObjectCatalog.TryGetEntry(product, language, CurrentCatalogLotType(), out _))
+                        throw new ArgumentException("This item has no alternate finishes.");
+                    result = Enumerable.Range(1, options.Count).Select(choice =>
+                        ObjectCatalog.SafeCatalogImage(() => ObjectCatalog.CatalogPreview(product, SceneDirectory, options.Paint(choice)))).ToArray();
+                    break;
+                }
                 if (request.TryGetProperty("searchThumbnails", out var thumbnails))
                 {
                     result = SearchThumbnails(thumbnails, request.TryGetProperty("sharp", out var sharp) && sharp.ValueKind == JsonValueKind.True);
@@ -856,6 +866,18 @@ internal sealed partial class SimulationServer
                 };
                 break;
             }
+            case "recolourObject":
+            {
+                EnsureLotEditingAllowed();
+                bool applied = RecolourObject(request);
+                if (applied)
+                {
+                    saveDirty = true;
+                    Export();
+                }
+                result = new { applied, canUndo = undoStack.Count > 0, canRedo = redoStack.Count > 0 };
+                break;
+            }
             case "sellObject":
             {
                 EnsureLotEditingAllowed();
@@ -890,9 +912,9 @@ internal sealed partial class SimulationServer
             case "architectureBatch":
             {
                 EnsureLotEditingAllowed();
-                result = ArchitectureBatch(request);
+                result = ArchitectureBatch(request, out var terrainChanges);
                 MarkSaveDirtyIfChanged(result);
-                Export();
+                if (!streaming || terrainChanges != 0) Export();
                 break;
             }
             case "foundationPreview":
@@ -937,6 +959,42 @@ internal sealed partial class SimulationServer
                 if (!ReferenceEquals(actor, requestedActor)) throw new ArgumentException("Action belongs to another Sim");
                 var token = request.TryGetProperty("token", out var tokenValue) && tokenValue.ValueKind == JsonValueKind.String
                     ? tokenValue.GetString() : null;
+                if (actor.Huggle is { } hug && token == hug.Token)
+                {
+                    hug.Cancel();
+                    result = State();
+                    break;
+                }
+                if (actor.Story is { } story && story.Listener == actor && token == story.Token)
+                {
+                    story.Cancel(world!);
+                    result = State();
+                    break;
+                }
+                if ((actor.Crib ?? actor.ToddlerCarry?.Child.Crib) is { } bed && token == bed.Token)
+                {
+                    bed.Cancel();
+                    result = State();
+                    break;
+                }
+                if (actor.Play is { } play && token == play.Token)
+                {
+                    play.Cancel();
+                    result = State();
+                    break;
+                }
+                if (actor.Potty is { } potty && token == potty.Token)
+                {
+                    potty.Cancelling = true;
+                    result = State();
+                    break;
+                }
+                if (actor.ToddlerCarry is { Action: not null } care && token == care.Token)
+                {
+                    care.Cancel();
+                    result = State();
+                    break;
+                }
                 var prefix = $"native-{actor.Id}-";
                 if (token is null || !token.StartsWith(prefix, StringComparison.Ordinal) ||
                     !int.TryParse(token.AsSpan(prefix.Length), out var sequence))
@@ -1033,7 +1091,7 @@ internal sealed partial class SimulationServer
                 var gender = request.GetProperty("gender").GetString()!;
                 var age = request.GetProperty("age").GetString()!;
                 var skin = request.GetProperty("skin").GetString()!;
-                var catalog = HouseholdAppearance.Catalog(game, reg, gender, age, skin, plugins?.CreationAge);
+                var catalog = HouseholdAppearance.Catalog(game, reg, gender, age, skin, plugins?.AgeCreation);
                 result = catalog;
                 break;
             }
@@ -1046,7 +1104,7 @@ internal sealed partial class SimulationServer
                 var headChoice = request.GetProperty("headChoice").GetString()!;
                 var bodyChoice = request.GetProperty("bodyChoice").GetString()!;
                 var portrait = request.TryGetProperty("portrait", out var portraitProp) && portraitProp.ValueKind is JsonValueKind.True;
-                result = HouseholdAppearancePreview.Export(session, game, reg, gender, age, skin, headChoice, bodyChoice, portrait, plugins?.CreationAge);
+                result = HouseholdAppearancePreview.Export(session, game, reg, gender, age, skin, headChoice, bodyChoice, portrait, plugins?.AgeCreation);
                 break;
             }
             case "createHousehold":
@@ -1313,13 +1371,18 @@ internal sealed partial class SimulationServer
                 if (!request.TryGetProperty("enabled", out var enabledValue) ||
                     enabledValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw new ArgumentException("Free Will requires a boolean enabled value.");
-                if (world is not null)
-                {
-                    world.AutonomyForced = enabledValue.GetBoolean();
-                }
+                freeWill = enabledValue.GetBoolean();
+                if (world is not null) world.AutonomyForced = freeWill;
                 if (world?.AutonomyForced == false && simulationError?.Contains("opcode 0x3", StringComparison.Ordinal) == true)
                     simulationError = null;
                 result = State();
+                break;
+            }
+            case "weekendHolidays":
+            {
+                weekendHolidays = request.GetProperty("enabled").GetBoolean();
+                if (world is not null) world.WeekendHolidays = weekendHolidays;
+                result = new { enabled = weekendHolidays };
                 break;
             }
             case "fanSeasonsOptions":
@@ -1328,7 +1391,9 @@ internal sealed partial class SimulationServer
                     request.GetProperty("seasons").GetBoolean(),
                     request.GetProperty("weather").GetBoolean(),
                     FanSeasonsOptions.SnapSeasonLength(request.GetProperty("seasonLength").GetInt32()),
-                    request.GetProperty("holidays").GetBoolean());
+                    request.GetProperty("holidays").GetBoolean(),
+                    !request.TryGetProperty("autumnLeaves", out var leaves) || leaves.GetBoolean(),
+                    request.TryGetProperty("weatherVolume", out var volume) ? Math.Clamp(volume.GetInt32(), 0, 10) : 10);
                 FanSeasonsOptions.Current = options;
                 if (world?.FanSeasons is { } fanSeasons)
                 {
@@ -1440,7 +1505,7 @@ internal sealed partial class SimulationServer
                             if (tokens.Length != 2 || !int.TryParse(tokens[1], out var level) || level is < 0 or > 100)
                                 throw new ArgumentException("Cheat Error: Usage: autonomy <0-100>");
                             if (world is null) throw new InvalidOperationException("There is no loaded native lot.");
-                            world.AutonomyForced = level > 0;
+                            world.AutonomyForced = freeWill = level > 0;
                             foreach (var person in world.WalkOrder.OfType<XPerson>())
                                 person[PersonData.AutonomyLevel] = (short)level;
                             Export();

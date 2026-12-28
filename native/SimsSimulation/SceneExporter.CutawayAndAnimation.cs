@@ -181,6 +181,9 @@ internal static partial class SceneExporter
     {
         internal long Revision;
         internal object? Kept;
+        internal MaterialFinish? Finish(string file) =>
+            Kept is SceneExporter.Kept state ? state.Textures.FirstOrDefault(t => t.File == file)?.Finish : null;
+
         internal readonly VertexArena AvatarVertices = new();
     }
 
@@ -210,6 +213,8 @@ internal static partial class SceneExporter
         }
     }
 
+    private readonly record struct SpriteTextureKey(uint Guid, int SpriteId, int Frame, UInt128 Recolour = default);
+
     private readonly record struct ObjectSpriteCacheKey(
         uint Guid,
         float OriginX,
@@ -225,7 +230,8 @@ internal static partial class SceneExporter
         int RoomLightByte,
         int CameraOrientation,
         int SpriteVariant,
-        bool DynamicShadow);
+        bool DynamicShadow,
+        UInt128 Recolour);
 
     private sealed record CachedObjectSprites(ObjectSpriteCacheKey Key, short[]? DynamicFlags, SceneSprite[] Sprites);
 
@@ -242,7 +248,7 @@ internal static partial class SceneExporter
     {
         public List<Texture> Textures = [];
         public int BaseTextureCount;
-        public Dictionary<(uint Guid, int SpriteId, int Frame), int> SpriteTextures = [];
+        public Dictionary<SpriteTextureKey, int> SpriteTextures = [];
         public Dictionary<(uint Guid, int BitmapId, int Look), (int Texture, int Width, int Height)> SpeechImageTextures = [];
         public Dictionary<(uint Guid, int SpriteId, int Frame), int> SpriteDepthTextures = [];
         public Dictionary<(int Shadow, int Attenuation, int Zoom), int?> FloorShadowTextures = [];
@@ -870,7 +876,7 @@ internal static partial class SceneExporter
             mapRooms += map.RoomIds.Count;
 
         return (xor, sum, world.PersonRoomMotiveEntries.Count, mapRooms,
-            SceneLighting.EffectiveMinutes(world), SceneLighting.EffectivePhase(world));
+            world.Clock.Hour * 60 + world.Clock.Minute, world.Clock.TimeOfDay);
     }
 
     private static bool IsPersonHiddenBehindClosedRoof(SimulationWorld world, XPerson person)

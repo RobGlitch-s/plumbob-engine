@@ -614,7 +614,9 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
         uniforms[7] = new Vector4(sunTiles, hasHeightFrame ? reach : 0f);
         bool atmosphere = _atmosphere && cycleOn && hasHeightFrame && scene.DebugViewMode == 0;
         uniforms[8] = new Vector4(cover, atmosphere ? 1f : 0f, orientation, cloudHeight);
-        uniforms[9] = new Vector4(atmosphere ? Sky("sky.season", -1f) : -1f, 0f, scene.LotWidth, scene.LotHeight);
+        // The ambient pass uses all 16 samplers. A positive margin selects the scenery mask instead of snow lift at binding 5.
+        int pavingMargin = atmosphere && wetness > 0f && liftMap.Width <= 1 ? scene.SurroundingsMargin : 0;
+        uniforms[9] = new Vector4(atmosphere ? Sky("sky.season", -1f) : -1f, pavingMargin, scene.LotWidth, scene.LotHeight);
         uniforms[10] = new Vector4(rain, wetness, seconds, hasHeightFrame ? glow : 0f);
         uniforms[11] = new Vector4(tint, 0f, 0f, dayProgress);
         bool hasFireLight = false;
@@ -2015,7 +2017,7 @@ public sealed class LightingClientPlugin : ISimsClientPlugin
                 heightMap,
                 indoorMask,
                 footMap,
-                liftMap,
+                pavingMargin > 0 ? render.AcquireSceneBuffer(SceneBufferKind.SurroundingsSurfaceMask) : liftMap,
                 overheadMap,
                 worldDepth,
                 worldBackDepth,

@@ -43,6 +43,13 @@ internal static class ObjectVariant
         if (file.Find(ResourceType.Parse("PHGT"), 1) is { } heights &&
             (heights.Data.Length != 2 || BinaryPrimitives.ReadUInt16LittleEndian(heights.Data.Span) == 0 ||
              file.Find(ResourceType.Parse("PTIL"), 1) != null)) return null;
+        if (file.Find(ResourceType.Parse("PFTP"), 1) is { } footprint)
+        {
+            if (footprint.Data.Length != 2 || (BinaryPrimitives.ReadUInt16LittleEndian(footprint.Data.Span) & 0x8888) != 0 ||
+                fields.Length < 2 * ((int)ObjdField.FootprintMask + 1) ||
+                file.Find(ResourceType.Parse("PTIL"), 1) != null) return null;
+            footprint.Data.Span.CopyTo(fields.AsSpan(2 * (int)ObjdField.FootprintMask));
+        }
         var art = file.Chunks.Where(c => c.Type == ResourceType.Dgrp || c.Type == ResourceType.Spr2 ||
             c.Type == ResourceType.Parse("PHGT") && c.Id == 1 ||
             c.Type == ResourceType.Palt || c.Type == ResourceType.Bmp || c.Type == ResourceType.Ctss);

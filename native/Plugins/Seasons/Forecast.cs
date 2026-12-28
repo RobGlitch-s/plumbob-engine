@@ -53,6 +53,7 @@ public sealed partial class SeasonsPlugin
 
     private string Tomorrow(int day)
     {
+        if (!WeatherEnabled) return "Sunny";
         var next = day + 1;
         var actual = WeatherAt(next);
         var predicted = RandomValue(next, 7) < 0.75f ? actual.Sky : (actual.Sky + (RandomValue(next, 8) < 0.5f ? 1 : 2)) % 3;
@@ -83,13 +84,13 @@ public sealed partial class SeasonsPlugin
         var season = Season(day);
         var left = DaysPerSeason - Into(day);
         var guess = HighOf(day + 1) + (RandomValue(day + 1, 11) - 0.5f) * 6;
-        context.SetPanelValue(Panel, "season", $"{SeasonNames[season]}, day {Into(day) + 1} of {DaysPerSeason}{(Holiday(day) is { } holiday ? " — " + holiday : "")}");
+        context.SetPanelValue(Panel, "season", !SeasonsEnabled ? "It is always summer here." : $"{SeasonNames[season]}, day {Into(day) + 1} of {DaysPerSeason}{(Holiday(day) is { } holiday ? " — " + holiday : "")}");
         context.SetPanelValue(Panel, "now", $"Now: {Degrees(Temperature(time, true))}, {Condition(time, snowing, hour >= rise && hour < set)}");
         context.SetPanelValue(Panel, "today", "Today: " + Today(day, time));
         context.SetPanelValue(Panel, "today-temps", $"High {Degrees(HighOf(day))}, low {Degrees(LowOf(day))}");
         context.SetPanelValue(Panel, "tomorrow", "Tomorrow: " + Tomorrow(day) + (Holiday(day + 1) is { } coming ? $" ({coming})" : ""));
         context.SetPanelValue(Panel, "tomorrow-temps", "High near " + Degrees(guess));
-        context.SetPanelValue(Panel, "next", $"{SeasonNames[(season + 1) % 4]} begins {(left == 1 ? "tomorrow" : $"in {left} days")}");
+        context.SetPanelValue(Panel, "next", !SeasonsEnabled ? "" : $"{SeasonNames[(season + 1) % 4]} begins {(left == 1 ? "tomorrow" : $"in {left} days")}");
         context.SetPanelValue(Panel, "disclaimer", "Forecasts may differ from weather.");
     }
 }

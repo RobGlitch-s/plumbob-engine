@@ -558,7 +558,7 @@ internal sealed partial class SimulationServer
         var level = person[PersonData.JobPromotionLevel];
         var age = person[PersonData.PersonAge];
         var female = (person[PersonData.Gender] & 1) != 0;
-        var school = PersonAgeCategory.IsChild(person);
+        var school = PersonAgeCategory.IsChild(person) && person.Youth != YouthStage.Toddler;
         int[]? Requirements(int levelIndex)
         {
             if (career?.CareerExists(type) != true || career.JobData(type, (short)levelIndex, 0) is null) return null;
@@ -646,7 +646,9 @@ internal sealed partial class SimulationServer
         return (fameTuning, fameTitles);
     }
 
+    private bool weekendHolidays;
     private int needsDecayPercent = NeedsDecay.Normal;
+    private bool? freeWill;
 
     private float NeedsDecayRate(XPerson person) =>
         needsDecayPercent != NeedsDecay.Normal && IsHouseholdPerson(person) ? needsDecayPercent / 100f : 1f;
@@ -654,6 +656,8 @@ internal sealed partial class SimulationServer
     private void InitializeWorldCallbacks(SimulationWorld targetWorld)
     {
         targetWorld.NeedsDecayRate = NeedsDecayRate;
+        targetWorld.WeekendHolidays = weekendHolidays;
+        if (freeWill is { } allowed) targetWorld.AutonomyForced = allowed;
         targetWorld.GenericSimsCallRecordCallbackTarget = HasSuperstarPack()
             ? GenericSimsCallRecordTarget.FromFameTuning(FameResources().Tuning)
             : new GenericSimsCallRecordTarget();
@@ -765,6 +769,7 @@ internal sealed partial class SimulationServer
                 season = (int)fanState.Season,
                 weather = (int)fanState.Weather,
                 intensity = fanState.Intensity,
+                weatherGain = fanSeasons.Options.WeatherVolume / 10f,
                 follows = fanState.FollowsSeasons,
                 presented = plugins?.PresentsExternalSeasons ?? false,
             }
@@ -1134,6 +1139,28 @@ internal sealed partial class SimulationServer
         var queued = new List<object>();
         if (person.CurrentActionRecord is { Owner: not null, Secondary: not null } current)
             queued.Add(DescribeAction(current, person, true));
+        if (person.ToddlerCarry is { ShowingCare: true, Title: { } title } care)
+            AddCare(person == care.Actor ? care.Child : care.Actor, title, care.Token, care.Frame > 0, care.Cancelling, !care.Finishing);
+        if (person.Huggle is { } hug)
+            AddCare(person == hug.Actor ? hug.Partner : hug.Actor, hug.Title, hug.Token, hug.Frame > 0, hug.Cancelling);
+        if (person.Story is { } story && story.Listener == person)
+            AddCare(story.Reader, story.Title, story.Token, story.Frame > 0, story.Cancelling, !story.Leaving);
+        if (person.ToddlerCarry is { Child.Crib: { } bed } putting)
+            AddCare(person == putting.Actor ? putting.Child : putting.Actor, bed.Title, bed.Token, true, bed.Cancelling);
+        else if (person.Crib is { Sleeping: true } sleep)
+            AddCare(person, sleep.SleepTitle, sleep.Token, true, false);
+        if (person.Play is { } play)
+            AddCare(play.Partner ?? person, play.Title, play.Token, play.Playing, play.Cancelling, !play.Playing);
+        if (person.Potty is { } potty)
+            AddCare(person, potty.Title, potty.Token, true, potty.Cancelling);
+
+        void AddCare(XPerson other, string name, string token, bool active, bool cancelRequested, bool interruptible = true) =>
+            queued.Add(new
+            {
+                name, callee = other.Id, token, active, visible = true, cancellable = interruptible && !cancelRequested, cancelRequested,
+                icon = images?.SharpPortrait(world!, other)
+            });
+
         var count = person.ActionQueueEnd - person.ActionQueueCurrent;
         if (count is >= 0 and <= 8)
         {

@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "baseGameVersion": "1.90",
   "defaultEnabled": false,
-  "description": "Make elders for your families, with their own faces, moves, voices and family tree. Turn on Aging in the settings and Sims grow older each day, celebrate birthdays and die of old age.",
+  "description": "Make toddlers and elders for your families, with their own faces, moves, voices and family tree. Turn on Aging in the settings and Sims grow older each day, celebrate birthdays and die of old age.",
   "dependencies": [],
   "overrides": [],
   "plugin": {
@@ -17,6 +17,7 @@
   },
   "panels": [
     "panels/family-tree.json",
+    "panels/toddler-neglect.json",
     "panels/generations-settings.json"
   ],
   "optionsPages": [

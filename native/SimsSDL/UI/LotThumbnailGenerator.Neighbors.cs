@@ -561,7 +561,6 @@ internal sealed partial class LotThumbnailGenerator
     {
         Vector2 center = layout.MapToWorld(mapPosition);
         var near = layout.NearestStreet(center);
-        var firstNear = near;
         // A lot with one street of its own can still sit on a corner of the town: of the town streets round it,
         // its front is the one lying as far from its middle as its own street does (the nearest one can be the
         // street along its side).
@@ -675,10 +674,6 @@ internal sealed partial class LotThumbnailGenerator
             }
         }
 
-        if (logHouse >= 0)
-            AppLog.Info($"Neighbor lots: place house {logHouse} center {center} size {neighborWidth} bands [" +
-                string.Join("; ", (allBands ?? Array.Empty<StreetBand>()).Select(x => $"{x.Outward} c{x.Center}")) +
-                $"] main {(neighborStreet is { } m ? $"{m.Outward} c{m.Center}" : "none")} nearest {firstNear} chosen {near} turns {turns} offset {offset} elevation {elevation}");
         var buildRect = bounds is { } b ? TurnedRect(b.MinX, b.MinY, b.MaxX + 1, b.MaxY + 1) : lotRect;
         Vector2 min = buildRect.Min + offset;
         Vector2 max = buildRect.Max + offset;

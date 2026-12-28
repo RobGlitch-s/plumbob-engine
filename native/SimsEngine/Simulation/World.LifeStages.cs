@@ -146,6 +146,23 @@ public sealed partial class SimulationWorld
             ceremony.Locals[1] = 0;
     }
 
+    private const int IdleStepAttribute = 4, IdleStanceAttribute = 5;
+
+    internal void RestartIdle(XPerson person, bool interrupted = false)
+    {
+        if (PersonAgeCategory.IsChild(person) || person.Attributes.Length <= IdleStanceAttribute ||
+            !interrupted && person.Attributes[IdleStanceAttribute] == 0 || person.TypeRecord?.BehaviorScope is not Content.BehaviorScope scope) return;
+        person.Attributes[IdleStepAttribute] = person.Attributes[IdleStanceAttribute] = 0;
+        if (!SavedExecutionStacks.TryGetValue(person.Id, out var stack)) return;
+        var main = scope.FindNamedTree(MainLoopTree);
+        var loop = stack.Frames.FindIndex(frame => scope.Equals(frame.Table) && frame.TreeId == main);
+        if (loop < 0 || loop + 1 >= stack.Frames.Count) return;
+        var idle = stack.Frames[loop + 1];
+        stack.Frames.RemoveRange(loop + 2, stack.Frames.Count - loop - 2);
+        idle.Instruction = idle.WaitState = 0;
+        Array.Clear(idle.Locals);
+    }
+
     public bool IsIdling(XPerson person)
     {
         if (person.NativeOutfitTransitionActive || person.NativeRoute is not null || person.NativeRouteParents.Count != 0 ||

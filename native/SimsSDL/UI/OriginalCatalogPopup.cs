@@ -4,10 +4,11 @@ using SimsSDL;
 
 namespace SimsSDL.UI;
 
-public sealed class OriginalCatalogPopup
+public sealed partial class OriginalCatalogPopup
 {
     public sealed class Item : IEquatable<Item>
     {
+        internal uint? BuyGuid { get; init; }
         public string Name { get; }
         public int Price { get; }
         public string Description { get; }
@@ -35,7 +36,7 @@ public sealed class OriginalCatalogPopup
         {
             if (other is null) return false;
             if (ReferenceEquals(this, other)) return true;
-            return string.Equals(Name, other.Name, StringComparison.Ordinal)
+            return BuyGuid == other.BuyGuid && string.Equals(Name, other.Name, StringComparison.Ordinal)
                 && Price == other.Price
                 && string.Equals(Description, other.Description, StringComparison.Ordinal)
                 && IsFloorPreview == other.IsFloorPreview
@@ -48,6 +49,7 @@ public sealed class OriginalCatalogPopup
         public override int GetHashCode()
         {
             var hc = new HashCode();
+            hc.Add(BuyGuid);
             hc.Add(Name, StringComparer.Ordinal);
             hc.Add(Price);
             hc.Add(Description, StringComparer.Ordinal);
@@ -64,6 +66,7 @@ public sealed class OriginalCatalogPopup
         public static bool operator !=(Item? left, Item? right) => !Equals(left, right);
     }
 
+    private const double TextLeft = 178;
     private readonly OriginalGameplayOverlay.Image _popupTiles;
     private readonly OriginalGameplayOverlay.Image _redPixel;
     private readonly SimsBitmapFont _placementFont;
@@ -124,6 +127,7 @@ public sealed class OriginalCatalogPopup
 
     public void ClearTextCaches()
     {
+        _finishLabels.Clear();
         _cachedItem = null;
         _titleImage = null;
         _descriptionImages = [];
@@ -148,10 +152,12 @@ public sealed class OriginalCatalogPopup
     }
 
     private bool DelayElapsed =>
-        _hoverStartedAt is { } started && MonotonicNow() - started >= (_quickTips ? 0.0 : 0.750);
+        Finishes != null && HoldingFinish || _hoverStartedAt is { } started && MonotonicNow() - started >= (_quickTips ? 0.0 : 0.750);
 
     public void Hover(Item? next, OriginalGameplayOverlay.Part? thumbnail = null, double? anchorMidX = null)
     {
+        if (next == null) Finishes = null;
+        if (Finishes != null && HoldingFinish && _popupOpenedAt > MonotonicNow()) _popupOpenedAt = MonotonicNow();
         if (_item == next && SameThumbnail(_thumbnail, thumbnail))
         {
             _anchorMidX = next is null ? null : anchorMidX;
@@ -171,7 +177,7 @@ public sealed class OriginalCatalogPopup
         {
             double now = MonotonicNow();
             _hoverStartedAt = now;
-            _popupOpenedAt = now + (_quickTips ? 0.0 : 0.750);
+            _popupOpenedAt = now + (_quickTips || Finishes != null && HoldingFinish ? 0.0 : 0.750);
         }
 
         _cachedItem = null;
@@ -192,8 +198,14 @@ public sealed class OriginalCatalogPopup
         _placementErrorImage = null;
         if (text is not null)
         {
-            _placementErrorImage = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(UiText.T(text), _placementFont));
+            _placementErrorImage = OriginalGameplayOverlay.CreateImage(_device, PlacementTooltip.RasterizeHiDpi(text, _placementFont));
         }
+    }
+
+    internal static CGRect PreviewBounds(CGRect panel, double? footerLeft)
+    {
+        double height = footerLeft < panel.X + TextLeft ? panel.Height - FinishHeight : panel.Height;
+        return new(panel.X + (TextLeft - 160) / 2, panel.Y + (height - 119) / 2, 160, 119);
     }
 
     public IReadOnlyList<OriginalGameplayOverlay.Part> Parts(CGSize canvas, int? budget = null)
@@ -209,8 +221,7 @@ public sealed class OriginalCatalogPopup
         }
 
         const double width = 559.0;
-        const double textLeft = 178.0;
-        int wrapWidth = (int)(width - 12.0 - textLeft);
+        int wrapWidth = (int)(width - 12.0 - TextLeft);
         if (_cachedItem != item)
         {
             (byte R, byte G, byte B) labelColor = (195, 205, 205);
@@ -258,7 +269,8 @@ public sealed class OriginalCatalogPopup
 
         int bodyLineCount = _descriptionImages.Length + _ratingImages.Length;
         int contentHeight = 12 + _titleFont.LineHeight + bodyLineCount * _bodyFont.LineHeight + 12;
-        double height = Math.Max(127, contentHeight);
+        double bodyHeight = Math.Max(127, contentHeight);
+        double height = bodyHeight + (Finishes == null ? 0 : FinishHeight);
         double panelBottom = canvas.Height - 100.0;
         double elapsed = InterfaceEffects
             ? (_popupOpenedAt is { } opened ? Math.Max(0.0, MonotonicNow() - opened) : 0.25)
@@ -274,17 +286,28 @@ public sealed class OriginalCatalogPopup
         double y = panelBottom - visibleHeight;
         var result = new List<OriginalGameplayOverlay.Part>();
 
-        ClassicUi.DrawPopupFrame(_popupTiles, new(x, y, width, height), result.Add, panelBottom);
+        var panel = new CGRect(x, y, width, height);
+        ClassicUi.DrawPopupFrame(_popupTiles, panel, result.Add, panelBottom);
 
-        double boxY = y + Math.Floor((height - 127.0) / 2.0);
-        if (_thumbnail is { } thumbnail && thumbnail.Rect.Width > 0.0 && thumbnail.Rect.Height > 0.0)
+        double? footerLeft = null;
+        if (Finishes != null && _anchorMidX is double anchor)
         {
-            double scale = Math.Min(1.0, Math.Min(160.0 / thumbnail.Rect.Width, 119.0 / thumbnail.Rect.Height));
+            footerLeft = FinishRow(canvas, anchor, Finishes.Options.Count).X;
+            int first = result.Count;
+            DrawFinishes(result, canvas, x);
+            for (int i = first; i < result.Count; i++)
+                footerLeft = Math.Min(footerLeft.Value, result[i].Rect.MinX);
+        }
+        var box = PreviewBounds(panel, footerLeft);
+        var shown = Finishes?.Preview(HoveredFinish ?? SelectedFinish) ?? _thumbnail;
+        if (shown is { } thumbnail && thumbnail.Rect.Width > 0.0 && thumbnail.Rect.Height > 0.0)
+        {
+            double scale = Math.Min(1.0, Math.Min(box.Width / thumbnail.Rect.Width, box.Height / thumbnail.Rect.Height));
             var size = new CGSize(
                 Math.Round(thumbnail.Rect.Width * scale, MidpointRounding.AwayFromZero),
                 Math.Round(thumbnail.Rect.Height * scale, MidpointRounding.AwayFromZero));
-            double thumbX = x + Math.Floor((168.0 - size.Width) / 2.0);
-            double thumbY = item.IsFloorPreview ? boxY + 38.0 : boxY + Math.Floor((127.0 - size.Height) / 2.0);
+            double thumbX = box.MidX - size.Width / 2;
+            double thumbY = item.IsFloorPreview ? box.Y + 34 : box.MidY - size.Height / 2;
             if (thumbY < panelBottom && size.Height > 0.0)
             {
                 double clippedH = Math.Min(size.Height, panelBottom - thumbY);
@@ -300,10 +323,10 @@ public sealed class OriginalCatalogPopup
         {
             ReadOnlySpan<CGRect> redRects =
             [
-                new CGRect(x + 4.0, boxY + 4.0, 160.0, 1.0),
-                new CGRect(x + 4.0, boxY + 122.0, 160.0, 1.0),
-                new CGRect(x + 4.0, boxY + 4.0, 1.0, 119.0),
-                new CGRect(x + 163.0, boxY + 4.0, 1.0, 119.0),
+                new CGRect(box.X, box.Y, box.Width, 1),
+                new CGRect(box.X, box.MaxY - 1, box.Width, 1),
+                new CGRect(box.X, box.Y, 1, box.Height),
+                new CGRect(box.MaxX - 1, box.Y, 1, box.Height),
             ];
             foreach (var r in redRects)
             {
@@ -321,7 +344,7 @@ public sealed class OriginalCatalogPopup
         {
             result.Add(new OriginalGameplayOverlay.Part(
                 titleImage,
-                new CGRect(x + textLeft, titleY, titleImage.Size.Width, titleImage.Size.Height)));
+                new CGRect(x + TextLeft, titleY, titleImage.Size.Width, titleImage.Size.Height)));
         }
 
         double lineY = titleY + _titleFont.LineHeight;
@@ -331,7 +354,7 @@ public sealed class OriginalCatalogPopup
             {
                 result.Add(new OriginalGameplayOverlay.Part(
                     line,
-                    new CGRect(x + textLeft, lineY, line.Size.Width, line.Size.Height)));
+                    new CGRect(x + TextLeft, lineY, line.Size.Width, line.Size.Height)));
             }
             lineY += _bodyFont.LineHeight;
         }
@@ -341,7 +364,7 @@ public sealed class OriginalCatalogPopup
             {
                 result.Add(new OriginalGameplayOverlay.Part(
                     line,
-                    new CGRect(x + textLeft, lineY, line.Size.Width, line.Size.Height)));
+                    new CGRect(x + TextLeft, lineY, line.Size.Width, line.Size.Height)));
             }
             lineY += _bodyFont.LineHeight;
         }

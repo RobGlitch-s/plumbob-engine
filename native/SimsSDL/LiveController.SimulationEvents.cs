@@ -141,6 +141,13 @@ internal sealed partial class LiveController
                 return;
             }
 
+            if (type == "response" && _pendingFinishes is { } finishes && id == finishes.Id)
+            {
+                ReceiveFinishes(finishes.Card, ok && evt.TryGetValue("result", out var previews) && previews.ValueKind == JsonValueKind.Array
+                    ? previews.Deserialize<GameplayPanelState.Image?[]>(PackContentPaths.CamelCaseJsonReadOptions) : null);
+                return;
+            }
+
             if (type == "response" && id is not null && id == Ui.CatalogSearch.PendingIcons)
             {
                 Ui.CatalogSearch.LoadIcons(ok && evt.TryGetValue("result", out var icons) && icons.ValueKind == JsonValueKind.Array
@@ -508,6 +515,12 @@ internal sealed partial class LiveController
                     {
                         Ui.TravelLoadScreen = fallbackScreen;
                         Ui.Loading = true;
+                    }
+
+                    // A bus ride changes lots before the map selection response arrives.
+                    if (_pendingTravelSelection?.Destination == destination)
+                    {
+                        _pendingTravelSelection = null;
                     }
 
                     _switchingLot = true;
@@ -929,6 +942,12 @@ internal sealed partial class LiveController
 
                     _ = Send("speed", new Dictionary<string, object?>(StringComparer.Ordinal) { ["value"] = speed });
                 }
+            }
+
+            if (type == "response" && id is not null && id == _terrainRequest)
+            {
+                _terrainRequest = null;
+                if (_terrainStrokeID is { } strokeID) FlushTerrainBatch(strokeID);
             }
 
             if (type == "response" && id is not null && _pendingResponseSounds.Remove(id, out var sounds))
@@ -1377,6 +1396,7 @@ internal sealed partial class LiveController
                             else if (savedTarget.CatalogGuid != 0)
                             {
                                 Ui.Buy.Selection.ChooseCatalog(savedTarget.CatalogGuid);
+                                Ui.Buy.Selection.ChooseFinish(savedTarget.Finish);
                             }
 
                             int[] directions = [1, 4, 16, 64];

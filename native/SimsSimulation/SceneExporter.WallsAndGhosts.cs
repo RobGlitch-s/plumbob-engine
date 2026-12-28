@@ -144,8 +144,8 @@ internal static partial class SceneExporter
             if (solid is null) return -1;
             maskSprite = CachedSprite(wallArtwork, solid);
             if (!down && frame == 2 && maskFile.Find(ResourceType.Spr1, ResolveWallMaskId(styleArt, false, 2)) is { } near &&
-                CachedSprite(maskFile, near).Frames is [_, var straight, ..])
-                opening = straight;
+                CachedSprite(maskFile, near).Frames is [var opposite, var straight, ..])
+                opening = styleArt.MirrorMask ? opposite : straight;
         }
         if (frame >= patternSprite.Frames.Count || frame >= maskSprite.Frames.Count)
         {
@@ -159,11 +159,14 @@ internal static partial class SceneExporter
             missingResources?.Add($"wall-palette:{pattern}");
             return -1;
         }
+        var sill = !down && frame < 2 ? styleArt.Sill : 0;
         TrimCacheIfNeeded(wallRgbaBytesCache, 2048);
         var rendered = wallRgbaBytesCache.GetOrAdd((patternFile, patternChunk.Id, maskFile, maskChunk.Id, frame, zoom, effectiveSealTop,
-            styleArt.DiagonalPortal?.Guid, styleArt.Reverse, styleArt.Layout, styleArt.DoorGap), k =>
+            styleArt.DiagonalPortal?.Guid, styleArt.Reverse, styleArt.Layout, styleArt.DoorGap, styleArt.MirrorMask && !down, sill), k =>
         {
-            var mask = maskSprite.Frames[k.Frame];
+            var mask = maskSprite.Frames[k.Mirror && k.Frame < 2 ? 1 - k.Frame : k.Frame];
+            var solidWall = k.Sill > 0 && wallArtwork.Find(ResourceType.Spr1, WallMaskId(1, false, k.Zoom)) is { } solid
+                ? CachedSprite(wallArtwork, solid).Frames[k.Frame] : null;
             var topPad = k.SealTop ? (k.Zoom switch { 0 => 1, 2 => 4, _ => 2 }) : 0;
             var extraTop = k.SealTop && k.Frame == 3 ? topPad : 0;
             if (k.SealTop && k.Frame != 3 && k.Zoom == 2) topPad++;
@@ -178,7 +181,11 @@ internal static partial class SceneExporter
                 var color = colorIndex < colors.Length ? colors[colorIndex] : default;
                 var maskX = px * mask.Width / art.Width;
                 var maskY = py * mask.Height / art.Height;
+                if (k.Mirror && k.Frame < 2) maskX = mask.Width - 1 - maskX;
                 var visible = mask.Opaque[maskY * mask.Width + maskX];
+                if (!visible && solidWall is not null && BelowWindowSill(k.Sill, k.Frame, k.Zoom, maskX, maskY) &&
+                    mask.Width == solidWall.Width && mask.Height == solidWall.Height)
+                    visible = solidWall.Opaque[maskY * mask.Width + maskX];
                 var at = ((py + extraTop) * art.Width + px) * 4;
                 buffer[at] = color.Red;
                 buffer[at + 1] = color.Green;
@@ -218,11 +225,15 @@ internal static partial class SceneExporter
                 }
             }
             if (opening is not null) CutDiagonalOpening(buffer, art.Width, outHeight, opening, styleArt);
-            return (art.Width, outHeight, buffer);
+            var maskSuffix = styleArt.File is not null || opening is not null
+                ? "-" + Convert.ToHexString(SHA256.HashData(maskChunk.Data.Span).AsSpan(0, 8))
+                : "";
+            return (art.Width, outHeight, buffer, k.Mirror ? maskSuffix + "-flip" : maskSuffix);
         });
         var styleName = styleArt.File is null ? styleArt.BaseStyle.ToString() : $"obj{styleArt.SpriteBase}";
         if (gapEnd > gapStart) styleName += $"-door-{gapStart}-{gapEnd}";
-        if (opening is not null) styleName += "-" + Convert.ToHexString(SHA256.HashData(maskChunk.Data.Span).AsSpan(0, 8));
+        if (sill > 0) styleName += $"-sill-{sill}";
+        styleName += rendered.MaskSuffix;
         if (opening is not null && styleArt.DiagonalPortal is { } window)
             styleName += $"-{window.Guid:x8}-{(styleArt.Reverse ? 1 : 0)}-{styleArt.Layout.Inset}-{(int)styleArt.Layout.Joins}";
         var sealSuffix = effectiveSealTop ? "-s" : "";
@@ -345,7 +356,7 @@ internal static partial class SceneExporter
         return result;
     }
 
-    private static (DepthFrame? Frame, IndexedFrame? Legacy, int Width, int Height, int PaletteId) ReadDgrpPart(
+    internal static (DepthFrame? Frame, IndexedFrame? Legacy, int Width, int Height, int PaletteId) ReadDgrpPart(
         IffFile file,
         DrawGroupSprite part,
         short objectId,
@@ -361,6 +372,9 @@ internal static partial class SceneExporter
                 return (null, null, 0, 0, -1);
             }
             var depthFrame = art.Frames[part.Frame];
+            if (sprChunk.Id is >= 200 and <= 205 && sprChunk.Label.StartsWith("Braided tile ", StringComparison.Ordinal)
+                && file.Source.EndsWith("rugs2.iff", StringComparison.OrdinalIgnoreCase))
+                depthFrame = BraidedRugs.GetValue(file, JoinBraidedRug).GetValueOrDefault((part.SpriteId, part.Frame), depthFrame);
             return (depthFrame, null, depthFrame.Width, depthFrame.Height, art.PaletteId);
         }
         var legacyChunk = file.Find(ResourceType.Spr1, (ushort)part.SpriteId);
@@ -616,7 +630,7 @@ internal static partial class SceneExporter
 
         var textures = new List<Texture>();
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var spriteTextures = new Dictionary<(uint Guid, int SpriteId, int Frame), int>();
+        var spriteTextures = new Dictionary<SpriteTextureKey, int>();
         var spriteDepthTextures = new Dictionary<(uint Guid, int SpriteId, int Frame), int>();
         var sprites = new List<SceneSprite>();
 
@@ -651,7 +665,7 @@ internal static partial class SceneExporter
             AppendDgrpGhostSprites(
                 entry, guid, entity.Id, entity[ObjectData.Graphic], origin, entity[ObjectData.Direction],
                 entityLevel, camera, house, subtileRoom, IsHierarchyContained(entity),
-                entity[ObjectData.LightingContribution0100] != 0, entity.DynamicSpriteFlags,
+                entity[ObjectData.LightingContribution0100] != 0, entity.DynamicSpriteFlags, entity.Recolour,
                 textures, files, spriteTextures, spriteDepthTextures, sprites);
         }
 
@@ -710,12 +724,12 @@ internal static partial class SceneExporter
 
         var textures = new List<Texture>();
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var spriteTextures = new Dictionary<(uint Guid, int SpriteId, int Frame), int>();
+        var spriteTextures = new Dictionary<SpriteTextureKey, int>();
         var spriteDepthTextures = new Dictionary<(uint Guid, int SpriteId, int Frame), int>();
         var sprites = new List<SceneSprite>();
         if (!AppendDgrpGhostSprites(
                 entry, guid, objectId, graphic, origin, direction, position.Height, camera, house,
-                subtileRoom, contained: false, litLightSource: false, dynamicSpriteFlags,
+                subtileRoom, contained: false, litLightSource: false, dynamicSpriteFlags, source?.Recolour ?? 0,
                 textures, files, spriteTextures, spriteDepthTextures, sprites))
             return false;
 
@@ -749,9 +763,10 @@ internal static partial class SceneExporter
         bool contained,
         bool litLightSource,
         short[]? dynamicSpriteFlags,
+        UInt128 recolour,
         List<Texture> textures,
         Dictionary<string, byte[]> files,
-        Dictionary<(uint Guid, int SpriteId, int Frame), int> spriteTextures,
+        Dictionary<SpriteTextureKey, int> spriteTextures,
         Dictionary<(uint Guid, int SpriteId, int Frame), int> spriteDepthTextures,
         List<SceneSprite> sprites)
     {
@@ -774,17 +789,19 @@ internal static partial class SceneExporter
         {
             var doubleAlpha = (part.Flags & 0x10) != 0;
             var spriteKey = part.SpriteId | (doubleAlpha ? 0x1000000 : 0);
-            var key = (guid, spriteKey, part.Frame);
+            var key = new SpriteTextureKey(guid, spriteKey, part.Frame, recolour);
             if (spriteTextures.TryGetValue(key, out var tex)) return tex;
             var bytes = GetPartRgbaBytes(entry.File, part, frame, legacy, width, height, paletteId);
             if (bytes is null) return -1;
-            var baseName = $"sprite-{guid:x8}-{part.SpriteId}-{part.Frame}.rgba";
+            var suffix = recolour == 0 ? "" : $"-c{recolour:x6}";
+            var baseName = $"sprite-{guid:x8}-{part.SpriteId}-{part.Frame}{suffix}.rgba";
             var name = doubleAlpha && files.ContainsKey(baseName)
-                ? $"sprite-{guid:x8}-{part.SpriteId}-{part.Frame}-a2.rgba"
+                ? $"sprite-{guid:x8}-{part.SpriteId}-{part.Frame}{suffix}-a2.rgba"
                 : baseName;
-            files[name] = bytes;
+            var finish = new MaterialFinish(bytes, width, frame?.Depth, FinishPalette(entry), part.SpriteId, recolour);
+            files[name] = finish.Render(recolour);
             tex = textures.Count;
-            textures.Add(new Texture(name, width, height, "rgba"));
+            textures.Add(new Texture(name, width, height, "rgba") { Finish = finish });
             spriteTextures[key] = tex;
             return tex;
         }
@@ -886,6 +903,193 @@ internal static partial class SceneExporter
         return new JsonObject { ["x"] = minX + kept.ShiftX, ["y"] = minY + kept.ShiftY, ["scene"] = ghostScene };
     }
 
+    private static readonly ConditionalWeakTable<ObjectEntry, WallStyleArt> windowMasks = new();
+
+    internal static bool BelowWindowSill(int sill, int face, int zoom, int x, int y)
+    {
+        var scale = 4 >> zoom;
+        var along = face == 0 ? 64 - (x + 1) * scale : x * scale;
+        return y * scale - along / 2 >= sill;
+    }
+
+    internal static int WindowSill(ObjectEntry entry, bool reverse, ushort spriteBase)
+    {
+        var file = entry.File;
+        if (file.Find(ResourceType.Spr1, (ushort)(spriteBase + 2)) is not { } chunk ||
+            file.Find(ResourceType.Dgrp, entry.Definition[ObjdField.BaseGraphic]) is not { } graphic ||
+            CachedSprite(file, chunk).Frames is not [var left, var right, ..]) return 0;
+        var group = CachedGroup(file, graphic);
+        var low = 0;
+        var high = DiagonalHeight;
+        for (var face = 0; face < 2; face++)
+        {
+            var mask = face == 0 ? left : right;
+            var direction = face == 0 ? (reverse ? 6 : 2) : (reverse ? 0 : 4);
+            if (mask.Width != 64 || mask.Height < 270 ||
+                SelectedImage(group, direction, 0, 3)?.Sprites is not [var part] ||
+                part.Offset1 != 0 || part.Offset2 != 0 || part.Offset3 != 0 ||
+                ReadDgrpPart(file, part, 0, null).Frame is not { } art) return 0;
+
+            // Both views must show a level, solid sill across an opening that continues below it.
+            for (var x = 16; x < 48; x++)
+            {
+                var column = x - (face == 0 ? 64 : 0) - part.X;
+                if ((part.Flags & 1) != 0) column = art.Width - 1 - column;
+                if ((uint)column >= art.Width) return 0;
+                var y = art.Height - 1;
+                while (y >= 0 && art.Alpha[y * art.Width + column] < 24) y--;
+                if (y < 0) return 0;
+                var bottom = NearWallRectangles[face].Height + part.Y - art.Height + y;
+                var row = bottom - (face == 0 ? 63 - x : x) / 2;
+                if (row is < 16 or > 224 || mask.Opaque[(bottom + 8) * 64 + x] ||
+                    mask.Opaque[(bottom - 8) * 64 + x]) return 0;
+                low = Math.Max(low, row);
+                high = Math.Min(high, row);
+                if (low - high > 3) return 0;
+            }
+        }
+        return high - 2;
+    }
+
+    private static (int Top, int Bottom)? WindowSeam(IndexedFrame mask, bool left)
+    {
+        if (mask.Width != 64 || mask.Height < 270) return null;
+        var x = left ? 0 : 63;
+        var top = 240;
+        var bottom = 0;
+        for (var y = 10; y < 235; y++)
+        {
+            if (mask.Opaque[(y + x / 2) * 64 + x]) continue;
+            top = Math.Min(top, y);
+            bottom = y;
+        }
+        return bottom > top ? (top, bottom) : null;
+    }
+
+    internal static WallStyleArt WindowMask(SimulationWorld world, XObject item, ObjectEntry entry, WallStyleArt original)
+    {
+        var reverse = (item[ObjectData.WallPlacementFlags] & 1) != 0;
+        var layout = MountLayout(world, item, reverse, out var left, out var right);
+        if (layout.Joins == MountJoin.None)
+            return original with { Sill = WindowSill(entry, reverse, original.SpriteBase) };
+        if (Math.Abs(layout.Inset) != PanelPadding || layout.Joins is not (MountJoin.Left or MountJoin.Right) ||
+            (left ?? right) is not { } other || other.Definition.Length <= 81) return original;
+        var partner = other.Definition[81];
+        var file = entry.File;
+        if (partner == 0 || partner == original.SpriteBase ||
+            file.Find(ResourceType.Spr1, (ushort)(original.SpriteBase + 2)) is not { } own ||
+            file.Find(ResourceType.Spr1, (ushort)(partner + 2)) is not { } peer ||
+            CachedSprite(file, own).Frames is not [_, var a, ..] ||
+            CachedSprite(file, peer).Frames is not [_, var b, ..]) return original;
+        var joinLeft = layout.Joins == MountJoin.Left;
+        var current = WindowSeam(a, joinLeft);
+        var alternate = WindowSeam(b, !joinLeft);
+        if (alternate is not { } candidate ||
+            current is { } existing && Math.Abs(existing.Top - candidate.Top) + Math.Abs(existing.Bottom - candidate.Bottom) < 16 ||
+            PortalFrame(entry, reverse, layout.Joins) is not { } frame ||
+            !FitsWindowBetter(frame, current, candidate)) return original;
+        return original with { SpriteBase = (ushort)partner, MirrorMask = true };
+    }
+
+    private static bool FitsWindowBetter(WallArtView frame, (int Top, int Bottom)? current, (int Top, int Bottom) candidate)
+    {
+        var top = DiagonalHeight;
+        var bottom = 0;
+        for (var i = 0; i < frame.Color.Length / 4; i++)
+        {
+            if (frame.Color[i * 4 + 3] < 128) continue;
+            top = Math.Min(top, i / frame.Width);
+            bottom = i / frame.Width;
+        }
+        int Error((int Top, int Bottom) opening) => Math.Abs(opening.Top - top) + Math.Abs(opening.Bottom - bottom);
+        return bottom > top && candidate.Top >= top - 3 && candidate.Bottom <= bottom + 3 &&
+            (current is null || Error(candidate) + 12 < Error(current.Value));
+    }
+
+    private static void AddObjectStyle(SimulationWorld world, int orientation,
+        Dictionary<(int Level, int X, int Y, int Side), WallStyleArt> objectStyles,
+        Dictionary<(int Level, int X, int Y, int Side), int> wallObjectKinds,
+        int level, int tileX, int tileY, int flags2, int wallPlacement, int direction, int wallStyle, ObjectEntry entry, XObject? mount = null)
+    {
+        var definition = entry.Definition;
+        if ((flags2 & 0xc000) == 0 || wallStyle == 0) return;
+        var kind = (flags2 & 0x8000) != 0 ? 1 : (flags2 & 0x4000) != 0 ? 2 : 0;
+        WallStyleArt art;
+        if (wallStyle is > 21 and < 256)
+        {
+            // OBJD field 81 holds the base SPR# ID for custom door/window wall mask cutouts (up/down x 3 zooms).
+            if (definition.Fields.Count <= 81) return;
+            var spriteBase = definition.Fields[81];
+            if (spriteBase == 0) return;
+            art = new WallStyleArt(entry.File, spriteBase, 0);
+            if (kind == 2 && mount is not null && mount.SavedMultiTileState is not null)
+                art = windowMasks.GetValue(entry, key => WindowMask(world, mount, key, art));
+        }
+        else art = WallStyleArt.Base((ushort)wallStyle);
+        if (kind is 1 or 2 && world.TileHasRoomDividingDiagonal(tileX, tileY, level))
+        {
+            if (((direction + ((wallPlacement & 1) != 0 ? 4 : 0) + orientation * 2) & 7) == 0) return;
+            var reverse = (wallPlacement & 1) != 0;
+            art = art with { DiagonalPortal = entry, Reverse = reverse, Layout = MountLayout(world, mount, reverse) };
+            objectStyles[(level, tileX, tileY, 1)] = art;
+            wallObjectKinds[(level, tileX, tileY, 1)] = kind;
+            return;
+        }
+        var dir = (direction & 7) >> 1;
+        void Apply(int side)
+        {
+            side &= 3;
+            var ownerX = side == 1 ? tileX + 1 : tileX;
+            var ownerY = side == 2 ? tileY + 1 : tileY;
+            if (ownerX >= Size || ownerY >= Size) return;
+            var key = (level, ownerX, ownerY, 1 - (side & 1));
+            var preferredSide = (side + orientation) & 3;
+            if (preferredSide is 0 or 3 || !objectStyles.ContainsKey(key))
+            {
+                objectStyles[key] = art;
+                wallObjectKinds[key] = kind;
+            }
+        }
+        if ((wallPlacement & 1) != 0) Apply(dir);
+        if ((wallPlacement & 2) != 0) Apply(dir + 1);
+        if ((wallPlacement & 4) != 0) Apply(dir + 2);
+        if ((wallPlacement & 8) != 0) Apply(dir + 3);
+    }
+
+    internal static object? DoorWallPreview(IffFile lot, SimulationWorld world, ObjectRegistry registry, string gameRoot,
+        string directory, AnimationState state, long revision, int level, string wallMode, int orientation, int lotSize,
+        IReadOnlyList<XObject> members)
+    {
+        var styles = new Dictionary<(int Level, int X, int Y, int Side), WallStyleArt>();
+        var kinds = new Dictionary<(int Level, int X, int Y, int Side), int>();
+        foreach (var member in members)
+        {
+            if (member.Position.Height != level || member.RuntimeClass != ObjectClass.Portal ||
+                world.DiagonalMount(member, member.Position) != 0 && SimulationWorld.IsDoorPart(member) ||
+                registry.Find(unchecked((uint)(member.TypeRecord?.Key ?? 0))) is not { } entry) continue;
+            AddObjectStyle(world, orientation, styles, kinds, level, member.Position.X >> 4, member.Position.Y >> 4,
+                member[ObjectData.FlagField2], member[ObjectData.WallPlacementFlags], member[ObjectData.Direction],
+                member.Definition[(int)ObjdField.WallStyle], entry, member);
+        }
+        if (styles.Count == 0) return null;
+        var faces = new HashSet<(int X, int Y, int Level, int Direction)>();
+        foreach (var ((_, x, y, side), style) in styles)
+        {
+            if (style.DiagonalPortal is not null)
+            {
+                var diagonal = world.LotRoomMaps[level].DiagonalKind(x, y);
+                var face = (diagonal == 0x10) == ((orientation & 1) == 0) ? 2 : 3;
+                faces.Add((x, y, level, (face - orientation + 4) & 3));
+                continue;
+            }
+            faces.Add((x, y, level, side));
+            faces.Add((x - (1 - side), y - side, level, side + 2));
+        }
+        TryBuildWallPaintGhost(lot, world, gameRoot, directory, state, revision, level, wallMode,
+            LotWalls.Read(lot, level), faces, orientation, lotSize, out var preview, styles);
+        return preview;
+    }
+
     internal static bool TryBuildWallPaintGhost(
         IffFile lot,
         SimulationWorld world,
@@ -899,7 +1103,8 @@ internal static partial class SceneExporter
         IReadOnlySet<(int X, int Y, int Level, int Direction)> changedWalls,
         int cameraOrientation,
         int lotSize,
-        out object? wallPreview)
+        out object? wallPreview,
+        IReadOnlyDictionary<(int Level, int X, int Y, int Side), WallStyleArt>? doorStyles = null)
     {
         wallPreview = null;
         if (state.Revision != revision ||
@@ -1109,8 +1314,9 @@ internal static partial class SceneExporter
                 var sealTop = !faceDown && (side == 0 ? CoveredByUpperSide0(ownerX, ownerY) : CoveredByUpperSide1(ownerX, ownerY));
                 var patternSlot = neighbourX < sourceX ? 4 : neighbourX > sourceX ? 7 : neighbourY < sourceY ? 5 : 6;
                 var pattern = previewWalls.GetPattern(sourceX, sourceY, patternSlot);
-                var objectStyle = objectStyles.GetValueOrDefault((wallLevel, ownerX, ownerY, side));
-                var wallStyle = faceDown && IsDoorEdge(ownerX, ownerY, side, storedStyle)
+                var edge = (wallLevel, ownerX, ownerY, side);
+                var objectStyle = doorStyles?.GetValueOrDefault(edge) ?? objectStyles.GetValueOrDefault(edge);
+                var wallStyle = faceDown && (doorStyles?.ContainsKey(edge) == true || IsDoorEdge(ownerX, ownerY, side, storedStyle))
                     ? LoweredDoorStyle(wallArtwork, objectStyle, storedStyle, face)
                     : faceDown && IsWindowEdge(ownerX, ownerY, side, storedStyle)
                         ? WallStyleArt.Base(1)
@@ -1165,7 +1371,8 @@ internal static partial class SceneExporter
                 var secondaryPattern = previewWalls.GetPattern(sourceX, sourceY, secondarySlot);
                 var pattern = primaryPattern != 0 ? primaryPattern : secondaryPattern;
                 var leftPattern = secondaryPattern != 0 ? secondaryPattern : primaryPattern;
-                var objectStyle = objectStyles.GetValueOrDefault((wallLevel, sourceX, sourceY, 1));
+                var edge = (wallLevel, sourceX, sourceY, 1);
+                var objectStyle = doorStyles?.GetValueOrDefault(edge) ?? objectStyles.GetValueOrDefault(edge);
                 var wallStyle = diagDown && IsDoorEdge(sourceX, sourceY, 1, storedStyle)
                     ? LoweredDoorStyle(wallArtwork, objectStyle, storedStyle, face)
                     : diagDown && IsWindowEdge(sourceX, sourceY, 1, storedStyle)

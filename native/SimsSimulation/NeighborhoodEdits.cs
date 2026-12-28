@@ -447,7 +447,6 @@ internal static class NeighborhoodEdits
         var water = LotWater.Read(lot);
 
         world[SimulationGlobal.LotHasHouse] = 0;
-        world[SimulationGlobal.LotSize] = 0;
         world[SimulationGlobal.IsTutorialHouseNoYes] = 0;
         world[SimulationGlobal.FilterFlagsForTransitScreen] = 0;
         world[SimulationGlobal.DaysRunning] = 0;

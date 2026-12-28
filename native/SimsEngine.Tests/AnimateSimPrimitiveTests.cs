@@ -610,6 +610,21 @@ public sealed class AnimateSimPrimitiveTests
     }
 
     [Fact]
+    public void ParameterlessAnimationConsumesSubstituteEventAndFinishes()
+    {
+        var (context, person, _) = PrimitiveTestWorld.Create(parameters: []);
+        person.PrimaryAnimationWaiting = true;
+        person.PendingAnimationEvents.Add(100);
+        byte[] operand = [3, 0, 0, 0, 0, 0, 0, 0];
+
+        Assert.Equal(PrimitiveResult.False, AnimateSimPrimitive.Execute(context, operand));
+        Assert.Empty(person.PendingAnimationEvents);
+        Assert.True(person.PrimaryAnimationWaiting);
+        Assert.Equal(PrimitiveResult.True, AnimateSimPrimitive.Execute(context, operand));
+        Assert.False(person.PrimaryAnimationWaiting);
+    }
+
+    [Fact]
     public void MiscPlayAndWaitStopsTheCurrentCallbackDeliversTimedEventsAndCompletesWithoutHost()
     {
         var (context, person, _) = PrimitiveTestWorld.Create(parameters: [0]);
@@ -1211,6 +1226,27 @@ public sealed class AnimateSimPrimitiveTests
         context.World.StandardWalkFallbackAnimationTable[(tableId, 20)] = clip;
 
         Assert.Same(clip, RouteExecutor.ResolveWalkAnimation(context.World, person, 20));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 152, 158)]
+    [InlineData(0, 1, 153, 159)]
+    [InlineData(8, 0, 151, 160)]
+    public void AdultSkeletonResolvesMissingAgeForWalkSwimAndReach(short age, short gender, ushort walk, ushort swim)
+    {
+        var (context, person, _) = PrimitiveTestWorld.Create();
+        person.TypeRecord = new TypeRecord(1234) { HasAdultSkeleton = true };
+        person[PersonData.PersonAge] = age;
+        person[PersonData.Gender] = gender;
+        var world = context.World;
+        world.StandardWalkFallbackAnimationTable[(walk, 20)] = new AvatarAnimationClip("walk", 4, []);
+        world.StandardWalkFallbackAnimationTable[(swim, 20)] = new AvatarAnimationClip("swim", 4, []);
+        world.ReachAvatarAnimationTable[(age == 8, 1)] = new AvatarAnimationClip("reach", 4, []);
+        Assert.Equal("walk", RouteExecutor.ResolveWalkAnimation(world, person, 20)?.Name);
+        person.AnimatorPoolTile = true;
+        Assert.Equal("swim", RouteExecutor.ResolveWalkAnimation(world, person, 20)?.Name);
+        person.AnimatorPoolTile = false;
+        Assert.True(new ReachOps(world, null).StartReachAnimation(person, 0f));
     }
 
     [Fact]

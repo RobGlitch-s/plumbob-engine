@@ -14,6 +14,7 @@ internal sealed class Person(uint guid)
     public int Clothes { get; set; }
     public bool KnowsRhyme { get; set; }
     public int PottyLessons { get; set; }
+    public int WagonLessons { get; set; }
     public bool CanTalk { get; set; }
     public bool CanWalk { get; set; }
     public bool FromCrib { get; set; }
@@ -24,6 +25,7 @@ internal sealed class Person(uint guid)
     public bool KnowsDance { get; set; }
     public bool Partied { get; set; }
     public int Pension { get; set; }
+    public int HungryMinutes { get; set; }
     public string Name { get; set; } = "";
 }
 
@@ -64,6 +66,7 @@ internal static class PeopleStore
                 Clothes = fields[5].Contains('1') ? 1 : fields[5].Contains('2') ? 2 : fields[5].Contains('3') ? 3 : 0,
                 KnowsRhyme = fields[5].Contains('r'),
                 PottyLessons = Math.Min(3, fields[5].Count(c => c == 'p')),
+                WagonLessons = Math.Min(3, fields[5].Count(c => c == 's')),
                 CanTalk = fields[5].Contains('v'),
                 CanWalk = fields[5].Contains('w'),
                 FromCrib = fields[5].Contains('y'),
@@ -75,6 +78,7 @@ internal static class PeopleStore
                 Partied = fields[5].Contains('b'),
                 Name = fields[6],
                 Carrier = fields.Length > 8 && uint.TryParse(fields[8], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var carrier) ? carrier : 0,
+                HungryMinutes = fields.Length > 9 && int.TryParse(fields[9], NumberStyles.None, CultureInfo.InvariantCulture, out var hungry) ? hungry : 0,
                 Pension = fields.Length > 7 && int.TryParse(fields[7], NumberStyles.None, CultureInfo.InvariantCulture, out var pension)
                     ? pension
                     : 0,
@@ -96,12 +100,13 @@ internal static class PeopleStore
                 person.FirstParent.ToString("x8", CultureInfo.InvariantCulture),
                 person.SecondParent.ToString("x8", CultureInfo.InvariantCulture),
                 (person.Clothes == 0 ? "" : person.Clothes.ToString(CultureInfo.InvariantCulture)) + (person.CanTalk ? "v" : "") +
-                new string('p', person.PottyLessons) + (person.KnowsRhyme ? "r" : "") +
+                new string('p', person.PottyLessons) + new string('s', person.WagonLessons) + (person.KnowsRhyme ? "r" : "") +
                 (person.CanWalk ? "w" : "") + (person.FromCrib ? "y" : "") + (person.Child ? "c" : "") + (person.Female ? "f" : "") + (person.Dead ? "d" : "") +
                 (person.Elder ? "e" : "") + (person.Partied ? "b" : "") + (person.KnowsDance ? "t" : "") + "-",
                 Clean(person.Name),
                 person.Pension.ToString(CultureInfo.InvariantCulture)) +
-                (person.Carrier == 0 ? "" : FieldSeparator + person.Carrier.ToString("x8", CultureInfo.InvariantCulture)) + RecordSeparator;
+                (person.Carrier == 0 && person.HungryMinutes == 0 ? "" : FieldSeparator + person.Carrier.ToString("x8", CultureInfo.InvariantCulture)) +
+                (person.HungryMinutes == 0 ? "" : FieldSeparator + person.HungryMinutes.ToString(CultureInfo.InvariantCulture)) + RecordSeparator;
             if (current.Length > 0 && current.Length + line.Length > ChunkLength)
             {
                 chunks.Add(current.ToString());

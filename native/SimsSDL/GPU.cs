@@ -51,7 +51,7 @@ public struct TerrainVertex
 
     // Normalized sRGB Color/Dark ramp endpoints interpolated in sRGB before toLinear in terrain.frag.
     public Vector4 Color;
-    public Vector4 Dark;
+    public Vector4 Dark; // W is projected grass depth, or 1 for flat ground. Negative alphas mark floor edges in terrain.vert.
 
     public TerrainVertex()
     {
@@ -357,6 +357,7 @@ public sealed class GPUContext : IDisposable
         FloorDepth,
         SpriteDepthAtlas,
         HighlightSprite,
+        GrassDepthReset,
     }
 
     public const uint ColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
@@ -806,6 +807,10 @@ public sealed class GPUContext : IDisposable
                 new ShaderSpec("avatar.vert", SDL_GPU_SHADERSTAGE_VERTEX),
                 new ShaderSpec("floorDepth.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
                 false, false, true),
+            Program.GrassDepthReset => (
+                new ShaderSpec("terrain.vert", SDL_GPU_SHADERSTAGE_VERTEX),
+                new ShaderSpec("grassDepthReset.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
+                false, false, true),
             Program.SpriteDepthAtlas => (
                 new ShaderSpec("spriteAtlas.vert", SDL_GPU_SHADERSTAGE_VERTEX),
                 new ShaderSpec("spriteDepthAtlas.frag", SDL_GPU_SHADERSTAGE_FRAGMENT),
@@ -1033,7 +1038,7 @@ public sealed class GPUContext : IDisposable
                 has_depth_stencil_target = !noDepth ? (byte)1 : (byte)0,
             },
         };
-        if (depthOnly)
+        if (depthOnly && depth != DepthMode.DepthReset)
         {
             info.depth_stencil_state.enable_depth_write = 1;
             info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -1238,6 +1243,7 @@ public sealed class GPUContext : IDisposable
     private static readonly (Program Program, DepthMode Depth, bool Multisampled)[] LotPassPipelines =
     [
         (Program.Terrain, DepthMode.Flat, true),
+        (Program.Terrain, DepthMode.Mesh, true),
         (Program.Surface, DepthMode.Flat, true),
         (Program.Sprite, DepthMode.Flat, true),
         (Program.SpriteDepth, DepthMode.Mesh, true),
@@ -1246,6 +1252,7 @@ public sealed class GPUContext : IDisposable
         (Program.Placement, DepthMode.Flat, true),
         (Program.Surface, DepthMode.Mesh, true),
         (Program.Terrain, DepthMode.Flat, false),
+        (Program.Terrain, DepthMode.Mesh, false),
         (Program.Surface, DepthMode.Flat, false),
         (Program.SpriteDepth, DepthMode.Mesh, false),
         (Program.SpriteDepth, DepthMode.MeshEdge, false),

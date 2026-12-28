@@ -10,20 +10,18 @@ namespace SimsSimulation;
 
 internal sealed class PanelImages(string directory, ObjectRegistry registry)
 {
-    public void SetRegistry(ObjectRegistry updated)
-    {
-        registry = updated;
-        storedCustom.Clear();
-    }
+    public void SetRegistry(ObjectRegistry updated) => registry = updated;
 
     public bool SharpPortraits { get; set; }
     public Func<ObjectEntry, IReadOnlyList<AvatarSceneGeometry.PosedHeadMesh>?>? HeadMeshes { get; set; }
-    private readonly Dictionary<(IffFile File, ushort Id), object?> sharp = new();
+    public Func<uint, YouthStage>? LiveYouth { get; init; }
+    private readonly Dictionary<(IffFile File, ushort Id, YouthStage Stage, bool Sharp), object?> sharp = new();
 
     private object? Sharp(ObjectEntry entry, ushort id)
     {
-        if (!SharpPortraits || HeadMeshes is null) return null;
-        var key = (entry.File, id);
+        var stage = LiveYouth?.Invoke(entry.Guid) ?? YouthStage.Child;
+        if ((!SharpPortraits && stage == YouthStage.Child) || HeadMeshes is null) return null;
+        var key = (entry.File, id, stage, SharpPortraits);
         if (sharp.TryGetValue(key, out var cached)) return cached;
         if (sharp.Count > 512) sharp.Clear();
         object? result = null;

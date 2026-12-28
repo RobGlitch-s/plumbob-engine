@@ -88,8 +88,13 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
             else if (halves?.TryGetValue((x, y), out var half) == true)
             {
                 var keepSteps = target.HasDiagonalSteps(x, y) && target.RaisedHalf(x, y) == half;
+                var covering = target.Covering(x, y);
                 target.SetHalfFoundation(x, y, half, height, pattern);
-                if (keepSteps) target.SetDiagonalSteps(x, y, true);
+                if (keepSteps)
+                {
+                    target.SetDiagonalSteps(x, y, true);
+                    target.SetTreadCovering(x, y, covering);
+                }
             }
             else target.SetFoundation(x, y, true, height, pattern);
         }
@@ -327,36 +332,33 @@ public sealed class FoundationTool(SimulationWorld world, LotFoundation foundati
     public FoundationToolResult PaintSide(int x, int y, int side, ushort pattern, bool wholeFoundation, int sidePrice)
     {
         const string command = "FOUNDATION_PAINT";
-        if (!InLot(x, y) || side is < 0 or >= LotFoundation.StepsSide + 4) return Refused(command, "not-foundation");
+        if (!InLot(x, y) || side is < 0 or > LotFoundation.TreadsSide) return Refused(command, "not-foundation");
         var steps = side >= LotFoundation.StepsSide ? foundation.IsSteps(x, y) : foundation.StepsDirection(x, y) >= 0;
         if (!steps && (!foundation.IsFoundation(x, y) || side >= LotFoundation.StepsSide)) return Refused(command, "not-foundation");
-        var targets = new List<(int X, int Y)> { (x, y) };
-        if (wholeFoundation)
-        {
-            var seen = new HashSet<(int X, int Y)> { (x, y) };
-            for (var index = 0; index < targets.Count; index++)
-                foreach (var (dx, dy) in LotFoundation.Directions)
-                {
-                    var next = (targets[index].X + dx, targets[index].Y + dy);
-                    var joins = steps
-                        ? foundation.IsSteps(next.Item1, next.Item2) &&
-                          foundation.RaisedHalf(next.Item1, next.Item2) == foundation.RaisedHalf(x, y) &&
-                          foundation.StepsDirection(next.Item1, next.Item2) == foundation.StepsDirection(x, y)
-                        : foundation.IsFoundation(next.Item1, next.Item2);
-                    if (joins && seen.Add(next)) targets.Add(next);
-                }
-        }
+        IEnumerable<(int X, int Y)> targets = !wholeFoundation ? [(x, y)]
+            : steps ? LotFoundation.StepTargets(x, y, x, y, true, foundation.StepFacing)
+            : LotFoundation.Connected(x, y, foundation.IsFoundation);
         var sides = new List<(int X, int Y, int Side)>();
         foreach (var (tx, ty) in targets)
+        {
+            if (side == LotFoundation.TreadsSide)
+            {
+                var old = foundation.Covering(tx, ty);
+                if (pattern == 0 ? old.Wallpaper : !old.Wallpaper || old.Pattern != pattern) sides.Add((tx, ty, side));
+                continue;
+            }
             for (var s = 0; s < 4; s++)
             {
                 if (steps ? s != LotFoundation.StepPatternSide(foundation.RaisedHalf(tx, ty)) : wholeFoundation ? !Exposed(tx, ty, s) : s != side) continue;
                 if (foundation.SidePattern(tx, ty, s) != pattern) sides.Add((tx, ty, s));
             }
+        }
         if (sides.Count == 0) return Refused(command, "already-painted");
         var charge = checked(Math.Max(0, sidePrice) * sides.Count);
         if (charge > budget.ReadFamilyBudget()) return Refused(command, "insufficient-funds", insufficientFunds: true);
-        foreach (var (tx, ty, s) in sides) foundation.SetSidePattern(tx, ty, s, pattern);
+        foreach (var (tx, ty, s) in sides)
+            if (s == LotFoundation.TreadsSide) foundation.SetTreadCovering(tx, ty, new(pattern, true));
+            else foundation.SetSidePattern(tx, ty, s, pattern);
         if (charge != 0) budget.AlterFamilyBudget(ExpenseCategory, charge);
         return new FoundationToolResult(true, command, sides.Count, charge, null, false, budget.ReadFamilyBudget());
     }

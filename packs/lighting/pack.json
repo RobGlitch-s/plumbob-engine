@@ -27,9 +27,9 @@
           "label": "Enhanced Lighting",
           "defaultValue": "on",
           "action": "toggle-enabled",
-          "hostEnabledWhen": "lighting",
+          "enablesLighting": true,
           "popupTitle": "About Enhanced Lighting",
-          "popupBody": "Adds real-time directional sunlight and moonlight, indoor lamp falloff, and sky color bounce across the lot.",
+          "popupBody": "Adds sunlight, moonlight and the warm glow of indoor lamps. Turning this on also turns on Lighting in Scene Graphics.",
           "popupAsset": "UIGraphics/CPanel/PopupOptLighting.bmp"
         },
         {

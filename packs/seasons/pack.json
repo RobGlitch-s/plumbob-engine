@@ -24,16 +24,56 @@
       "title": "Seasons",
       "items": [
         {
+          "key": "seasons",
+          "label": "Seasons",
+          "action": "toggle-seasons",
+          "hostEnabledWhen": "homeLot",
+          "enabledWhen": "ownCalendar",
+          "popupTitle": "About Seasons",
+          "popupBody": "Turn off the seasons for a summer of clear skies all year round."
+        },
+        {
+          "key": "weather",
+          "label": "Weather",
+          "action": "toggle-weather",
+          "hostEnabledWhen": "homeLot",
+          "enabledWhen": "seasons",
+          "popupTitle": "About Weather",
+          "popupBody": "Turn off rain, snow and thunderstorms. The seasons will still change."
+        },
+        {
+          "key": "holidays",
+          "label": "Seasonal Festivals",
+          "action": "toggle-holidays",
+          "hostEnabledWhen": "homeLot",
+          "enabledWhen": "seasons",
+          "popupTitle": "About Seasonal Festivals",
+          "popupBody": "Celebrate Blossom Day, Splash Day, Harvest Day and Snowflake Day with outdoor fun in the middle of each season."
+        },
+        {
+          "key": "autumnLeaves",
+          "label": "Autumn Leaves",
+          "action": "toggle-leaves",
+          "hostEnabledWhen": "homeLot",
+          "enabledWhen": "seasons",
+          "popupTitle": "About Autumn Leaves",
+          "popupBody": "Show falling leaves and a carpet of leaves beneath autumn trees."
+        },
+        {
           "key": "daysPerSeason",
           "label": "Season Length",
           "kind": "stepper",
           "defaultValue": "7",
           "hostEnabledWhen": "homeLot",
-          "enabledWhen": "ownCalendar",
+          "enabledWhen": "seasons",
           "choices": [
             { "value": "3", "label": "3 Days", "action": "short" },
             { "value": "7", "label": "7 Days", "action": "normal" },
-            { "value": "14", "label": "14 Days", "action": "long" }
+            { "value": "14", "label": "14 Days", "action": "long" },
+            { "value": "21", "label": "21 Days", "action": "length-21" },
+            { "value": "28", "label": "28 Days", "action": "length-28" },
+            { "value": "35", "label": "35 Days", "action": "length-35" },
+            { "value": "42", "label": "42 Days", "action": "length-42" }
           ],
           "popupTitle": "About Season Length",
           "popupBody": "Sets how many Sim days Spring, Summer, Autumn, and Winter each last across this neighborhood while keeping your progress in the current season.",
@@ -45,7 +85,7 @@
           "kind": "stepper",
           "defaultValue": "temperate",
           "hostEnabledWhen": "homeLot",
-          "enabledWhen": "ownCalendar",
+          "enabledWhen": "seasons",
           "choices": [
             { "value": "mild", "label": "Mild", "action": "climate-mild" },
             { "value": "temperate", "label": "Temperate", "action": "climate-temperate" },

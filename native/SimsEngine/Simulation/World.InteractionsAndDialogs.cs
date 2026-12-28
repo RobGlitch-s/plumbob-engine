@@ -17,6 +17,7 @@ public sealed partial class SimulationWorld
             if (InteractionLifecycle.TryRequestGracefulExit(person, sequence)) return true;
             person.ActivePriority = 0;
             person.ActiveActionCancelRequested = true;
+            CancelPendingPetPenPlay(person.CurrentActionRecord);
             if (!IdleForInputPrimitive.ShouldInterrupt(this, person) &&
                 person.TypeRecord?.Interactions?.Interactions.FirstOrDefault(entry => entry.TtaIndex == 0x21) is { } cancelEntry)
             {
@@ -64,6 +65,28 @@ public sealed partial class SimulationWorld
             return true;
         }
 
+        return RemoveQueuedAction(person, sequence);
+    }
+
+    private void CancelPendingPetPenPlay(ActionQueueSlot action)
+    {
+        if (action is not { ActionTree: 4117, Owner: { TypeRecord.Key: 0x6350E96F or 0x3D3E7889 } pen } ||
+            pen.Attributes is not [_, 1, 0, _, _, ..]) return;
+
+        // The pen's play trees poll attribute 4 for abort while waiting for the other participant.
+        pen.Attributes[4] = 1;
+        if (pen.Slots.Count <= 1 || ObjectTableEntry(pen.Slots[1]) is not XPerson pet) return;
+        for (var i = pet.ActionQueueCurrent; i < pet.ActionQueueEnd; i++)
+        {
+            var pending = pet.ActionQueue[i & 7];
+            if (pending.Owner != pen || pending.ActionTree != 4119) continue;
+            RemoveQueuedAction(pet, pending.Sequence);
+            break;
+        }
+    }
+
+    private bool RemoveQueuedAction(XPerson person, int sequence)
+    {
         var count = unchecked(person.ActionQueueEnd - person.ActionQueueCurrent);
         if (count is < 0 or > 8) return false;
 

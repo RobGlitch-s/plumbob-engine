@@ -160,20 +160,29 @@ public static partial class SimsVectorUiKit
             return new(ToTexture(Render(w, h, Name)), new(width, height));
         }
 
+        private static readonly LruCache<string, VectorBannerRenderer.RasterImage> ColourCache = new(8);
+
+        internal static Image ColourWell(int width, int height, int? rgb, int? accent = null) =>
+            ToOverlayImage(Render(width, height, Name, rgb: rgb, accent: accent));
+
         internal static VectorBannerRenderer.RasterImage PickerWell(int scale) =>
             Render((int)Picker.Width, (int)Picker.Height, Picker, scale);
 
-        private static VectorBannerRenderer.RasterImage Render(int width, int height, CGRect source, int scale = Scale)
+        private static VectorBannerRenderer.RasterImage Render(int width, int height, CGRect source, int scale = Scale, int? rgb = null, int? accent = null)
         {
             bool preview = source == Preview;
             int minimum = preview ? SimsNative.Plugins.PlumbobUI.MinimumPreviewSize : SimsNative.Plugins.PlumbobUI.MinimumWellSize;
             ArgumentOutOfRangeException.ThrowIfLessThan(width, minimum);
             ArgumentOutOfRangeException.ThrowIfLessThan(height, minimum);
-            string key = $"creation-well:{scale}:{width}:{height}:{source.X}:{source.Y}";
-            if (Cache.TryGetValue(key, out var cached)) return cached;
+            string key = $"creation-well:{scale}:{width}:{height}:{source.X}:{source.Y}:{rgb}:{accent}";
+            var cache = rgb.HasValue ? ColourCache : Cache;
+            if (cache.TryGetValue(key, out var cached)) return cached;
             int pw = width * scale, ph = height * scale;
             var pixels = new byte[pw * ph * 4];
             var lighting = Lighting(source);
+            Vector3? fill = rgb is int value ? new Vector3(value >> 16, value >> 8 & 255, value & 255) : null;
+            var baseColour = fill ?? new Vector3(0, 0, lighting.Blue);
+            var second = accent is int tone ? new Vector3(tone >> 16, tone >> 8 & 255, tone & 255) : baseColour;
             Parallel.For(0, ph, py =>
             {
                 float y = (py + .5f) / scale;
@@ -183,13 +192,18 @@ public static partial class SimsVectorUiKit
                     float x = (px + .5f) / scale;
                     float u = Math.Min(x, width - x);
                     int i = (py * pw + px) * 4;
+                    var centre = accent.HasValue
+                        ? Vector3.Lerp(baseColour, second, SmoothStep(-.6f, .6f, x + .55f * y - .86f * width))
+                        : baseColour;
                     if (u >= 14 && v >= 14)
                     {
-                        pixels[i + 2] = lighting.Blue;
+                        pixels[i] = (byte)centre.X;
+                        pixels[i + 1] = (byte)centre.Y;
+                        pixels[i + 2] = (byte)centre.Z;
                         pixels[i + 3] = 255;
                         continue;
                     }
-                    var c = Surface(u, v, x < width / 2f, y < height / 2f, lighting);
+                    var c = Surface(u, v, x < width / 2f, y < height / 2f, lighting, fill.HasValue ? centre : null);
                     pixels[i] = Byte(c.X);
                     pixels[i + 1] = Byte(c.Y);
                     pixels[i + 2] = Byte(c.Z);
@@ -198,11 +212,11 @@ public static partial class SimsVectorUiKit
             });
             if (preview) DrawStage(pixels, width, height);
             var raster = new VectorBannerRenderer.RasterImage(pw, ph, pixels, new(width, height));
-            Cache[key] = raster;
+            cache[key] = raster;
             return raster;
         }
 
-        private static Vector4 Surface(float u, float v, bool left, bool top, Profile p)
+        private static Vector4 Surface(float u, float v, bool left, bool top, Profile p, Vector3? fill)
         {
             float dx = Math.Max(0, p.Radius - u), dy = Math.Max(0, p.Radius - v);
             float d = MathF.Sqrt(dx * dx + dy * dy);
@@ -216,6 +230,11 @@ public static partial class SimsVectorUiKit
             float inner = SmoothStep(lip - .55f, lip + .55f, depth);
             float blue = Lerp(66, p.Blue, SmoothStep(lip + 1.8f, lip + 3.7f, depth));
             var color = new Vector3(0, 0, blue);
+            if (fill is { } pigment)
+            {
+                float shadow = (1 - SmoothStep(0, 4.5f, depth - lip)) * (.52f - .36f * lit);
+                color = Vector3.Lerp(pigment, new(0, 0, 31), shadow);
+            }
             float alpha = 1;
             if (inner < 1)
             {

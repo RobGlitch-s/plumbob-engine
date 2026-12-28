@@ -109,9 +109,10 @@ internal static partial class SceneExporter
     }
 
     internal static void EmitFoundations(LotFoundation foundation, LotCamera camera, int lotSize,
-        Func<float, float, float> ground, FoundationTop top, Func<ushort, bool, FoundationSide?> side,
+        Func<float, float, float> ground, Func<ushort, FoundationTop> floor, Func<ushort, bool, FoundationSide?> side,
         Func<int, int, int?> room, Func<int, int, int?> roomAtPosition, Func<int, int, bool> include, Func<int, int, int, bool> walled, List<Mesh> meshes, List<(Vertex Vertex, int TileX, int TileY)> meshVertices)
     {
+        var top = floor(FoundationTopPattern);
         Vector3 Point(float x, float y, float lift) => new(x, y, ground(x, y) + lift);
 
         Vertex Project(Vector3 point, float u, float v, float bias, Vector3? normal = null)
@@ -138,7 +139,7 @@ internal static partial class SceneExporter
             return roomAtPosition(tileX * 16 + inTileX, tileY * 16 + inTileY);
         }
 
-        void AddMesh(int texture, List<Vertex> vertices, int tileX, int tileY, float order, FoundationTop? zoomed = null, int? sideOf = null, int? topHalf = null)
+        void AddMesh(int texture, List<Vertex> vertices, int tileX, int tileY, float order, FoundationTop? zoomed = null, int? sideOf = null, int? topHalf = null, LotFoundation.TreadSurface? steps = null)
         {
             if (vertices.Count == 0 || texture < 0) return;
             var array = vertices.ToArray();
@@ -155,7 +156,7 @@ internal static partial class SceneExporter
             meshes.Add(new Mesh(texture, 0, order, array, 1, lightRoom, Unlit: true,
                 NearTexture: zoomed?.Near, FarTexture: zoomed?.Far, Layer: 0, Raised: true,
                 FoundationSide: sideOf is { } edge ? [tileX, tileY, edge] : null,
-                FoundationTop: topHalf is { } raisedHalf ? [tileX, tileY, raisedHalf] : null));
+                FoundationTop: topHalf is { } raisedHalf ? [tileX, tileY, raisedHalf] : null, Treads: steps));
             foreach (var vertex in array) meshVertices.Add((vertex, tileX, tileY));
         }
 
@@ -357,7 +358,26 @@ internal static partial class SceneExporter
                     Vertical(Stone(normal), stepsPattern, normal, Local(r0, across), Local(r1, across), 0, lift);
                 }
             }
-            AddMesh(top.Texture, treads, x, y, order - 0.001f, top);
+            var material = foundation.Covering(x, y);
+            var surfaceInfo = new LotFoundation.TreadSurface(x, y, foundation.StepFacing(x, y), material.Pattern);
+            var covering = top;
+            if (material.Wallpaper)
+            {
+                if (side(material.Pattern, false) is { } wall)
+                {
+                    covering = new FoundationTop(wall.Texture, null, null);
+                    surfaceInfo = surfaceInfo with { WallHeight = wall.HeightMeters };
+                    for (var i = 0; i < treads.Count; i++)
+                    {
+                        var vertex = treads[i];
+                        var uv = surfaceInfo.WallUv(vertex.U, vertex.V);
+                        treads[i] = vertex with { U = uv.U, V = uv.V };
+                    }
+                }
+                else surfaceInfo = surfaceInfo with { Pattern = 0 };
+            }
+            else if (material.Pattern != 0 && floor(material.Pattern) is { Texture: >= 0 } floorFinish) covering = floorFinish;
+            AddMesh(covering.Texture, treads, x, y, order - 0.001f, covering, steps: surfaceInfo);
             for (var face = 0; face < 4; face++)
                 if (stone[face] is { } faces)
                     foreach (var (texture, list) in faces) AddMesh(texture, list, x, y, order + 0.25f, sideOf: LotFoundation.StepsSide + face);

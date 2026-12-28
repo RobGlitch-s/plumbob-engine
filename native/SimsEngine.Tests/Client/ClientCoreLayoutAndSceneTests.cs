@@ -11,6 +11,21 @@ namespace SimsEngine.Tests.Client;
 public sealed class ClientCoreLayoutAndSceneTests
 {
     [Theory]
+    [InlineData(161, 182, 80.5)]
+    [InlineData(190, 200, 95)]
+    [InlineData(161, 14, 63.5)]
+    [InlineData(161, 150, 63.5)]
+    [InlineData(127, null, 63.5)]
+    public void CatalogPreviewCentersInTheAvailableColumn(int height, int? footerOffset, double centerY)
+    {
+        var panel = new CGRect(220, 500 - height, 559, height);
+        var box = OriginalCatalogPopup.PreviewBounds(panel, panel.X + footerOffset);
+        Assert.Equal(panel.X + 89, box.MidX);
+        Assert.Equal(panel.Y + centerY, box.MidY);
+        Assert.Equal(new CGSize(160, 119), box.Size);
+    }
+
+    [Theory]
     [InlineData(100f, 0.05f, 10f, 65f)]
     [InlineData(100f, -0.05f, 5f, 60f)]
     [InlineData(40f, 0.05f, 8f, 62f)]
@@ -36,6 +51,31 @@ public sealed class ClientCoreLayoutAndSceneTests
         Assert.Equal(lean, LotRenderer.FoliageSlope(1.0f, bottom.Phase, 0.02f, 0.18f));
         Assert.NotEqual(lean, LotRenderer.FoliageSlope(2.0f, top.Phase, 0.02f, 0.18f));
         Assert.Equal(0f, LotRenderer.FoliageSlope(1.0f, top.Phase, 0f, 0.18f));
+    }
+
+    [Theory]
+    [InlineData(TerrainBrushMode.Raise, 85, false, 2)]
+    [InlineData(TerrainBrushMode.Lower, 115, false, -2)]
+    [InlineData(TerrainBrushMode.Lower, 85, true, 2)]
+    [InlineData(TerrainBrushMode.Raise, 115, true, -2)]
+    public void TerrainDragUsesProjectedHeightAndToolDirection(TerrainBrushMode mode, int end, bool shift, int expected)
+    {
+        Assert.Equal(expected, TerrainHeightDrag.Delta(100, end, 1, mode, shift));
+        Assert.Equal(expected, TerrainHeightDrag.Delta(200, 2 * end, 2, mode, shift));
+    }
+
+    [Fact]
+    public void GrassBrushPaintsEachPassWithoutRepeatingStationarySamples()
+    {
+        var brush = new TerrainBrushGesture();
+        brush.Begin(new(3, 5));
+        brush.Move(new(5, 5));
+        Assert.Equal([new GroundTile(3, 5), new(4, 5), new(5, 5)], brush.DrainPendingGrassSamples());
+        brush.Move(new(5, 5));
+        Assert.Empty(brush.DrainPendingGrassSamples());
+        brush.Move(new(3, 5));
+        brush.Move(new(3, 6));
+        Assert.Equal([new GroundTile(4, 5), new(3, 5), new(3, 6)], brush.DrainPendingGrassSamples());
     }
 
     [Fact]

@@ -1631,7 +1631,7 @@ internal static unsafe partial class Program
                                 if (live is not null)
                                 {
                                     live.DeleteModifier = (mods & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) != 0;
-                                    if (MapLiveKey(ev.key_key, ev.key_mod) is { } key && live.HandleKeyDown(key))
+                                    if (MapLiveKey(ev.key_key, ev.key_mod) is { } key && live.HandleKeyDown(key, ev.key_mod))
                                     {
                                         break;
                                     }

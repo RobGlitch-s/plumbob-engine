@@ -48,6 +48,11 @@ public static class InteractionTestEvaluator
         else if ((gender & 4) != 0) eligible &= (interaction.Flags & 0x200) != 0;
         else if (PersonAgeCategory.IsChild(person[PersonData.PersonAge])) eligible &= (interaction.Flags & 0x10) == 0;
         else eligible &= (interaction.Flags & 0x40) == 0;
+        if (eligible && person.Youth == YouthStage.Toddler && PersonAgeCategory.IsChild(person))
+            eligible = YouthInteractions.ToddlerCanUse(person, target, interaction.TtaIndex);
+        if (eligible && target is XPerson { Youth: YouthStage.Toddler } toddler &&
+            PersonAgeCategory.IsChild(toddler) && !PersonAgeCategory.IsPet(person))
+            eligible = !autonomy && interaction.TtaIndex == 104 && toddler.Huggle == null && toddler.Play == null && toddler.ToddlerCarry == null && toddler.Crib == null;
         if (autonomy && personStateClass == 1 && person.SelectionWord5CC != 0 &&
             (gender & 6) != 0 && person[PersonData.GreetStatus] == 0 && target[ObjectData.Room] != 0)
             eligible = false;

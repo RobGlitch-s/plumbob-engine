@@ -1786,26 +1786,50 @@ float4 rainMist(thread const float2& pixel, thread const float3& point, thread c
 }
 
 static inline __attribute__((always_inline))
-float pooledWater(thread const float3& surf, thread const float& water, constant Ambient& ambient, texture2d<float> indoorMap, sampler indoorMapSmplr)
+bool pavedGround(thread const float2& camera, thread const float2& lot, constant Ambient& ambient, texture2d<float> indoorMap, sampler indoorMapSmplr, texture2d<float> surMask, sampler surMaskSmplr)
 {
-    int2 tile = int2(floor(surf.xy + float2(ambient.frame.w)));
-    int2 param = tile;
-    int param_1 = 2;
-    int param_2 = 0;
-    if ((maskCatAt(param, param_1, param_2, ambient, indoorMap, indoorMapSmplr) & 176) != 16)
+    bool _4120 = any(lot < float2(1.0));
+    bool _4132;
+    if (!_4120)
     {
-        return 0.0;
-    }
-    float _4142;
-    if (ambient.params.y > 0.5)
-    {
-        _4142 = water;
+        _4132 = any(lot >= (ambient.drift.zw - float2(1.0)));
     }
     else
     {
-        _4142 = smoothstep(0.119999997317790985107421875, 0.85000002384185791015625, ambient.weather.y);
+        _4132 = _4120;
     }
-    return _4142;
+    if (_4132)
+    {
+        float margin = ambient.seasonExtra2.w;
+        if (margin <= 0.0)
+        {
+            return false;
+        }
+        int2 at = int2(floor(lot + float2(margin)));
+        bool _4153 = any(at < int2(0));
+        bool _4164;
+        if (!_4153)
+        {
+            _4164 = any(at >= int2(surMask.get_width(), surMask.get_height()));
+        }
+        else
+        {
+            _4164 = _4153;
+        }
+        if (_4164)
+        {
+            return false;
+        }
+        int bits = int((surMask.read(uint2(at), 0).x * 255.0) + 0.5);
+        bool paved = (bits & 80) != 0;
+        bool waterOrSidewalk = (bits & 160) != 0;
+        return paved && (!waterOrSidewalk);
+    }
+    int2 tile = int2(floor(camera + float2(ambient.frame.w)));
+    int2 param = tile;
+    int param_1 = 2;
+    int param_2 = 0;
+    return (maskCatAt(param, param_1, param_2, ambient, indoorMap, indoorMapSmplr) & 176) == 16;
 }
 
 static inline __attribute__((always_inline))
@@ -1844,29 +1868,29 @@ float2 cameraFromLot(thread const float2& lot, constant Ambient& ambient)
 }
 
 static inline __attribute__((always_inline))
-float4 rainImpacts(thread const float2& pixel, thread const float& scale, thread const float& time, thread const float& rain, thread const float& water, thread const float4& surfPos, thread const float3& localLight, thread const float& flash, constant Ambient& ambient, texture2d<float> indoorMap, sampler indoorMapSmplr, texture2d<float> overheadMap, sampler overheadMapSmplr, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> groundMap, sampler groundMapSmplr)
+float4 rainImpacts(thread const float2& pixel, thread const float& scale, thread const float& time, thread const float& rain, thread const float& water, thread const float4& surfPos, thread const float3& localLight, thread const float& flash, constant Ambient& ambient, texture2d<float> indoorMap, sampler indoorMapSmplr, texture2d<float> overheadMap, sampler overheadMapSmplr, texture2d<float> depthMap, sampler depthMapSmplr, texture2d<float> groundMap, sampler groundMapSmplr, texture2d<float> surMask, sampler surMaskSmplr)
 {
     float zoomFade = smoothstep(0.2800000011920928955078125, 1.4500000476837158203125, scale);
-    bool _4162 = (zoomFade <= 0.00999999977648258209228515625) || (rain <= 0.0199999995529651641845703125);
-    bool _4169;
-    if (!_4162)
+    bool _4218 = (zoomFade <= 0.00999999977648258209228515625) || (rain <= 0.0199999995529651641845703125);
+    bool _4225;
+    if (!_4218)
     {
-        _4169 = surfPos.w >= 0.75;
+        _4225 = surfPos.w >= 0.75;
     }
     else
     {
-        _4169 = _4162;
+        _4225 = _4218;
     }
-    bool _4176;
-    if (!_4169)
+    bool _4232;
+    if (!_4225)
     {
-        _4176 = ambient.sunLot.w <= 0.0;
+        _4232 = ambient.sunLot.w <= 0.0;
     }
     else
     {
-        _4176 = _4169;
+        _4232 = _4225;
     }
-    if (_4176)
+    if (_4232)
     {
         return float4(0.0);
     }
@@ -1876,36 +1900,49 @@ float4 rainImpacts(thread const float2& pixel, thread const float& scale, thread
     bool param_2 = ground;
     float2 param_3 = ambient.frame.xy;
     float3 surf = lotPoint(param, param_1, param_2, param_3);
-    bool _4199 = !ground;
-    bool _4213;
-    if (_4199)
+    bool _4255 = !ground;
+    bool _4269;
+    if (_4255)
     {
         float2 param_4 = surf.xy;
         float param_5 = surf.z;
-        _4213 = (surf.z - terrainBaseAt(param_4, param_5, ambient, overheadMap, overheadMapSmplr)) <= 3.0;
+        _4269 = (surf.z - terrainBaseAt(param_4, param_5, ambient, overheadMap, overheadMapSmplr)) <= 3.0;
     }
     else
     {
-        _4213 = _4199;
+        _4269 = _4255;
     }
-    if (_4213)
+    if (_4269)
     {
         return float4(0.0);
     }
-    float _4219;
+    float2 param_6 = surf.xy;
+    float2 lot = lotSource(param_6, ambient);
+    float pool = 0.0;
+    bool _4288;
     if (ground)
     {
-        float3 param_6 = surf;
-        float param_7 = water;
-        _4219 = pooledWater(param_6, param_7, ambient, indoorMap, indoorMapSmplr);
+        float2 param_7 = surf.xy;
+        float2 param_8 = lot;
+        _4288 = pavedGround(param_7, param_8, ambient, indoorMap, indoorMapSmplr, surMask, surMaskSmplr);
     }
     else
     {
-        _4219 = 0.0;
+        _4288 = ground;
     }
-    float pool = _4219;
-    float2 param_8 = surf.xy;
-    float2 lot = lotSource(param_8, ambient);
+    if (_4288)
+    {
+        float _4294;
+        if (ambient.params.y > 0.5)
+        {
+            _4294 = water;
+        }
+        else
+        {
+            _4294 = smoothstep(0.119999997317790985107421875, 0.85000002384185791015625, ambient.weather.y);
+        }
+        pool = _4294;
+    }
     float splash = 0.0;
     float ripple = 0.0;
     float trough = 0.0;
@@ -1979,37 +2016,37 @@ float4 rainImpacts(thread const float2& pixel, thread const float& scale, thread
         float2 param_16 = pixel;
         float param_17 = scale;
         float param_18;
-        bool _4579 = isExposedRoofAt(param_16, param_17, param_18, ambient, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
+        bool _4649 = isExposedRoofAt(param_16, param_17, param_18, ambient, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
         float roofKey = param_18;
-        if (!_4579)
+        if (!_4649)
         {
             return float4(0.0);
         }
     }
-    float3 _4589;
+    float3 _4659;
     if (ambient.params.y < 0.00999999977648258209228515625)
     {
         float3 param_19 = surf;
-        _4589 = classicRainLight(param_19, ambient, indoorMap, indoorMapSmplr);
+        _4659 = classicRainLight(param_19, ambient, indoorMap, indoorMapSmplr);
     }
     else
     {
-        _4589 = localLight;
+        _4659 = localLight;
     }
-    float3 light = _4589;
+    float3 light = _4659;
     float3 param_20 = light;
     float param_21 = flash;
     float4 lit = rainLight(param_20, param_21, ambient);
-    float _4608;
+    float _4678;
     if (ambient.season.x > 1.5)
     {
-        _4608 = smoothstep(0.0199999995529651641845703125, 0.3499999940395355224609375, ambient.season.y) * (1.0 - ambient.weather.w);
+        _4678 = smoothstep(0.0199999995529651641845703125, 0.3499999940395355224609375, ambient.season.y) * (1.0 - ambient.weather.w);
     }
     else
     {
-        _4608 = 0.0;
+        _4678 = 0.0;
     }
-    float snow = _4608;
+    float snow = _4678;
     float3 tint = mix(lit.xyz, float3(0.180000007152557373046875, 0.2599999904632568359375, 0.4000000059604644775390625), float3(snow));
     float alpha = fast::min((strength * lit.w) * (1.0 + snow), 0.4799999892711639404296875);
     return float4(tint * alpha, alpha + (shade * (1.0 - alpha)));
@@ -2103,82 +2140,82 @@ float3 fallenLeafColorSrgb(thread const float& hueSeed, thread const float& spec
 {
     float s = fast::clamp(hueSeed, 0.0, 1.0);
     float h = fast::clamp(speciesHue, 0.0, 1.0);
-    float3 _4660;
+    float3 _4730;
     if (s < 0.3400000035762786865234375)
     {
-        _4660 = mix(float3(0.944999992847442626953125, 0.86699998378753662109375, 0.25499999523162841796875), float3(0.8980000019073486328125, 0.709999978542327880859375, 0.17299999296665191650390625), float3(s / 0.3400000035762786865234375));
+        _4730 = mix(float3(0.944999992847442626953125, 0.86699998378753662109375, 0.25499999523162841796875), float3(0.8980000019073486328125, 0.709999978542327880859375, 0.17299999296665191650390625), float3(s / 0.3400000035762786865234375));
     }
     else
     {
-        float3 _4678;
+        float3 _4748;
         if (s < 0.7200000286102294921875)
         {
-            _4678 = mix(float3(0.8980000019073486328125, 0.709999978542327880859375, 0.17299999296665191650390625), float3(0.834999978542327880859375, 0.564999997615814208984375, 0.16500000655651092529296875), float3((s - 0.3400000035762786865234375) / 0.37999999523162841796875));
+            _4748 = mix(float3(0.8980000019073486328125, 0.709999978542327880859375, 0.17299999296665191650390625), float3(0.834999978542327880859375, 0.564999997615814208984375, 0.16500000655651092529296875), float3((s - 0.3400000035762786865234375) / 0.37999999523162841796875));
         }
         else
         {
-            _4678 = mix(float3(0.834999978542327880859375, 0.564999997615814208984375, 0.16500000655651092529296875), float3(0.68599998950958251953125, 0.4550000131130218505859375, 0.1410000026226043701171875), float3((s - 0.7200000286102294921875) / 0.2800000011920928955078125));
+            _4748 = mix(float3(0.834999978542327880859375, 0.564999997615814208984375, 0.16500000655651092529296875), float3(0.68599998950958251953125, 0.4550000131130218505859375, 0.1410000026226043701171875), float3((s - 0.7200000286102294921875) / 0.2800000011920928955078125));
         }
-        _4660 = _4678;
+        _4730 = _4748;
     }
-    float3 goldLeaf = _4660;
-    float3 _4705;
+    float3 goldLeaf = _4730;
+    float3 _4775;
     if (s < 0.2800000011920928955078125)
     {
-        _4705 = mix(float3(0.953000009059906005859375, 0.834999978542327880859375, 0.23499999940395355224609375), float3(0.944999992847442626953125, 0.587999999523162841796875, 0.14499999582767486572265625), float3(s / 0.2800000011920928955078125));
+        _4775 = mix(float3(0.953000009059906005859375, 0.834999978542327880859375, 0.23499999940395355224609375), float3(0.944999992847442626953125, 0.587999999523162841796875, 0.14499999582767486572265625), float3(s / 0.2800000011920928955078125));
     }
     else
     {
-        float3 _4721;
+        float3 _4791;
         if (s < 0.63999998569488525390625)
         {
-            _4721 = mix(float3(0.944999992847442626953125, 0.587999999523162841796875, 0.14499999582767486572265625), float3(0.893999993801116943359375, 0.3449999988079071044921875, 0.097999997437000274658203125), float3((s - 0.2800000011920928955078125) / 0.36000001430511474609375));
+            _4791 = mix(float3(0.944999992847442626953125, 0.587999999523162841796875, 0.14499999582767486572265625), float3(0.893999993801116943359375, 0.3449999988079071044921875, 0.097999997437000274658203125), float3((s - 0.2800000011920928955078125) / 0.36000001430511474609375));
         }
         else
         {
-            _4721 = mix(float3(0.893999993801116943359375, 0.3449999988079071044921875, 0.097999997437000274658203125), float3(0.681999981403350830078125, 0.23499999940395355224609375, 0.08200000226497650146484375), float3((s - 0.63999998569488525390625) / 0.36000001430511474609375));
+            _4791 = mix(float3(0.893999993801116943359375, 0.3449999988079071044921875, 0.097999997437000274658203125), float3(0.681999981403350830078125, 0.23499999940395355224609375, 0.08200000226497650146484375), float3((s - 0.63999998569488525390625) / 0.36000001430511474609375));
         }
-        _4705 = _4721;
+        _4775 = _4791;
     }
-    float3 spellboundLeaf = _4705;
-    float3 _4747;
+    float3 spellboundLeaf = _4775;
+    float3 _4817;
     if (s < 0.319999992847442626953125)
     {
-        _4747 = mix(float3(0.94900000095367431640625, 0.6549999713897705078125, 0.18400000035762786865234375), float3(0.88999998569488525390625, 0.3490000069141387939453125, 0.105999998748302459716796875), float3(s / 0.319999992847442626953125));
+        _4817 = mix(float3(0.94900000095367431640625, 0.6549999713897705078125, 0.18400000035762786865234375), float3(0.88999998569488525390625, 0.3490000069141387939453125, 0.105999998748302459716796875), float3(s / 0.319999992847442626953125));
     }
     else
     {
-        float3 _4766;
+        float3 _4836;
         if (s < 0.699999988079071044921875)
         {
-            _4766 = mix(float3(0.88999998569488525390625, 0.3490000069141387939453125, 0.105999998748302459716796875), float3(0.757000029087066650390625, 0.208000004291534423828125, 0.078000001609325408935546875), float3((s - 0.319999992847442626953125) / 0.37999999523162841796875));
+            _4836 = mix(float3(0.88999998569488525390625, 0.3490000069141387939453125, 0.105999998748302459716796875), float3(0.757000029087066650390625, 0.208000004291534423828125, 0.078000001609325408935546875), float3((s - 0.319999992847442626953125) / 0.37999999523162841796875));
         }
         else
         {
-            _4766 = mix(float3(0.757000029087066650390625, 0.208000004291534423828125, 0.078000001609325408935546875), float3(0.545000016689300537109375, 0.14900000393390655517578125, 0.0670000016689300537109375), float3((s - 0.699999988079071044921875) / 0.300000011920928955078125));
+            _4836 = mix(float3(0.757000029087066650390625, 0.208000004291534423828125, 0.078000001609325408935546875), float3(0.545000016689300537109375, 0.14900000393390655517578125, 0.0670000016689300537109375), float3((s - 0.699999988079071044921875) / 0.300000011920928955078125));
         }
-        _4747 = _4766;
+        _4817 = _4836;
     }
-    float3 scarletLeaf = _4747;
-    float3 _4793;
+    float3 scarletLeaf = _4817;
+    float3 _4863;
     if (s < 0.3400000035762786865234375)
     {
-        _4793 = mix(float3(0.819999992847442626953125, 0.4510000050067901611328125, 0.45899999141693115234375), float3(0.681999981403350830078125, 0.31400001049041748046875, 0.324999988079071044921875), float3(s / 0.3400000035762786865234375));
+        _4863 = mix(float3(0.819999992847442626953125, 0.4510000050067901611328125, 0.45899999141693115234375), float3(0.681999981403350830078125, 0.31400001049041748046875, 0.324999988079071044921875), float3(s / 0.3400000035762786865234375));
     }
     else
     {
-        float3 _4809;
+        float3 _4879;
         if (s < 0.699999988079071044921875)
         {
-            _4809 = mix(float3(0.681999981403350830078125, 0.31400001049041748046875, 0.324999988079071044921875), float3(0.5490000247955322265625, 0.2199999988079071044921875, 0.231000006198883056640625), float3((s - 0.3400000035762786865234375) / 0.36000001430511474609375));
+            _4879 = mix(float3(0.681999981403350830078125, 0.31400001049041748046875, 0.324999988079071044921875), float3(0.5490000247955322265625, 0.2199999988079071044921875, 0.231000006198883056640625), float3((s - 0.3400000035762786865234375) / 0.36000001430511474609375));
         }
         else
         {
-            _4809 = mix(float3(0.5490000247955322265625, 0.2199999988079071044921875, 0.231000006198883056640625), float3(0.3959999978542327880859375, 0.14499999582767486572265625, 0.157000005245208740234375), float3((s - 0.699999988079071044921875) / 0.300000011920928955078125));
+            _4879 = mix(float3(0.5490000247955322265625, 0.2199999988079071044921875, 0.231000006198883056640625), float3(0.3959999978542327880859375, 0.14499999582767486572265625, 0.157000005245208740234375), float3((s - 0.699999988079071044921875) / 0.300000011920928955078125));
         }
-        _4793 = _4809;
+        _4863 = _4879;
     }
-    float3 burgundyLeaf = _4793;
+    float3 burgundyLeaf = _4863;
     if (h < 0.300000011920928955078125)
     {
         return mix(goldLeaf, spellboundLeaf, float3(h / 0.300000011920928955078125));
@@ -2197,106 +2234,106 @@ float3 fallenLeafColorSrgb(thread const float& hueSeed, thread const float& spec
 static inline __attribute__((always_inline))
 float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thread const float& time, thread const float4& surfPos, thread const float3& localLight, constant Ambient& ambient, texture2d<float> overheadMap, sampler overheadMapSmplr, texture2d<float> trailMap, sampler trailMapSmplr, texture2d<float> outFloraMap, sampler outFloraMapSmplr)
 {
-    bool _4871 = ambient.season.x <= 0.5;
-    bool _4878;
-    if (!_4871)
+    bool _4941 = ambient.season.x <= 0.5;
+    bool _4948;
+    if (!_4941)
     {
-        _4878 = ambient.season.x >= 1.5;
+        _4948 = ambient.season.x >= 1.5;
     }
     else
     {
-        _4878 = _4871;
+        _4948 = _4941;
     }
-    bool _4885;
-    if (!_4878)
+    bool _4955;
+    if (!_4948)
     {
-        _4885 = ambient.season.y <= 0.25;
+        _4955 = ambient.season.y <= 0.25;
     }
     else
     {
-        _4885 = _4878;
+        _4955 = _4948;
     }
-    if (_4885)
+    if (_4955)
     {
         return float4(0.0);
     }
     int2 trailSize = int2(trailMap.get_width(), trailMap.get_height());
     int2 outSize = int2(outFloraMap.get_width(), outFloraMap.get_height());
-    bool _4902 = trailSize.x > 4;
-    bool _4912;
-    if (_4902)
+    bool _4972 = trailSize.x > 4;
+    bool _4982;
+    if (_4972)
     {
-        _4912 = abs(trailMap.read(uint2(int2(0)), 0).w - 0.5) < 0.180000007152557373046875;
+        _4982 = abs(trailMap.read(uint2(int2(0)), 0).w - 0.5) < 0.180000007152557373046875;
     }
     else
     {
-        _4912 = _4902;
+        _4982 = _4972;
     }
-    bool hasInTrail = _4912;
-    bool _4917 = ambient.prevView.w > 0.5;
-    bool _4923;
-    if (_4917)
+    bool hasInTrail = _4982;
+    bool _4987 = ambient.prevView.w > 0.5;
+    bool _4993;
+    if (_4987)
     {
-        _4923 = ambient.prevView.x > 0.0;
+        _4993 = ambient.prevView.x > 0.0;
     }
     else
     {
-        _4923 = _4917;
+        _4993 = _4987;
     }
-    bool _4929;
-    if (_4923)
+    bool _4999;
+    if (_4993)
     {
-        _4929 = outSize.x > 4;
+        _4999 = outSize.x > 4;
     }
     else
     {
-        _4929 = _4923;
+        _4999 = _4993;
     }
-    bool hasOutFlora = _4929;
+    bool hasOutFlora = _4999;
     if ((!hasInTrail) && (!hasOutFlora))
     {
         return float4(0.0);
     }
-    float3 _4942;
+    float3 _5012;
     if (surfPos.w < 0.75)
     {
         float2 param = surfPos.xy;
         float param_1 = surfPos.z;
         bool param_2 = surfPos.w > 0.25;
         float2 param_3 = ambient.frame.xy;
-        _4942 = lotPoint(param, param_1, param_2, param_3);
+        _5012 = lotPoint(param, param_1, param_2, param_3);
     }
     else
     {
-        _4942 = float3(0.0);
+        _5012 = float3(0.0);
     }
-    float3 surf = _4942;
+    float3 surf = _5012;
     float4 param_4 = surfPos;
     float surfKey = atmosMeshKey(param_4, ambient);
-    float _4970;
+    float _5040;
     if (surfPos.w > 0.25)
     {
-        _4970 = surf.z;
+        _5040 = surf.z;
     }
     else
     {
         float2 param_5 = surf.xy;
         float param_6 = ambient.contact.w;
-        _4970 = terrainBaseClamped(param_5, param_6, ambient, overheadMap, overheadMapSmplr);
+        _5040 = terrainBaseClamped(param_5, param_6, ambient, overheadMap, overheadMapSmplr);
     }
-    float surfGroundFallback = _4970;
-    float _4988;
+    float surfGroundFallback = _5040;
+    float _5058;
     if (surfPos.w < 0.75)
     {
         float2 param_7 = surf.xy;
         float param_8 = surfGroundFallback;
-        _4988 = terrainBaseAt(param_7, param_8, ambient, overheadMap, overheadMapSmplr);
+        _5058 = terrainBaseAt(param_7, param_8, ambient, overheadMap, overheadMapSmplr);
     }
     else
     {
-        _4988 = ambient.contact.w;
+        _5058 = ambient.contact.w;
     }
-    float refBaseZ = _4988;
+    float refBaseZ = _5058;
     float u = (q.x - ambient.frame.x) / 32.0;
     float localY = q.y - ambient.frame.y;
     float midH = refBaseZ + 1.5;
@@ -2309,9 +2346,9 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
     float spawnProb = fast::clamp((ambient.season.y - 0.25) * 0.800000011920928955078125, 0.0, 0.550000011920928955078125);
     float dayDim = mix(1.0, 0.2800000011920928955078125, ambient.weather.w);
     float4 acc = float4(0.0);
-    float _5541;
-    float _5575;
-    float3 _5610;
+    float _5611;
+    float _5645;
+    float3 _5680;
     for (int oy = -1; oy <= 1; oy++)
     {
         for (int ox = -1; ox <= 1; ox++)
@@ -2341,51 +2378,51 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
             float2 param_14 = cell + float2(cycleId * 19.700000762939453125, 3.099999904632568359375);
             float2 param_15 = cell + float2(11.30000019073486328125, cycleId * 23.8999996185302734375);
             float2 spawnLot = (cell + float2(hash12(param_14), hash12(param_15))) * 3.0;
-            bool _5180 = spawnLot.x >= (-0.5);
-            bool _5186;
-            if (_5180)
+            bool _5250 = spawnLot.x >= (-0.5);
+            bool _5256;
+            if (_5250)
             {
-                _5186 = spawnLot.y >= (-0.5);
+                _5256 = spawnLot.y >= (-0.5);
             }
             else
             {
-                _5186 = _5180;
+                _5256 = _5250;
             }
-            bool _5195;
-            if (_5186)
+            bool _5265;
+            if (_5256)
             {
-                _5195 = spawnLot.x <= (lotSize.x + 0.5);
+                _5265 = spawnLot.x <= (lotSize.x + 0.5);
             }
             else
             {
-                _5195 = _5186;
+                _5265 = _5256;
             }
-            bool _5204;
-            if (_5195)
+            bool _5274;
+            if (_5265)
             {
-                _5204 = spawnLot.y <= (lotSize.y + 0.5);
+                _5274 = spawnLot.y <= (lotSize.y + 0.5);
             }
             else
             {
-                _5204 = _5195;
+                _5274 = _5265;
             }
-            bool inLot = _5204;
+            bool inLot = _5274;
             float4 flora = float4(0.0);
             if (inLot && hasInTrail)
             {
                 float2 texel = ((spawnLot + float2(1.0)) * 32.0) - float2(0.5);
                 int2 tc = int2(floor(texel + float2(0.5)));
-                bool _5226 = any(tc < int2(0));
-                bool _5234;
-                if (!_5226)
+                bool _5296 = any(tc < int2(0));
+                bool _5304;
+                if (!_5296)
                 {
-                    _5234 = any(tc >= trailSize);
+                    _5304 = any(tc >= trailSize);
                 }
                 else
                 {
-                    _5234 = _5226;
+                    _5304 = _5296;
                 }
-                if (_5234)
+                if (_5304)
                 {
                     continue;
                 }
@@ -2397,17 +2434,17 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
                 {
                     float2 texel_1 = ((spawnLot + ambient.prevView.yz) * ambient.prevView.x) - float2(0.5);
                     int2 tc_1 = int2(floor(texel_1 + float2(0.5)));
-                    bool _5265 = any(tc_1 < int2(0));
-                    bool _5273;
-                    if (!_5265)
+                    bool _5335 = any(tc_1 < int2(0));
+                    bool _5343;
+                    if (!_5335)
                     {
-                        _5273 = any(tc_1 >= outSize);
+                        _5343 = any(tc_1 >= outSize);
                     }
                     else
                     {
-                        _5273 = _5265;
+                        _5343 = _5335;
                     }
-                    if (_5273)
+                    if (_5343)
                     {
                         continue;
                     }
@@ -2418,17 +2455,17 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
                     continue;
                 }
             }
-            bool _5285 = flora.y < 0.3499999940395355224609375;
-            bool _5292;
-            if (!_5285)
+            bool _5355 = flora.y < 0.3499999940395355224609375;
+            bool _5362;
+            if (!_5355)
             {
-                _5292 = flora.x > 0.3499999940395355224609375;
+                _5362 = flora.x > 0.3499999940395355224609375;
             }
             else
             {
-                _5292 = _5285;
+                _5362 = _5355;
             }
-            if (_5292)
+            if (_5362)
             {
                 continue;
             }
@@ -2484,26 +2521,26 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
             float edgeSoft = 0.3400000035762786865234375 / fast::max(scale, 0.5);
             if (abs(lu) < 1.0)
             {
-                _5541 = 1.0 - smoothstep(-edgeSoft, edgeSoft, abs(lv) - profile);
+                _5611 = 1.0 - smoothstep(-edgeSoft, edgeSoft, abs(lv) - profile);
             }
             else
             {
-                _5541 = 0.0;
+                _5611 = 0.0;
             }
-            float mask = _5541;
+            float mask = _5611;
             float lifeFade = smoothstep(0.0, 0.119999997317790985107421875, p) * (1.0 - smoothstep(0.86000001430511474609375, 1.0, p));
             float alpha = (mask * 0.7799999713897705078125) * lifeFade;
             if (alpha > 0.00999999977648258209228515625)
             {
                 if (flora.z > 0.039999999105930328369140625)
                 {
-                    _5575 = flora.z;
+                    _5645 = flora.z;
                 }
                 else
                 {
-                    _5575 = 0.4199999868869781494140625;
+                    _5645 = 0.4199999868869781494140625;
                 }
-                float speciesHue = _5575;
+                float speciesHue = _5645;
                 float hueSeed = fract((rSpawn * 19.3700008392333984375) + (rH * 7.13000011444091796875));
                 float param_23 = hueSeed;
                 float param_24 = speciesHue;
@@ -2511,13 +2548,13 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
                 float leafShade = mix(0.7799999713897705078125, 1.12000000476837158203125, fast::clamp((0.5 - (0.3499999940395355224609375 * lv)) + (0.25 * lu), 0.0, 1.0));
                 if (ambient.params.y < 0.00999999977648258209228515625)
                 {
-                    _5610 = float3(dayDim);
+                    _5680 = float3(dayDim);
                 }
                 else
                 {
-                    _5610 = mix(float3(0.3499999940395355224609375 * dayDim), fast::clamp(localLight, float3(0.2199999988079071044921875), float3(1.60000002384185791015625)), float3(0.85000002384185791015625));
+                    _5680 = mix(float3(0.3499999940395355224609375 * dayDim), fast::clamp(localLight, float3(0.2199999988079071044921875), float3(1.60000002384185791015625)), float3(0.85000002384185791015625));
                 }
-                float3 leafLight = _5610;
+                float3 leafLight = _5680;
                 acc += float4(((leafCol * leafShade) * leafLight) * alpha, alpha);
             }
         }
@@ -2525,21 +2562,21 @@ float4 treeFallingLeaves(thread const float2& q, thread const float& scale, thre
     return acc;
 }
 
-fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> ambientMap [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> groundMap [[texture(2)]], texture2d<float> overheadMap [[texture(3)]], texture2d<float> trailMap [[texture(4)]], texture2d<float> outFloraMap [[texture(5)]], texture2d<float> indoorMap [[texture(6)]], sampler ambientMapSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler groundMapSmplr [[sampler(2)]], sampler overheadMapSmplr [[sampler(3)]], sampler trailMapSmplr [[sampler(4)]], sampler outFloraMapSmplr [[sampler(5)]], sampler indoorMapSmplr [[sampler(6)]], float4 gl_FragCoord [[position]])
+fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<float> ambientMap [[texture(0)]], texture2d<float> depthMap [[texture(1)]], texture2d<float> groundMap [[texture(2)]], texture2d<float> overheadMap [[texture(3)]], texture2d<float> trailMap [[texture(4)]], texture2d<float> outFloraMap [[texture(5)]], texture2d<float> indoorMap [[texture(6)]], texture2d<float> surMask [[texture(7)]], sampler ambientMapSmplr [[sampler(0)]], sampler depthMapSmplr [[sampler(1)]], sampler groundMapSmplr [[sampler(2)]], sampler overheadMapSmplr [[sampler(3)]], sampler trailMapSmplr [[sampler(4)]], sampler outFloraMapSmplr [[sampler(5)]], sampler indoorMapSmplr [[sampler(6)]], sampler surMaskSmplr [[sampler(7)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
     float2 pixel = floor(gl_FragCoord.xy) + float2(0.5);
-    bool _5659 = pixel.x >= ambient.extent.x;
-    bool _5668;
-    if (!_5659)
+    bool _5729 = pixel.x >= ambient.extent.x;
+    bool _5738;
+    if (!_5729)
     {
-        _5668 = pixel.y >= ambient.extent.y;
+        _5738 = pixel.y >= ambient.extent.y;
     }
     else
     {
-        _5668 = _5659;
+        _5738 = _5729;
     }
-    if (_5668)
+    if (_5738)
     {
         out.color = float4(0.0);
         return out;
@@ -2548,27 +2585,27 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float cover = 0.0;
     float rain = ambient.weather.x;
     float time = ambient.weather.z;
-    bool _5688 = ambient.seasonExtra.z > 0.5;
-    bool _5702;
-    if (!_5688)
+    bool _5758 = ambient.seasonExtra.z > 0.5;
+    bool _5772;
+    if (!_5758)
     {
-        bool _5695 = abs(ambient.seasonExtra.z) < 0.25;
-        bool _5701;
-        if (_5695)
+        bool _5765 = abs(ambient.seasonExtra.z) < 0.25;
+        bool _5771;
+        if (_5765)
         {
-            _5701 = ambient.season.x > 1.5;
+            _5771 = ambient.season.x > 1.5;
         }
         else
         {
-            _5701 = _5695;
+            _5771 = _5765;
         }
-        _5702 = _5701;
+        _5772 = _5771;
     }
     else
     {
-        _5702 = _5688;
+        _5772 = _5758;
     }
-    bool snowing = _5702;
+    bool snowing = _5772;
     float2 q = (pixel - ambient.view.xy) / float2(scale);
     if ((rain > 0.0) && snowing)
     {
@@ -2604,30 +2641,30 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
             cover += ((1.0 - smoothstep(radius * 0.4000000059604644775390625, maxR, d)) * (0.5 + (0.20000000298023223876953125 * float(layer))));
         }
         bool empty = cover <= 0.0005000000237487256526947021484375;
-        bool _5885;
+        bool _5955;
         if (empty)
         {
-            _5885 = ambient.weather.y <= 0.001000000047497451305389404296875;
+            _5955 = ambient.weather.y <= 0.001000000047497451305389404296875;
         }
         else
         {
-            _5885 = empty;
+            _5955 = empty;
         }
-        if (_5885)
+        if (_5955)
         {
             out.color = float4(0.0);
             return out;
         }
-        float _5893;
+        float _5963;
         if (ambient.extent.w > 0.5)
         {
-            _5893 = ambient.extent.w;
+            _5963 = ambient.extent.w;
         }
         else
         {
-            _5893 = 1.0;
+            _5963 = 1.0;
         }
-        float ambScaleSnow = _5893;
+        float ambScaleSnow = _5963;
         int2 ambLimSnow = int2(ambientMap.get_width(), ambientMap.get_height()) - int2(1);
         float4 sampleSnow = ambientMap.read(uint2(clamp(int2(floor(pixel / float2(ambScaleSnow))), int2(0), ambLimSnow)), 0);
         float waterSnow = 1.0 - sampleSnow.w;
@@ -2651,30 +2688,30 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         }
         cover = fast::clamp(cover * 0.800000011920928955078125, 0.0, 0.75) * exposedSnow;
         float3 snowLight = sampleSnow.xyz * 2.0;
-        float3 _5979;
+        float3 _6049;
         if (ambient.params.y < 0.00999999977648258209228515625)
         {
-            _5979 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
+            _6049 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
         }
         else
         {
-            _5979 = mix(float3(0.449999988079071044921875), fast::clamp(snowLight, float3(0.2800000011920928955078125), float3(1.64999997615814208984375)), float3(0.7799999713897705078125));
+            _6049 = mix(float3(0.449999988079071044921875), fast::clamp(snowLight, float3(0.2800000011920928955078125), float3(1.64999997615814208984375)), float3(0.7799999713897705078125));
         }
-        float3 snowShade = _5979;
+        float3 snowShade = _6049;
         float3 snowTint = float3(0.949999988079071044921875, 0.959999978542327880859375, 1.0) * snowShade;
         out.color = float4(snowTint * cover, cover);
         return out;
     }
-    float _6014;
+    float _6084;
     if (ambient.extent.w > 0.5)
     {
-        _6014 = ambient.extent.w;
+        _6084 = ambient.extent.w;
     }
     else
     {
-        _6014 = 1.0;
+        _6084 = 1.0;
     }
-    float ambScale = _6014;
+    float ambScale = _6084;
     int2 ambLimit = int2(ambientMap.get_width(), ambientMap.get_height()) - int2(1);
     float2 shift = mod(floor(ambient.view.xy + float2(0.5)), float2(ambScale));
     float4 ambientSample = ambientMap.read(uint2(clamp(int2(floor((pixel - shift) / float2(ambScale))), int2(0), ambLimit)), 0);
@@ -2688,59 +2725,59 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float thunderPulse = fast::clamp(ambient.seasonExtra2.z, 0.0, 1.0);
     float fireflies = fast::clamp(ambient.seasonExtra.w, 0.0, 1.0);
     float thunderFlash = 0.0;
-    bool _6097 = rain > 0.0;
-    bool _6105;
-    if (_6097)
+    bool _6167 = rain > 0.0;
+    bool _6175;
+    if (_6167)
     {
-        _6105 = (rain > 0.60000002384185791015625) || (thunderPulse > 0.5);
+        _6175 = (rain > 0.60000002384185791015625) || (thunderPulse > 0.5);
     }
     else
     {
-        _6105 = _6097;
+        _6175 = _6167;
     }
-    bool hasThunder = _6105;
+    bool hasThunder = _6175;
     if (hasThunder)
     {
         float slot = floor(time / 7.0);
-        float _6116;
+        float _6186;
         if (thunderPulse > 0.5)
         {
-            _6116 = 0.550000011920928955078125;
+            _6186 = 0.550000011920928955078125;
         }
         else
         {
-            _6116 = (rain - 0.60000002384185791015625) * 1.60000002384185791015625;
+            _6186 = (rain - 0.60000002384185791015625) * 1.60000002384185791015625;
         }
-        float stormChance = _6116;
+        float stormChance = _6186;
         float2 param_5 = float2(slot, 3.0);
         float strikes = step(hash12(param_5), stormChance);
         float2 param_6 = float2(slot, 7.0);
         float dt = ((time - (slot * 7.0)) - 1.0) - (4.0 * hash12(param_6));
-        float _6146;
+        float _6216;
         if (dt < 0.0)
         {
-            _6146 = 0.0;
+            _6216 = 0.0;
         }
         else
         {
-            float _6156;
+            float _6226;
             if (dt < 0.180000007152557373046875)
             {
-                _6156 = 0.0;
+                _6226 = 0.0;
             }
             else
             {
-                _6156 = 0.699999988079071044921875 * exp((-(dt - 0.180000007152557373046875)) * 9.0);
+                _6226 = 0.699999988079071044921875 * exp((-(dt - 0.180000007152557373046875)) * 9.0);
             }
-            _6146 = exp((-dt) * 10.0) + _6156;
+            _6216 = exp((-dt) * 10.0) + _6226;
         }
-        float flash = _6146;
+        float flash = _6216;
         thunderFlash = fast::clamp(flash * strikes, 0.0, 1.0) * 0.2800000011920928955078125;
     }
     float3 flashVeil = (float3(0.920000016689300537109375, 0.939999997615814208984375, 1.0) * thunderFlash) * ((ambient.params.y < 0.00999999977648258209228515625) ? 1.0 : 0.02999999932944774627685546875);
     float rainTime = ambient.tone.x;
     float dripDrive = ((!snowing) && (rain > 0.0199999995529651641845703125)) ? rain : 0.0;
-    float4 _6198;
+    float4 _6268;
     if (dripDrive > 0.00999999977648258209228515625)
     {
         float2 param_7 = pixel;
@@ -2750,29 +2787,29 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         float param_11 = dripDrive;
         float3 param_12 = localLight;
         float param_13 = thunderFlash;
-        _6198 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13, ambient, indoorMap, indoorMapSmplr, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr, ambientMap, ambientMapSmplr);
+        _6268 = rooftopEaveDroplets(param_7, param_8, param_9, param_10, param_11, param_12, param_13, ambient, indoorMap, indoorMapSmplr, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr, ambientMap, ambientMapSmplr);
     }
     else
     {
-        _6198 = float4(0.0);
+        _6268 = float4(0.0);
     }
-    float4 eaveDrip = _6198;
+    float4 eaveDrip = _6268;
     float2 param_14 = surfPos.xy;
     float param_15 = surfPos.z;
     bool param_16 = surfPos.w > 0.25;
     float2 param_17 = ambient.frame.xy;
     float3 surface = lotPoint(param_14, param_15, param_16, param_17);
-    float _6238;
+    float _6308;
     if (surfPos.w < 0.75)
     {
         float3 param_18 = surface;
-        _6238 = architecturalExposure(param_18, ambient, overheadMap, overheadMapSmplr);
+        _6308 = architecturalExposure(param_18, ambient, overheadMap, overheadMapSmplr);
     }
     else
     {
-        _6238 = 1.0;
+        _6308 = 1.0;
     }
-    float exposed = _6238;
+    float exposed = _6308;
     float2 param_19 = pixel;
     float param_20 = scale;
     float param_21 = rainTime;
@@ -2790,7 +2827,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
     float4 rainCol = float4(0.0);
     if (rain > 0.0)
     {
-        float4 _6297;
+        float4 _6367;
         if (surfPos.w < 0.75)
         {
             float2 param_26 = pixel;
@@ -2798,13 +2835,13 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
             float param_28 = rain;
             float param_29 = rainTime;
             float3 param_30 = localLight;
-            _6297 = rainMist(param_26, param_27, param_28, param_29, param_30, ambient);
+            _6367 = rainMist(param_26, param_27, param_28, param_29, param_30, ambient);
         }
         else
         {
-            _6297 = float4(0.0);
+            _6367 = float4(0.0);
         }
-        float4 mist = _6297;
+        float4 mist = _6367;
         reflection = mist + (reflection * (1.0 - mist.w));
         float2 param_31 = pixel;
         float param_32 = scale;
@@ -2814,7 +2851,7 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         float4 param_36 = surfPos;
         float3 param_37 = localLight;
         float param_38 = thunderFlash;
-        float4 groundFx = rainImpacts(param_31, param_32, param_33, param_34, param_35, param_36, param_37, param_38, ambient, indoorMap, indoorMapSmplr, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr);
+        float4 groundFx = rainImpacts(param_31, param_32, param_33, param_34, param_35, param_36, param_37, param_38, ambient, indoorMap, indoorMapSmplr, overheadMap, overheadMapSmplr, depthMap, depthMapSmplr, groundMap, groundMapSmplr, surMask, surMaskSmplr);
         rainCol = rain3d + (groundFx * (1.0 - rain3d.w));
         cover = rainCol.w;
         float hailCover = 0.0;
@@ -2841,16 +2878,16 @@ fragment main0_out main0(constant Ambient& ambient [[buffer(0)]], texture2d<floa
         }
         if (hasThunder || (hailCover > 0.001000000047497451305389404296875))
         {
-            float3 _6471;
+            float3 _6541;
             if (ambient.params.y < 0.00999999977648258209228515625)
             {
-                _6471 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
+                _6541 = fast::clamp(ambient.outdoorTint.xyz, float3(0.0), float3(1.0));
             }
             else
             {
-                _6471 = mix(float3(0.4799999892711639404296875), fast::clamp(localLight, float3(0.319999992847442626953125), float3(1.7000000476837158203125)), float3(0.7599999904632568359375)) + (float3(0.5, 0.560000002384185791015625, 0.660000026226043701171875) * thunderFlash);
+                _6541 = mix(float3(0.4799999892711639404296875), fast::clamp(localLight, float3(0.319999992847442626953125), float3(1.7000000476837158203125)), float3(0.7599999904632568359375)) + (float3(0.5, 0.560000002384185791015625, 0.660000026226043701171875) * thunderFlash);
             }
-            float3 hailShade = _6471;
+            float3 hailShade = _6541;
             float3 hailTint = float3(0.949999988079071044921875, 0.980000019073486328125, 1.0) * hailShade;
             float4 baseCol = float4((rainCol.xyz + (hailTint * hailCover)) + flashVeil, fast::clamp(rainCol.w + hailCover, 0.0, 0.75)) + (reflection * (1.0 - rainCol.w));
             out.color = eaveDrip + (baseCol * (1.0 - eaveDrip.w));

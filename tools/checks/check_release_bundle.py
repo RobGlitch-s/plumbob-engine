@@ -150,12 +150,16 @@ def check_plugin_api_version(api_dll: Path) -> None:
         )
 
 
-def own_animation_hashes(bundle: Path) -> dict[Path, str]:
+def own_generations_hashes(bundle: Path) -> dict[Path, str]:
     own: dict[Path, str] = {}
     for manifest in bundle.rglob("Packs/generations/plugin/resources.json"):
         files = manifest.parent.parent / "files"
         hashes = json.loads(manifest.read_text(encoding="utf-8"))
-        for item in files.rglob("gen-*.cfp"):
+        nursery = files / "Downloads" / "local.generations"
+        objects = ("blocks", "crib", "highchair", "playmat", "sorter", "trainer", "tub", "walker")
+        for item in [*files.rglob("gen-*.cfp"), *(nursery / f"family-{name}.iff" for name in objects)]:
+            if item.suffix == ".iff" and (not item.is_file() or item.read_bytes()[64:68] != b"PVAR"):
+                continue
             digest = hashes.get(item.relative_to(files).as_posix().lower())
             if digest is not None:
                 own[item] = digest
@@ -167,12 +171,12 @@ def check_common(bundle: Path, game_dirs: list[Path]) -> None:
         raise SystemExit(f"Release bundle directory not found: {bundle}")
 
     game_hashes = collect_game_hashes(game_dirs)
-    own_animations = own_animation_hashes(bundle)
+    generations_files = own_generations_hashes(bundle)
     for item in bundle.rglob("*"):
         if not item.is_file():
             continue
         name = item.name
-        if item.suffix.lower() in GAME_ASSET_EXTENSIONS and own_animations.get(item) != sha256_file(item):
+        if item.suffix.lower() in GAME_ASSET_EXTENSIONS and generations_files.get(item) != sha256_file(item):
             raise SystemExit(f"Original game asset extension leaked into bundle: {item}")
         if item.suffix.lower() in FORBIDDEN_BUNDLE_EXTENSIONS:
             raise SystemExit(f"Forbidden debug/log artifact leaked into bundle: {item}")

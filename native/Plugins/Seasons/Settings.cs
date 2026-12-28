@@ -11,31 +11,45 @@ public sealed partial class SeasonsPlugin
     private float lastRawSnow;
     private float lastRawWetness;
 
+    private bool OptionEnabled(string key) => !context.NeighborhoodValues.TryGetValue(key, out var value) || value != "off";
+    private bool SeasonsEnabled => OptionEnabled("seasons");
+    private bool WeatherEnabled => SeasonsEnabled && OptionEnabled("weather");
+
     public void OnPanelAction(string panelId, string action)
     {
         if (panelId != "season-settings" || FollowingExternal) return;
-        var nextClimate = action switch
+        var toggle = action switch
         {
-            "climate-mild" => "mild",
-            "climate-temperate" => "temperate",
-            "climate-harsh" => "harsh",
+            "toggle-seasons" => "seasons",
+            "toggle-weather" => "weather",
+            "toggle-holidays" => "holidays",
+            "toggle-leaves" => "autumnLeaves",
             _ => null
         };
-        if (nextClimate is not null)
+        if (toggle is not null)
         {
-            context.NeighborhoodValues["climate"] = nextClimate;
-            published = null;
-            lastClientStateSignature = null;
-            PublishSeasonLength();
-            SyncWeatherAndClientState();
-            return;
+            context.NeighborhoodValues[toggle] = OptionEnabled(toggle) ? "off" : "on";
+            if (!WeatherEnabled)
+            {
+                weatherOverride = null;
+                weatherOverrideStartTime = null;
+            }
         }
-
-        var length = action switch { "short" => 3, "normal" => 7, "long" => 14, _ => 0 };
-        if (length == 0) return;
-        var oldLength = DaysPerSeason;
-        Day = checked(Day / oldLength * length + Day % oldLength * length / oldLength);
-        context.NeighborhoodValues["daysPerSeason"] = length.ToString(CultureInfo.InvariantCulture);
+        else if (action.StartsWith("climate-", StringComparison.Ordinal) && Climates.ContainsKey(action[8..]))
+            context.NeighborhoodValues["climate"] = action[8..];
+        else
+        {
+            var length = action switch
+            {
+                "short" => 3, "normal" => 7, "long" => 14,
+                "length-21" => 21, "length-28" => 28, "length-35" => 35, "length-42" => 42,
+                _ => 0
+            };
+            if (length == 0) return;
+            var oldLength = DaysPerSeason;
+            Day = checked(Day / oldLength * length + Day % oldLength * length / oldLength);
+            context.NeighborhoodValues["daysPerSeason"] = length.ToString(CultureInfo.InvariantCulture);
+        }
         published = null;
         lastClientStateSignature = null;
         PublishSeasonLength();
@@ -48,6 +62,8 @@ public sealed partial class SeasonsPlugin
     {
         if (FollowingExternal)
             return "The Seasons Controller decides the season and weather on this lot.";
+        if (!SeasonsEnabled) return "Turn on Seasons in Play Options first.";
+        if (command == "weather" && !WeatherEnabled) return "Turn on Weather in Play Options first.";
         if (command == "weather")
         {
             if (args.Length != 1)
@@ -120,6 +136,10 @@ public sealed partial class SeasonsPlugin
         context.SetPanelValue("season-settings", "length-season", $"Current season: {SeasonNames[Season(Day)]}");
         context.SetPanelValue("season-settings", "daysPerSeason", DaysPerSeason.ToString(CultureInfo.InvariantCulture));
         context.SetPanelValue("season-settings", "climate", ClimateName);
-        context.SetPanelValue("season-settings", "ownCalendar", "on");
+        context.SetPanelValue("season-settings", "ownCalendar", FollowingExternal ? "off" : "on");
+        context.SetPanelValue("season-settings", "seasons", SeasonsEnabled ? "on" : "off");
+        context.SetPanelValue("season-settings", "weather", OptionEnabled("weather") ? "on" : "off");
+        context.SetPanelValue("season-settings", "holidays", OptionEnabled("holidays") ? "on" : "off");
+        context.SetPanelValue("season-settings", "autumnLeaves", OptionEnabled("autumnLeaves") ? "on" : "off");
     }
 }

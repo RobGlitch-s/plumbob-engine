@@ -18,7 +18,7 @@ public sealed class GenerationsClientPlugin : ISimsClientPlugin
     private bool birthday;
     private string? tooltip;
     private string? pendingBanner;
-    private int lastGrownUp;
+    private int lastGrownUp, lastNeglect;
 
     private IClientPluginContext context = null!;
 
@@ -30,7 +30,7 @@ public sealed class GenerationsClientPlugin : ISimsClientPlugin
         var text = configuration.RootElement.GetProperty("text");
         var label = (text.TryGetProperty(languageCode.ToString(System.Globalization.CultureInfo.InvariantCulture), out var words)
             ? words : text.GetProperty("1")).GetProperty("elder").GetString()!;
-        return new(GenerationsPlugin.ElderAge, label, ElderButton.Glyph);
+        return new(GenerationsPlugin.ElderAge, label, ElderButton.Glyph) { ToddlerLabel = GenerationsPlugin.YouthWords.For(languageCode).Toddler };
     }
 
     public IPluginVoiceEffect? CreateVoiceEffect(string name) => name == ElderVoice.Name ? new ElderVoice() : null;
@@ -51,6 +51,11 @@ public sealed class GenerationsClientPlugin : ISimsClientPlugin
         {
             lastGrownUp = grownUp.Sequence;
             pendingBanner = grownUp.Text;
+        }
+        if (state is { Neglect: var neglect } && neglect > lastNeglect)
+        {
+            lastNeglect = neglect;
+            context.SendServerCommand(GenerationsPlugin.NeglectPanel);
         }
         var sim = state?.Sims?.FirstOrDefault(candidate => candidate.ObjectId == state.SelectedSimId);
         if (sim is null || state?.Tooltip is null)

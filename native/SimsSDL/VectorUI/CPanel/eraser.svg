@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <path data-role="fg" fill="#ffffff" d="M17 19 L29 7 Q31 5 33 7 L42 16 Q44 18 42 20 L30 32 Z"/>
+  <path data-role="fg" fill="#ffffff" fill-rule="evenodd" d="M15 21 L28 34 L23 39 L14 39 L7 32 Q5 30 7 28 Z M15 25 L10 30 L16 36 L22 36 L24 34 Z"/>
+  <path data-role="fg" fill="#ffffff" d="M28 37 H42 V40 H25 Z"/>
+</svg>

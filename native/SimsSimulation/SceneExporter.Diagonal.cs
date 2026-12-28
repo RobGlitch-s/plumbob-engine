@@ -158,7 +158,7 @@ internal static partial class SceneExporter
         int? sampleRow = null)
     {
         bool Cutout(int x, int row) =>
-            !mask.Opaque[((row + x / 2) * mask.Height / 272) * mask.Width + x * mask.Width / 64];
+            !mask.Opaque[((row + x / 2) * mask.Height / 272) * mask.Width + (style.MirrorMask ? 63 - x : x) * mask.Width / 64];
         var spanning = false;
         for (var row = 10; row < DiagonalHeight && !spanning; row++)
             spanning = Cutout(0, row) || Cutout(63, row);
@@ -255,7 +255,7 @@ internal static partial class SceneExporter
 
     private static void AppendDiagonalMount(SimulationWorld world, ObjectRegistry registry, ObjectEntry entry, XObject item, short graphic,
         Vector3 origin, LotCamera camera, int? room, List<Texture> textures, Dictionary<string, byte[]> files,
-        Dictionary<(uint Guid, int SpriteId, int Frame), int> spriteTextures, List<SceneSprite> sprites)
+        Dictionary<SpriteTextureKey, int> spriteTextures, List<SceneSprite> sprites)
     {
         var reverse = (item[ObjectData.WallPlacementFlags] & 15) == 1;
         var view = (item[ObjectData.Direction] + (reverse ? 4 : 0) + camera.Orientation * 2) & 7;
@@ -269,7 +269,7 @@ internal static partial class SceneExporter
         origin.Y += facing is 2 or 4 ? inset : -inset;
         var groupId = SelectedGraphic(entry.Definition[ObjdField.BaseGraphic], graphic);
         var dynamic = entry.Definition[ObjdField.NumDynamicSprites] > 0;
-        var key = (entry.Guid, -1 - (int)groupId, dynamic ? (ushort)item.Id * 8 + view : view);
+        var key = new SpriteTextureKey(entry.Guid, -1 - (int)groupId, dynamic ? (ushort)item.Id * 8 + view : view, item.Recolour);
         if (!spriteTextures.TryGetValue(key, out var texture))
         {
             if (entry.File.Find(ResourceType.Dgrp, groupId) is not { } chunk) return;
@@ -284,11 +284,14 @@ internal static partial class SceneExporter
             var (rgba, depth, width) = projected ?? FlatMount(entry, item, graphic, view, group, image!, reverse);
             var name = $"diagonal-{entry.Guid:x8}-{groupId}-{view}";
             if (dynamic) name += "-" + MountVariant(entry, item.DynamicSpriteFlags);
+            if (item.Recolour != 0) name += $"-c{item.Recolour:x6}";
             texture = textures.Count;
-            files[name + ".rgba"] = rgba;
+            var finish = new MaterialFinish(rgba, width, depth, FinishPalette(entry), 0, item.Recolour);
+            files[name + ".rgba"] = finish.Render(item.Recolour);
             files[name + ".depth8"] = depth;
             textures.Add(new Texture(name + ".rgba", width, depth.Length / width, "rgba")
             {
+                Finish = finish,
                 ProjectedArt = true,
                 DiagonalOpening = view is 0 or 4 && IsWallOpening(entry.Definition[ObjdField.WallStyle])
             });
