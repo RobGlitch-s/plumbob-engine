@@ -838,6 +838,7 @@ internal static partial class SceneExporter
     // A neighbor's live layer is laid over the open lot by depth, so its ground floors need a real one (the open
     // lot draws them flat, under everything, with no depth of their own).
     [ThreadStatic] internal static bool GroundFloorDepth;
+    private static int s_floorLogs;
 
     internal static bool HasFloorArtwork(ushort pattern) =>
         pattern is not (0 or 0xff);

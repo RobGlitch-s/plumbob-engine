@@ -719,6 +719,7 @@ internal static partial class SceneExporter
             HashSet<(int, int)> deck = [];
             var floors = ReadFloors(lot, floorLevel, deck);
             var floorWalls = ReadWalls(lot, floorLevel);
+            int meshesBeforeFloors = meshes.Count;
             var floorRooms = world.LotRoomMaps.TryGetValue(floorLevel, out var floorRoomMap) ? floorRoomMap : null;
             var levelOffset = EntityTransform.StoryBase(floorLevel) * 40;
             Vertex Corner(float cornerX, float cornerY, float u, float v, ushort pattern, float lift)
@@ -865,6 +866,18 @@ internal static partial class SceneExporter
                     var pattern = floors[x * Size + y];
                     EmitFloor(x, y, pattern, 0, [c0, c1, c2, c2, c3, c0], floorRooms?.RoomAt(x, y));
                 }
+            }
+            if (floorLevel == 1 && !lotThumbnail && s_floorLogs < 6)
+            {
+                s_floorLogs++;
+                int streetsRead = 0, streetsEmitted = 0;
+                for (int i = 0; i < floors.Length; i++)
+                    if (floors[i] is >= 9 and <= 12) streetsRead++;
+                for (int i = meshesBeforeFloors; i < meshes.Count; i++)
+                    if (meshes[i].Floor is { Pattern: >= 9 and <= 12 }) streetsEmitted++;
+                Console.Error.WriteLine($"Scene floors: house {house} revision {revision} camera {cameraOrientation} lotSize {lotSize} grid {Size} " +
+                    $"street tiles read {streetsRead} emitted {streetsEmitted}, floor art {(floorArtwork is null ? "missing" : "ok")}, " +
+                    $"static {(prevStatic is null ? "new" : "kept")}, animating {animating}, missing [{string.Join(";", missingResources.Take(6))}]");
             }
         }
 
