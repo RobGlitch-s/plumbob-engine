@@ -3042,7 +3042,8 @@ internal static partial class SceneExporter
         var censorRects = new List<CensorRect>();
         var skillMeters = new List<SkillMeterRecord>();
         var personBasePoints = new Dictionary<short, (float X, float Y, int Level)>();
-        if (!lotThumbnail)
+        // The live picture of an open neighbor draws its Sims too (their meshes were built above).
+        if (!lotThumbnail || thumbnailPeople)
         foreach (var walkEntry in world.WalkOrder)
         {
             if (walkEntry is not XPerson person) continue;

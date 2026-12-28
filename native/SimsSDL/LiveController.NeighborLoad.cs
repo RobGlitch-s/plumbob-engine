@@ -79,6 +79,14 @@ internal sealed partial class LiveController
         float scale = DetailScale(viewScale, job.SceneWidth, job.SceneHeight);
         var origin = new Vector2(4f, 4f);
         _liveNeighborRenderer.InstallPreparedThumbnailScene(job.PreparedScene, job.ScenePath);
+        if (_liveLayerLogged.Add(job.House) && _liveNeighborRenderer.Scene is { } installed)
+        {
+            int lit = 0, litVertices = 0, meshes = installed.Meshes?.Count ?? 0;
+            if (installed.Meshes is { } all)
+                foreach (var m in all)
+                    if (m.Unlit != true && m.Floor is null && m.Roof is null) { lit++; litVertices += m.Vertices.Count; }
+            AppLog.Info($"Open World: live scene of lot {job.House}: {meshes} meshes, {lit} lit meshes ({litVertices} vertices), {installed.Sprites.Count} sprites");
+        }
         int wantW = Math.Clamp((int)MathF.Ceiling(job.SceneWidth * scale) + 8, 16, 4096);
         int wantH = Math.Clamp((int)MathF.Ceiling(job.SceneHeight * scale) + 8, 16, 4096);
         _liveNeighborRenderer.RenderLotLayer(wantW, wantH, origin, scale, DetailZoom(scale), out var color, out var depth);
@@ -95,6 +103,8 @@ internal sealed partial class LiveController
         if (++_liveNeighborLayers % 20 == 1)
             AppLog.Info($"Open World: live layer of lot {job.House} drawn {color.Width}x{color.Height} at scale {scale:0.##}");
     }
+
+    private readonly HashSet<int> _liveLayerLogged = [];
 
     // How far up the open lot is drawn on an Open World grid (see LiftForOpenWorld), in scene units.
     private static float OpenWorldLift(LotScene scene)

@@ -132,6 +132,8 @@ internal sealed partial class SimulationServer
             LotPath = path,
         };
         ExportNeighborScene(neighborWorlds[target]);
+        foreach (var person in neighbor.Objects.Values.OfType<XPerson>())
+            NeighborLog($"lot {target}: Sim {person.Id} {person.Name} at {person.Position.X >> 4},{person.Position.Y >> 4} height {person.Position.Height}, hidden {person[ObjectData.Hidden]}");
         int residents = neighbor.Objects.Values.OfType<XPerson>().Count();
         NeighborLog($"lot {target}: opened beside the open lot at {offsetX},{offsetY} in {started.ElapsedMilliseconds} ms " +
             $"({neighbor.Objects.Count} objects, {residents} Sims)");
