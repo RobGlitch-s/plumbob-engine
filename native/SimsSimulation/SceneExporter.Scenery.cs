@@ -87,6 +87,8 @@ internal static partial class SceneExporter
         return true;
     }
 
+    internal const uint BoulevardHedgeGuid = 0xBB83A08Au;
+
     private static (SceneSprite[][]? Prototypes, SceneryType[]? Types) BuildSceneryPrototypes(
         SimulationWorld world,
         ObjectRegistry registry,
@@ -139,6 +141,11 @@ internal static partial class SceneExporter
             if (registry.Find(fallbackGuid) is { } fbEntry && IsEligibleWildScenery(registry, fbEntry, terrainType))
                 chosenGuids.Add(fallbackGuid);
         }
+
+        // The low boxwood hedge ("Shrub - Hedge Low", a base-game object) lines the planted strip of a town
+        // boulevard, the same on every lot and whatever flora the lot itself has (see LotSurroundings).
+        if (!chosenGuids.Contains(BoulevardHedgeGuid) && registry.Find(BoulevardHedgeGuid) is not null)
+            chosenGuids.Add(BoulevardHedgeGuid);
 
         if (chosenGuids.Count == 0)
             return (null, null);

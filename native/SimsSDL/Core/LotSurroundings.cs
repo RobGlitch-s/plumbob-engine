@@ -4,6 +4,8 @@ namespace SimsSDL.Core;
 
 public sealed class LotSurroundings
 {
+    // "Shrub - Hedge Low" (the low boxwood hedge) from the base game's Shrubs.iff: the boulevard's hedge.
+    private const uint BoulevardHedgeGuid = 0xBB83A08Au;
     private static readonly (byte R, byte G, byte B)[] LightGreen =
     [
         (0x50, 0x74, 0x3b), (0x50, 0x74, 0x3b), (0x50, 0x74, 0x3b), (0xe6, 0xf0, 0xff),
@@ -2170,6 +2172,8 @@ public sealed class LotSurroundings
         List<(IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name, int Order)> overstoryProtos = [];
         List<(IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name, int Order)> subCanopyProtos = [];
         List<(IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name)> shrubProtos = [];
+        // The boulevard's hedge: the base game's low boxwood hedge, kept out of the wild flora.
+        (IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name)? boulevardHedge = null;
 
         static bool ClassifyAsShrub(uint guid, string name, float spanY)
         {
@@ -2239,6 +2243,11 @@ public sealed class LotSurroundings
                 continue;
             uint protoGuid = prototypeTypes is not null && i < prototypeTypes.Count ? prototypeTypes[i].Guid : 0u;
             string protoName = prototypeTypes is not null && i < prototypeTypes.Count ? prototypeTypes[i].Name : string.Empty;
+            if (protoGuid == BoulevardHedgeGuid)
+            {
+                boulevardHedge = (group, protoGuid, protoName);
+                continue;
+            }
             float minY = float.MaxValue;
             float maxY = float.MinValue;
             for (int s = 0; s < group.Count; s++)
@@ -2651,24 +2660,12 @@ public sealed class LotSurroundings
             }
         }
 
-        // The planted strip down the middle of a boulevard: a row of shrubs (or small trees where the town has no
-        // shrubs), with an opening where the crosswalk runs through.
+        // The planted strip down the middle of a boulevard: a row of the base game's low boxwood hedge, with an
+        // opening where the crosswalk runs through. Never the lot's own flora, which can be custom content.
         if (layout is not null)
         {
-            (IReadOnlyList<LotScene.Sprite> Sprites, uint Guid, string Name)? hedge = null;
+            var hedge = boulevardHedge;
             int hedgeStep = 1;
-            if (shrubProtos.Count > 0)
-                hedge = shrubProtos[0];
-            else if (subCanopyProtos.Count > 0)
-            {
-                hedge = (subCanopyProtos[0].Sprites, subCanopyProtos[0].Guid, subCanopyProtos[0].Name);
-                hedgeStep = 2;
-            }
-            else if (overstoryProtos.Count > 0)
-            {
-                hedge = (overstoryProtos[0].Sprites, overstoryProtos[0].Guid, overstoryProtos[0].Name);
-                hedgeStep = 2;
-            }
             // The shrubs stand on the street's level, as the paved strip does (street tiles are laid at the lot's
             // own street height, not on the terrain), so they line up with it wherever the terrain lies.
             (int X, int Y)? streetRef = null;
