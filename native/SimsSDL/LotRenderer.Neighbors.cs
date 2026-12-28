@@ -158,6 +158,28 @@ public sealed partial class LotRenderer
         {
             SDL_EndGPURenderPass(pass);
         }
+        // The ground floors are drawn flat, under everything, as on the open lot. Their depth is written after, in a
+        // depth-only pass where nothing has been drawn nearer, so the layer laid over the town keeps its floors
+        // without them covering its Sims.
+        if (LayerGroundFloorDepth)
+        {
+            colorInfo.load_op = SDL_GPU_LOADOP_LOAD;
+            depthInfo.load_op = SDL_GPU_LOADOP_LOAD;
+            nint depthPass = SDL_BeginGPURenderPass(command, &colorInfo, 1, &depthInfo);
+            if (depthPass == 0)
+                throw new SDLError("SDL_BeginGPURenderPass");
+            _floorDepthOnlyPass = true;
+            try
+            {
+                EncodeLot(depthPass, command, canvas, SDL_GPU_SAMPLECOUNT_1, originOverride: origin, scaleOverride: renderScale,
+                    zoomOverride: zoom, skipRoofs: false, shadowDepthOnly: true);
+            }
+            finally
+            {
+                _floorDepthOnlyPass = false;
+                SDL_EndGPURenderPass(depthPass);
+            }
+        }
         if (!SDL_SubmitGPUCommandBuffer(command))
             throw new SDLError("SDL_SubmitGPUCommandBuffer");
     }
@@ -165,6 +187,7 @@ public sealed partial class LotRenderer
     // A neighbor's live layer is laid over the town by its depth: its ground floors, drawn flat (no depth) on the
     // open lot, are drawn with their depth there (the neighbor's scene is exported with it), or they read as empty.
     internal bool LayerGroundFloorDepth { get; init; }
+    private bool _floorDepthOnlyPass;
 
     internal void ClearNeighborLots()
     {
