@@ -23,6 +23,7 @@ internal sealed partial class LiveController
     private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
     private int _liveNeighborLayers;
     private readonly HashSet<int> _dumpedLiveLayers = [];
+    private const bool LiveLayerDepthTest = true;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
@@ -90,6 +91,10 @@ internal sealed partial class LiveController
         // A lot set at another height than the town (Elevation) has its ground moved the same way the still
         // pictures move it (see ProcessNeighborPixels), or its floors fall behind the town's grass.
         float near = -job.DepthShift - 0.002f + job.Elevation * 0.02f * 0.003f;
+        // Diagnostic (temporary): the whole layer pulled well forward. If its floors show now, they were lost to
+        // depth; if they still do not, something drops them before.
+        if (LiveLayerDepthTest)
+            near -= 0.05f;
         float far = near + 254f / 255f;
         Renderer.ReplaceNeighborLotTextures(job.House, color, depth, color.Width, color.Height, scale, projectedX, projectedY, near, far);
         if (++_liveNeighborLayers % 20 == 1)

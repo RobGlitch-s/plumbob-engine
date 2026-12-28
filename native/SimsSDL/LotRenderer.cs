@@ -1502,6 +1502,9 @@ public sealed partial class LotRenderer : IDisposable
     private bool MissingStreets(LotScene next) =>
         _surroundingsMargin > 0 && _surroundingsRoads.Count == 0 && StreetFloorCount(next) > _builtStreetTiles;
     private int _builtStreetTiles;
+    // The scene as it arrived. Scene itself is rebuilt by each animation frame from the drawn meshes, which leave
+    // out the lot's street tiles the town's streets are drawn over: scenery built from it would have no streets.
+    private LotScene? _installedScene;
 
     private static string GroundFloorSummary(LotScene scene)
     {
@@ -1834,6 +1837,7 @@ public sealed partial class LotRenderer : IDisposable
 
         LotScene? previousScene = Scene;
         Scene = loaded.Scene;
+        _installedScene = loaded.Scene;
         _pooledVertexFrames.Clear();
         if (previousScene is not null &&
                  previousScene.House == loaded.Scene.House &&

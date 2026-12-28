@@ -358,7 +358,9 @@ public sealed partial class LotRenderer
         var ground = DrawsNeighborLots(scene) ? _neighborGround : [];
         var surroundings = ground.Length == 0 && _preparedSurroundings is { } prepared && prepared.Margin == margin
             ? prepared.Value
-            : new SimsSDL.Core.LotSurroundings(scene, margin, ground);
+            : new SimsSDL.Core.LotSurroundings(
+                _installedScene is { } installed && installed.House == scene.House && installed.Camera == scene.Camera ? installed : scene,
+                margin, ground);
         _preparedSurroundings = null;
         _surroundingsDecorations = surroundings.Decorations;
         _surroundingsScenery = surroundings.SceneryInstances;
@@ -398,7 +400,7 @@ public sealed partial class LotRenderer
         _surroundingsGeneration++;
         _groundDepthCacheKey = default;
         AppLog.Info($"Surroundings: built for house {scene.House} camera {scene.Camera} lot {scene.LotWidth}x{scene.LotHeight} " +
-            $"margin {margin} roads {_surroundingsRoads.Count} street tiles {StreetFloorCount(scene)} meshes {scene.Meshes?.Count ?? 0} ground floors {GroundFloorSummary(scene)} terrain {surroundings.Terrain.Count} " +
+            $"margin {margin} roads {_surroundingsRoads.Count} street tiles {StreetFloorCount(scene)}/{(_installedScene is { } inst ? StreetFloorCount(inst) : -1)} terrain {surroundings.Terrain.Count} " +
             $"layout gen {SimsSDL.Core.NeighborhoodLayout.Generation} built gen {SimsSDL.Core.LotSurroundings.LastBuiltGeneration}");
     }
 
