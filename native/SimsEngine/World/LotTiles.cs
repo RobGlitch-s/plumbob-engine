@@ -30,7 +30,7 @@ public sealed class LotTiles
     internal short? PaddedLotSize()
     {
         if (grids[0] is not { } ground) return null;
-        const int stride = LotWalls.Size;
+        int stride = LotWalls.Size;
         bool Active(int x, int y) => (ground.Element(x, y)[0] & ~0x20) != 0;
 
         int size = 0;

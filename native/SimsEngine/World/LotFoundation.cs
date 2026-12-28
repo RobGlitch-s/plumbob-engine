@@ -30,8 +30,8 @@ public sealed class LotFoundation
     private readonly byte[] units;
     private readonly ushort[] patterns;
     private readonly TreadCovering[] treadCoverings;
-    private const int TreadOffset = 1 + TileCount * 10;
-    private const int TreadKindOffset = TreadOffset + TileCount * 2;
+    private static int TreadOffset => 1 + TileCount * 10;
+    private static int TreadKindOffset => TreadOffset + TileCount * 2;
 
     private LotFoundation(byte[] tiles, byte[] units, ushort[] patterns, TreadCovering[] treadCoverings)
     {
