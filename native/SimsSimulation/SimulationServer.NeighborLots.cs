@@ -163,10 +163,12 @@ internal sealed partial class SimulationServer
             var exportTimer = System.Diagnostics.Stopwatch.StartNew();
             using (LotGrid.UseFileGrid())
             {
+                // Seen the way the open lot is: the same floor, walls (up, down or cut away) and roofs, with its Sims.
                 int stories = Math.Clamp(SceneExporter.Stories(neighbor.Lot, neighbor.World), 1, LotGeometry.MaxSupportedStories);
+                int level = Math.Clamp(viewLevel, 1, stories);
                 scenePath = SceneExporter.Export(neighbor.Lot, neighbor.World, registry, game, directory, neighbor.House,
-                    ++neighborSceneRevision, viewLevel: stories, wallMode: "up", cameraOrientation: cameraOrientation,
-                    roofsVisible: true, allowPlumbbob: false, lotThumbnail: true, thumbnailPeople: true);
+                    ++neighborSceneRevision, viewLevel: level, wallMode: wallMode, cameraOrientation: cameraOrientation,
+                    roofsVisible: roofsVisible, allowPlumbbob: false, lotThumbnail: true, thumbnailPeople: true);
             }
             if (neighbor.LastScene is { } previous && previous != scenePath)
             {

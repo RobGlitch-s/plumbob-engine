@@ -1087,9 +1087,30 @@ public sealed partial class LotRenderer : IDisposable
 
     private static readonly SemaphoreSlim s_bgLoadGate = new(4, 4);
 
-    public void LoadScene(string path, long revision = 0)
+    // Open World: adds the live scenes of the neighbor lots open beside this one to every scene of the open lot
+    // (see LiveController.MergeNeighborScenes). Called on the loading thread.
+    internal static Func<LotScene, string, LotScene>? SceneMerger { get; set; }
+
+    private static (LotScene Scene, string PixelRoot) LoadMergedScene(string path)
     {
         var loaded = LotScene.LoadMetadataWithRoot(path);
+        if (SceneMerger is { } merger && !loaded.Scene.LotThumbnail)
+        {
+            try
+            {
+                loaded = (merger(loaded.Scene, loaded.PixelRoot), loaded.PixelRoot);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Open World: neighbor scenes not added: {ex.Message}");
+            }
+        }
+        return loaded;
+    }
+
+    public void LoadScene(string path, long revision = 0)
+    {
+        var loaded = LoadMergedScene(path);
         PreparedScene prepared = PrepareScene(loaded, path, SnapshotCachedTextureSpecs(), deferMasks: false, gpu: GPU);
         GPU.BatchingUploads(() => Install(prepared, path, revision));
     }
@@ -1375,7 +1396,7 @@ public sealed partial class LotRenderer : IDisposable
             {
                 if (epoch == _sceneLoadEpoch && revision >= _newestRequestedRevision)
                 {
-                    var decoded = LotScene.LoadMetadataWithRoot(path);
+                    var decoded = LoadMergedScene(path);
                     Task<SimsSDL.Core.LotSurroundings>? surroundings =
                         surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene))
                             ? Task.Run(() => new SimsSDL.Core.LotSurroundings(decoded.Scene, surroundingsMargin))
