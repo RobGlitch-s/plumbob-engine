@@ -725,7 +725,7 @@ internal static partial class SceneExporter
             {
                 var elevation = Elevation(cornerX, cornerY) + levelOffset + lift;
                 var point = camera.Project(cornerX, cornerY, elevation);
-                var depth = floorLevel == 1 && pattern != 65535 && lift == 0 ? 1
+                var depth = floorLevel == 1 && pattern != 65535 && lift == 0 && !GroundFloorDepth ? 1
                     : camera.Depth(cornerX, cornerY, elevation / 40) + (pattern < 65534 ? SceneDepth.FloorBias : 0f);
                 var rotatedUv = camera.TexturePoint(u, v);
                 if (pattern is >= 9 and <= 11)

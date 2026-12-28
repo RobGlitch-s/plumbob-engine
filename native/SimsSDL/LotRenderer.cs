@@ -1503,6 +1503,16 @@ public sealed partial class LotRenderer : IDisposable
         _surroundingsMargin > 0 && _surroundingsRoads.Count == 0 && StreetFloorCount(next) > _builtStreetTiles;
     private int _builtStreetTiles;
 
+    private static string GroundFloorSummary(LotScene scene)
+    {
+        var counts = new Dictionary<int, int>();
+        if (scene.Meshes is { } meshes)
+            foreach (var mesh in meshes)
+                if ((mesh.Level ?? 1) == 1 && mesh.Floor is { } f)
+                    counts[f.Pattern] = counts.GetValueOrDefault(f.Pattern) + 1;
+        return string.Join(",", counts.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key}x{kv.Value}"));
+    }
+
     internal static int StreetFloorCount(LotScene scene)
     {
         int count = 0;
