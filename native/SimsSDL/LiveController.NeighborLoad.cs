@@ -28,7 +28,8 @@ internal sealed partial class LiveController
             _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images) ||
             images.FirstOrDefault(i => i.House == house) is not { } still)
             return;
-        LotRenderer.SceneMerger ??= MergeNeighborScenes;
+        // Merging into the open lot's scene is off: its animation frames count the scene's pieces, so added
+        // pieces break them. The neighbor needs a layer of its own in the renderer (next step).
         _ = Task.Run(() =>
         {
             try
@@ -249,7 +250,7 @@ internal sealed partial class LiveController
             ForgetLiveNeighbor(closed);
         _loadedNeighborHouses.Clear();
         _loadedNeighborHouses.UnionWith(loaded);
-        Renderer.SetHiddenNeighborHouses(_loadedNeighborHouses);
+        // The still picture stays until the neighbor is drawn by a layer of its own.
         // The picture stays until the open neighbor is drawn live (next step), and the player's Sims still walk
         // round it until they can cross into the neighbor's world.
     }

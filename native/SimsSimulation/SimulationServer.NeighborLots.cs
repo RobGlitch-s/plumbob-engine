@@ -24,7 +24,7 @@ internal sealed partial class SimulationServer
     }
 
     private long neighborSceneRevision = 2_000_000;
-    private const int NeighborSceneEveryTicks = 6;
+    private const int NeighborSceneEveryTicks = 0;
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
@@ -117,7 +117,6 @@ internal sealed partial class SimulationServer
             Lot = setup.Lot,
             LotPath = path,
         };
-        ExportNeighborScene(neighborWorlds[target]);
         int residents = neighbor.Objects.Values.OfType<XPerson>().Count();
         NeighborLog($"lot {target}: opened beside the open lot at {offsetX},{offsetY} in {started.ElapsedMilliseconds} ms " +
             $"({neighbor.Objects.Count} objects, {residents} Sims)");
@@ -137,7 +136,9 @@ internal sealed partial class SimulationServer
                     neighbor.World.AdvanceSimulationTick(control, 0, neighbor.World.Clock.Ticks);
                 }
                 neighbor.Ticks++;
-                if (neighbor.Ticks % NeighborSceneEveryTicks == 0)
+                // Live scenes of the neighbor are not sent until the renderer draws them in a layer of their own
+                // (each export takes about 110 ms).
+                if (NeighborSceneEveryTicks > 0 && neighbor.Ticks % NeighborSceneEveryTicks == 0)
                     ExportNeighborScene(neighbor);
                 if (neighbor.Ticks % 1800 == 0)
                     NeighborLog($"lot {neighbor.House}: {neighbor.Ticks} ticks, clock {neighbor.World.Clock.Hour:D2}:{neighbor.World.Clock.Minute:D2}");

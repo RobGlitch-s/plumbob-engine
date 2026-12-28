@@ -899,7 +899,7 @@ internal sealed partial class LotThumbnailGenerator
 
     // Saves the last picture of each neighbor next to the game's logs, to check what was drawn.
     // Diagnostics: every lot picture is also written to logs/neighbor-lots (house, elevation, depth shift logged).
-    internal static bool DumpNeighborPictures = true;
+    internal static bool DumpNeighborPictures = false;
 
     private static void DumpNeighborPicture(int house, int quality, byte[] premultiplied, int width, int height)
     {
