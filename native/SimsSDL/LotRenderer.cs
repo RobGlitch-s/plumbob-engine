@@ -485,6 +485,7 @@ public sealed partial class LotRenderer : IDisposable
 
     private int _sceneLoadsInFlight;
     private long _newestRequestedRevision;
+    internal long NewestRequestedRevision => _newestRequestedRevision;
     private long _sceneLoadEpoch;
 
     private readonly List<SceneAnimation> _pendingFrames = [];

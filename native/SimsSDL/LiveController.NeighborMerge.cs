@@ -74,12 +74,19 @@ internal sealed partial class LiveController
         }
 
         long now = Environment.TickCount64;
+        // A put-together scene overtaken by a newer one of the open lot never answers; it is given up after a while.
+        if (_remergeInFlight && now - _lastRemergeAt > 5000)
+        {
+            _remergeInFlight = false;
+            _remergeWanted = true;
+        }
         if (_remergeWanted && !_remergeInFlight && now - _lastRemergeAt >= RemergeEveryMs && _ownScenePath is { } ownPath)
         {
             _remergeWanted = false;
             _remergeInFlight = true;
             _lastRemergeAt = now;
-            long revision = _ownSceneRevision;
+            // Never older than a scene the renderer already asked for, or the renderer drops it.
+            long revision = Math.Max(_ownSceneRevision, Renderer.NewestRequestedRevision);
             LotRenderer.RemergeOwnScenePath = ownPath;
             var weakSelf = new WeakReference<LiveController>(this);
             Renderer.LoadSceneInBackground(ownPath, revision, error => RunOnMainThread(() =>
