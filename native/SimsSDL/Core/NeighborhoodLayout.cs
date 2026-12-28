@@ -112,7 +112,20 @@ public sealed class NeighborhoodLayout
     /// position on the map, the other lots' positions and the neighborhood. Set by the game; null while no town
     /// is known (or the town uses its own map picture).
     /// </summary>
-    public static Func<int, (ushort Table, Vector2 Self, IReadOnlyList<Vector2> Others, int Neighborhood)?>? TownProvider { get; set; }
+    public static Func<int, (ushort Table, Vector2 Self, IReadOnlyList<Vector2> Others, int Neighborhood)?>? TownProvider
+    {
+        get => s_townProvider;
+        set
+        {
+            s_townProvider = value;
+            Generation++;
+        }
+    }
+    private static Func<int, (ushort Table, Vector2 Self, IReadOnlyList<Vector2> Others, int Neighborhood)?>? s_townProvider;
+
+    // Changes whenever the town map becomes known or the current layout changes: scenery built before must be
+    // built again (see LotRenderer.CanReuseSurroundings).
+    public static int Generation { get; private set; }
 
     private static readonly bool s_disabled =
         string.Equals(Environment.GetEnvironmentVariable("SIMS_TOWN_ROADS"), "0", StringComparison.Ordinal);
@@ -199,7 +212,10 @@ public sealed class NeighborhoodLayout
                 if (s_current is not { } previous || previous.House != house || previous.Origin != origin ||
                     previous.SceneWidth != sceneWidth || previous.SceneHeight != sceneHeight ||
                     layout._lotRows.Count + layout._lotColumns.Count >= previous._lotRows.Count + previous._lotColumns.Count)
+                {
                     s_current = layout;
+                    Generation++;
+                }
             }
             AppLog.Info($"Neighborhood layout: house {house} on map {town.Table}, {layout._roads.Count} streets, " +
                 $"map at {layout._base.X:0.#},{layout._base.Y:0.#}, sidewalk gap {layout._gap}, lot {layout.LotWidth}x{layout.LotHeight} of {lotWidth}x{lotHeight}, " +

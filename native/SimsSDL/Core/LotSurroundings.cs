@@ -118,6 +118,9 @@ public sealed class LotSurroundings
 
     public LotSurroundings(LotScene scene, int margin) : this(scene, margin, []) { }
 
+    // The town layout generation the last scenery was built with (see NeighborhoodLayout.Generation).
+    public static int LastBuiltGeneration { get; private set; } = -1;
+
     internal LotSurroundings(LotScene scene, int margin, NeighborGround[] neighbors)
     {
         if (scene.LotWidth is not int width ||
@@ -473,6 +476,7 @@ public sealed class LotSurroundings
                 layoutFloors.Add((coord.X, coord.Y, lf.Pattern));
         }
         NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors, scene.LotOrigin);
+        if (!scene.LotThumbnail) LastBuiltGeneration = NeighborhoodLayout.Generation;
         List<(int Edge, int Along)> boulevardMedians = [];
         if (layout is null)
         {

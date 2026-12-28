@@ -1499,6 +1499,9 @@ public sealed partial class LotRenderer : IDisposable
 
     private static bool CanReuseSurroundings(LotScene previous, LotScene next)
     {
+        // The town's streets were not known (or changed) when the scenery was last built.
+        if (SimsSDL.Core.LotSurroundings.LastBuiltGeneration != SimsSDL.Core.NeighborhoodLayout.Generation)
+            return false;
         if (previous.House != next.House ||
             previous.TerrainFrost != next.TerrainFrost ||
             previous.LotWidth != next.LotWidth ||
