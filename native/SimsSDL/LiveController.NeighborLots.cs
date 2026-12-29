@@ -5,7 +5,9 @@ namespace SimsSDL;
 // rendered one per frame, so the game does not stall. Set SIMS_NEIGHBOR_LOTS=0 to turn them off.
 internal sealed partial class LiveController
 {
-    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality, bool LiveShadows, int ViewDistance, int LotOrigin = 0);
+    // Laid out is whether the town's streets were known for the lot (NeighborhoodLayout): lots placed without them
+    // (the eight around, a stopgap) are placed again once they are.
+    private readonly record struct NeighborLotsKey(int House, int Orientation, int Neighborhood, int Quality, bool LiveShadows, int ViewDistance, int LotOrigin = 0, bool LaidOut = false);
 
     private sealed class NeighborLotsBuild(NeighborLotsKey key, IReadOnlyList<LotThumbnailGenerator.NeighborLotJob> jobs)
     {
@@ -64,7 +66,8 @@ internal sealed partial class LiveController
         int quality = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.LotImpostors);
         int viewDistance = Ui.OptionsPanel.PlayOptions.Detail(UI.OriginalOptionsPanelOverlay.DetailSetting.ViewDistance);
         // The lot origin (Open World) moves the whole town round the lot: impostors placed for another are rebuilt.
-        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows, viewDistance, scene.LotOrigin);
+        bool laidOut = NeighborhoodLayout.For(scene.House, lotWidth, lotHeight) is not null;
+        var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows, viewDistance, scene.LotOrigin, laidOut);
 
         // One picture per frame while a build is rendering; in Buy and Build modes (where every change redraws the
         // lot) only a few a second, so building and turning the camera do not stall on them.

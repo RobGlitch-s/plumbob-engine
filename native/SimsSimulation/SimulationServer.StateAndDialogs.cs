@@ -1512,6 +1512,7 @@ internal sealed partial class SimulationServer
             Write(new { type = "frame", revision, scene = scenePath, state = State() });
         else
             Write(new { type = "frame", revision, scene = scenePath });
+        RefreshNeighborScenesForView();
         return scenePath;
     }
 
