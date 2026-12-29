@@ -30,6 +30,8 @@ internal sealed partial class SimulationServer
         public required bool Whole { get; init; }
         public required bool GoingHome { get; init; }
         public required (int MinX, int MinY, int MaxX, int MaxY) Footprint { get; init; }
+        // Where the first walker goes: on the neighbor's ground if a Sim can stand there, else the nearest spot.
+        public required (int X, int Y) Target { get; init; }
         public int Ticks;
         public int StillTicks;
         public bool Moved;
@@ -144,6 +146,8 @@ internal sealed partial class SimulationServer
         var current = world ?? throw new InvalidOperationException("There is no lot open.");
         var footprint = neighborFootprints[target];
         bool goingHome = IsOpenWorldHomeHouse(target);
+        var goal = WalkableSpotToward(current, footprint, (position.X >> 4, position.Y >> 4), (actor.Position.X >> 4, actor.Position.Y >> 4), position.Height);
+        position = new ObjectPosition(goal.X * 16 + 8, goal.Y * 16 + 8, position.Height);
         var walkers = new List<XPerson> { actor };
         if (whole)
             walkers.AddRange(current.WalkOrder.OfType<XPerson>().Where(p => !ReferenceEquals(p, actor) &&
@@ -166,12 +170,46 @@ internal sealed partial class SimulationServer
             Whole = whole,
             GoingHome = goingHome,
             Footprint = footprint,
+            Target = goal,
         };
         NeighborLog($"lot {target}: {(goingHome ? "going home" : "visit")} on foot, {walkers.Count} Sim(s), walking {leaderWalks}, " +
             $"from {actor.Position.X >> 4},{actor.Position.Y >> 4} to {position.X >> 4},{position.Y >> 4} " +
             $"(lot {footprint.MinX},{footprint.MinY}..{footprint.MaxX},{footprint.MaxY}, grid {current.ActiveLotDimension})");
         if (!leaderWalks)
             FinishOpenWorldWalk();
+    }
+
+    // The spot to walk to: the clicked tile when a Sim can stand there; else the walkable tile of the neighbor's
+    // ground nearest to it; else (its ground cannot be walked on in the open lot) the walkable tile nearest to
+    // the neighbor, closest to the Sim.
+    private static (int X, int Y) WalkableSpotToward(SimulationWorld current, (int MinX, int MinY, int MaxX, int MaxY) footprint,
+        (int X, int Y) clicked, (int X, int Y) from, int level)
+    {
+        if (!current.LotRoomMaps.TryGetValue(level, out var map)) return clicked;
+        int dim = Math.Min(current.ActiveLotDimension, map.Width);
+        bool Walkable(int x, int y) => x >= 1 && y >= 1 && x < dim - 1 && y < dim - 1 &&
+            map.RoomAtPosition(x * 16 + 8, y * 16 + 8) != SimsEngine.World.RoomMap.NoRoom;
+        if (Walkable(clicked.X, clicked.Y)) return clicked;
+        (int X, int Y)? best = null;
+        long bestScore = long.MaxValue;
+        const int margin = 12;
+        for (int y = footprint.MinY - margin; y <= footprint.MaxY + margin; y++)
+        for (int x = footprint.MinX - margin; x <= footprint.MaxX + margin; x++)
+        {
+            if (!Walkable(x, y)) continue;
+            int outX = Math.Max(0, Math.Max(footprint.MinX - x, x - footprint.MaxX));
+            int outY = Math.Max(0, Math.Max(footprint.MinY - y, y - footprint.MaxY));
+            long outside = outX + outY;
+            long score = outside == 0
+                ? (long)(x - clicked.X) * (x - clicked.X) + (long)(y - clicked.Y) * (y - clicked.Y)
+                : 1_000_000 + outside * 10_000 + (long)(x - from.X) * (x - from.X) + (long)(y - from.Y) * (y - from.Y);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = (x, y);
+            }
+        }
+        return best ?? clicked;
     }
 
     private static bool QueueGoHere(SimulationWorld current, XPerson person, ObjectPosition spot)
@@ -220,7 +258,8 @@ internal sealed partial class SimulationServer
         }
         walk.LastPosition = tile;
 
-        bool arrived = InFootprint(walk.Footprint, tile.Item1, tile.Item2);
+        bool arrived = InFootprint(walk.Footprint, tile.Item1, tile.Item2) ||
+            (Math.Abs(tile.Item1 - walk.Target.X) <= 1 && Math.Abs(tile.Item2 - walk.Target.Y) <= 1);
         // Stopped beside the lot (its edge, a fence): close enough.
         bool stoppedNear = walk.StillTicks > OpenWorldWalkStuckTicks && InFootprint(walk.Footprint, tile.Item1, tile.Item2, margin: 6);
         if (arrived || stoppedNear)
@@ -229,7 +268,8 @@ internal sealed partial class SimulationServer
             walk.Ticks > OpenWorldWalkMaxTicks)
         {
             NeighborLog($"lot {walk.House}: the walk there was given up at {tile.Item1},{tile.Item2} " +
-                $"(moved {walk.Moved}, lot {walk.Footprint.MinX},{walk.Footprint.MinY}..{walk.Footprint.MaxX},{walk.Footprint.MaxY})");
+                $"(moved {walk.Moved}, to {walk.Target.X},{walk.Target.Y}, lot {walk.Footprint.MinX},{walk.Footprint.MinY}..{walk.Footprint.MaxX},{walk.Footprint.MaxY}, " +
+                $"route: {current.LastRouteCandidateFailureReason})");
             openWorldWalk = null;
             Write(new { type = "visitNotice", title = "Unable To Visit Lot", message = "Your Sim could not find a way there." });
         }
