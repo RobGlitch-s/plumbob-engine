@@ -30,6 +30,8 @@ internal sealed partial class LiveController
     private static readonly bool NeighborLotsDisabled =
         string.Equals(Environment.GetEnvironmentVariable("SIMS_NEIGHBOR_LOTS"), "0", StringComparison.Ordinal);
 
+    private long _lastNeighborPictureAt;
+
     private void UpdateNeighborLots()
     {
         InstallTownProvider();
@@ -64,11 +66,16 @@ internal sealed partial class LiveController
         // The lot origin (Open World) moves the whole town round the lot: impostors placed for another are rebuilt.
         var key = new NeighborLotsKey(scene.House, (int)scene.Camera, _currentNeighborhood, quality, Renderer.NeighborLotsCastLiveShadows, viewDistance, scene.LotOrigin);
 
-        // One picture per frame while a build is rendering.
+        // One picture per frame while a build is rendering; in Buy and Build modes (where every change redraws the
+        // lot) only a few a second, so building and turning the camera do not stall on them.
         if (_neighborLotsRendering is { } rendering)
         {
             if (rendering.Key == key)
             {
+                long now = Environment.TickCount64;
+                if ((Ui.BuyMode || Ui.BuildMode) && now - _lastNeighborPictureAt < 400)
+                    return;
+                _lastNeighborPictureAt = now;
                 RenderNextNeighborLot(rendering);
                 return;
             }
@@ -80,7 +87,9 @@ internal sealed partial class LiveController
 
         if (_neighborLotsShown == key)
         {
-            UpdateNeighborDetail(key);
+            // The sharper pictures of the lots in view wait for Live mode.
+            if (!Ui.BuyMode && !Ui.BuildMode)
+                UpdateNeighborDetail(key);
             return;
         }
         if (_neighborLotsBuilding == key)
