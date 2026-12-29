@@ -740,7 +740,8 @@ internal static partial class SceneExporter
         float[]? FloorLifts = null,
         CutawaySceneDelta? Delta = null,
         float TerrainFrost = 0f,
-        int LotOrigin = 0);
+        int LotOrigin = 0,
+        int OwnLotSize = 0);
 
     internal sealed record CutawaySceneDelta(
         long BaseRevision,

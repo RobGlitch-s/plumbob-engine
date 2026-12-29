@@ -477,7 +477,7 @@ public sealed class LotSurroundings
             if (coord.X >= 1 && coord.X <= width - 2 && coord.Y >= 1 && coord.Y <= height - 2 && mesh.Floor is { } lf)
                 layoutFloors.Add((coord.X, coord.Y, lf.Pattern));
         }
-        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors, scene.LotOrigin);
+        NeighborhoodLayout? layout = NeighborhoodLayout.ForScene(scene.House, width, height, layoutFloors, scene.LotOrigin, scene.OwnLotSize);
         if (!scene.LotThumbnail) LastBuiltGeneration = NeighborhoodLayout.Generation;
         List<(int Edge, int Along)> boulevardMedians = [];
         if (layout is null)
@@ -1531,6 +1531,13 @@ public sealed class LotSurroundings
                 foreach (var (hx, hy) in lotStreetFloors)
                     if (map.OnLotStreet(hx, hy) || map.TileAt(hx, hy).Kind != NeighborhoodLayout.Kind.None)
                         hidden.Add((hx, hy));
+            // Open World: a lot smaller than its saved 64 x 64 shows only its own tiles; what was left past it
+            // (old streets, a lake) is the town's ground now.
+            if (scene.LotOrigin > 0 && scene.OwnLotSize is > 3 and < 64 && scene.Meshes is { } allMeshes)
+                foreach (var um in allMeshes)
+                    if ((um.Level ?? 1) == 1 && um.ObjectID == 0 && um.Floor is { } uf &&
+                        (uf.X - scene.LotOrigin >= scene.OwnLotSize || uf.Y - scene.LotOrigin >= scene.OwnLotSize))
+                        hidden.Add((uf.X, uf.Y));
             HiddenLotFloors = hidden;
 
             int firstTile = 1 - clampedMargin;

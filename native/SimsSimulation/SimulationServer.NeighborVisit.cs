@@ -124,9 +124,10 @@ internal sealed partial class SimulationServer
         PlaceArrivingHousehold();
         if (current.WalkOrder.FirstOrDefault(o => unchecked((uint)(o.TypeRecord?.Key ?? 0)) == MailboxGuid) is { } mailbox)
             visit.MailboxRoom = mailbox[ObjectData.Room];
-        // Vanilla visitor arrival: knock and wait to be greeted. A pet needs no greeting.
+        // The house is open to the guests at once (no waiting at the door to be greeted); greeting is still there
+        // as a social.
         foreach (var guest in current.WalkOrder.OfType<XPerson>().Where(p => visit.GuestKeys.Contains(p.TypeRecord?.Key ?? 0)))
-            guest[PersonData.GreetStatus] = IsHumanSim(guest) ? (short)0 : (short)1;
+            guest[PersonData.GreetStatus] = 1;
         // Rested and fed, fun and social low: with full motives the hosts want nothing and would never greet.
         foreach (var host in current.WalkOrder.OfType<XPerson>().Where(p => p[PersonData.FamilyNumber] == visit.OwnersFamily && IsHumanSim(p)))
             PresetHostMotives(host);

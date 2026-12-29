@@ -4637,7 +4637,9 @@ internal static partial class SceneExporter
             viewFloorRooms,
             floorLifts,
             TerrainFrost: fanGround?.Frost ?? 0f,
-            LotOrigin: world.GridOrigin);
+            LotOrigin: world.GridOrigin,
+            // The lot's own size inside its saved 64 x 64 (a smaller lot leaves tiles past it unused).
+            OwnLotSize: world[SimulationGlobal.LotSize] is > 3 and <= global::SimsEngine.World.LotGrid.FileSize ? world[SimulationGlobal.LotSize] : global::SimsEngine.World.LotGrid.FileSize);
         static FullJsonPayload BuildJsonScene(ExportedLotScene payload) => new(
             1,
             payload.House,

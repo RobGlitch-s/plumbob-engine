@@ -820,6 +820,9 @@ public sealed record LotScene
     // Where the lot's own 64 x 64 tiles start in the scene's grid: 0, or the ring of town round it (Open World).
     public int LotOrigin { get; init; }
 
+    // The lot's own size in tiles (Open World): a lot smaller than 64 leaves the rest of its saved grid unused.
+    public int OwnLotSize { get; init; }
+
     [JsonPropertyName("lotHeight")]
     public int? LotHeight { get; init; }
 
@@ -1148,6 +1151,7 @@ public sealed record LotScene
             LotWidth = payload.LotSize,
             LotHeight = payload.LotSize,
             LotOrigin = payload.LotOrigin,
+            OwnLotSize = payload.OwnLotSize,
             FloorDiagonals = diagonals,
             FloorRooms = payload.FloorRooms,
             FloorLifts = payload.FloorLifts,

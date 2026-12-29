@@ -88,6 +88,9 @@ public sealed class NeighborhoodLayout
     // Which copy of the map's streets the layout was built from (the file's size and time, or "built-in").
     public string MapStamp { get; private set; } = "built-in";
 
+    // The lot's own size the layout was built for (Open World; 0 when not given).
+    public int OwnLotSize { get; private set; }
+
     public static NeighborhoodLayout? Current
     {
         get { lock (s_lock) return s_current; }
@@ -151,7 +154,7 @@ public sealed class NeighborhoodLayout
     /// the lot's and to copy its spacing and lane dashes. Null when the town has no traced streets.
     /// </summary>
     public static NeighborhoodLayout? ForScene(int house, int lotWidth, int lotHeight, IReadOnlyList<(int X, int Y, ushort Pattern)> floors,
-        int origin = 0)
+        int origin = 0, int ownLotSize = 0)
     {
         if (s_disabled || house <= 0 || house == 99 || TownProvider is not { } provider)
             return null;
@@ -170,7 +173,7 @@ public sealed class NeighborhoodLayout
             {
                 if (s_current is { } current && current.House == house && current.Neighborhood == town.Neighborhood &&
                     current.SceneWidth == lotWidth && current.SceneHeight == lotHeight && current.Table == town.Table &&
-                    current.MapStamp == lines.Stamp && current.Origin == origin &&
+                    current.MapStamp == lines.Stamp && current.Origin == origin && current.OwnLotSize == ownLotSize &&
                     (current.StreetTiles == streetTiles || streetTiles < current.StreetTiles))
                     return current; // a scene of the same lot with fewer of its streets (another floor, a picture) keeps the lot's
             }
@@ -181,6 +184,12 @@ public sealed class NeighborhoodLayout
             {
                 lotWidth -= 2 * origin;
                 lotHeight -= 2 * origin;
+                // A lot smaller than its saved 64 x 64 ends where it ends; the tiles past it are unused.
+                if (ownLotSize > 3 && ownLotSize < lotWidth)
+                {
+                    lotWidth = ownLotSize;
+                    lotHeight = ownLotSize;
+                }
                 floors = floors
                     .Select(f => (X: f.X - origin, Y: f.Y - origin, f.Pattern))
                     .Where(f => f.X >= 0 && f.Y >= 0 && f.X < lotWidth && f.Y < lotHeight)
@@ -206,6 +215,7 @@ public sealed class NeighborhoodLayout
             }
             layout.MapReach = layout.Reach();
             layout.Origin = origin;
+            layout.OwnLotSize = ownLotSize;
             layout.StreetTiles = streetTiles;
 
             // The open lot's layout stays the current one: a layout of the same lot that found fewer of its streets
