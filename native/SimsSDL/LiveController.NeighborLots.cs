@@ -248,7 +248,12 @@ internal sealed partial class LiveController
         float lift = vertices[at].Y - (flat.Y - originY);
         if (MathF.Abs(lift) < 0.5f)
             return images;
-        return images.Select(i => i with { ProjectedY = i.ProjectedY + lift }).ToList();
+        // The lit windows of a picture rise with it.
+        return images.Select(i => i with
+        {
+            ProjectedY = i.ProjectedY + lift,
+            Windows = i.Windows.Select(w => w with { ProjectedY = w.ProjectedY + lift }).ToList(),
+        }).ToList();
     }
 
     private void ShowNeighborLots(NeighborLotsKey key, IReadOnlyList<LotThumbnailGenerator.NeighborLotImage> images)

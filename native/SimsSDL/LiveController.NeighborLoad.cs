@@ -14,6 +14,7 @@ internal sealed partial class LiveController
     private const long NeighborLoadCheckMs = 500;
     private const long NeighborFocusRestMs = 1500;
     private string? _neighborSyncRequest;
+    private long _neighborSyncSentAt;
     private string? _neighborRefusedLogged;
 
     // Live layer of the open neighbors (Open World): each scene a neighbor sends is read on a worker thread, then
@@ -127,6 +128,9 @@ internal sealed partial class LiveController
     {
         PumpAttachedNeighbors();
         long now = Environment.TickCount64;
+        // An answer lost while the lot changed (a visit) is not waited for forever.
+        if (_neighborSyncRequest is not null && now - _neighborSyncSentAt > 5000)
+            _neighborSyncRequest = null;
         if (now - _neighborLoadCheckAt < NeighborLoadCheckMs || _neighborSyncRequest is not null)
             return;
         _neighborLoadCheckAt = now;
@@ -185,6 +189,7 @@ internal sealed partial class LiveController
             };
         }).ToArray();
 
+        _neighborSyncSentAt = now;
         _neighborSyncRequest = Send("neighborLot", new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["action"] = "sync",
