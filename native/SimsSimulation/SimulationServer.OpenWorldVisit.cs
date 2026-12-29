@@ -16,6 +16,8 @@ internal sealed partial class SimulationServer
     private const string OpenWorldGoHomeEntry = "owhome";
     // How long the first walker may stand still away from the neighbor before the walk is given up (about 5 s).
     private const int OpenWorldWalkStuckTicks = 150;
+    // Before the first step: a Sim may finish what it was doing first (about 30 s).
+    private const int OpenWorldWalkStartTicks = 900;
     private const int OpenWorldWalkMaxTicks = 20_000;
 
     // Every neighbor the client last named: its ground in the open lot's tiles.
@@ -30,6 +32,7 @@ internal sealed partial class SimulationServer
         public required (int MinX, int MinY, int MaxX, int MaxY) Footprint { get; init; }
         public int Ticks;
         public int StillTicks;
+        public bool Moved;
         public (int X, int Y) LastPosition = (-1, -1);
     }
 
@@ -164,7 +167,9 @@ internal sealed partial class SimulationServer
             GoingHome = goingHome,
             Footprint = footprint,
         };
-        NeighborLog($"lot {target}: {(goingHome ? "going home" : "visit")} on foot, {walkers.Count} Sim(s), walking {leaderWalks}");
+        NeighborLog($"lot {target}: {(goingHome ? "going home" : "visit")} on foot, {walkers.Count} Sim(s), walking {leaderWalks}, " +
+            $"from {actor.Position.X >> 4},{actor.Position.Y >> 4} to {position.X >> 4},{position.Y >> 4} " +
+            $"(lot {footprint.MinX},{footprint.MinY}..{footprint.MaxX},{footprint.MaxY}, grid {current.ActiveLotDimension})");
         if (!leaderWalks)
             FinishOpenWorldWalk();
     }
@@ -208,7 +213,11 @@ internal sealed partial class SimulationServer
         walk.Ticks++;
         var tile = (leader.Position.X >> 4, leader.Position.Y >> 4);
         if (tile == walk.LastPosition) walk.StillTicks++;
-        else walk.StillTicks = 0;
+        else
+        {
+            if (walk.LastPosition.X >= 0) walk.Moved = true;
+            walk.StillTicks = 0;
+        }
         walk.LastPosition = tile;
 
         bool arrived = InFootprint(walk.Footprint, tile.Item1, tile.Item2);
@@ -216,9 +225,11 @@ internal sealed partial class SimulationServer
         bool stoppedNear = walk.StillTicks > OpenWorldWalkStuckTicks && InFootprint(walk.Footprint, tile.Item1, tile.Item2, margin: 6);
         if (arrived || stoppedNear)
             return FinishOpenWorldWalk();
-        if (walk.StillTicks > OpenWorldWalkStuckTicks || walk.Ticks > OpenWorldWalkMaxTicks)
+        if ((walk.Moved ? walk.StillTicks > OpenWorldWalkStuckTicks : walk.StillTicks > OpenWorldWalkStartTicks) ||
+            walk.Ticks > OpenWorldWalkMaxTicks)
         {
-            NeighborLog($"lot {walk.House}: the walk there was given up at {tile.Item1},{tile.Item2}");
+            NeighborLog($"lot {walk.House}: the walk there was given up at {tile.Item1},{tile.Item2} " +
+                $"(moved {walk.Moved}, lot {walk.Footprint.MinX},{walk.Footprint.MinY}..{walk.Footprint.MaxX},{walk.Footprint.MaxY})");
             openWorldWalk = null;
             Write(new { type = "visitNotice", title = "Unable To Visit Lot", message = "Your Sim could not find a way there." });
         }

@@ -865,6 +865,10 @@ public sealed record LotScene
     [JsonIgnore]
     public int AttachedTextureCount { get; init; }
 
+    // Where each open neighbor drawn in this scene stands: its animation frames are moved the same way.
+    [JsonIgnore]
+    public IReadOnlyList<AttachedNeighborPlacement>? AttachedNeighbors { get; init; }
+
     // Projection origin offset subtracted from scene coordinates (used to align SoundSource positions).
     [JsonPropertyName("originX")]
     public float? OriginX { get; init; }

@@ -1093,6 +1093,15 @@ public sealed partial class LotRenderer : IDisposable
     // (see LiveController.MergeNeighborScenes). Called on the loading thread.
     internal static Func<LotScene, string, LotScene>? SceneMerger { get; set; }
 
+    // Open World: puts the open neighbors' latest frames into each frame of the open lot (see LiveController).
+    internal static Func<LotScene, SceneAnimation, SceneAnimation>? AnimationMerger { get; set; }
+
+    // Latest animation frame of each open neighbor, as the simulation sent it.
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SceneAnimation> NeighborFrames = new();
+
+    // Object ids of an open neighbor's pieces drawn in the open lot's scene: never the open lot's own.
+    internal const int NeighborObjectIdBase = 1_000_000;
+
     // The open lot's last scene as read, before any neighbor was added: the scene is put together again from it
     // when an open neighbor changes, without reading it again (its file may already be gone).
     private static (string Path, LotScene Scene, string PixelRoot)? s_lastOwnScene;
@@ -2512,6 +2521,8 @@ public sealed partial class LotRenderer : IDisposable
         // past them.
         if (previousScene.AttachedTextureCount is > 0 and var attached)
             frame = frame.WithAttachedTextures(BaseTextureCount - attached, attached);
+        if (previousScene.AttachedNeighbors is { Count: > 0 } && AnimationMerger is { } animationMerger)
+            frame = animationMerger(previousScene, frame);
         int keepCount = frame.TextureStart;
         if (keepCount < 0 || keepCount > _sceneTextures.Count || (BaseTextureCount > 0 && keepCount != BaseTextureCount))
         {

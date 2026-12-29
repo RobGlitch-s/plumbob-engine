@@ -1087,6 +1087,7 @@ internal sealed partial class SimulationServer
                 {
                     Write(new { type = "animation", frame });
                 }
+                EmitNeighborAnimations(subTickAlpha);
                 plugins?.FlushClientStates();
                 {
                     if (profileWindowStart == 0) profileWindowStart = started;

@@ -12,8 +12,8 @@ namespace SimsSDL;
 // stands, their depth moved with them.
 internal sealed partial class LiveController
 {
-    private sealed record AttachedNeighbor(int House, int MainHouse, LotScene Scene, string PixelRoot, Vector2 ProjectedOffset,
-        float DepthMove, float OrderMove);
+    private sealed record AttachedNeighbor(int House, int MainHouse, long Revision, LotScene Scene, string PixelRoot,
+        Vector2 ProjectedOffset, float DepthMove, float OrderMove);
 
     private static readonly object s_attachedLock = new();
     private static Dictionary<int, AttachedNeighbor> s_attachedNeighbors = [];
@@ -37,6 +37,7 @@ internal sealed partial class LiveController
     private void PumpAttachedNeighbors()
     {
         LotRenderer.SceneMerger ??= MergeNeighbors;
+        LotRenderer.AnimationMerger ??= MergeNeighborFrames;
         if (Renderer.Scene is not { } scene || scene.LotWidth is not int lotWidth || scene.LotHeight is not int lotHeight ||
             _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images))
             return;
@@ -64,11 +65,12 @@ internal sealed partial class LiveController
             foreach (var (house, scenePath) in _pendingNeighborScenes.ToList())
             {
                 _pendingNeighborScenes.Remove(house);
+                long neighborRevision = _pendingNeighborRevisions.GetValueOrDefault(house);
                 if (!_loadedNeighborHouses.Contains(house) || images.FirstOrDefault(i => i.House == house) is not { } still)
                     continue;
                 int camera = (int)scene.Camera;
                 int mainHouse = scene.House;
-                _attachJob = (house, Task.Run(() => ReadAttachedNeighbor(still, scenePath, camera, lotWidth, lotHeight, mainHouse)));
+                _attachJob = (house, Task.Run(() => ReadAttachedNeighbor(still, scenePath, neighborRevision, camera, lotWidth, lotHeight, mainHouse)));
                 break;
             }
         }
@@ -122,16 +124,18 @@ internal sealed partial class LiveController
             next.Remove(house);
             s_attachedNeighbors = next;
         }
+        LotRenderer.NeighborFrames.TryRemove(house, out _);
         _remergeWanted = true;
     }
 
     private static void DetachAllNeighbors()
     {
         lock (s_attachedLock) s_attachedNeighbors = [];
+        LotRenderer.NeighborFrames.Clear();
     }
 
     private static AttachedNeighbor? ReadAttachedNeighbor(LotThumbnailGenerator.NeighborLotImage still, string scenePath,
-        int cameraOrientation, int lotWidth, int lotHeight, int mainHouse)
+        long revision, int cameraOrientation, int lotWidth, int lotHeight, int mainHouse)
     {
         if (still.Turns != 0) return null;
         var (scene, root) = LotScene.LoadMetadataWithRoot(scenePath);
@@ -141,10 +145,100 @@ internal sealed partial class LiveController
         // The same place and depth the neighbor's live picture had (see DrawLiveNeighborLayer).
         float depthShift = (tileSum - still.Elevation * 0.02f) * 0.003f;
         float depthMove = -depthShift - 0.002f + still.Elevation * 0.02f * 0.003f;
-        return new AttachedNeighbor(still.House, mainHouse, scene, root, new Vector2(originX, originY) + projectedDelta, depthMove, tileSum);
+        return new AttachedNeighbor(still.House, mainHouse, revision, scene, root, new Vector2(originX, originY) + projectedDelta, depthMove, tileSum);
     }
 
     private static float ClampDepth(float depth) => Math.Clamp(depth, 0.001f, 0.999f);
+
+    private static int NeighborObjectId(int house, int id) =>
+        id == 0 ? 0 : LotRenderer.NeighborObjectIdBase + house * 65536 + (id & 0xFFFF);
+
+    // One open neighbor's piece, moved to where the neighbor stands in the open lot's scene. Texture indices go
+    // through `texture`; ids that the neighbor's lot gave its moving pieces become ids no piece of the open lot has.
+    private readonly record struct NeighborMove(int House, Vector2 Move, float DepthMove, float OrderMove, Func<int, int> Texture)
+    {
+        private LotScene.ZoomImage? Image(LotScene.ZoomImage? image) => image is null ? null : image with
+        {
+            Texture = Texture(image.Texture),
+            DepthTexture = image.DepthTexture is int depth ? Texture(depth) : null,
+        };
+
+        // A sprite's zoom images and shadows stand where the sprite does (they move with it); a mesh's shadows
+        // stand on their own, so they move by themselves.
+        private LotScene.ZoomImage? Placed(LotScene.ZoomImage? image) => Image(image) is not { } moved ? null : moved with
+        {
+            X = moved.X + Move.X,
+            Y = moved.Y + Move.Y,
+        };
+
+        internal LotScene.Sprite Sprite(LotScene.Sprite s)
+        {
+            int id = s.ObjectID ?? 0;
+            return s with
+            {
+                Texture = Texture(s.Texture),
+                DepthTexture = s.DepthTexture is int depth ? Texture(depth) : null,
+                X = s.X + Move.X,
+                Y = s.Y + Move.Y,
+                Depth = s.Depth + OrderMove,
+                DepthNear = s.DepthNear is float near ? ClampDepth(near + DepthMove) : null,
+                DepthFar = s.DepthFar is float far ? ClampDepth(far + DepthMove) : null,
+                Near = Image(s.Near),
+                Far = Image(s.Far),
+                FloorShadow = Image(s.FloorShadow),
+                FloorShadowNear = Image(s.FloorShadowNear),
+                FloorShadowFar = Image(s.FloorShadowFar),
+                Wall = null,
+                Junction = null,
+                ArchitectureDepth = null,
+                Room = null,
+                ObjectID = id == 0 ? null : NeighborObjectId(House, id),
+            };
+        }
+
+        internal LotScene.MeshVertex[] Vertices(IReadOnlyList<LotScene.MeshVertex> source)
+        {
+            var vertices = new LotScene.MeshVertex[source.Count];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var v = source[i];
+                vertices[i] = v with { X = v.X + Move.X, Y = v.Y + Move.Y, Z = v.Z >= 1f ? v.Z : ClampDepth(v.Z + DepthMove) };
+            }
+            return vertices;
+        }
+
+        internal LotScene.Mesh Mesh(LotScene.Mesh m) => m with
+        {
+            Texture = Texture(m.Texture),
+            NearTexture = m.NearTexture is int near ? Texture(near) : null,
+            FarTexture = m.FarTexture is int far ? Texture(far) : null,
+            FloorShadow = Placed(m.FloorShadow),
+            FloorShadowNear = Placed(m.FloorShadowNear),
+            FloorShadowFar = Placed(m.FloorShadowFar),
+            Depth = m.Depth + OrderMove,
+            Vertices = Vertices(m.Vertices),
+            Room = null,
+            ObjectID = NeighborObjectId(House, m.ObjectID),
+            // Its tiles are the neighbor's, not the open lot's (the town's streets read the lot's own).
+            Floor = null,
+        };
+
+        internal SceneAnimation.Mesh FrameMesh(SceneAnimation.Mesh m) => m with
+        {
+            Texture = Texture(m.Texture),
+            ObjectID = NeighborObjectId(House, m.ObjectID),
+            Room = null,
+            FloorShadow = Placed(m.FloorShadow),
+            FloorShadowNear = Placed(m.FloorShadowNear),
+            FloorShadowFar = Placed(m.FloorShadowFar),
+            Depth = m.Depth + OrderMove,
+            Vertices = [],
+            DirectVertices = Vertices((IReadOnlyList<LotScene.MeshVertex>?)m.DirectVertices ?? m.Unpack().Vertices),
+        };
+    }
+
+    private static string NeighborTextureFile(string folder, string file) =>
+        folder.Length == 0 ? file : folder + "/" + file.Replace('\\', '/');
 
     private static LotScene MergeNeighbors(LotScene main, string mainRoot)
     {
@@ -156,6 +250,7 @@ internal sealed partial class LiveController
         var textures = new List<LotScene.Texture>(main.Textures);
         var sprites = new List<LotScene.Sprite>(main.Sprites);
         var meshes = main.Meshes is { } mainMeshes ? new List<LotScene.Mesh>(mainMeshes) : new List<LotScene.Mesh>();
+        var placements = new List<AttachedNeighborPlacement>();
         float lift = OpenWorldLift(main);
         int added = 0;
         foreach (var neighbor in attached.Values.Where(n => n.MainHouse == main.House).OrderBy(n => n.House))
@@ -171,78 +266,93 @@ internal sealed partial class LiveController
                 continue;
             }
             var move = neighbor.ProjectedOffset - new Vector2(mainOriginX, mainOriginY) + new Vector2(0f, lift);
-            float depthMove = neighbor.DepthMove;
-            float orderMove = neighbor.OrderMove;
             int b = textures.Count;
             foreach (var t in n.Textures)
-                textures.Add(t with { File = folder.Length == 0 ? t.File : folder + "/" + t.File.Replace('\\', '/') });
+                textures.Add(t with { File = NeighborTextureFile(folder, t.File) });
             added += n.Textures.Count;
 
-            // A sprite's zoom images and shadows stand where the sprite does (they move with it); a mesh's
-            // shadows stand on their own, so they move by themselves.
-            LotScene.ZoomImage? Image(LotScene.ZoomImage? image) => image is null ? null : image with
-            {
-                Texture = image.Texture + b,
-                DepthTexture = image.DepthTexture + b,
-            };
-            LotScene.ZoomImage? Placed(LotScene.ZoomImage? image) => Image(image) is not { } moved ? null : moved with
-            {
-                X = moved.X + move.X,
-                Y = moved.Y + move.Y,
-            };
+            var mover = new NeighborMove(neighbor.House, move, neighbor.DepthMove, neighbor.OrderMove, index => index + b);
+            var movingSprites = new List<LotScene.Sprite>();
+            var movingMeshes = new List<LotScene.Mesh>();
             foreach (var s in n.Sprites)
             {
-                sprites.Add(s with
-                {
-                    Texture = s.Texture + b,
-                    DepthTexture = s.DepthTexture + b,
-                    X = s.X + move.X,
-                    Y = s.Y + move.Y,
-                    Depth = s.Depth + orderMove,
-                    DepthNear = s.DepthNear is float near ? ClampDepth(near + depthMove) : null,
-                    DepthFar = s.DepthFar is float far ? ClampDepth(far + depthMove) : null,
-                    Near = Image(s.Near),
-                    Far = Image(s.Far),
-                    FloorShadow = Image(s.FloorShadow),
-                    FloorShadowNear = Image(s.FloorShadowNear),
-                    FloorShadowFar = Image(s.FloorShadowFar),
-                    Wall = null,
-                    Junction = null,
-                    ArchitectureDepth = null,
-                    Room = null,
-                    ObjectID = null,
-                });
+                var moved = mover.Sprite(s);
+                sprites.Add(moved);
+                if ((moved.ObjectID ?? 0) != 0) movingSprites.Add(moved);
             }
             if (n.Meshes is { } nMeshes)
             {
                 foreach (var m in nMeshes)
                 {
-                    var vertices = new LotScene.MeshVertex[m.Vertices.Count];
-                    for (int i = 0; i < vertices.Length; i++)
+                    var moved = mover.Mesh(m);
+                    meshes.Add(moved);
+                    if (moved.ObjectID != 0) movingMeshes.Add(moved);
+                }
+            }
+            placements.Add(new AttachedNeighborPlacement(neighbor.House, neighbor.Revision, b, n.Textures.Count, folder,
+                move, neighbor.DepthMove, neighbor.OrderMove, movingSprites, movingMeshes));
+        }
+        if (added == 0 && sprites.Count == main.Sprites.Count)
+            return main;
+        return main with
+        {
+            Textures = textures,
+            Sprites = sprites,
+            Meshes = meshes,
+            AttachedTextureCount = added,
+            AttachedNeighbors = placements,
+        };
+    }
+
+    // Each frame of the open lot carries the open neighbors' moving pieces: from the neighbor's own latest frame
+    // when it belongs to the scene drawn now, otherwise as they were in that scene.
+    private static SceneAnimation MergeNeighborFrames(LotScene scene, SceneAnimation frame)
+    {
+        if (scene.AttachedNeighbors is not { Count: > 0 } placements)
+            return frame;
+        var textures = new List<LotScene.Texture>(frame.Textures);
+        var sprites = new List<LotScene.Sprite>(frame.Sprites);
+        var meshes = new List<SceneAnimation.Mesh>(frame.Meshes);
+        foreach (var p in placements)
+        {
+            if (LotRenderer.NeighborFrames.TryGetValue(p.House, out var own) && own.BaseRevision == p.Revision &&
+                own.TextureStart == p.TextureCount)
+            {
+                int newBase = frame.TextureStart + textures.Count;
+                foreach (var t in own.Textures)
+                    textures.Add(t with { File = NeighborTextureFile(p.Folder, t.File) });
+                int ownStart = own.TextureStart;
+                var mover = new NeighborMove(p.House, p.Move, p.DepthMove, p.OrderMove,
+                    index => index < ownStart ? p.TextureBase + index : newBase + (index - ownStart));
+                foreach (var s in own.Sprites)
+                    sprites.Add(mover.Sprite(s));
+                foreach (var m in own.Meshes)
+                    meshes.Add(mover.FrameMesh(m));
+            }
+            else
+            {
+                sprites.AddRange(p.MovingSprites);
+                foreach (var m in p.MovingMeshes)
+                {
+                    meshes.Add(new SceneAnimation.Mesh
                     {
-                        var v = m.Vertices[i];
-                        vertices[i] = v with { X = v.X + move.X, Y = v.Y + move.Y, Z = v.Z >= 1f ? v.Z : ClampDepth(v.Z + depthMove) };
-                    }
-                    meshes.Add(m with
-                    {
-                        Texture = m.Texture + b,
-                        NearTexture = m.NearTexture + b,
-                        FarTexture = m.FarTexture + b,
-                        FloorShadow = Placed(m.FloorShadow),
-                        FloorShadowNear = Placed(m.FloorShadowNear),
-                        FloorShadowFar = Placed(m.FloorShadowFar),
-                        Depth = m.Depth + orderMove,
-                        Vertices = vertices,
-                        Room = null,
-                        ObjectID = 0,
-                        // Its tiles are the neighbor's, not the open lot's (the town's streets read the lot's own).
-                        Floor = null,
+                        Texture = m.Texture,
+                        ObjectID = m.ObjectID,
+                        Room = m.Room,
+                        Level = m.Level,
+                        FloorShadow = m.FloorShadow,
+                        FloorShadowNear = m.FloorShadowNear,
+                        FloorShadowFar = m.FloorShadowFar,
+                        Depth = m.Depth,
+                        Vertices = [],
+                        // A frame's mesh vertices go back to a pool once drawn: never the scene's own.
+                        DirectVertices = [.. m.Vertices],
+                        Tint = m.Tint,
+                        Indicator = m.Indicator,
                     });
                 }
             }
         }
-        if (added == 0 && sprites.Count == main.Sprites.Count)
-            return main;
-        return main with { Textures = textures, Sprites = sprites, Meshes = meshes, AttachedTextureCount = added };
+        return frame with { Textures = textures, Sprites = sprites, Meshes = meshes };
     }
 }

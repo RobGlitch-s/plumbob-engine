@@ -369,6 +369,15 @@ public sealed class SimulationBridge : IDisposable
                     Volatile.Write(ref _animationInFlightSince, Stopwatch.GetTimestamp());
                     handler(ConvertDirectAnimation(directFrame, spriteCache));
                 };
+                // Open World: the open neighbors' frames are kept for the open lot's frames to carry (never
+                // pooled: one frame of a neighbor can go into several of the open lot's).
+                var neighborSpriteCache = new LotScene.SpriteConversionCache();
+                server.NeighborAnimationSink = (neighborHouse, neighborFrame) =>
+                {
+                    if (_stopped || generation != Volatile.Read(ref _generation))
+                        return;
+                    LotRenderer.NeighborFrames[neighborHouse] = ConvertDirectAnimation(neighborFrame, neighborSpriteCache, pooled: false);
+                };
             }
 
             _inputChannel = channel;
@@ -378,7 +387,7 @@ public sealed class SimulationBridge : IDisposable
     }
 
     private static SceneAnimation ConvertDirectAnimation(SimsSimulation.SceneExporter.DirectAnimationFrame frame,
-        LotScene.SpriteConversionCache spriteCache)
+        LotScene.SpriteConversionCache spriteCache, bool pooled = true)
     {
         SceneAnimation.Mesh[] meshes = frame.Meshes.Length == 0
             ? Array.Empty<SceneAnimation.Mesh>()
@@ -397,7 +406,7 @@ public sealed class SimulationBridge : IDisposable
                 FloorShadowFar = LotScene.ToZoomImage(m.FloorShadowFar),
                 Depth = m.Depth,
                 Vertices = Array.Empty<byte>(),
-                DirectVertices = LotScene.ToMeshVertices(m.Vertices, m.ShiftX, m.ShiftY, pooled: true),
+                DirectVertices = LotScene.ToMeshVertices(m.Vertices, m.ShiftX, m.ShiftY, pooled: pooled),
                 Tint = m.Tint,
                 Indicator = m.Indicator,
             };

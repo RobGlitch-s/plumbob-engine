@@ -834,3 +834,22 @@ internal sealed class ConcatReadOnlyList<T>(IReadOnlyList<T> first, IReadOnlyLis
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
+
+/// <summary>
+/// Open World: an open neighbor lot drawn inside the open lot's scene. Its textures sit at
+/// <see cref="TextureBase"/> (<see cref="TextureCount"/> of them, read from <see cref="Folder"/>), its pieces are
+/// moved by <see cref="Move"/>, their depth by <see cref="DepthMove"/> and their draw order by
+/// <see cref="OrderMove"/>. Its moving pieces (people, objects) are kept here too, for frames that come without
+/// the neighbor's own.
+/// </summary>
+public sealed record AttachedNeighborPlacement(
+    int House,
+    long Revision,
+    int TextureBase,
+    int TextureCount,
+    string Folder,
+    System.Numerics.Vector2 Move,
+    float DepthMove,
+    float OrderMove,
+    IReadOnlyList<LotScene.Sprite> MovingSprites,
+    IReadOnlyList<LotScene.Mesh> MovingMeshes);

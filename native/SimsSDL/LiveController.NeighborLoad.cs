@@ -20,13 +20,17 @@ internal sealed partial class LiveController
     // drawn by a renderer of its own straight into textures that take the place of that lot's picture.
     private LotRenderer? _liveNeighborRenderer;
     private readonly Dictionary<int, string> _pendingNeighborScenes = [];
+    private readonly Dictionary<int, long> _pendingNeighborRevisions = [];
     private (int House, Task<LotThumbnailGenerator.NeighborLotJob?> Job)? _liveNeighborJob;
     private int _liveNeighborLayers;
 
     private void NeighborSceneArrived(IReadOnlyDictionary<string, JsonElement> evt)
     {
         if (evt.JsonInt("house") is int house && evt.JsonString("scene") is { } scenePath)
+        {
             _pendingNeighborScenes[house] = scenePath;
+            _pendingNeighborRevisions[house] = evt.JsonInt64("revision") ?? 0;
+        }
     }
 
     private void PumpLiveNeighborLayers()

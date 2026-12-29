@@ -23,10 +23,17 @@ internal sealed partial class SimulationServer
         public string? LastScene;
         // Home seen during a visit: lived in, but never kept (see PrepareHomeAsNeighbor).
         public bool ViewOnly { get; init; }
+        // Its frames are built against its last whole scene, the way the open lot's are against its own.
+        public readonly SceneExporter.AnimationState Animation = new();
+        public long ExportRevision;
+        public long AnimationSequence;
+        public string? ExportedView;
     }
 
     private long neighborSceneRevision = 2_000_000;
-    private const int NeighborSceneEveryTicks = 30;
+    // A whole scene of an open neighbor now and then (its walls, floors and roofs); its people and objects move
+    // in the frames sent with every frame of the open lot (see EmitNeighborAnimations).
+    private const int NeighborSceneEveryTicks = 900;
 
     private readonly Dictionary<short, NeighborWorld> neighborWorlds = [];
 
@@ -196,9 +203,11 @@ internal sealed partial class SimulationServer
                 // Seen the way the open lot is: the same floor, walls (up, down or cut away) and roofs, with its Sims.
                 int stories = Math.Clamp(SceneExporter.Stories(neighbor.Lot, neighbor.World), 1, LotGeometry.MaxSupportedStories);
                 int level = Math.Clamp(viewLevel, 1, stories);
+                neighbor.ExportRevision = ++neighborSceneRevision;
+                neighbor.ExportedView = NeighborViewKey();
                 scenePath = SceneExporter.Export(neighbor.Lot, neighbor.World, registry, game, directory, neighbor.House,
-                    ++neighborSceneRevision, viewLevel: level, wallMode: wallMode, cameraOrientation: cameraOrientation,
-                    roofsVisible: roofsVisible, allowPlumbbob: false, lotThumbnail: true, thumbnailPeople: true);
+                    neighbor.ExportRevision, viewLevel: level, wallMode: wallMode, cameraOrientation: cameraOrientation,
+                    roofsVisible: roofsVisible, state: neighbor.Animation, allowPlumbbob: false, lotThumbnail: true, thumbnailPeople: true);
             }
             finally
             {
@@ -211,7 +220,8 @@ internal sealed partial class SimulationServer
             neighbor.LastScene = scenePath;
             if (neighborSceneRevision % 50 == 0)
                 NeighborLog($"lot {neighbor.House}: live picture exported in {exportTimer.ElapsedMilliseconds} ms");
-            Write(new { type = "neighborScene", house = (int)neighbor.House, scene = scenePath, offsetX = neighbor.OffsetX, offsetY = neighbor.OffsetY });
+            Write(new { type = "neighborScene", house = (int)neighbor.House, scene = scenePath, revision = neighbor.ExportRevision,
+                offsetX = neighbor.OffsetX, offsetY = neighbor.OffsetY });
         }
         catch (Exception ex)
         {
