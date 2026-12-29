@@ -1140,7 +1140,7 @@ public sealed partial class LotRenderer : IDisposable
     public void LoadScene(string path, long revision = 0)
     {
         var loaded = LoadMergedScene(path);
-        PreparedScene prepared = PrepareScene(loaded, path, SnapshotCachedTextureSpecs(), deferMasks: false, gpu: GPU);
+        PreparedScene prepared = PrepareSceneOrOwn(ref loaded, path, SnapshotCachedTextureSpecs(), deferMasks: false, gpu: GPU);
         GPU.BatchingUploads(() => Install(prepared, path, revision));
     }
 
@@ -1278,6 +1278,26 @@ public sealed partial class LotRenderer : IDisposable
         foreach (GPUTexture tex in _dynamicTextureCache.Values)
             if (ReferenceEquals(tex, target)) return true;
         return false;
+    }
+
+    // Open World: a neighbor's picture caught while the simulation rewrites it does not cost the open lot its
+    // scene: the lot is read again on its own (the neighbor comes back with the next put-together scene).
+    private static PreparedScene PrepareSceneOrOwn(ref (LotScene Scene, string PixelRoot) loaded, string path,
+        Dictionary<string, (int Width, int Height, bool Depth8, PickerAlphaMask? Mask)> cachedSpecs, bool deferMasks, GPUContext? gpu)
+    {
+        try
+        {
+            return PrepareScene(loaded, path, cachedSpecs, deferMasks, gpu);
+        }
+        catch (Exception ex) when (loaded.Scene.AttachedTextureCount > 0)
+        {
+            AppLog.Warn($"Open World: scene drawn without its neighbors this time: {ex.Message}");
+            (LotScene Scene, string PixelRoot)? own = null;
+            lock (s_lastOwnSceneLock)
+                if (s_lastOwnScene is { } last && last.Path == path) own = (last.Scene, last.PixelRoot);
+            loaded = own ?? LotScene.LoadMetadataWithRoot(path);
+            return PrepareScene(loaded, path, cachedSpecs, deferMasks, gpu);
+        }
     }
 
     private static PreparedScene PrepareScene(
@@ -1430,7 +1450,7 @@ public sealed partial class LotRenderer : IDisposable
                         surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene) || MissingStreets(decoded.Scene))
                             ? Task.Run(() => new SimsSDL.Core.LotSurroundings(decoded.Scene, surroundingsMargin))
                             : null;
-                    prepared = PrepareScene(decoded, path, cachedSpecs, deferMasks, gpu);
+                    prepared = PrepareSceneOrOwn(ref decoded, path, cachedSpecs, deferMasks, gpu);
                     if (surroundings is not null)
                     {
                         try

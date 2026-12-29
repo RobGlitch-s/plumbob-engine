@@ -1,3 +1,5 @@
+using SimsSDL.Client;
+
 namespace SimsSDL;
 
 public sealed partial class LotRenderer
@@ -56,6 +58,15 @@ public sealed partial class LotRenderer
     private void SetNeighborWindows(IReadOnlyList<SimsSDL.UI.LotThumbnailGenerator.NeighborLotImage> images)
     {
         ClearNeighborWindows();
+        // Diagnostic (temporary): where each lot's picture and its lit windows stand.
+        foreach (var image in images.Where(i => i.Windows.Count > 0))
+        {
+            float minX = image.Windows.Min(w => w.ProjectedX), minY = image.Windows.Min(w => w.ProjectedY);
+            float maxX = image.Windows.Max(w => w.ProjectedX), maxY = image.Windows.Max(w => w.ProjectedY);
+            AppLog.Info($"Neighbor windows: house {image.House} picture at {image.ProjectedX:0},{image.ProjectedY:0} " +
+                $"size {image.Width / Math.Max(0.01f, image.Scale):0}x{image.Height / Math.Max(0.01f, image.Scale):0}, " +
+                $"{image.Windows.Count} windows {minX:0},{minY:0}..{maxX:0},{maxY:0}");
+        }
         var windows = images.SelectMany(image => image.Windows.Select(window => (image.House, Window: window))).ToList();
         if (windows.Count == 0)
             return;

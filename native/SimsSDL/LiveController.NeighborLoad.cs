@@ -15,6 +15,8 @@ internal sealed partial class LiveController
     private const long NeighborFocusRestMs = 1500;
     private string? _neighborSyncRequest;
     private long _neighborSyncSentAt;
+    private string? _neighborWaitReason;
+    private long _neighborWaitLoggedAt;
     private string? _neighborRefusedLogged;
 
     // Live layer of the open neighbors (Open World): each scene a neighbor sends is read on a worker thread, then
@@ -138,6 +140,15 @@ internal sealed partial class LiveController
         if (Renderer.Scene is not { } scene || scene.LotOrigin <= 0 || _neighborLotsShown is not { } key ||
             !_neighborLotsCache.TryGetValue(key, out var images))
         {
+            // Diagnostic (temporary): why no neighbor is asked for.
+            string why = Renderer.Scene is not { } s ? "no scene" : s.LotOrigin <= 0 ? "no lot origin" :
+                _neighborLotsShown is null ? "no pictures shown" : "pictures not in cache";
+            if (why != _neighborWaitReason && now - _neighborWaitLoggedAt > 3000)
+            {
+                _neighborWaitReason = why;
+                _neighborWaitLoggedAt = now;
+                AppLog.Info($"Open World: neighbors not asked for: {why}");
+            }
             if (_loadedNeighborHouses.Count > 0)
             {
                 _loadedNeighborHouses.Clear();
