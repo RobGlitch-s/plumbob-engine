@@ -499,6 +499,7 @@ internal sealed partial class LiveController
             {
                 Ui.CatalogSearch.Reset();
                 DetachAllNeighbors();
+                ForgetOwnScene();
                 int? previousHouse = _currentHouse;
                 if (evt.JsonInt("house") is int destination)
                 {

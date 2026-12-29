@@ -34,8 +34,9 @@ internal sealed partial class LiveController
     // Called for every scene of the open lot the simulation sends.
     private void OwnSceneArrived(string path, long revision)
     {
+        // The revision that scene was made with: the open lot's frames are built against exactly it.
         _ownScenePath = path;
-        _ownSceneRevision = Math.Max(_ownSceneRevision, revision);
+        _ownSceneRevision = revision;
     }
 
     private void PumpAttachedNeighbors()
@@ -98,13 +99,15 @@ internal sealed partial class LiveController
             _remergeInFlight = false;
             _remergeWanted = true;
         }
-        if (_remergeWanted && !_remergeInFlight && now - _lastRemergeAt >= RemergeEveryMs && _ownScenePath is { } ownPath)
+        // A newer scene of the open lot on its way is put together with the neighbors anyway; this one would be
+        // dropped (and an older revision installed would stop the lot's frames), so it waits.
+        if (_remergeWanted && !_remergeInFlight && now - _lastRemergeAt >= RemergeEveryMs && _ownScenePath is { } ownPath &&
+            Renderer.NewestRequestedRevision <= _ownSceneRevision)
         {
             _remergeWanted = false;
             _remergeInFlight = true;
             _lastRemergeAt = now;
-            // Never older than a scene the renderer already asked for, or the renderer drops it.
-            long revision = Math.Max(_ownSceneRevision, Renderer.NewestRequestedRevision);
+            long revision = _ownSceneRevision;
             LotRenderer.RemergeOwnScenePath = ownPath;
             var weakSelf = new WeakReference<LiveController>(this);
             Renderer.LoadSceneInBackground(ownPath, revision, error => RunOnMainThread(() =>
@@ -142,6 +145,13 @@ internal sealed partial class LiveController
         }
         LotRenderer.NeighborFrames.TryRemove(house, out _);
         _remergeWanted = true;
+    }
+
+    private void ForgetOwnScene()
+    {
+        _ownScenePath = null;
+        _ownSceneRevision = 0;
+        _remergeWanted = false;
     }
 
     private static void DetachAllNeighbors()
