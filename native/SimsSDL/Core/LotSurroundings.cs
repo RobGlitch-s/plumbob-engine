@@ -1533,11 +1533,34 @@ public sealed class LotSurroundings
                         hidden.Add((hx, hy));
             // Open World: a lot smaller than its saved 64 x 64 shows only its own tiles; what was left past it
             // (old streets, a lake) is the town's ground now.
-            if (scene.LotOrigin > 0 && scene.OwnLotSize is > 3 and < 64 && scene.Meshes is { } allMeshes)
+            // The same past the lot's own streets (its unbuildable border beyond them, a lake there): the town's
+            // ground and streets go on over it, as round any other lot.
+            if (scene.LotOrigin > 0 && map.Origin > 0 && scene.Meshes is { } allMeshes)
+            {
+                int ownWidth = map.LotWidth, ownHeight = map.LotHeight;
+                if (scene.OwnLotSize is > 3 and < 64)
+                {
+                    ownWidth = Math.Min(ownWidth, scene.OwnLotSize);
+                    ownHeight = Math.Min(ownHeight, scene.OwnLotSize);
+                }
+                int waterMinX = int.MaxValue, waterMinY = int.MaxValue, waterMaxX = int.MinValue, waterMaxY = int.MinValue, water = 0;
                 foreach (var um in allMeshes)
-                    if ((um.Level ?? 1) == 1 && um.ObjectID == 0 && um.Floor is { } uf &&
-                        (uf.X - scene.LotOrigin >= scene.OwnLotSize || uf.Y - scene.LotOrigin >= scene.OwnLotSize))
+                {
+                    if ((um.Level ?? 1) != 1 || um.ObjectID != 0 || um.Floor is not { } uf) continue;
+                    if (uf.X - map.Origin >= ownWidth || uf.Y - map.Origin >= ownHeight)
                         hidden.Add((uf.X, uf.Y));
+                    if (uf.Water is not null)
+                    {
+                        water++;
+                        waterMinX = Math.Min(waterMinX, uf.X - map.Origin); waterMaxX = Math.Max(waterMaxX, uf.X - map.Origin);
+                        waterMinY = Math.Min(waterMinY, uf.Y - map.Origin); waterMaxY = Math.Max(waterMaxY, uf.Y - map.Origin);
+                    }
+                }
+                // Diagnostic (temporary): where the lot ends for the town and where its water is.
+                SimsSDL.Client.AppLog.Info($"Open World ground: house {scene.House} lot {ownWidth}x{ownHeight} (own {scene.OwnLotSize}), " +
+                    $"{hidden.Count} tiles under the town, water {water} tiles" +
+                    (water > 0 ? $" at {waterMinX},{waterMinY}..{waterMaxX},{waterMaxY}" : ""));
+            }
             HiddenLotFloors = hidden;
 
             int firstTile = 1 - clampedMargin;
