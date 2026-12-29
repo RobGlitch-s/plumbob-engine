@@ -47,6 +47,9 @@ public sealed class NeighborhoodLayout
 
     private static readonly object s_lock = new();
     private static NeighborhoodLayout? s_current;
+    // The best layout of each lot as drawn (house, scene width, height): a scene of the lot left behind (a visit
+    // walked away from it) can still come in after the new lot's and take Current, but not the new lot's own.
+    private static readonly Dictionary<(int House, int Width, int Height), NeighborhoodLayout> s_byLot = [];
     private static readonly Dictionary<string, (List<float[]> H, List<float[]> V, string Stamp)?> s_maps = new(StringComparer.Ordinal);
 
     private readonly List<Road> _roads = [];
@@ -95,7 +98,7 @@ public sealed class NeighborhoodLayout
         lock (s_lock)
             return s_current is { } layout && layout.House == house && layout.SceneWidth == lotWidth && layout.SceneHeight == lotHeight
                 ? layout
-                : null;
+                : s_byLot.GetValueOrDefault((house, lotWidth, lotHeight));
     }
 
     // The traced streets and scale of a standard map, by its LotLocations table: 1 is the original town,
@@ -215,6 +218,13 @@ public sealed class NeighborhoodLayout
                 {
                     s_current = layout;
                     Generation++;
+                }
+                var lotKey = (house, sceneWidth, sceneHeight);
+                if (!s_byLot.TryGetValue(lotKey, out var kept) || kept.Origin != origin ||
+                    layout._lotRows.Count + layout._lotColumns.Count >= kept._lotRows.Count + kept._lotColumns.Count)
+                {
+                    if (s_byLot.Count > 16) s_byLot.Clear();
+                    s_byLot[lotKey] = layout;
                 }
             }
             AppLog.Info($"Neighborhood layout: house {house} on map {town.Table}, {layout._roads.Count} streets, " +

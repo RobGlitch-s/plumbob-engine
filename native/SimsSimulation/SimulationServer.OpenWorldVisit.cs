@@ -288,7 +288,8 @@ internal sealed partial class SimulationServer
         bool arrived = InFootprint(walk.Footprint, tile.Item1, tile.Item2) ||
             (Math.Abs(tile.Item1 - walk.Target.X) <= 1 && Math.Abs(tile.Item2 - walk.Target.Y) <= 1);
         // Stopped beside the lot (its edge, a fence): close enough.
-        bool stoppedNear = walk.StillTicks > OpenWorldWalkStuckTicks && InFootprint(walk.Footprint, tile.Item1, tile.Item2, margin: 6);
+        // Stopped beside the lot (its edge, a fence, a spot the route could not reach): close enough.
+        bool stoppedNear = walk.StillTicks > OpenWorldWalkStuckTicks && InFootprint(walk.Footprint, tile.Item1, tile.Item2, margin: 12);
         if (arrived || stoppedNear)
             return FinishOpenWorldWalk();
         if ((walk.Moved ? walk.StillTicks > OpenWorldWalkStuckTicks : walk.StillTicks > OpenWorldWalkStartTicks) ||
