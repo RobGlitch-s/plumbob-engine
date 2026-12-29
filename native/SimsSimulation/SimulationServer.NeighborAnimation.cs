@@ -15,7 +15,7 @@ internal sealed partial class SimulationServer
 
     private void EmitNeighborAnimations(float subTickAlpha)
     {
-        if (NeighborAnimationSink is not { } sink || registry is null || neighborWorlds.Count == 0) return;
+        if (NeighborAnimationSink is not { } sink || registry is null || neighborWorlds.Count == 0 || editingView) return;
         string view = NeighborViewKey();
         foreach (var neighbor in neighborWorlds.Values.ToList())
         {

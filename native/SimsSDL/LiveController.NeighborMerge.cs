@@ -26,6 +26,10 @@ internal sealed partial class LiveController
     private string? _ownScenePath;
     private long _ownSceneRevision;
     private int _attachedLogged;
+    // Buy and Build modes redraw the open lot at every change: the neighbors are shown as pictures there, so each
+    // redraw is only the lot's own.
+    private static volatile bool s_neighborsAsPictures;
+    private bool _neighborsWereAsPictures;
 
     // Called for every scene of the open lot the simulation sends.
     private void OwnSceneArrived(string path, long revision)
@@ -38,6 +42,18 @@ internal sealed partial class LiveController
     {
         LotRenderer.SceneMerger ??= MergeNeighbors;
         LotRenderer.AnimationMerger ??= MergeNeighborFrames;
+        bool asPictures = Ui.BuyMode || Ui.BuildMode;
+        if (asPictures != _neighborsWereAsPictures)
+        {
+            _neighborsWereAsPictures = asPictures;
+            s_neighborsAsPictures = asPictures;
+            if (asPictures)
+                Renderer.SetHiddenNeighborHouses(new HashSet<int>());
+            else
+                _remergeWanted = true;
+        }
+        if (asPictures)
+            return;
         if (Renderer.Scene is not { } scene || scene.LotWidth is not int lotWidth || scene.LotHeight is not int lotHeight ||
             _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images))
             return;
@@ -244,7 +260,7 @@ internal sealed partial class LiveController
     {
         Dictionary<int, AttachedNeighbor> attached;
         lock (s_attachedLock) attached = s_attachedNeighbors;
-        if (attached.Count == 0 || main.OriginX is not float mainOriginX || main.OriginY is not float mainOriginY)
+        if (s_neighborsAsPictures || attached.Count == 0 || main.OriginX is not float mainOriginX || main.OriginY is not float mainOriginY)
             return main;
 
         var textures = new List<LotScene.Texture>(main.Textures);
