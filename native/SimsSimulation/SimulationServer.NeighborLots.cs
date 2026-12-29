@@ -70,11 +70,18 @@ internal sealed partial class SimulationServer
         }
         int focus = request.TryGetProperty("focus", out var focusValue) && focusValue.TryGetInt32(out var f) ? f : -1;
         var candidates = new Dictionary<short, (int OffsetX, int OffsetY, int MinX, int MinY, int MaxX, int MaxY)>();
+        // Lots that can be visited but not opened live (turned another way than the open lot): ground only.
+        var visitOnly = new HashSet<short>();
         if (request.TryGetProperty("lots", out var lotsValue) && lotsValue.ValueKind == JsonValueKind.Array)
             foreach (var entry in lotsValue.EnumerateArray())
                 candidates[entry.GetProperty("house").GetInt16()] = (entry.GetProperty("offsetX").GetInt32(), entry.GetProperty("offsetY").GetInt32(),
                     entry.GetProperty("minX").GetInt32(), entry.GetProperty("minY").GetInt32(), entry.GetProperty("maxX").GetInt32(), entry.GetProperty("maxY").GetInt32());
         RememberNeighborFootprints(candidates.Select(c => (c.Key, c.Value.MinX, c.Value.MinY, c.Value.MaxX, c.Value.MaxY)));
+        if (request.TryGetProperty("lots", out var flagged) && flagged.ValueKind == JsonValueKind.Array)
+            foreach (var entry in flagged.EnumerateArray())
+                if (entry.TryGetProperty("live", out var liveValue) && liveValue.ValueKind == JsonValueKind.False)
+                    visitOnly.Add(entry.GetProperty("house").GetInt16());
+        foreach (short only in visitOnly) candidates.Remove(only);
 
         var wanted = new HashSet<short>();
         if (focus > 0 && candidates.ContainsKey((short)focus)) wanted.Add((short)focus);

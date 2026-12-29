@@ -69,7 +69,8 @@ internal sealed partial class SimulationServer
                 lotName = "Home";
                 return target;
             }
-            if (!CanStartVisitFromHome(out _)) return null;
+            // From home, or on to another lot during a visit (home stays home).
+            if (!CanStartVisitFromHome(out _) && !IsVisitingAnotherHome) return null;
             var home = VisitableHomes(userData).FirstOrDefault(h => h.House == target);
             if (home.House == target && !string.IsNullOrEmpty(home.Name))
             {
@@ -122,6 +123,19 @@ internal sealed partial class SimulationServer
             lot = lotName,
         });
         return State();
+    }
+
+    // A click on a lot beyond the open lot's ground (its picture, far in the town): the same as picking
+    // "Visit Lot" (or "Go Home") on its ground.
+    private object OpenWorldVisitAtCommand(JsonElement request)
+    {
+        int tileX = request.GetProperty("x").GetInt32(), tileY = request.GetProperty("y").GetInt32();
+        var actor = SelectedPerson();
+        var position = new ObjectPosition(tileX * 16 + 8, tileY * 16 + 8, 1);
+        if (OpenWorldVisitHouseAt(tileX, tileY, out _) is not short target)
+            throw new InvalidOperationException("That lot cannot be visited right now.");
+        string entry = IsOpenWorldHomeHouse(target) ? OpenWorldGoHomeEntry : $"{OpenWorldVisitEntryPrefix}{target}";
+        return ChooseOpenWorldGroundEntry(actor, entry, position);
     }
 
     // Answer to "who goes": the selected Sim alone or the whole family walks to the clicked ground.
@@ -190,6 +204,24 @@ internal sealed partial class SimulationServer
         bool Walkable(int x, int y) => x >= 1 && y >= 1 && x < dim - 1 && y < dim - 1 &&
             map.RoomAtPosition(x * 16 + 8, y * 16 + 8) != SimsEngine.World.RoomMap.NoRoom;
         if (Walkable(clicked.X, clicked.Y)) return clicked;
+        // A lot beyond the open lot's ground: the Sims walk to its edge, on the way there.
+        (int X, int Y) EdgeToward()
+        {
+            float cx = (footprint.MinX + footprint.MaxX) * 0.5f, cy = (footprint.MinY + footprint.MaxY) * 0.5f;
+            float dx = cx - from.X, dy = cy - from.Y;
+            float t = 1f;
+            if (dx != 0f) t = Math.Min(t, dx > 0 ? (dim - 3 - from.X) / dx : (2 - from.X) / dx);
+            if (dy != 0f) t = Math.Min(t, dy > 0 ? (dim - 3 - from.Y) / dy : (2 - from.Y) / dy);
+            t = Math.Clamp(t, 0f, 1f);
+            int ex = (int)MathF.Round(from.X + dx * t), ey = (int)MathF.Round(from.Y + dy * t);
+            for (int r = 0; r <= 8; r++)
+            for (int oy = -r; oy <= r; oy++)
+            for (int ox = -r; ox <= r; ox++)
+                if (Walkable(ex + ox, ey + oy)) return (ex + ox, ey + oy);
+            return (Math.Clamp(ex, 2, dim - 3), Math.Clamp(ey, 2, dim - 3));
+        }
+        if (footprint.MinX >= dim - 1 || footprint.MinY >= dim - 1 || footprint.MaxX < 1 || footprint.MaxY < 1)
+            return EdgeToward();
         (int X, int Y)? best = null;
         long bestScore = long.MaxValue;
         const int margin = 12;
@@ -209,7 +241,7 @@ internal sealed partial class SimulationServer
                 best = (x, y);
             }
         }
-        return best ?? clicked;
+        return best ?? EdgeToward();
     }
 
     // A long walk goes as several short Go Heres in a row (a route across the town is found in short pieces);

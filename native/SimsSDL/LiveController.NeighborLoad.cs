@@ -158,9 +158,11 @@ internal sealed partial class LiveController
             return;
         }
 
+        // Every lot with ground can be visited; only those turned like the open lot open live.
         var candidates = images
             .Where(i => i.Turns == 0 && i.Footprint is not null)
             .ToList();
+        var visitable = images.Where(i => i.Footprint is not null).ToList();
         int focus = -1;
         if (Renderer.ViewCenterTile() is { } center)
         {
@@ -185,7 +187,7 @@ internal sealed partial class LiveController
         if (restingFocus < 0 && focus > 0 && _loadedNeighborHouses.Contains(focus))
             restingFocus = focus;
 
-        var lots = candidates.Select(i =>
+        var lots = visitable.Select(i =>
         {
             var f = i.Footprint!.Value;
             return new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -197,6 +199,7 @@ internal sealed partial class LiveController
                 ["minY"] = (int)MathF.Floor(f.Y),
                 ["maxX"] = (int)MathF.Ceiling(f.Z),
                 ["maxY"] = (int)MathF.Ceiling(f.W),
+                ["live"] = i.Turns == 0,
             };
         }).ToArray();
 

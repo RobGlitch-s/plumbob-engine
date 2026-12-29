@@ -35,4 +35,23 @@ internal sealed partial class LiveController
                 });
             });
     }
+
+    // A click on a lot beyond the open lot's ground (far in the town): asks the simulation to visit it.
+    private bool AskVisitBeyondGround(System.Numerics.Vector2 point)
+    {
+        if (Renderer.Scene is not { LotOrigin: > 0 } || Renderer.TownTileAt(point, SimdCanvas) is not { } tile ||
+            _neighborLotsShown is not { } key || !_neighborLotsCache.TryGetValue(key, out var images))
+            return false;
+        foreach (var image in images)
+        {
+            if (image.Footprint is not { } f || tile.X < f.X || tile.X > f.Z || tile.Y < f.Y || tile.Y > f.W)
+                continue;
+            return Send("openWorldVisitAt", new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["x"] = (int)MathF.Floor(tile.X),
+                ["y"] = (int)MathF.Floor(tile.Y),
+            }) is not null;
+        }
+        return false;
+    }
 }

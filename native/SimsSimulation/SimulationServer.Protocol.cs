@@ -859,6 +859,9 @@ internal sealed partial class SimulationServer
             case "openWorldVisit":
                 result = OpenWorldVisitCommand(request);
                 break;
+            case "openWorldVisitAt":
+                result = OpenWorldVisitAtCommand(request);
+                break;
             case "lightingPreview":
                 result = LightingPreview(request);
                 break;

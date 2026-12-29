@@ -51,6 +51,20 @@ public sealed partial class LotRenderer
         return scene.Camera.LotPoint(camera, new Vector2(w, h));
     }
 
+    // The town tile (scene tiles, ground level) under a point of the drawn canvas, while the neighbor lots are drawn.
+    internal Vector2? TownTileAt(Vector2 point, Vector2 canvas)
+    {
+        if (canvas.X > 0f && canvas.Y > 0f && _neighborCanvas.X > 0f)
+            point *= _neighborCanvas / canvas;
+        if (Scene is not { } scene || NeighborViewScale <= 0f || scene.OriginX is not float ox || scene.OriginY is not float oy ||
+            scene.LotWidth is not int w || scene.LotHeight is not int h || !DrawsNeighborLots(scene))
+            return null;
+        Vector2 at = (point - _neighborViewOrigin) / NeighborViewScale + new Vector2(ox, oy);
+        float px = at.X - 34f, py = at.Y - 158f;
+        var camera = new Vector2((px / 32f + py / 16f) * 0.5f, (py / 16f - px / 32f) * 0.5f);
+        return scene.Camera.LotPoint(camera, new Vector2(w, h));
+    }
+
     /// <summary>
     /// The neighbor lots on screen, nearest the middle of the screen first (at most <paramref name="count"/>).
     /// </summary>

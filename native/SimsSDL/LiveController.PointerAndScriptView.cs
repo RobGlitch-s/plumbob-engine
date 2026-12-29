@@ -2239,6 +2239,9 @@ internal sealed partial class LiveController
                     Ground = (tile, Renderer.ViewLevel),
                 };
             }
+            else if (AskVisitBeyondGround(Simd(point)))
+            {
+            }
             else
             {
                 PlayUISound("ui_error");
