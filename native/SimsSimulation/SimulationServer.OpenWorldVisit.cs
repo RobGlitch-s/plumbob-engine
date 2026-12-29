@@ -159,7 +159,7 @@ internal sealed partial class SimulationServer
             // The others stand around the clicked spot, a tile apart, so they do not fight over one tile.
             int dx = (index % 3) - 1, dy = index / 3;
             var spot = new ObjectPosition(position.X + dx * 16, position.Y + dy * 16, position.Height);
-            bool queued = QueueGoHere(current, walker, spot) || (index > 0 && QueueGoHere(current, walker, position));
+            bool queued = QueueWalk(current, walker, spot) || (index > 0 && QueueWalk(current, walker, position));
             if (index == 0) leaderWalks = queued;
             index++;
         }
@@ -210,6 +210,33 @@ internal sealed partial class SimulationServer
             }
         }
         return best ?? clicked;
+    }
+
+    // A long walk goes as several short Go Heres in a row (a route across the town is found in short pieces);
+    // each stop is a tile a Sim can stand on near the straight line to the spot.
+    private static bool QueueWalk(SimulationWorld current, XPerson person, ObjectPosition spot)
+    {
+        const int Hop = 10;
+        int fromX = person.Position.X >> 4, fromY = person.Position.Y >> 4;
+        int toX = spot.X >> 4, toY = spot.Y >> 4;
+        int steps = Math.Clamp((int)Math.Ceiling(Math.Max(Math.Abs(toX - fromX), Math.Abs(toY - fromY)) / (double)Hop), 1, 6);
+        bool any = false;
+        current.LotRoomMaps.TryGetValue(spot.Height, out var map);
+        int dim = current.ActiveLotDimension;
+        bool Walkable(int x, int y) => map is null || (x >= 1 && y >= 1 && x < dim - 1 && y < dim - 1 &&
+            map.RoomAtPosition(x * 16 + 8, y * 16 + 8) != SimsEngine.World.RoomMap.NoRoom);
+        for (int step = 1; step < steps; step++)
+        {
+            int x = fromX + (toX - fromX) * step / steps, y = fromY + (toY - fromY) * step / steps;
+            (int X, int Y)? stop = null;
+            for (int r = 0; r <= 3 && stop is null; r++)
+            for (int dy = -r; dy <= r && stop is null; dy++)
+            for (int dx = -r; dx <= r && stop is null; dx++)
+                if (Walkable(x + dx, y + dy)) stop = (x + dx, y + dy);
+            if (stop is { } at)
+                any |= QueueGoHere(current, person, new ObjectPosition(at.X * 16 + 8, at.Y * 16 + 8, spot.Height));
+        }
+        return QueueGoHere(current, person, spot) || any;
     }
 
     private static bool QueueGoHere(SimulationWorld current, XPerson person, ObjectPosition spot)
