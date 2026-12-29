@@ -1435,6 +1435,9 @@ public sealed partial class LotRenderer : IDisposable
         const bool deferMasks = false;
         GPUContext gpu = GPU;
         LotScene? previousScene = Scene;
+        // Compared with the scene as it arrived: Scene is rebuilt by each frame without the lot's street tiles,
+        // so its floors never matched the next scene's and the town's scenery was rebuilt at every change.
+        LotScene? previousInstalled = _installedScene ?? Scene;
         int surroundingsMargin = _lastAmbientCanvas is { } ambientCanvas ? SurroundingsMargin(ambientCanvas) : 0;
         _ = Task.Run(async () =>
         {
@@ -1447,7 +1450,7 @@ public sealed partial class LotRenderer : IDisposable
                 {
                     var decoded = LoadMergedScene(path);
                     Task<SimsSDL.Core.LotSurroundings>? surroundings =
-                        surroundingsMargin > 0 && (previousScene is null || !CanReuseSurroundings(previousScene, decoded.Scene) || MissingStreets(decoded.Scene))
+                        surroundingsMargin > 0 && (previousInstalled is null || !CanReuseSurroundings(previousInstalled, decoded.Scene) || MissingStreets(decoded.Scene))
                             ? Task.Run(() => new SimsSDL.Core.LotSurroundings(decoded.Scene, surroundingsMargin))
                             : null;
                     prepared = PrepareSceneOrOwn(ref decoded, path, cachedSpecs, deferMasks, gpu);
@@ -1875,6 +1878,7 @@ public sealed partial class LotRenderer : IDisposable
         }
 
         LotScene? previousScene = Scene;
+        LotScene? previousInstalledScene = _installedScene ?? previousScene;
         Scene = loaded.Scene;
         _installedScene = loaded.Scene;
         _pooledVertexFrames.Clear();
@@ -1918,7 +1922,8 @@ public sealed partial class LotRenderer : IDisposable
         if (_surroundingsMargin > 0
             && _terrainBuffer is not null
             && previousScene is not null
-            && CanReuseSurroundings(previousScene, loaded.Scene)
+            && previousInstalledScene is not null
+            && CanReuseSurroundings(previousInstalledScene, loaded.Scene)
             && !MissingStreets(loaded.Scene)
             && TryRemapSurroundingsTextures(previousScene, fileMap, out var remappedRoads, out var remappedDecorations))
         {
