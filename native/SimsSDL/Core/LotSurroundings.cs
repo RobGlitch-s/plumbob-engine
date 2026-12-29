@@ -1547,7 +1547,10 @@ public sealed class LotSurroundings
                 foreach (var um in allMeshes)
                 {
                     if ((um.Level ?? 1) != 1 || um.ObjectID != 0 || um.Floor is not { } uf) continue;
-                    if (uf.X - map.Origin >= ownWidth || uf.Y - map.Origin >= ownHeight)
+                    int rx = uf.X - map.Origin, ry = uf.Y - map.Origin;
+                    // Past the lot, or water on its outer ring (under the town's sidewalk, where the lot meets it).
+                    if (rx >= ownWidth || ry >= ownHeight ||
+                        (uf.Water is not null && (rx <= 1 || ry <= 1 || rx >= ownWidth - 2 || ry >= ownHeight - 2)))
                         hidden.Add((uf.X, uf.Y));
                     if (uf.Water is not null)
                     {
